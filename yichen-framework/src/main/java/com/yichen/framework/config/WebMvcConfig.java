@@ -22,6 +22,6 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new AuthInterceptor(jwtUtil))
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/auth/login", "/api/ping");
+                .excludePathPatterns("/api/auth/login", "/api/ping", "/api/payments/notify/**");
     }
 }

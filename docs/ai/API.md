@@ -66,7 +66,7 @@ curl -X POST http://localhost:8081/api/auth/login \
 | POST | / | 购物车结算下单 `{skuIds:[], remark?}` → 锁定库存 → 待支付订单，并移除已购购物项 |
 | GET | /?pageNo=&pageSize=&status= | 我的订单分页 |
 | GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照） |
-| PUT | /{id}/pay | 模拟支付：待支付→已支付，锁定库存转正式扣减 |
+| PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
 | PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
 | PUT | /{id}/confirm | 确认收货：已发货→已完成 |
 
@@ -75,6 +75,21 @@ curl -X POST http://localhost:8081/api/auth/login \
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | PUT | /{id}/ship | 发货：已支付→已发货 |
+
+## 支付（/api/payments，M3）
+
+支付流程：`POST /api/payments` 创建支付单 → 渠道预下单返回 `payParams` → 渠道回调/手动确认 → 幂等落账 → 驱动订单状态机与库存扣减。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| POST | / | 登录 | 创建支付单 `{orderId, channel}`；同订单已有待支付记录则复用 |
+| POST | /{payNo}/confirm | 登录 | 确认支付（模拟渠道手动确认，等价真实回调）；幂等，重复确认返回成功 |
+| GET | /{payNo} | 登录 | 支付单详情（校验归属） |
+| POST | /notify/{channel} | **放行** | 渠道异步回调 webhook（报文示例 mock：`{"payNo":"P..."}`，响应 `success`） |
+
+支付渠道（策略模式，`PaymentChannel` 接口）：`mock`（模拟支付，已实现）/ `wechat`、`alipay`（占位，prepay 抛"尚未接入"）。
+
+支付单状态（oms_pay_record.status）：`0待支付 1成功 2失败 3已关闭`。订单已取消/超时后确认支付 → 支付单自动转已关闭并拒绝。
 
 ## 订单状态机
 
@@ -89,5 +104,5 @@ curl -X POST http://localhost:8081/api/auth/login \
 - 下单：`stock -= n, locked_stock += n`（原子条件更新，可用不足则失败）
 - 支付：`locked_stock -= n`；取消/超时：`stock += n, locked_stock -= n`
 
-> M3 将新增：支付回调（替换模拟支付 PUT /{id}/pay）。
-> M2 之前实现的认证/分类/商品接口见 Git 历史（本文件随里程碑滚动更新，保留最近一个里程碑的完整清单）。
+> M4 将新增：Docker Compose 一键部署、前端联调、生产配置外置。
+> M2 之前实现的认证/分类/商品接口见 Git 历史（本文件随里程碑滚动更新，保留最近两个里程碑的完整清单）。

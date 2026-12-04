@@ -189,6 +189,46 @@ def main():
     st, r = call("GET", "/api/cart", auth=True)
     check("M2-18 购物车已清空", r["data"] == [], str(r)[:200])
 
+    # ---------- M3 支付域 ----------
+    def pay_record_status(pay_no):
+        try:
+            return db(f"SELECT status FROM oms_pay_record WHERE pay_no='{pay_no}'").strip()
+        except Exception:
+            return ""
+
+    call("POST", "/api/cart/items", {"skuId": SKU_A, "quantity": 1}, auth=True)
+    _, O3 = [None, call("POST", "/api/orders", {"skuIds": [SKU_A]}, auth=True)[1]["data"]["orderId"]]
+    st, r = call("POST", "/api/payments", {"orderId": O3, "channel": "mock"}, auth=True)
+    PAY_NO = r["data"]["payNo"]
+    check("M3-1 创建支付单(待支付+支付参数)", r["code"] == 0 and r["data"]["status"] == 0
+          and r["data"]["payParams"].get("payNo") == PAY_NO, str(r)[:200])
+    st, r = call("POST", "/api/payments", {"orderId": O3, "channel": "mock"}, auth=True)
+    check("M3-2 重复创建复用同一支付单", r["data"]["payNo"] == PAY_NO, str(r)[:150])
+    st, r = call("POST", "/api/payments", {"orderId": O3, "channel": "unionpay"}, auth=True)
+    check("M3-3 不支持的渠道拦截(1000)", r["code"] == 1000, str(r))
+    st, r = call("POST", "/api/payments", {"orderId": O3, "channel": "wechat"}, auth=True)
+    check("M3-4 未接入渠道拦截(1000)", r["code"] == 1000 and "尚未接入" in r["msg"], str(r))
+    st, r = call("POST", f"/api/payments/{PAY_NO}/confirm", auth=True)
+    check("M3-5 确认支付→支付单成功(库存转扣减)", r["code"] == 0 and r["data"]["status"] == 1
+          and pay_record_status(PAY_NO) == "1", f"r={str(r)[:150]} db={pay_record_status(PAY_NO)}")
+    st, r = call("POST", f"/api/payments/{PAY_NO}/confirm", auth=True)
+    check("M3-6 幂等确认(重复确认仍成功)", r["code"] == 0 and r["data"]["status"] == 1, str(r)[:150])
+    req = urllib.request.Request(BASE + "/api/payments/notify/mock", method="POST")
+    req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req, json.dumps({"payNo": PAY_NO}).encode(), timeout=10) as resp:
+        check("M3-7 webhook 回调入口放行鉴权", resp.read().decode().strip() == "success")
+
+    call("POST", "/api/cart/items", {"skuId": SKU_B, "quantity": 1}, auth=True)
+    _, O4 = [None, call("POST", "/api/orders", {"skuIds": [SKU_B]}, auth=True)[1]["data"]["orderId"]]
+    _, PN2 = [None, call("POST", "/api/payments", {"orderId": O4, "channel": "mock"}, auth=True)[1]["data"]["payNo"]]
+    call("PUT", f"/api/orders/{O4}/cancel", auth=True)
+    st, r = call("POST", f"/api/payments/{PN2}/confirm", auth=True)
+    db_status = pay_record_status(PN2)
+    check("M3-8 取消订单后确认被拒+支付单关闭(3)", r["code"] == 1000 and db_status == "3",
+          f"r={str(r)[:150]} db={db_status}")
+    st, r = call("GET", f"/api/payments/{PN2}", auth=True)
+    check("M3-9 支付单详情含渠道与状态", r["data"]["channel"] == "mock" and r["data"]["status"] == 3, str(r)[:150])
+
     passed = sum(results)
     print(f"\n===== 回归测试结果：{passed}/{len(results)} 通过 =====")
     sys.exit(0 if passed == len(results) else 1)

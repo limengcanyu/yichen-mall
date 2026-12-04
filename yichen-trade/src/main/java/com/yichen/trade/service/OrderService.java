@@ -106,22 +106,8 @@ public class OrderService {
     }
 
     /**
-     * 模拟支付：待支付 → 已支付，锁定库存转正式扣减。
-     */
-    @Transactional
-    public void pay(Long userId, Long orderId) {
-        Order order = requireOwnedOrder(userId, orderId);
-        OrderStatus.of(order.getStatus()).checkTransitTo(OrderStatus.PAID);
-        order.setStatus(OrderStatus.PAID.getCode());
-        order.setPayTime(LocalDateTime.now());
-        orderMapper.updateById(order);
-        for (OrderItem item : listItems(orderId)) {
-            skuMapper.confirmDeduct(item.getSkuId(), item.getQuantity());
-        }
-    }
-
-    /**
      * 用户取消：待支付 → 已取消，回补库存。
+     * 支付相关流转已迁移至 yichen-payment 的 PaymentService（M3 支付域）。
      */
     @Transactional
     public void cancel(Long userId, Long orderId) {

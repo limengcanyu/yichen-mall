@@ -20,6 +20,7 @@
 
 ```
 yichen-common  ←  yichen-framework  ←  yichen-system / yichen-product / yichen-trade / yichen-payment
+yichen-trade 依赖 yichen-product（SKU 库存 SQL）；yichen-payment 依赖 yichen-trade（订单状态机与 Mapper），方向单向无循环。
                                             └────────────┬────────────┘
                                                       yichen-server（启动聚合）
 ```
@@ -62,6 +63,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 | pms_sku | 商品 SKU | spu_id、price(DECIMAL 10,2)、stock/locked_stock（可用/锁定）、attributes(JSON) |
 | oms_order | 订单主表 | order_no(uk)、user_id、total/pay_amount、status、pay/cancel_time |
 | oms_order_item | 订单明细 | order_id、sku_id、SKU 名称/价格下单快照、quantity |
+| oms_pay_record | 支付记录（M3） | pay_no(uk)、order_id、channel(mock/wechat/alipay)、amount、status(0待支付/1成功/2失败/3已关闭)、pay_time、callback_body |
 
 通用约定：所有业务表带 `tenant_id BIGINT DEFAULT 0`（0=平台自营）、`created_at/updated_at`（DB 维护）、`deleted`（MyBatis-Plus `@TableLogic` 逻辑删除）。表名前缀：sys_ 系统、pms_ 商品、oms_ 订单（M2）、ums_ 会员（后期）。
 
@@ -73,6 +75,14 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 ```
 
 校验规则集中在 `OrderStatus#checkTransitTo`，Service 层必须用订单实际状态做校验。库存流转见 API.md「库存模型」。
+
+## 支付设计（M3）
+
+- **支付单独立于订单**：一次支付请求一条 `oms_pay_record`；同订单已有待支付记录则复用，避免重复支付单堆积
+- **渠道策略**：`PaymentChannel` 接口（prepay/parseNotify），按 channel 字段路由到 Spring Bean（mock/wechat/alipay），新增渠道不改主流程
+- **确认幂等**：已成功支付单重复确认直接返回成功，不重复扣库存；订单已取消/超时 → 支付单落「已关闭」并拒绝
+- **支付成功驱动**：`PaymentService.markOrderPaid` 完成订单状态机流转 + `locked_stock` 转正式扣减
+- **webhook**：`POST /api/payments/notify/{channel}` 拦截器放行，验签逻辑在渠道实现内
 
 ## 购物车存储（M2）
 
@@ -89,4 +99,6 @@ Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累�
 - **不用 Lombok**：本机 JDK 25 与 Lombok 兼容性风险，getter/setter 手写；后续如引入需全项目统一评估
 - **不用微服务**：开源项目初期部署门槛要低
 - **应用端口 8081**：8080 被本机另一项目 yichen-erp-admin 占用
+- **支付主流程放 yichen-payment**（依赖 yichen-trade 单向）：M2 的 `OrderService.pay` 已迁移至此；`PUT /api/orders/{id}/pay` 保留为模拟支付快捷通道路由（实现在 PayController）
+- **支付确认用 `@Transactional(noRollbackFor = BizException.class)`**：需在抛业务异常前持久化中间状态（如订单已取消时支付单落「已关闭」）时必须加，否则异常回滚会吞掉更新（M3 实测踩坑）
 - **模拟支付先行**：真实支付依赖商户资质，M3 先用模拟支付跑通闭环

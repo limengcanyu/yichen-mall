@@ -1,0 +1,207 @@
+package com.yichen.payment.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.common.exception.BizException;
+import com.yichen.payment.channel.PaymentChannel;
+import com.yichen.payment.entity.PayRecord;
+import com.yichen.payment.enums.PayChannelType;
+import com.yichen.payment.enums.PayRecordStatus;
+import com.yichen.payment.mapper.PayRecordMapper;
+import com.yichen.product.mapper.SkuMapper;
+import com.yichen.trade.entity.Order;
+import com.yichen.trade.entity.OrderItem;
+import com.yichen.trade.enums.OrderStatus;
+import com.yichen.trade.mapper.OrderItemMapper;
+import com.yichen.trade.mapper.OrderMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * 支付服务：创建支付单 → 渠道预下单 → 回调/确认 → 驱动订单状态机与库存扣减。
+ *
+ * <p>支付记录独立于订单存在：一次支付请求一条记录，支持幂等确认
+ * （重复回调直接返回成功，不重复扣库存）。
+ */
+@Service
+public class PaymentService {
+
+    private static final long DEFAULT_TENANT_ID = 0L;
+    private static final DateTimeFormatter PAY_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final Random PAY_NO_RANDOM = new Random();
+
+    private final PayRecordMapper payRecordMapper;
+    private final OrderMapper orderMapper;
+    private final OrderItemMapper orderItemMapper;
+    private final SkuMapper skuMapper;
+    private final Map<String, PaymentChannel> channels;
+
+    public PaymentService(PayRecordMapper payRecordMapper, OrderMapper orderMapper,
+                          OrderItemMapper orderItemMapper, SkuMapper skuMapper,
+                          List<PaymentChannel> channelList) {
+        this.payRecordMapper = payRecordMapper;
+        this.orderMapper = orderMapper;
+        this.orderItemMapper = orderItemMapper;
+        this.skuMapper = skuMapper;
+        this.channels = channelList.stream()
+                .collect(Collectors.toMap(PaymentChannel::getType, Function.identity()));
+    }
+
+    /**
+     * 创建支付单：校验订单归属与状态 → 落库待支付记录 → 渠道预下单返回支付参数。
+     */
+    @Transactional
+    public Map<String, Object> createPayment(Long userId, Long orderId, String channelCode) {
+        PayChannelType channelType = PayChannelType.of(channelCode);
+        Order order = requireOwnedOrder(userId, orderId);
+        if (order.getStatus() != OrderStatus.UNPAID.getCode()) {
+            throw new BizException("订单状态不允许支付（当前状态码：" + order.getStatus() + "）");
+        }
+        // 同一订单已有待支付记录：复用，避免重复支付单堆积
+        PayRecord record = findPendingByOrderId(orderId);
+        if (record == null) {
+            record = new PayRecord();
+            record.setPayNo(generatePayNo());
+            record.setOrderId(orderId);
+            record.setOrderNo(order.getOrderNo());
+            record.setUserId(userId);
+            record.setChannel(channelType.getCode());
+            record.setAmount(order.getPayAmount());
+            record.setStatus(PayRecordStatus.PENDING.getCode());
+            record.setTenantId(DEFAULT_TENANT_ID);
+            payRecordMapper.insert(record);
+        }
+        return wrapPayResult(record, channels.get(channelType.getCode()).prepay(record));
+    }
+
+    /**
+     * 支付确认（幂等）：模拟渠道确认或真实渠道异步回调统一走这里。
+     * 已成功的支付单重复确认直接返回成功。
+     *
+     * <p>noRollbackFor：订单已取消时要把支付单落为「已关闭」再抛业务异常，
+     * 若随事务回滚该状态就丢失了（实测踩坑：异常默认回滚整个事务）。
+     */
+    @Transactional(noRollbackFor = BizException.class)
+    public Map<String, Object> confirm(String payNo, String callbackBody) {
+        PayRecord record = payRecordMapper.selectOne(new LambdaQueryWrapper<PayRecord>()
+                .eq(PayRecord::getPayNo, payNo));
+        if (record == null) {
+            throw new BizException("支付单不存在");
+        }
+        if (PayRecordStatus.of(record.getStatus()) == PayRecordStatus.SUCCESS) {
+            return resultOf(record); // 幂等：已支付，直接返回
+        }
+        Order order = orderMapper.selectById(record.getOrderId());
+        if (order == null) {
+            throw new BizException("支付单对应的订单不存在");
+        }
+        // 订单已不是待支付（已取消/超时关闭）：关闭支付单，拒绝确认
+        if (order.getStatus() != OrderStatus.UNPAID.getCode()) {
+            record.setStatus(PayRecordStatus.CLOSED.getCode());
+            record.setCallbackBody(callbackBody);
+            payRecordMapper.updateById(record);
+            throw new BizException("订单状态不允许支付，支付单已关闭");
+        }
+
+        record.setStatus(PayRecordStatus.SUCCESS.getCode());
+        record.setPayTime(LocalDateTime.now());
+        record.setCallbackBody(callbackBody);
+        payRecordMapper.updateById(record);
+
+        markOrderPaid(order);
+        return resultOf(record);
+    }
+
+    /**
+     * 渠道异步回调入口：验签解析报文 → 幂等确认。
+     */
+    @Transactional
+    public String handleNotify(String channelCode, String callbackBody) {
+        PayChannelType channelType = PayChannelType.of(channelCode);
+        String payNo = channels.get(channelType.getCode()).parseNotify(callbackBody);
+        confirm(payNo, callbackBody);
+        return "success";
+    }
+
+    /**
+     * 模拟支付快捷通道：一步完成「创建支付单 + 确认支付」。
+     * 保留 PUT /api/orders/{id}/pay 的旧调用习惯，内部走完整支付单流程。
+     */
+    @Transactional
+    public Map<String, Object> mockPay(Long userId, Long orderId) {
+        Map<String, Object> created = createPayment(userId, orderId, PayChannelType.MOCK.getCode());
+        return confirm((String) created.get("payNo"), "{\"payNo\":\"" + created.get("payNo") + "\",\"source\":\"mock-quick-pay\"}");
+    }
+
+    /** 查询支付单详情（校验归属）。 */
+    public Map<String, Object> getByPayNo(Long userId, String payNo) {
+        PayRecord record = payRecordMapper.selectOne(new LambdaQueryWrapper<PayRecord>()
+                .eq(PayRecord::getPayNo, payNo));
+        if (record == null || !record.getUserId().equals(userId)) {
+            throw new BizException("支付单不存在");
+        }
+        return resultOf(record);
+    }
+
+    /**
+     * 支付成功驱动订单：待支付 → 已支付，锁定库存转正式扣减。
+     */
+    private void markOrderPaid(Order order) {
+        OrderStatus.of(order.getStatus()).checkTransitTo(OrderStatus.PAID);
+        order.setStatus(OrderStatus.PAID.getCode());
+        order.setPayTime(LocalDateTime.now());
+        orderMapper.updateById(order);
+        List<OrderItem> items = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
+                .eq(OrderItem::getOrderId, order.getId()));
+        for (OrderItem item : items) {
+            skuMapper.confirmDeduct(item.getSkuId(), item.getQuantity());
+        }
+    }
+
+    private Order requireOwnedOrder(Long userId, Long orderId) {
+        Order order = orderMapper.selectById(orderId);
+        if (order == null || !order.getUserId().equals(userId)) {
+            throw new BizException("订单不存在");
+        }
+        return order;
+    }
+
+    private PayRecord findPendingByOrderId(Long orderId) {
+        return payRecordMapper.selectOne(new LambdaQueryWrapper<PayRecord>()
+                .eq(PayRecord::getOrderId, orderId)
+                .eq(PayRecord::getStatus, PayRecordStatus.PENDING.getCode())
+                .orderByDesc(PayRecord::getId)
+                .last("LIMIT 1"));
+    }
+
+    private Map<String, Object> wrapPayResult(PayRecord record, Map<String, Object> payParams) {
+        Map<String, Object> result = resultOf(record);
+        result.put("payParams", payParams == null ? Map.of() : payParams);
+        return result;
+    }
+
+    private Map<String, Object> resultOf(PayRecord record) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("payNo", record.getPayNo());
+        map.put("orderId", record.getOrderId());
+        map.put("orderNo", record.getOrderNo());
+        map.put("channel", record.getChannel());
+        map.put("amount", record.getAmount());
+        map.put("status", record.getStatus());
+        map.put("payTime", record.getPayTime());
+        return map;
+    }
+
+    private String generatePayNo() {
+        return "P" + LocalDateTime.now().format(PAY_NO_FMT)
+                + String.format("%04d", PAY_NO_RANDOM.nextInt(10000));
+    }
+}

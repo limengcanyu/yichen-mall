@@ -61,6 +61,8 @@ curl http://localhost:8081/api/ping     # 探活（公开接口）
 4. **Lombok 暂不引入**：JDK 25 兼容性考虑， getter/setter 手写
 5. **端口冲突**：本机 8080 被占用，用 8081；测试前先确认端口归属，响应结构不对时可能是别的服务在应答
 6. **JDK 25 运行**：编译目标 17 没问题，但引入新三方库（尤其字节码/注解处理类）前先确认 JDK 25 兼容
+7. **事务内抛异常会回滚之前的更新**：需要"先落中间状态再抛业务异常"时（如订单已取消 → 支付单落已关闭并拒绝），必须 `@Transactional(noRollbackFor = BizException.class)`，否则更新被回滚、状态丢失（M3 实测踩坑）
+8. **回归脚本**：改代码后运行 `python3 scripts/functest.py`（需先启动应用并 `export YICHEN_ADMIN_PASSWORD=...`），40 项断言覆盖 M0~M3
 
 ## AI 工具须知
 

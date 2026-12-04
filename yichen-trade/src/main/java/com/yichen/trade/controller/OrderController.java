@@ -48,13 +48,6 @@ public class OrderController {
         return R.ok(orderService.detail(LoginContext.getUserId(), id));
     }
 
-    /** 模拟支付（M3 接入真实支付后改造） */
-    @PutMapping("/{id}/pay")
-    public R<Void> pay(@PathVariable Long id) {
-        orderService.pay(LoginContext.getUserId(), id);
-        return R.ok();
-    }
-
     @PutMapping("/{id}/cancel")
     public R<Void> cancel(@PathVariable Long id) {
         orderService.cancel(LoginContext.getUserId(), id);
