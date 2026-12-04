@@ -39,7 +39,13 @@ curl http://localhost:8081/api/ping     # 探活（公开接口）
 - 现有测试不依赖外部 MySQL/Redis，保证 CI（GitHub Actions，JDK 17 + mvn verify）无中间件也能跑
 - 需要数据库的集成测试：标注好前置条件，或走 Testcontainers（后续引入）
 - 核心域（订单状态机、库存扣减、金额计算）必须有单测，目标覆盖率 ≥60%
-- 功能验收用 curl 全链路测试（登录拿 token → 带 token 调接口 → 校验统一响应结构）
+- 功能验收：运行 `scripts/functest.py`（31 项断言，覆盖 M0~M2 全链路 + docker 实查库存对账）。用法：
+  ```bash
+  # 先启动应用（默认 8081），然后：
+  export YICHEN_ADMIN_PASSWORD=<管理员密码>   # 凭据走环境变量，不写入代码
+  python3 scripts/functest.py                # 可用 YICHEN_BASE_URL / YICHEN_ADMIN_USER 覆盖默认值
+  ```
+- 临时手测才用 curl（登录拿 token → 带 token 调接口 → 校验统一响应结构）
 
 ## Git 约定
 
