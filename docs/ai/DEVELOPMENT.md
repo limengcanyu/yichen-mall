@@ -1,0 +1,64 @@
+# DEVELOPMENT.md — 开发规范与注意事项
+
+## 环境要求
+
+- JDK 17+（本机 25，编译目标 17）、Maven 3.9+、Docker
+- 中间件容器（易宸专属，勿与 erp 项目容器混淆）：
+
+| 容器 | 地址 | 说明 |
+|------|------|------|
+| yichen-mall-mysql | 127.0.0.1:3306 | 库 yichen_mall，本地联调 root 空密码（仅绑定回环） |
+| yichen-mall-redis | 127.0.0.1:6380 | 容器内 6379 |
+
+⚠️ 8080 端口与容器 yichen-postgres / yichen-redis / 库 yichen_erp 属于另一个项目 yichen-erp-admin，**不要动**。易宸应用固定端口 **8081**。
+
+## 常用命令
+
+```bash
+mvn -B clean verify                     # 全量构建+测试（改 pom 后必须 clean）
+mvn spring-boot:run -pl yichen-server   # 启动，端口 8081
+curl http://localhost:8081/api/ping     # 探活（公开接口）
+```
+
+## 代码规范
+
+1. **统一响应**：Controller 一律返回 `R<T>`；分页返回 `R<PageResult<T>>`
+2. **业务异常**：`throw new BizException("...")` 或 `BizException(ResultCode.XXX)`，禁止 Controller 里 try-catch 拼错误响应
+3. **参数校验**：DTO 用 jakarta.validation（@NotBlank/@NotNull/@Min…），Controller 参数加 `@Valid`；嵌套对象（如 SKU 列表）加 `@Valid` 于字段
+4. **实体**：`@TableName` + `@TableId(type = IdType.AUTO)` + `@TableLogic`（deleted 字段）；不用 Lombok，手写 getter/setter
+5. **查询**：优先 LambdaQueryWrapper；分页用 MP 的 Page + PaginationInnerInterceptor
+6. **事务**：多表写操作 Service 方法加 `@Transactional`
+7. **金额**：一律 `BigDecimal`（DECIMAL 10,2），禁止 double/float
+8. **Mapper 扫描**：`@MapperScan("com.yichen.**.mapper")`（MybatisPlusConfig），新 Mapper 放对应包即可
+9. **公开接口**：新免登录接口记得在 `WebMvcConfig` excludePathPatterns 放行
+10. **注释**：类级 Javadoc 说明职责；公共方法说明用途与异常
+
+## 测试规范
+
+- 单测用 spring-boot-starter-test + MockMvc（参考 `PingControllerTest`）
+- 现有测试不依赖外部 MySQL/Redis，保证 CI（GitHub Actions，JDK 17 + mvn verify）无中间件也能跑
+- 需要数据库的集成测试：标注好前置条件，或走 Testcontainers（后续引入）
+- 核心域（订单状态机、库存扣减、金额计算）必须有单测，目标覆盖率 ≥60%
+- 功能验收用 curl 全链路测试（登录拿 token → 带 token 调接口 → 校验统一响应结构）
+
+## Git 约定
+
+- 分支：main + feature 分支
+- 提交信息：Conventional Commits（feat/fix/docs/chore/refactor/test），中文描述可接受
+- 版本：SemVer，当前 0.1.0-SNAPSHOT，开源首发 v0.1.0
+
+## 踩坑记录（重要）
+
+1. **MyBatis-Plus 3.5.9+**：`PaginationInnerInterceptor` 移到 `mybatis-plus-jsqlparser` 模块，须单独加依赖，否则编译报"找不到符号"
+2. **`-parameters` 编译参数**：自定义 parent（非 spring-boot-starter-parent）必须手动开，否则 @PathVariable/@RequestParam 反射拿不到参数名，运行时报 500 `IllegalArgumentException: Name for argument...`
+3. **改 pom 必须 clean**：增量编译不会因 pom 变化重新编译源码，`-parameters` 之类配置加了没生效时先 `mvn clean verify`
+4. **Lombok 暂不引入**：JDK 25 兼容性考虑， getter/setter 手写
+5. **端口冲突**：本机 8080 被占用，用 8081；测试前先确认端口归属，响应结构不对时可能是别的服务在应答
+6. **JDK 25 运行**：编译目标 17 没问题，但引入新三方库（尤其字节码/注解处理类）前先确认 JDK 25 兼容
+
+## AI 工具须知
+
+- 根目录 `AGENTS.md` 是入口索引；`CLAUDE.md` 只做 `@AGENTS.md` 引用
+- 修改项目结构/技术栈/约定/接口后，必须同步更新 AGENTS.md 与 docs/ai/ 下对应文档
+- 不要擅自扩大 MVP 范围（营销、分销、评价、多商家等都在不做清单）
+- 完整规划文档在工作区（仓库外）`docs/开源电商系统规划.md`

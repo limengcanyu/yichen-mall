@@ -1,0 +1,77 @@
+# ARCHITECTURE.md — 架构设计
+
+## 总体路线
+
+**模块化单体**（Modular Monolith），不使用微服务。模块边界即未来的拆分线；开源初期用户最看重"快速跑起来"。预留多租户但不实现。
+
+## 技术栈
+
+| 层次 | 选型 | 备注 |
+|------|------|------|
+| JDK | Java 17（`maven.compiler.release=17`） | 本机运行 JDK 25 |
+| 框架 | Spring Boot 3.5.x | 非 spring-boot-starter-parent，自定义 parent |
+| ORM | MyBatis-Plus 3.5.12 | 分页需另引 `mybatis-plus-jsqlparser` |
+| 数据库 | MySQL 8.4，库名 `yichen_mall` | utf8mb4 |
+| 缓存 | Redis 7 | M2 购物车开始使用 |
+| 认证 | JWT（jjwt 0.12.x）+ BCrypt（spring-security-crypto） | 无状态 |
+| 前端 | Vue 3 + TS（规划，未开工） | 管理后台 Element Plus |
+
+## 模块与依赖方向
+
+```
+yichen-common  ←  yichen-framework  ←  yichen-system / yichen-product / yichen-trade / yichen-payment
+                                            └────────────┬────────────┘
+                                                      yichen-server（启动聚合）
+```
+
+- `yichen-common`：纯 Java 零依赖，禁止引入 Spring
+- `yichen-framework`：技术组件（安全、MyBatis-Plus、Web 配置），不含业务
+- 业务模块：`entity / mapper / dto / service / controller` 分包
+- `yichen-server`：唯一入口，`application.yml` 在此模块
+
+## 请求链路
+
+```
+HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
+     → Controller（参数校验 @Valid）→ Service（业务+事务）→ Mapper（MyBatis-Plus）
+     → GlobalExceptionHandler（BizException → R.fail；未知异常降级"系统繁忙"，不泄堆栈）
+```
+
+## 统一响应
+
+```json
+{"code": 0, "msg": "成功", "data": {...}}
+```
+
+错误码段位：`0` 成功；`4xx` 客户端错误；`5xx` 系统错误；`1000+` 各业务域业务错误。分页统一 `PageResult{total, records}`。
+
+## 鉴权设计
+
+- 登录：`POST /api/auth/login`（公开）→ BCrypt 校验 → 签发 JWT（sub=userId，claim username，HMAC-SHA256，默认 120 分钟）
+- 其他 `/api/**` 请求带 `Authorization: Bearer <token>`，由 `AuthInterceptor` 校验并写入 `LoginContext`（ThreadLocal，afterCompletion 清理）
+- 新增公开接口必须在 `WebMvcConfig#addInterceptors` 的 excludePathPatterns 放行
+- JWT 密钥：配置项 `yichen.jwt.secret`，支持环境变量 `JWT_SECRET` 覆盖
+
+## 数据库表（schema：docker/mysql/init/01_schema.sql）
+
+| 表 | 说明 | 关键字段 |
+|----|------|----------|
+| sys_user | 管理端用户 | username（uk + tenant_id）、password(BCrypt)、status、deleted |
+| pms_category | 商品分类 | parent_id（树）、sort、status |
+| pms_spu | 商品 SPU | category_id、name、sub_title、main_image、status(0 下架/1 上架) |
+| pms_sku | 商品 SKU | spu_id、price(DECIMAL 10,2)、stock、attributes(JSON) |
+
+通用约定：所有业务表带 `tenant_id BIGINT DEFAULT 0`（0=平台自营）、`created_at/updated_at`（DB 维护）、`deleted`（MyBatis-Plus `@TableLogic` 逻辑删除）。表名前缀：sys_ 系统、pms_ 商品、oms_ 订单（M2）、ums_ 会员（后期）。
+
+## 多租户预留策略（只设计不实现）
+
+1. 业务表统一 tenant_id 字段，查询默认 tenant_id=0
+2. 后期启用 MyBatis-Plus `TenantLineHandler`，一行配置开启
+3. 支付/订单服务面向接口编程，为拆分留缝
+
+## 决策记录（ADR 摘要）
+
+- **不用 Lombok**：本机 JDK 25 与 Lombok 兼容性风险，getter/setter 手写；后续如引入需全项目统一评估
+- **不用微服务**：开源项目初期部署门槛要低
+- **应用端口 8081**：8080 被本机另一项目 yichen-erp-admin 占用
+- **模拟支付先行**：真实支付依赖商户资质，M3 先用模拟支付跑通闭环
