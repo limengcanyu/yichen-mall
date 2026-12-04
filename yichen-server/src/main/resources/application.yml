@@ -30,6 +30,10 @@ yichen:
     # 本地开发默认密钥，生产环境必须通过环境变量覆盖
     secret: ${JWT_SECRET:yichen-dev-secret-change-me-1234567890abcdefghij}
     expire-minutes: 120
+  order:
+    # 待支付订单超时自动关闭阈值（分钟）与轮询间隔（毫秒）
+    timeout-minutes: 30
+    check-interval-ms: 60000
 
 logging:
   level:

@@ -10,7 +10,7 @@
 - 应用端口 **8081**（8080 被另一项目占用）；容器 yichen-mall-mysql（127.0.0.1:3306）+ yichen-mall-redis（127.0.0.1:6380）
 - 构建：`mvn -B clean verify`（改 pom 后必须 clean）；启动：`mvn spring-boot:run -pl yichen-server`
 - 核心约定：Controller 一律返回 `R<T>`；业务错误抛 `BizException`；金额用 BigDecimal；所有业务表带 tenant_id（默认0）与 deleted 逻辑删除；新免登录接口在 WebMvcConfig 放行
-- 进度：M0 骨架 ✅ / M1 鉴权+商品域 ✅ / **下一步 M2 交易域（购物车+订单状态机+库存）**
+- 进度：M0 骨架 ✅ / M1 鉴权+商品域 ✅ / M2 交易域 ✅（购物车 Redis、订单状态机、库存锁定/回补、超时关闭）/ **下一步 M3 支付（抽象接口+模拟支付）**
 - 不做清单：营销、分销、评价、多商家、完善售后、国际化 → 全部 v2
 
 ## 详细文档（按需加载）
@@ -30,3 +30,4 @@
 2. 自定义 parent 必须开 compiler `<parameters>true</parameters>`，且改 pom 后要 `mvn clean` 才生效
 3. 不用 Lombok（JDK 25 兼容性），getter/setter 手写
 4. 8080 端口与 yichen-postgres/yichen-redis 容器属于另一项目 yichen-erp-admin，勿动
+5. 状态机校验必须用订单**实际状态** `OrderStatus.of(order.getStatus()).checkTransitTo(target)`，不能写死枚举常量（M2 踩过：写死 UNPAID 导致已支付订单可被取消）

@@ -25,6 +25,9 @@ public class Sku {
 
     private Integer stock;
 
+    /** 锁定库存：下单锁定，支付确认扣减，取消/超时回补 */
+    private Integer lockedStock;
+
     private String attributes;
 
     private Integer status;
@@ -76,6 +79,14 @@ public class Sku {
 
     public void setStock(Integer stock) {
         this.stock = stock;
+    }
+
+    public Integer getLockedStock() {
+        return lockedStock;
+    }
+
+    public void setLockedStock(Integer lockedStock) {
+        this.lockedStock = lockedStock;
     }
 
     public String getAttributes() {

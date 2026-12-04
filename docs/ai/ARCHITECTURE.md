@@ -59,9 +59,24 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 | sys_user | 管理端用户 | username（uk + tenant_id）、password(BCrypt)、status、deleted |
 | pms_category | 商品分类 | parent_id（树）、sort、status |
 | pms_spu | 商品 SPU | category_id、name、sub_title、main_image、status(0 下架/1 上架) |
-| pms_sku | 商品 SKU | spu_id、price(DECIMAL 10,2)、stock、attributes(JSON) |
+| pms_sku | 商品 SKU | spu_id、price(DECIMAL 10,2)、stock/locked_stock（可用/锁定）、attributes(JSON) |
+| oms_order | 订单主表 | order_no(uk)、user_id、total/pay_amount、status、pay/cancel_time |
+| oms_order_item | 订单明细 | order_id、sku_id、SKU 名称/价格下单快照、quantity |
 
 通用约定：所有业务表带 `tenant_id BIGINT DEFAULT 0`（0=平台自营）、`created_at/updated_at`（DB 维护）、`deleted`（MyBatis-Plus `@TableLogic` 逻辑删除）。表名前缀：sys_ 系统、pms_ 商品、oms_ 订单（M2）、ums_ 会员（后期）。
+
+## 订单状态机（M2）
+
+```
+待支付(0) ──支付──→ 已支付(1) ──发货(管理端)──→ 已发货(2) ──确认收货──→ 已完成(3)
+    └──用户取消/超时(默认30分钟,定时轮询)──→ 已取消(4)（回补库存）
+```
+
+校验规则集中在 `OrderStatus#checkTransitTo`，Service 层必须用订单实际状态做校验。库存流转见 API.md「库存模型」。
+
+## 购物车存储（M2）
+
+Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累加数量；下单后移除已购项；列表时自动清理失效 SKU。
 
 ## 多租户预留策略（只设计不实现）
 

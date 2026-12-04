@@ -47,4 +47,47 @@ curl -X POST http://localhost:8081/api/auth/login \
 | 500 | 系统繁忙（未知异常降级） |
 | 1000 | 通用业务错误（如「请先删除子分类」「用户名或密码错误」复用 400 段） |
 
-> M2 将新增：购物车 /api/cart/*、订单 /api/order/*（下单/取消/详情/分页）。
+## 购物车（/api/cart，登录用户）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | / | 购物车列表（含 SKU 名称/价格快照、库存、小计），失效 SKU 自动清理 |
+| POST | /items | 加购 `{skuId, quantity}`（同一 SKU 数量累加） |
+| PUT | /items | 修改数量 `{skuId, quantity}`（1~999） |
+| DELETE | /items/{skuId} | 移除单个购物项 |
+| DELETE | /clear | 清空购物车 |
+
+存储：Redis Hash，key `yichen:cart:{userId}`。
+
+## 订单（/api/orders，登录用户）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | / | 购物车结算下单 `{skuIds:[], remark?}` → 锁定库存 → 待支付订单，并移除已购购物项 |
+| GET | /?pageNo=&pageSize=&status= | 我的订单分页 |
+| GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照） |
+| PUT | /{id}/pay | 模拟支付：待支付→已支付，锁定库存转正式扣减 |
+| PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
+| PUT | /{id}/confirm | 确认收货：已发货→已完成 |
+
+## 管理端订单（/api/admin/orders）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| PUT | /{id}/ship | 发货：已支付→已发货 |
+
+## 订单状态机
+
+```
+待支付(0) → 已支付(1) → 已发货(2) → 已完成(3)
+待支付(0) → 已取消(4)（用户取消 / 超时自动关闭，默认 30 分钟轮询）
+```
+
+## 库存模型（pms_sku）
+
+- `stock`：可用库存；`locked_stock`：锁定库存
+- 下单：`stock -= n, locked_stock += n`（原子条件更新，可用不足则失败）
+- 支付：`locked_stock -= n`；取消/超时：`stock += n, locked_stock -= n`
+
+> M3 将新增：支付回调（替换模拟支付 PUT /{id}/pay）。
+> M2 之前实现的认证/分类/商品接口见 Git 历史（本文件随里程碑滚动更新，保留最近一个里程碑的完整清单）。
