@@ -1,0 +1,37 @@
+# 易宸 · 本地开发中间件（仅供本地联调，端口均绑定 127.0.0.1）
+# 注意：为省去本地密钥管理，MySQL/Redis 使用空密码且仅回环可访问；
+# 生产环境请勿使用本文件，务必配置独立密码与网络隔离。
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: yichen-mall-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_DATABASE: yichen_mall
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    container_name: yichen-mall-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes
+
+volumes:
+  mysql-data:
+  redis-data:

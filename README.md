@@ -39,7 +39,7 @@ Java 17 · Spring Boot 3.x · MyBatis-Plus · MySQL 8 · Redis 7 · Vue 3 + Type
 ## 路线图（Roadmap）
 
 - [x] M0 工程骨架：多模块 + 统一响应/异常 + CI
-- [ ] M1 用户与商品域
+- [x] M1 用户与商品域：登录鉴权（JWT）+ 分类树 + SPU/SKU 管理
 - [ ] M2 交易域（购物车 / 订单 / 库存）
 - [ ] M3 支付
 - [ ] M4 前端联调 + Docker 一键部署

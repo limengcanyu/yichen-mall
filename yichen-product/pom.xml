@@ -18,5 +18,9 @@
             <groupId>com.yichen</groupId>
             <artifactId>yichen-common</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.yichen</groupId>
+            <artifactId>yichen-framework</artifactId>
+        </dependency>
     </dependencies>
 </project>
