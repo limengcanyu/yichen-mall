@@ -1,0 +1,23 @@
+# compiled output
+target/
+*.class
+
+# ide
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# os
+.DS_Store
+Thumbs.db
+
+# logs
+logs/
+*.log
+
+# node (frontends)
+node_modules/
+dist/
