@@ -28,16 +28,16 @@
 | M1 用户与商品域 | 登录鉴权、分类树、SPU/SKU 管理 | ✅ 完成（7d24fa2） |
 | M2 交易域 | 购物车（Redis Hash）、订单状态机（待支付→已支付→已发货→已完成/已取消）、库存锁定/扣减/回补、订单超时自动关闭 | ✅ 完成 |
 | M3 支付 | 支付单/支付记录（oms_pay_record）、渠道策略抽象（PaymentChannel：mock 已实现，wechat/alipay 占位）、幂等确认、webhook 回调入口 | ✅ 完成 |
-| M4 联调部署 | 管理后台/商城前台前端、Docker Compose 一键部署 | ⏭️ 下一步 |
-| M5 开源发布 | 文档站、demo 站点、首个 Release v0.1.0 | 未开始 |
+| M4 联调部署 | 管理后台前端（Vue3+TS+Element Plus：登录/分类/商品/订单）、Docker Compose 一键部署（app+web+mysql+redis，nginx 反代） | ✅ 完成 |
+| M5 开源发布 | 文档站、demo 站点、首个 Release v0.1.0 | ⏭️ 下一步 |
 
-### M4 实现要点（下一步）
+### M5 实现要点（下一步）
 
-1. Docker Compose 一键部署：app + mysql + redis 编排（此前 compose 文件写入被安全机制拦截，需重试或手写）
-2. 管理后台前端（Vue 3 + TS + Element Plus）：登录、分类/商品管理、订单管理
-3. 商城前台（可选先做 H5 简版）：商品浏览、购物车、下单支付
-4. 生产配置外置：环境变量清单整理（JWT_SECRET、MYSQL_PASSWORD 等）
-5. 微信/支付宝真实渠道接入可推迟到 M5 后，模拟渠道已支撑完整闭环
+1. README 品牌故事润色（简易/变易/不易 三义映射）、截图与 GIF 演示
+2. 文档站（可用 VitePress，内容以 docs/ai/ 为底稿转面向用户视角）
+3. GitHub 完善：issue/PR 模板、CONTRIBUTING.md、话题标签、Release v0.1.0
+4. demo 站点部署（可用云服务器或免费托管）
+5. 可选：微信/支付宝沙箱接入、商城前台 H5 简版
 
 ## MVP 明确不做（防止范围膨胀）
 

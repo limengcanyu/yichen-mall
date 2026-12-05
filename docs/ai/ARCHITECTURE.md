@@ -84,6 +84,21 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 - **支付成功驱动**：`PaymentService.markOrderPaid` 完成订单状态机流转 + `locked_stock` 转正式扣减
 - **webhook**：`POST /api/payments/notify/{channel}` 拦截器放行，验签逻辑在渠道实现内
 
+## 部署拓扑（M4）
+
+`docker compose up -d --build` 一键启动四个服务：
+
+```
+浏览器 → web(nginx:80, 宿主 8082) ─┬─ 静态资源：yichen-admin-ui 构建产物
+                                  └─ /api/* 反代 → app(Spring Boot:8081, 宿主 8081)
+                                        ├─ mysql:3306（宿主 13306，初始化脚本 docker/mysql/init/*.sql）
+                                        └─ redis:6379（宿主 16380）
+```
+
+- `Dockerfile`：Maven 多阶段构建后端；`Dockerfile.web`：Node 构建 + Nginx 托管前端
+- demo 模式 MySQL/Redis 无密码、全部端口绑 127.0.0.1；生产需改绑地址+设密码+覆盖 JWT_SECRET
+- 前端开发模式：`yichen-admin-ui` 内 `npm run dev`（5174 端口，Vite 代理 /api → 8081）
+
 ## 购物车存储（M2）
 
 Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累加数量；下单后移除已购项；列表时自动清理失效 SKU。
