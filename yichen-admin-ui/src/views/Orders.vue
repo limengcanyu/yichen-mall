@@ -1,82 +1,146 @@
 <template>
-  <el-card>
-    <template #header>
-      <div style="display: flex; gap: 12px; align-items: center">
-        <span>订单状态</span>
-        <el-select v-model="query.status" placeholder="全部" clearable style="width: 140px" @change="load">
-          <el-option v-for="(label, code) in STATUS_LABEL" :key="code" :label="label" :value="Number(code)" />
-        </el-select>
-        <el-button type="primary" @click="load">查询</el-button>
+  <div class="yc-fade">
+    <div class="yc-page-head">
+      <div>
+        <h1>订单管理</h1>
+        <p>跟踪订单履约进度，处理支付、发货与取消</p>
       </div>
-    </template>
+      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+    </div>
 
-    <el-table :data="records" v-loading="loading">
-      <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="orderNo" label="订单号" width="200" />
-      <el-table-column prop="payAmount" label="实付金额(¥)" width="120" />
-      <el-table-column label="状态" width="100">
-        <template #default="{ row }">
-          <el-tag :type="STATUS_TYPE[row.status]">{{ STATUS_LABEL[row.status] }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column prop="createdAt" label="创建时间" width="180" />
-      <el-table-column prop="payTime" label="支付时间" width="180" />
-      <el-table-column label="操作" width="180">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
-          <el-button v-if="row.status === 1" link type="success" @click="doShip(row)">发货</el-button>
-          <el-button v-if="row.status === 0" link type="danger" @click="doCancel(row)">取消</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <!-- 订单概览 -->
+    <div class="stat-grid">
+      <div class="stat-box" v-for="s in overview" :key="s.label" :style="{ '--c': s.color }" @click="setFilter(s.status)">
+        <div class="stat-box-icon"><el-icon><component :is="s.icon" /></el-icon></div>
+        <div><span>{{ s.label }}</span><strong>{{ s.value }}</strong></div>
+      </div>
+    </div>
 
-    <el-pagination
-      style="margin-top: 16px; justify-content: flex-end"
-      background
-      layout="total, prev, pager, next"
-      :total="total"
-      :page-size="query.pageSize"
-      v-model:current-page="query.pageNo"
-      @current-change="load"
-    />
+    <div class="yc-card">
+      <div class="yc-card-head order-head">
+        <div class="status-tabs">
+          <el-radio-group v-model="tabStatus" @change="onTabChange">
+            <el-radio-button :value="-1">全部订单</el-radio-button>
+            <el-radio-button :value="0">待支付</el-radio-button>
+            <el-radio-button :value="1">待发货</el-radio-button>
+            <el-radio-button :value="2">已发货</el-radio-button>
+            <el-radio-button :value="3">已完成</el-radio-button>
+            <el-radio-button :value="4">已取消</el-radio-button>
+          </el-radio-group>
+        </div>
+        <span class="head-note">共 {{ total }} 单</span>
+      </div>
+      <div class="table-body">
+        <el-table :data="records" v-loading="loading">
+          <el-table-column label="订单信息" min-width="220">
+            <template #default="{ row }">
+              <div class="order-cell">
+                <span class="yc-mono order-no">{{ row.orderNo }}</span>
+                <small>创建于 {{ row.createdAt || '-' }}</small>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="实付金额" width="120">
+            <template #default="{ row }"><strong class="amount">¥{{ row.payAmount }}</strong></template>
+          </el-table-column>
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">
+              <span class="status-pill" :class="statusClass(row.status)">
+                <i class="yc-dot" :class="dotClass(row.status)" />{{ statusLabel[row.status] }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="支付时间" min-width="165">
+            <template #default="{ row }"><span class="muted">{{ row.payTime || '—' }}</span></template>
+          </el-table-column>
+          <el-table-column label="操作" width="180" align="right">
+            <template #default="{ row }">
+              <el-button link type="primary" :icon="View" @click="openDetail(row.id)">详情</el-button>
+              <el-button v-if="row.status === 1" link type="success" :icon="Van" @click="doShip(row)">发货</el-button>
+              <el-button v-if="row.status === 0" link type="danger" :icon="CircleClose" @click="doCancel(row)">取消</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
 
+        <div v-if="!loading && records.length === 0" class="empty-state">
+          <el-icon><Tickets /></el-icon><p>该状态下暂无订单</p>
+        </div>
+
+        <div class="pager">
+          <el-pagination background layout="total, prev, pager, next" :total="total" :page-size="query.pageSize"
+            v-model:current-page="query.pageNo" @current-change="load" />
+        </div>
+      </div>
+    </div>
+
+    <!-- 订单详情 -->
     <el-dialog v-model="detailVisible" title="订单详情" width="720px">
-      <el-descriptions :column="3" border v-if="detail">
-        <el-descriptions-item label="订单号">{{ detail.orderNo }}</el-descriptions-item>
-        <el-descriptions-item label="实付金额">¥{{ detail.payAmount }}</el-descriptions-item>
-        <el-descriptions-item label="状态">{{ STATUS_LABEL[detail.status] }}</el-descriptions-item>
-        <el-descriptions-item label="备注" :span="3">{{ detail.remark || '-' }}</el-descriptions-item>
-      </el-descriptions>
-      <el-table :data="detail?.items || []" style="margin-top: 12px">
-        <el-table-column prop="skuId" label="SKU ID" width="80" />
-        <el-table-column prop="skuName" label="商品规格" />
-        <el-table-column prop="skuPrice" label="单价(¥)" />
-        <el-table-column prop="quantity" label="数量" width="80" />
-        <el-table-column prop="totalAmount" label="小计(¥)" />
-      </el-table>
+      <template v-if="detail">
+        <div class="detail-head">
+          <div><span class="yc-mono">{{ detail.orderNo }}</span><p>创建于 {{ detail.createdAt }}</p></div>
+          <span class="status-pill" :class="statusClass(detail.status)">{{ statusLabel[detail.status] }}</span>
+        </div>
+        <el-descriptions :column="3" border class="detail-desc">
+          <el-descriptions-item label="实付金额"><strong>¥{{ detail.payAmount }}</strong></el-descriptions-item>
+          <el-descriptions-item label="支付方式">{{ detail.status === 0 ? '待支付' : '模拟支付' }}</el-descriptions-item>
+          <el-descriptions-item label="支付时间">{{ detail.payTime || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="备注" :span="3">{{ detail.remark || '无' }}</el-descriptions-item>
+        </el-descriptions>
+
+        <div class="section-title">履约进度</div>
+        <el-timeline class="timeline">
+          <el-timeline-item v-for="(step, i) in timeline(detail)" :key="i"
+            :timestamp="step.time" :color="step.done ? '#4f46e5' : '#d1d5db'" :hollow="!step.done">
+            {{ step.text }}
+          </el-timeline-item>
+        </el-timeline>
+
+        <div class="section-title">商品明细</div>
+        <el-table :data="detail?.items || []" size="small">
+          <el-table-column prop="skuName" label="商品规格" />
+          <el-table-column label="单价(¥)" width="100"><template #default="{ row }">¥{{ row.skuPrice }}</template></el-table-column>
+          <el-table-column prop="quantity" label="数量" width="70" />
+          <el-table-column label="小计(¥)" width="100"><template #default="{ row }"><b>¥{{ row.totalAmount }}</b></template></el-table-column>
+        </el-table>
+      </template>
     </el-dialog>
-  </el-card>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
+import {
+  Refresh, View, Van, CircleClose, Tickets,
+  Files, Wallet, CircleCheck,
+} from '@element-plus/icons-vue'
 import { api } from '../api'
 
-const STATUS_LABEL: Record<number, string> = {
-  0: '待支付', 1: '已支付', 2: '已发货', 3: '已完成', 4: '已取消',
-}
-const STATUS_TYPE: Record<number, string> = {
-  0: 'warning', 1: 'primary', 2: 'primary', 3: 'success', 4: 'info',
-}
+const statusLabel: Record<number, string> = { 0: '待支付', 1: '已支付', 2: '已发货', 3: '已完成', 4: '已取消' }
+const statusClass = (s: number) => ({ 0: 'amber', 1: 'blue', 2: 'purple', 3: 'green', 4: 'gray' } as Record<number, string>)[s] || 'gray'
+const dotClass = (s: number) => ({ 0: 'amber', 1: 'blue', 2: 'purple', 3: 'green', 4: 'gray' } as Record<number, string>)[s] || 'gray'
 
 const records = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
 const query = reactive({ pageNo: 1, pageSize: 10, status: undefined as number | undefined })
-
+const tabStatus = ref(-1)
+const overview = ref<any[]>([])
 const detailVisible = ref(false)
 const detail = ref<any>(null)
+
+function setFilter(status: number | undefined) {
+  tabStatus.value = status ?? -1
+  query.status = status
+  query.pageNo = 1
+  load()
+}
+
+function onTabChange(v: number) {
+  query.status = v === -1 ? undefined : v
+  query.pageNo = 1
+  load()
+}
 
 async function load() {
   loading.value = true
@@ -86,9 +150,30 @@ async function load() {
     })
     records.value = data.records
     total.value = Number(data.total)
+
+    const counts = await Promise.all([0, 1, 2, 3, 4].map(async s => {
+      const res: any = await api.get('/orders', { params: { pageNo: 1, pageSize: 1, status: s } })
+      return Number(res.total || 0)
+    }))
+    overview.value = [
+      { label: '全部订单', value: counts.reduce((a, b) => a + b, 0), color: '#4f46e5', icon: Files, status: undefined },
+      { label: '待支付', value: counts[0], color: '#f59e0b', icon: Wallet, status: 0 },
+      { label: '待发货', value: counts[1], color: '#8b5cf6', icon: Van, status: 1 },
+      { label: '已完成', value: counts[3], color: '#10b981', icon: CircleCheck, status: 3 },
+    ]
   } finally {
     loading.value = false
   }
+}
+
+function timeline(d: any) {
+  const s = d.status
+  return [
+    { text: '订单创建', time: d.createdAt || '-', done: true },
+    { text: '买家完成支付', time: d.payTime || '-', done: s >= 1 && s !== 4 },
+    { text: '商家发货', time: s >= 2 && s !== 4 ? '—' : '-', done: s >= 2 && s !== 4 },
+    { text: '交易完成', time: s === 3 ? '—' : '-', done: s === 3 },
+  ]
 }
 
 async function openDetail(id: number) {
@@ -97,16 +182,59 @@ async function openDetail(id: number) {
 }
 
 async function doShip(row: any) {
-  await ElMessageBox.confirm(`订单 ${row.orderNo} 确认发货？`, '提示', { type: 'warning' })
+  await ElMessageBox.confirm(`确认订单 ${row.orderNo} 已发货？`, '发货确认', {
+    type: 'warning', confirmButtonText: '确认发货', cancelButtonText: '取消',
+  })
   await api.put(`/admin/orders/${row.id}/ship`)
   await load()
 }
 
 async function doCancel(row: any) {
-  await ElMessageBox.confirm(`订单 ${row.orderNo} 确认取消？库存将回补。`, '提示', { type: 'warning' })
+  await ElMessageBox.confirm(`取消订单 ${row.orderNo}？锁定库存将回补。`, '取消确认', {
+    type: 'warning', confirmButtonText: '确认取消', cancelButtonText: '返回',
+  })
   await api.put(`/orders/${row.id}/cancel`)
   await load()
 }
 
 onMounted(load)
 </script>
+
+<style scoped>
+.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
+.stat-box {
+  display: flex; align-items: center; gap: 13px; padding: 15px 18px; cursor: pointer;
+  background: #fff; border: 1px solid var(--yc-border); border-radius: 12px; box-shadow: var(--yc-shadow);
+  transition: transform .18s ease, border-color .18s ease;
+}
+.stat-box:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--c) 40%, white); }
+.stat-box-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; background: color-mix(in srgb, var(--c) 12%, white); color: var(--c); font-size: 18px; }
+.stat-box div:last-child { display: flex; flex-direction: column; gap: 2px; }
+.stat-box span { font-size: 11px; color: var(--yc-muted); }
+.stat-box strong { font-size: 21px; font-weight: 700; }
+.order-head { flex-wrap: wrap; gap: 12px; }
+.head-note { font-size: 11px; color: #9ca3af; }
+.table-body { padding: 4px 20px 20px !important; }
+.order-cell { display: flex; flex-direction: column; gap: 5px; }
+.order-no { font-weight: 600; color: #374151; }
+.order-cell small { font-size: 11px; color: #9ca3af; }
+.amount { font-size: 14px; font-weight: 700; }
+.muted { color: #9ca3af; font-size: 12px; }
+.status-pill { display: inline-flex; align-items: center; gap: 3px; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 600; }
+.status-pill.amber { background: #fef3c7; color: #b45309; }
+.status-pill.blue { background: #dbeafe; color: #1d4ed8; }
+.status-pill.purple { background: #ede9fe; color: #6d28d9; }
+.status-pill.green { background: #d1fae5; color: #047857; }
+.status-pill.gray { background: #f3f4f6; color: #6b7280; }
+.pager { display: flex; justify-content: flex-end; padding-top: 18px; }
+.empty-state { display: flex; flex-direction: column; align-items: center; padding: 46px 0 20px; color: #9ca3af; }
+.empty-state .el-icon { font-size: 42px; color: #c7d2fe; margin-bottom: 10px; }
+.empty-state p { font-size: 13px; margin: 0; }
+
+.detail-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; margin: -22px -24px 20px; background: linear-gradient(120deg, #eef2ff, #faf5ff); border-radius: 4px; }
+.detail-head p { margin: 6px 0 0; font-size: 11px; color: var(--yc-muted); }
+.detail-desc { margin-bottom: 22px; }
+.section-title { font-size: 13px; font-weight: 650; margin: 20px 0 14px; }
+.timeline { padding-left: 4px; }
+@media (max-width: 1100px) { .stat-grid { grid-template-columns: repeat(2, 1fr); } }
+</style>

@@ -8,11 +8,16 @@ const router = createRouter({
     {
       path: '/',
       component: () => import('./views/Layout.vue'),
-      redirect: '/categories',
+      redirect: '/dashboard',
       children: [
-        { path: 'categories', component: () => import('./views/Categories.vue') },
-        { path: 'products', component: () => import('./views/Products.vue') },
-        { path: 'orders', component: () => import('./views/Orders.vue') },
+        {
+          path: 'dashboard',
+          component: () => import('./views/Dashboard.vue'),
+          meta: { title: '工作台', icon: '📊' },
+        },
+        { path: 'categories', component: () => import('./views/Categories.vue'), meta: { title: '分类管理' } },
+        { path: 'products', component: () => import('./views/Products.vue'), meta: { title: '商品管理' } },
+        { path: 'orders', component: () => import('./views/Orders.vue'), meta: { title: '订单管理' } },
       ],
     },
   ],
