@@ -10,7 +10,7 @@
 - 应用端口 **8081**（8080 被另一项目占用）；容器 yichen-mall-mysql（127.0.0.1:3306）+ yichen-mall-redis（127.0.0.1:6380）
 - 构建：`mvn -B clean verify`（改 pom 后必须 clean）；启动：`mvn spring-boot:run -pl yichen-server`
 - 核心约定：Controller 一律返回 `R<T>`；业务错误抛 `BizException`；金额用 BigDecimal；所有业务表带 tenant_id（默认0）与 deleted 逻辑删除；新免登录接口在 WebMvcConfig 放行
-- 进度：M0 骨架 ✅ / M1 鉴权+商品域 ✅ / M2 交易域 ✅（购物车 Redis、订单状态机、库存锁定/回补、超时关闭）/ M3 支付 ✅（支付单+渠道策略抽象 mock/微信/支付宝占位、幂等确认、webhook）/ M4 联调部署 ✅（管理后台前端 yichen-admin-ui + Docker Compose 一键部署）/ **下一步 M5 开源发布（文档站、demo、Release v0.1.0）**
+- 进度：M0~M5 全部完成 ✅（M0 骨架 / M1 鉴权+商品域 / M2 交易域 / M3 支付域 / M4 联调部署 / M5 开源发布：VitePress 文档站 + 社区模板 + Release v0.1.0）。后续路线：微信/支付宝真实渠道接入、商城前台 H5 简版
 - 一键部署：`docker compose up -d --build` → 管理后台 http://localhost:8082（nginx 代理 /api 到 app:8081）、MySQL 13306、Redis 16380（均绑 127.0.0.1，demo 无密码）
 - 不做清单：营销、分销、评价、多商家、完善售后、国际化 → 全部 v2
 
@@ -18,7 +18,7 @@
 
 | 文档 | 何时读 |
 |------|--------|
-| [docs/ai/PROJECT.md](docs/ai/PROJECT.md) | 了解项目背景、功能清单、里程碑进度、M5 实现要点 |
+| [docs/ai/PROJECT.md](docs/ai/PROJECT.md) | 了解项目背景、功能清单、里程碑进度、后续实现要点 |
 | [docs/ai/ARCHITECTURE.md](docs/ai/ARCHITECTURE.md) | 改动架构、模块依赖、库表、鉴权设计前 |
 | [docs/ai/DEVELOPMENT.md](docs/ai/DEVELOPMENT.md) | 写代码前（代码规范、测试规范、**踩坑记录**、Git 约定） |
 | [docs/ai/API.md](docs/ai/API.md) | 涉及已有接口或新增接口时（清单+示例+错误码） |

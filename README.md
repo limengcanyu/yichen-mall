@@ -1,47 +1,46 @@
+<div align="center">
+
 # 易宸 · YiChen
 
-> 易宸 · 易用的电商底座 —— 简易之易，众星之宸
+**易用的电商底座** —— 简易之易，众星之宸
 
-单店 B2C 开源电商系统，模块化单体架构，预留多租户扩展能力。
+单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
 
-## Docker 一键部署（推荐）
+`Java 17` `Spring Boot 3.x` `MyBatis-Plus` `MySQL 8` `Redis 7` `Vue 3 + TypeScript`
+
+</div>
+
+---
+
+## 为什么叫「易宸」
+
+- **易**，《易经》三义：**简易**——开箱即用，Docker 一键部署；**变易**——模块边界清晰，业务灵活可扩展；**不易**——订单状态机与库存一致性，核心稳定可靠。
+- **宸**，北辰之居、众星共之——北极星安居其位，众星环绕。愿每一位贡献者都是环绕易宸的星辰。
+
+## 特性
+
+- **完整交易闭环**：分类 → 商品（SPU/SKU）→ 购物车 → 下单 → 支付 → 发货 → 确认收货
+- **库存三段式**：下单锁定 / 支付扣减 / 取消回补，原子条件更新防超卖
+- **订单状态机**：显式枚举流转校验，拒绝非法状态跳变；超时订单自动关闭
+- **支付抽象层**：`PaymentChannel` 策略接口，模拟支付开箱可用，微信/支付宝按同一接口接入
+- **幂等支付确认**：重复回调不重复扣账，取消订单自动关闭支付单
+- **统一响应/异常体系**：`R<T>` + 全局异常处理 + 业务错误码段位
+- **一键部署**：`docker compose up -d --build` 四服务全栈启动
+- **管理后台**：Vue 3 + Element Plus，分类/商品/订单开箱管理
+- **多租户预留**：业务表统一 `tenant_id`，一行配置即可开启（当前未启用）
+
+## 快速开始
 
 ```bash
+git clone https://github.com/your-org/yichen.git
 cd yichen
 docker compose up -d --build
 ```
 
-启动完成后：
+启动后访问 **http://localhost:8082**（管理后台，初始账号 `admin / yichen123`，生产必须修改），
+后端 API 在 http://localhost:8081 （探活 `GET /api/ping`）。
 
-| 服务 | 地址 | 说明 |
-|------|------|------|
-| 管理后台 | http://localhost:8082 | Vue 3 + Element Plus，初始账号 `admin / yichen123`（本地开发默认值，生产必须修改） |
-| 后端 API | http://localhost:8081 | Spring Boot，探活 `GET /api/ping` |
-| MySQL | 127.0.0.1:13306 | demo 模式无密码，仅绑定本机回环 |
-| Redis | 127.0.0.1:16380 | 同上 |
-
-## 本地开发
-
-```bash
-# 1. 启动依赖（或使用 docker compose 只起 mysql/redis）
-docker run -d --name yichen-mall-mysql -p 127.0.0.1:3306:3306 \
-  -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE=yichen_mall \
-  -v "$PWD/docker/mysql/init":/docker-entrypoint-initdb.d:ro mysql:8.4
-docker run -d --name yichen-mall-redis -p 127.0.0.1:6380:6379 redis:7-alpine --appendonly yes
-
-# 2. 后端（JDK 17+，端口 8081）
-mvn -B verify
-java -jar yichen-server/target/yichen-server-0.1.0-SNAPSHOT.jar
-
-# 3. 管理后台前端（Node 18+）
-cd yichen-admin-ui
-npm install
-npm run dev        # http://localhost:5174，已代理 /api 到 8081
-
-# 4. 功能回归（40 项断言，覆盖 M0~M3）
-export YICHEN_ADMIN_PASSWORD=yichen123
-python3 scripts/functest.py
-```
+本地开发、功能回归等详见 [开发文档](docs-site/guide/quick-start.md)。
 
 ## 模块结构
 
@@ -56,9 +55,12 @@ python3 scripts/functest.py
 | yichen-server | 启动与聚合模块 |
 | yichen-admin-ui | 管理后台前端（Vue 3 + TS + Element Plus） |
 
-## 技术栈
+## 文档
 
-Java 17 · Spring Boot 3.x · MyBatis-Plus · MySQL 8 · Redis 7 · Vue 3 + TypeScript · Element Plus
+- [快速开始](docs-site/guide/quick-start.md)：环境准备、本地开发、功能回归
+- [部署指南](docs-site/guide/deployment.md)：Docker Compose 与生产注意事项
+- [架构说明](docs-site/guide/architecture.md)：模块依赖、订单状态机、库存模型、支付设计
+- [常见问题](docs-site/guide/faq.md)
 
 ## 路线图（Roadmap）
 
@@ -67,7 +69,14 @@ Java 17 · Spring Boot 3.x · MyBatis-Plus · MySQL 8 · Redis 7 · Vue 3 + Type
 - [x] M2 交易域：购物车（Redis）/ 订单状态机 / 库存锁定-扣减-回补 / 超时自动关闭
 - [x] M3 支付：支付单 + 渠道策略抽象（模拟支付闭环，微信/支付宝占位）
 - [x] M4 联调部署：管理后台前端 + Docker Compose 一键部署
-- [ ] M5 开源发布 v0.1.0
+- [x] M5 开源发布：文档站 + 社区配套 + Release v0.1.0
+- [ ] 微信/支付宝真实渠道接入
+- [ ] 商城前台 H5 简版
+
+## 参与贡献
+
+欢迎 Issue 与 PR！请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+小项目有大梦想，每一颗星都算数。
 
 ## 许可证
 

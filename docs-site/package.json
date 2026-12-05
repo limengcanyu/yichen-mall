@@ -1,0 +1,14 @@
+{
+  "name": "yichen-docs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "易宸 YiChen 文档站（VitePress）",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.3"
+  }
+}

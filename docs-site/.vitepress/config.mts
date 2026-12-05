@@ -1,0 +1,39 @@
+import { defineConfig } from 'vitepress'
+
+export default defineConfig({
+  title: '易宸 YiChen',
+  description: '易用的电商底座 —— 简易之易，众星之宸',
+  lang: 'zh-CN',
+  lastUpdated: true,
+  // 本地开发地址（localhost:8081/8082）在构建环境无法访问，属预期
+  ignoreDeadLinks: 'localhostLinks',
+  themeConfig: {
+    nav: [
+      { text: '指南', link: '/guide/quick-start' },
+      { text: '架构', link: '/guide/architecture' },
+      { text: 'FAQ', link: '/guide/faq' },
+    ],
+    sidebar: [
+      {
+        text: '开始',
+        items: [
+          { text: '项目介绍', link: '/' },
+          { text: '快速开始', link: '/guide/quick-start' },
+          { text: '部署指南', link: '/guide/deployment' },
+        ],
+      },
+      {
+        text: '深入',
+        items: [
+          { text: '架构与核心设计', link: '/guide/architecture' },
+          { text: '常见问题', link: '/guide/faq' },
+        ],
+      },
+    ],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/your-org/yichen' }],
+    outline: { label: '本页目录', level: [2, 3] },
+    docFooter: { prev: '上一篇', next: '下一篇' },
+    returnToTopLabel: '回到顶部',
+    search: { provider: 'local' },
+  },
+})

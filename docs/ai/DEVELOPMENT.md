@@ -51,7 +51,7 @@ curl http://localhost:8081/api/ping     # 探活（公开接口）
 
 - 分支：main + feature 分支
 - 提交信息：Conventional Commits（feat/fix/docs/chore/refactor/test），中文描述可接受
-- 版本：SemVer，当前 0.1.0-SNAPSHOT，开源首发 v0.1.0
+- 版本：SemVer，当前 v0.1.0（已发布，git tag v0.1.0）
 
 ## 踩坑记录（重要）
 

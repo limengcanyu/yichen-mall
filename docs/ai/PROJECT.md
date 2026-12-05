@@ -29,15 +29,14 @@
 | M2 交易域 | 购物车（Redis Hash）、订单状态机（待支付→已支付→已发货→已完成/已取消）、库存锁定/扣减/回补、订单超时自动关闭 | ✅ 完成 |
 | M3 支付 | 支付单/支付记录（oms_pay_record）、渠道策略抽象（PaymentChannel：mock 已实现，wechat/alipay 占位）、幂等确认、webhook 回调入口 | ✅ 完成 |
 | M4 联调部署 | 管理后台前端（Vue3+TS+Element Plus：登录/分类/商品/订单）、Docker Compose 一键部署（app+web+mysql+redis，nginx 反代） | ✅ 完成 |
-| M5 开源发布 | 文档站、demo 站点、首个 Release v0.1.0 | ⏭️ 下一步 |
+| M5 开源发布 | README 品牌故事、CHANGELOG、CONTRIBUTING、Issue/PR 模板、VitePress 文档站、Release v0.1.0（git tag） | ✅ 完成 |
 
-### M5 实现要点（下一步）
+### 后续实现要点
 
-1. README 品牌故事润色（简易/变易/不易 三义映射）、截图与 GIF 演示
-2. 文档站（可用 VitePress，内容以 docs/ai/ 为底稿转面向用户视角）
-3. GitHub 完善：issue/PR 模板、CONTRIBUTING.md、话题标签、Release v0.1.0
-4. demo 站点部署（可用云服务器或免费托管）
-5. 可选：微信/支付宝沙箱接入、商城前台 H5 简版
+1. demo 站点部署（需用户提供云服务器或托管平台账号）
+2. GitHub 远端仓库与 Release 页面发布（需用户提供仓库地址/授权）
+3. 微信/支付宝沙箱接入
+4. 商城前台 H5 简版
 
 ## MVP 明确不做（防止范围膨胀）
 

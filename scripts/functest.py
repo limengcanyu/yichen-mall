@@ -56,8 +56,10 @@ def check(name, cond, extra=""):
 
 
 def db(sql):
+    # 默认指向本地开发容器；Compose 栈用 YICHEN_MYSQL_CONTAINER=yichen-mysql-1 覆盖
+    container = os.environ.get("YICHEN_MYSQL_CONTAINER", "yichen-mall-mysql")
     out = subprocess.run(
-        ["docker", "exec", "yichen-mall-mysql", "mysql", "-uroot", "-N", "-e",
+        ["docker", "exec", container, "mysql", "-uroot", "-N", "-e",
          "USE yichen_mall; " + sql], capture_output=True, text=True, timeout=10)
     return out.stdout.strip()
 
