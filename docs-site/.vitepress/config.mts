@@ -1,8 +1,8 @@
 import { defineConfig } from 'vitepress'
 
 export default defineConfig({
-  title: '易宸 YiChen',
-  description: '易用的电商底座 —— 简易之易，众星之宸',
+  title: '易宸商城 YiChen Mall',
+  description: '易宸家族的开源电商系统 —— 简易之易，众星之宸',
   lang: 'zh-CN',
   lastUpdated: true,
   // 本地开发地址（localhost:8081/8082）在构建环境无法访问，属预期
@@ -30,7 +30,7 @@ export default defineConfig({
         ],
       },
     ],
-    socialLinks: [{ icon: 'github', link: 'https://github.com/your-org/yichen' }],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/your-org/yichen-mall' }],
     outline: { label: '本页目录', level: [2, 3] },
     docFooter: { prev: '上一篇', next: '下一篇' },
     returnToTopLabel: '回到顶部',

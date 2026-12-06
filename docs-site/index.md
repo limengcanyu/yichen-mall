@@ -2,8 +2,8 @@
 layout: home
 
 hero:
-  name: 易宸 YiChen
-  text: 易用的电商底座
+  name: 易宸商城 YiChen Mall
+  text: 易宸家族的开源电商系统
   tagline: 简易之易，众星之宸
   actions:
     - theme: brand

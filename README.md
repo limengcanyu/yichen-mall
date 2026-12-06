@@ -1,8 +1,8 @@
 <div align="center">
 
-# 易宸 · YiChen
+# 易宸商城 · YiChen Mall
 
-**易用的电商底座** —— 简易之易，众星之宸
+**易宸家族的开源电商系统** —— 简易之易，众星之宸
 
 单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
 
@@ -12,8 +12,9 @@
 
 ---
 
-## 为什么叫「易宸」
+## 为什么叫「易宸商城」
 
+- **商城（Mall）**：与 `yichen-erp`、`yichen-pay`、`yichen-mes` 一样，用业务后缀明确项目职责，仓库目录统一为 `yichen-mall`。
 - **易**，《易经》三义：**简易**——开箱即用，Docker 一键部署；**变易**——模块边界清晰，业务灵活可扩展；**不易**——订单状态机与库存一致性，核心稳定可靠。
 - **宸**，北辰之居、众星共之——北极星安居其位，众星环绕。愿每一位贡献者都是环绕易宸的星辰。
 
@@ -32,8 +33,8 @@
 ## 快速开始
 
 ```bash
-git clone https://github.com/your-org/yichen.git
-cd yichen
+git clone https://github.com/your-org/yichen-mall.git
+cd yichen-mall
 docker compose up -d --build
 ```
 

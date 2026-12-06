@@ -43,5 +43,5 @@
 
 ## 如何给项目提 Issue / PR？
 
-先读 [CONTRIBUTING.md](https://github.com/your-org/yichen/blob/main/CONTRIBUTING.md)，使用仓库提供的 Issue 模板，
+先读 [CONTRIBUTING.md](https://github.com/your-org/yichen-mall/blob/main/CONTRIBUTING.md)，使用仓库提供的 Issue 模板，
 写清复现步骤或场景。PR 请附验证方式并确保构建与回归脚本通过。

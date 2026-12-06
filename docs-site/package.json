@@ -1,8 +1,8 @@
 {
-  "name": "yichen-docs",
+  "name": "yichen-mall-docs",
   "version": "0.1.0",
   "private": true,
-  "description": "易宸 YiChen 文档站（VitePress）",
+  "description": "易宸商城 YiChen Mall 文档站（VitePress）",
   "scripts": {
     "dev": "vitepress dev",
     "build": "vitepress build",

@@ -3,8 +3,8 @@
 ## 一键体验（推荐）
 
 ```bash
-git clone https://github.com/your-org/yichen.git
-cd yichen
+git clone https://github.com/your-org/yichen-mall.git
+cd yichen-mall
 docker compose up -d --build
 ```
 

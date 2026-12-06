@@ -1,5 +1,5 @@
 # 易宸 · Docker Compose 一键部署
-# 用法：cd yichen && docker compose up -d --build
+# 用法：cd yichen-mall && docker compose up -d --build
 # 访问：管理后台 http://localhost:8082 ，API http://localhost:8081/api/ping
 #
 # 安全说明：本地 demo 模式 MySQL/Redis 不设密码，所有端口仅绑定 127.0.0.1。

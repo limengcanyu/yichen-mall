@@ -3,7 +3,7 @@
 ## Docker Compose（demo / 本地）
 
 ```bash
-cd yichen
+cd yichen-mall
 docker compose up -d --build
 ```
 

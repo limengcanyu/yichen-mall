@@ -5,11 +5,11 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.yichen</groupId>
-    <artifactId>yichen</artifactId>
+    <artifactId>yichen-mall</artifactId>
     <version>0.1.0</version>
     <packaging>pom</packaging>
-    <name>yichen</name>
-    <description>易宸 · 易用的电商底座</description>
+    <name>易宸商城 YiChen Mall</name>
+    <description>易宸家族的开源电商系统 —— 易用的电商底座</description>
 
     <modules>
         <module>yichen-common</module>
