@@ -7,7 +7,7 @@
       <div class="brand-content">
         <div class="brand-logo">
           <span class="brand-mark">易</span>
-          <span>易宸 <em>YiChen</em></span>
+          <span>易宸商城 <em>YiChen Mall</em></span>
         </div>
 
         <div class="brand-hero">
@@ -59,7 +59,7 @@
           <span>本地开发默认账号 <code>admin</code> / <code>yichen123</code>，生产环境请修改</span>
         </div>
       </div>
-      <p class="form-footer">© 2026 易宸 YiChen · 易用的电商底座</p>
+      <p class="form-footer">© 2026 易宸商城 YiChen Mall · 易用的电商底座</p>
     </section>
   </div>
 </template>

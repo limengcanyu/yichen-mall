@@ -23,7 +23,7 @@
 | [docs/ai/DEVELOPMENT.md](docs/ai/DEVELOPMENT.md) | 写代码前（代码规范、测试规范、**踩坑记录**、Git 约定） |
 | [docs/ai/API.md](docs/ai/API.md) | 涉及已有接口或新增接口时（清单+示例+错误码） |
 
-完整规划（M0~M5、MVP 范围）在工作区仓库外 `docs/开源电商系统规划.md`。
+完整规划（M0~M5、MVP 范围）在项目内 `docs/开源电商系统规划.md`。
 
 ## 高频踩坑（先看这里）
 

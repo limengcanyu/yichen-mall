@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""易宸（YiChen）M0~M2 全量功能回归测试。
+"""易宸商城（YiChen Mall）M0~M3 全量功能回归测试。
 
 前置条件：
     1. 应用已在运行（默认 http://localhost:8081，可用 YICHEN_BASE_URL 覆盖）

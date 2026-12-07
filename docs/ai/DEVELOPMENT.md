@@ -69,4 +69,4 @@ curl http://localhost:8081/api/ping     # 探活（公开接口）
 - 根目录 `AGENTS.md` 是入口索引；`CLAUDE.md` 只做 `@AGENTS.md` 引用
 - 修改项目结构/技术栈/约定/接口后，必须同步更新 AGENTS.md 与 docs/ai/ 下对应文档
 - 不要擅自扩大 MVP 范围（营销、分销、评价、多商家等都在不做清单）
-- 完整规划文档在工作区（仓库外）`docs/开源电商系统规划.md`
+- 完整规划文档在项目内 `docs/开源电商系统规划.md`
