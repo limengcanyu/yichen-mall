@@ -1,9 +1,9 @@
 # 管理后台前端：Node 构建 → Nginx 静态托管
 FROM node:22-alpine AS build
 WORKDIR /web
-COPY yichen-admin-ui/package.json yichen-admin-ui/package-lock.json ./
+COPY yichen-mall-admin-ui/package.json yichen-mall-admin-ui/package-lock.json ./
 RUN npm ci
-COPY yichen-admin-ui/ ./
+COPY yichen-mall-admin-ui/ ./
 RUN npm run build
 
 FROM nginx:alpine

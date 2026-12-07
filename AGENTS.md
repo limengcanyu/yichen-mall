@@ -1,14 +1,14 @@
-# AGENTS.md — 易宸（YiChen）
+# AGENTS.md — 易宸商城（YiChen Mall）
 
 > AI 编码工具（Claude Code / Cursor / Codex 等）自动读取的入口文件。**修改项目结构、技术栈、约定或接口后，必须同步更新本文件和 `docs/ai/` 下对应文档。**
 
 ## 项目速览
 
-易宸——单店 B2C 开源电商系统，模块化单体，预留多租户。口号「易宸 · 易用的电商底座」。Apache-2.0。名字用户已永久定下，不要改名。
+易宸商城——单店 B2C 开源电商系统，模块化单体，预留多租户。口号「易宸商城 · 易用的电商底座」。Apache-2.0。仓库/目录名 `yichen-mall`，与 `yichen-erp`、`yichen-pay`、`yichen-mes` 保持家族命名；此名字用户已定，不要改回。
 
 - 技术栈：Java 17 / Spring Boot 3.5.x / MyBatis-Plus 3.5.12 / MySQL 8.4（yichen_mall）/ Redis 7；不用 Lombok；前端 Vue 3 + TS（未开工）
 - 应用端口 **8081**（8080 被另一项目占用）；容器 yichen-mall-mysql（127.0.0.1:3306）+ yichen-mall-redis（127.0.0.1:6380）
-- 构建：`mvn -B clean verify`（改 pom 后必须 clean）；启动：`mvn spring-boot:run -pl yichen-server`
+- 构建：`mvn -B clean verify`（改 pom 后必须 clean）；启动：`mvn spring-boot:run -pl yichen-mall-server`
 - 核心约定：Controller 一律返回 `R<T>`；业务错误抛 `BizException`；金额用 BigDecimal；所有业务表带 tenant_id（默认0）与 deleted 逻辑删除；新免登录接口在 WebMvcConfig 放行
 - 进度：M0~M5 全部完成 ✅（M0 骨架 / M1 鉴权+商品域 / M2 交易域 / M3 支付域 / M4 联调部署 / M5 开源发布：VitePress 文档站 + 社区模板 + Release v0.1.0）。后续路线：微信/支付宝真实渠道接入、商城前台 H5 简版
 - 一键部署：`docker compose up -d --build` → 管理后台 http://localhost:8082（nginx 代理 /api 到 app:8081）、MySQL 13306、Redis 16380（均绑 127.0.0.1，demo 无密码）

@@ -38,10 +38,10 @@ docker run -d --name yichen-mall-mysql -p 127.0.0.1:3306:3306 \
 docker run -d --name yichen-mall-redis -p 127.0.0.1:6380:6379 redis:7-alpine --appendonly yes
 
 mvn -B clean verify
-java -jar yichen-server/target/yichen-server-0.1.0.jar
+java -jar yichen-mall-server/target/yichen-mall-server-0.1.0.jar
 ```
 
-后端监听 **8081**（8080 通常被其他项目占用）。配置在 `yichen-server/src/main/resources/application.yml`，
+后端监听 **8081**（8080 通常被其他项目占用）。配置在 `yichen-mall-server/src/main/resources/application.yml`，
 支持用环境变量覆盖：`MYSQL_PASSWORD`、`JWT_SECRET` 等。
 
 ### 管理后台前端
@@ -49,7 +49,7 @@ java -jar yichen-server/target/yichen-server-0.1.0.jar
 前置：Node 18+。
 
 ```bash
-cd yichen-admin-ui
+cd yichen-mall-admin-ui
 npm install
 npm run dev       # http://localhost:5174，Vite 自动代理 /api 到 8081
 ```

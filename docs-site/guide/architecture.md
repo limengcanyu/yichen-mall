@@ -6,18 +6,18 @@
 模块边界按未来可拆分的方向划清，需要时再演进为独立服务。
 
 ```text
-yichen-common ← yichen-framework ← yichen-system / yichen-product / yichen-trade / yichen-payment
+yichen-mall-common ← yichen-mall-framework ← yichen-mall-system / yichen-mall-product / yichen-mall-trade / yichen-mall-payment
                                             ↑                  ↑
-                                            └── yichen-server ──┘（唯一启动入口）
+                                            └── yichen-mall-server ──┘（唯一启动入口）
 ```
 
-- `yichen-common`：统一响应 `R<T>`、分页 `PageResult`、错误码、业务异常
-- `yichen-framework`：JWT 鉴权、登录上下文、拦截器、MyBatis-Plus 配置
-- `yichen-system`：用户与登录
-- `yichen-product`：分类、SPU、SKU、库存原子 SQL
-- `yichen-trade`：购物车、订单状态机、订单服务、超时任务
-- `yichen-payment`：支付单、渠道策略、回调（依赖 trade，方向单向）
-- `yichen-admin-ui`：Vue 3 + TypeScript 管理后台
+- `yichen-mall-common`：统一响应 `R<T>`、分页 `PageResult`、错误码、业务异常
+- `yichen-mall-framework`：JWT 鉴权、登录上下文、拦截器、MyBatis-Plus 配置
+- `yichen-mall-system`：用户与登录
+- `yichen-mall-product`：分类、SPU、SKU、库存原子 SQL
+- `yichen-mall-trade`：购物车、订单状态机、订单服务、超时任务
+- `yichen-mall-payment`：支付单、渠道策略、回调（依赖 trade，方向单向）
+- `yichen-mall-admin-ui`：Vue 3 + TypeScript 管理后台
 
 ## 订单状态机
 

@@ -19,16 +19,16 @@
 ## 模块与依赖方向
 
 ```
-yichen-common  ←  yichen-framework  ←  yichen-system / yichen-product / yichen-trade / yichen-payment
-yichen-trade 依赖 yichen-product（SKU 库存 SQL）；yichen-payment 依赖 yichen-trade（订单状态机与 Mapper），方向单向无循环。
+yichen-mall-common  ←  yichen-mall-framework  ←  yichen-mall-system / yichen-mall-product / yichen-mall-trade / yichen-mall-payment
+yichen-mall-trade 依赖 yichen-mall-product（SKU 库存 SQL）；yichen-mall-payment 依赖 yichen-mall-trade（订单状态机与 Mapper），方向单向无循环。
                                             └────────────┬────────────┘
-                                                      yichen-server（启动聚合）
+                                                      yichen-mall-server（启动聚合）
 ```
 
-- `yichen-common`：纯 Java 零依赖，禁止引入 Spring
-- `yichen-framework`：技术组件（安全、MyBatis-Plus、Web 配置），不含业务
+- `yichen-mall-common`：纯 Java 零依赖，禁止引入 Spring
+- `yichen-mall-framework`：技术组件（安全、MyBatis-Plus、Web 配置），不含业务
 - 业务模块：`entity / mapper / dto / service / controller` 分包
-- `yichen-server`：唯一入口，`application.yml` 在此模块
+- `yichen-mall-server`：唯一入口，`application.yml` 在此模块
 
 ## 请求链路
 
@@ -51,7 +51,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 - 登录：`POST /api/auth/login`（公开）→ BCrypt 校验 → 签发 JWT（sub=userId，claim username，HMAC-SHA256，默认 120 分钟）
 - 其他 `/api/**` 请求带 `Authorization: Bearer <token>`，由 `AuthInterceptor` 校验并写入 `LoginContext`（ThreadLocal，afterCompletion 清理）
 - 新增公开接口必须在 `WebMvcConfig#addInterceptors` 的 excludePathPatterns 放行
-- JWT 密钥：配置项 `yichen.jwt.secret`，支持环境变量 `JWT_SECRET` 覆盖
+- JWT 密钥：配置项 `yichen.mall.jwt.secret`，支持环境变量 `JWT_SECRET` 覆盖
 
 ## 数据库表（schema：docker/mysql/init/01_schema.sql）
 
@@ -89,7 +89,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 `docker compose up -d --build` 一键启动四个服务：
 
 ```
-浏览器 → web(nginx:80, 宿主 8082) ─┬─ 静态资源：yichen-admin-ui 构建产物
+浏览器 → web(nginx:80, 宿主 8082) ─┬─ 静态资源：yichen-mall-admin-ui 构建产物
                                   └─ /api/* 反代 → app(Spring Boot:8081, 宿主 8081)
                                         ├─ mysql:3306（宿主 13306，初始化脚本 docker/mysql/init/*.sql）
                                         └─ redis:6379（宿主 16380）
@@ -97,7 +97,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 
 - `Dockerfile`：Maven 多阶段构建后端；`Dockerfile.web`：Node 构建 + Nginx 托管前端
 - demo 模式 MySQL/Redis 无密码、全部端口绑 127.0.0.1；生产需改绑地址+设密码+覆盖 JWT_SECRET
-- 前端开发模式：`yichen-admin-ui` 内 `npm run dev`（5174 端口，Vite 代理 /api → 8081）
+- 前端开发模式：`yichen-mall-admin-ui` 内 `npm run dev`（5174 端口，Vite 代理 /api → 8081）
 
 ## 购物车存储（M2）
 
@@ -114,6 +114,6 @@ Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累�
 - **不用 Lombok**：本机 JDK 25 与 Lombok 兼容性风险，getter/setter 手写；后续如引入需全项目统一评估
 - **不用微服务**：开源项目初期部署门槛要低
 - **应用端口 8081**：8080 被本机另一项目 yichen-erp-admin 占用
-- **支付主流程放 yichen-payment**（依赖 yichen-trade 单向）：M2 的 `OrderService.pay` 已迁移至此；`PUT /api/orders/{id}/pay` 保留为模拟支付快捷通道路由（实现在 PayController）
+- **支付主流程放 yichen-mall-payment**（依赖 yichen-mall-trade 单向）：M2 的 `OrderService.pay` 已迁移至此；`PUT /api/orders/{id}/pay` 保留为模拟支付快捷通道路由（实现在 PayController）
 - **支付确认用 `@Transactional(noRollbackFor = BizException.class)`**：需在抛业务异常前持久化中间状态（如订单已取消时支付单落「已关闭」）时必须加，否则异常回滚会吞掉更新（M3 实测踩坑）
 - **模拟支付先行**：真实支付依赖商户资质，M3 先用模拟支付跑通闭环

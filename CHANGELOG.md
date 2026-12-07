@@ -24,7 +24,7 @@
 - **支付域**：支付单 `oms_pay_record`（幂等确认、同订单复用待支付记录）、
   `PaymentChannel` 渠道策略接口（mock 完整实现，wechat/alipay 占位）、
   webhook 回调入口 `/api/payments/notify/{channel}`
-- **管理后台前端**（yichen-admin-ui）：Vue 3 + TS + Element Plus，
+- **管理后台前端**（yichen-mall-admin-ui）：Vue 3 + TS + Element Plus，
   登录/分类管理/商品管理（SKU 动态编辑）/订单管理（发货/取消）
 - **一键部署**：Docker Compose 四服务（web:8082 nginx 反代 app:8081，mysql:13306，redis:16380），
   Maven/Node 多阶段构建，初始化 SQL 自动执行

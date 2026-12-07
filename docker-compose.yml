@@ -1,4 +1,4 @@
-# 易宸 · Docker Compose 一键部署
+# 易宸商城 · Docker Compose 一键部署
 # 用法：cd yichen-mall && docker compose up -d --build
 # 访问：管理后台 http://localhost:8082 ，API http://localhost:8081/api/ping
 #

@@ -10,7 +10,7 @@
 
 ```bash
 mvn -B clean verify                     # 后端全量构建 + 单测
-cd yichen-admin-ui && npm install && npm run dev   # 前端开发服务器 :5174
+cd yichen-mall-admin-ui && npm install && npm run dev   # 前端开发服务器 :5174
 ```
 
 ## 提交规范

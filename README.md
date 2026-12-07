@@ -47,14 +47,14 @@ docker compose up -d --build
 
 | 模块 | 说明 |
 |------|------|
-| yichen-common | 通用工具、统一响应/异常体系 |
-| yichen-framework | 技术组件封装（安全、缓存、多租户预留） |
-| yichen-system | 用户、角色、权限、字典 |
-| yichen-product | 商品、分类、品牌、SKU |
-| yichen-trade | 购物车、订单状态机、库存 |
-| yichen-payment | 支付抽象层与渠道实现（mock 已实现，微信/支付宝占位） |
-| yichen-server | 启动与聚合模块 |
-| yichen-admin-ui | 管理后台前端（Vue 3 + TS + Element Plus） |
+| yichen-mall-common | 通用工具、统一响应/异常体系 |
+| yichen-mall-framework | 技术组件封装（安全、缓存、多租户预留） |
+| yichen-mall-system | 用户、角色、权限、字典 |
+| yichen-mall-product | 商品、分类、品牌、SKU |
+| yichen-mall-trade | 购物车、订单状态机、库存 |
+| yichen-mall-payment | 支付抽象层与渠道实现（mock 已实现，微信/支付宝占位） |
+| yichen-mall-server | 启动与聚合模块 |
+| yichen-mall-admin-ui | 管理后台前端（Vue 3 + TS + Element Plus） |
 
 ## 文档
 

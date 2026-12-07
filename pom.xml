@@ -12,13 +12,13 @@
     <description>易宸家族的开源电商系统 —— 易用的电商底座</description>
 
     <modules>
-        <module>yichen-common</module>
-        <module>yichen-framework</module>
-        <module>yichen-system</module>
-        <module>yichen-product</module>
-        <module>yichen-trade</module>
-        <module>yichen-payment</module>
-        <module>yichen-server</module>
+        <module>yichen-mall-common</module>
+        <module>yichen-mall-framework</module>
+        <module>yichen-mall-system</module>
+        <module>yichen-mall-product</module>
+        <module>yichen-mall-trade</module>
+        <module>yichen-mall-payment</module>
+        <module>yichen-mall-server</module>
     </modules>
 
     <properties>
@@ -69,32 +69,32 @@
             </dependency>
             <dependency>
                 <groupId>com.yichen</groupId>
-                <artifactId>yichen-common</artifactId>
+                <artifactId>yichen-mall-common</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.yichen</groupId>
-                <artifactId>yichen-framework</artifactId>
+                <artifactId>yichen-mall-framework</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.yichen</groupId>
-                <artifactId>yichen-system</artifactId>
+                <artifactId>yichen-mall-system</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.yichen</groupId>
-                <artifactId>yichen-product</artifactId>
+                <artifactId>yichen-mall-product</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.yichen</groupId>
-                <artifactId>yichen-trade</artifactId>
+                <artifactId>yichen-mall-trade</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.yichen</groupId>
-                <artifactId>yichen-payment</artifactId>
+                <artifactId>yichen-mall-payment</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

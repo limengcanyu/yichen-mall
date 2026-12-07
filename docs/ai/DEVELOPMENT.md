@@ -16,7 +16,7 @@
 
 ```bash
 mvn -B clean verify                     # 全量构建+测试（改 pom 后必须 clean）
-mvn spring-boot:run -pl yichen-server   # 启动，端口 8081
+mvn spring-boot:run -pl yichen-mall-server   # 启动，端口 8081
 curl http://localhost:8081/api/ping     # 探活（公开接口）
 ```
 
@@ -29,7 +29,7 @@ curl http://localhost:8081/api/ping     # 探活（公开接口）
 5. **查询**：优先 LambdaQueryWrapper；分页用 MP 的 Page + PaginationInnerInterceptor
 6. **事务**：多表写操作 Service 方法加 `@Transactional`
 7. **金额**：一律 `BigDecimal`（DECIMAL 10,2），禁止 double/float
-8. **Mapper 扫描**：`@MapperScan("com.yichen.**.mapper")`（MybatisPlusConfig），新 Mapper 放对应包即可
+8. **Mapper 扫描**：`@MapperScan("com.yichen.mall.**.mapper")`（MybatisPlusConfig），新 Mapper 放对应包即可
 9. **公开接口**：新免登录接口记得在 `WebMvcConfig` excludePathPatterns 放行
 10. **注释**：类级 Javadoc 说明职责；公共方法说明用途与异常
 

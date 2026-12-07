@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.yichen</groupId>
+        <artifactId>yichen-mall</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>yichen-mall-server</artifactId>
+    <name>yichen-mall-server</name>
+    <description>易宸商城 · 启动与聚合模块</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.yichen</groupId>
+            <artifactId>yichen-mall-framework</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.yichen</groupId>
+            <artifactId>yichen-mall-system</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.yichen</groupId>
+            <artifactId>yichen-mall-product</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.yichen</groupId>
+            <artifactId>yichen-mall-trade</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.yichen</groupId>
+            <artifactId>yichen-mall-payment</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>repackage</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
