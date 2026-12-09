@@ -49,6 +49,17 @@ docker compose up -d --build
 
 本地开发、功能回归等详见 [开发文档](docs-site/guide/quick-start.md)。
 
+### 本地开发（源码热更新）
+
+```bash
+./scripts/dev.sh          # 启动 MySQL/Redis 容器 + 后端 + 管理后台 + 买家前台
+./scripts/dev.sh status   # 查看各服务状态
+./scripts/dev.sh logs api # 跟随后端日志（admin / app 同理）
+./scripts/dev.sh stop     # 全部关闭
+```
+
+启动后：买家前台 http://localhost:5175 ，管理后台 http://localhost:5174 ，API http://localhost:8081 。
+
 ## 模块结构
 
 | 模块 | 说明 |
