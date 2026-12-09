@@ -93,6 +93,9 @@ public class OrderService {
         order.setPayAmount(totalAmount);
         order.setStatus(OrderStatus.UNPAID.getCode());
         order.setRemark(request.getRemark());
+        order.setReceiverName(trimToNull(request.getReceiverName()));
+        order.setReceiverPhone(trimToNull(request.getReceiverPhone()));
+        order.setReceiverAddress(trimToNull(request.getReceiverAddress()));
         order.setTenantId(DEFAULT_TENANT_ID);
         orderMapper.insert(order);
 
@@ -229,12 +232,24 @@ public class OrderService {
         map.put("orderNo", order.getOrderNo());
         map.put("totalAmount", order.getTotalAmount());
         map.put("payAmount", order.getPayAmount());
+        map.put("receiverName", order.getReceiverName());
+        map.put("receiverPhone", order.getReceiverPhone());
+        map.put("receiverAddress", order.getReceiverAddress());
         map.put("status", order.getStatus());
         map.put("remark", order.getRemark());
         map.put("payTime", order.getPayTime());
         map.put("cancelTime", order.getCancelTime());
         map.put("createdAt", order.getCreatedAt());
         return map;
+    }
+
+    /** 空串归一为 null，避免订单里存空收货信息。 */
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private Map<String, Object> itemToMap(OrderItem item) {

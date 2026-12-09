@@ -67,3 +67,17 @@ python3 scripts/functest.py
 库存对账通过 `docker exec` 实查数据库；docker 不可用时自动跳过该项。默认查本地开发容器
 `yichen-mall-mysql`，若对象是 Compose 栈则先 `export YICHEN_MYSQL_CONTAINER=yichen-mysql-1`。
 脚本每次运行会先清空购物车，可重复执行。
+
+买家前台链路（游客会话 → 公开浏览 → 加购 → 下单 → 支付）回归：
+
+```bash
+python3 scripts/mall_e2e.py      # 19 项断言
+```
+
+会员体系链路（注册/登录 → 游客资产迁移 → 地址簿 → 角色隔离 → 收货快照）回归：
+
+```bash
+python3 scripts/member_e2e.py    # 24 项断言，手机号随机可重复运行
+```
+
+两者均需后端 8081 已启动、`yichen-mall-mysql` 含演示 SKU（skuId 1/2/3）。

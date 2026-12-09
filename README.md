@@ -29,8 +29,9 @@
 - **一键部署**：`docker compose up -d --build` 五服务全栈启动
 - **买家前台 H5**：Vue 3 + Vant 4 移动端商城，首页 / 分类 / 商品详情 / 购物车 / 结算 / 支付 / 订单全链路
 - **游客免注册购物**：浏览器即身份（稳定 clientId → 隔离 userId），令牌失效自动续期，无需注册即可完成下单支付
+- **会员体系**：手机号注册/登录（BCrypt + JWT），登录/注册时自动把游客购物车与历史订单归并到会员名下，购物车和订单不再因换设备而丢失；收货地址簿（增删改查 + 默认地址唯一）；订单保存收货信息快照
 - **管理后台**：Vue 3 + Element Plus，品牌化界面 + 数据看板工作台，分类/商品/订单开箱管理
-- **角色隔离**：买家 GUEST 令牌与管理员 ADMIN 令牌分离，`/api/admin/**` 拒绝游客越权访问
+- **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **多租户预留**：业务表统一 `tenant_id`，一行配置即可开启（当前未启用）
 
 ## 快速开始
@@ -66,7 +67,8 @@ docker compose up -d --build
 |------|------|
 | yichen-mall-common | 通用工具、统一响应/异常体系 |
 | yichen-mall-framework | 技术组件封装（安全、缓存、多租户预留） |
-| yichen-mall-system | 用户、角色、权限、字典 |
+| yichen-mall-system | 管理端用户、角色、权限、字典 |
+| yichen-mall-member | 买家会员、注册登录、收货地址簿 |
 | yichen-mall-product | 商品、分类、品牌、SKU |
 | yichen-mall-trade | 购物车、订单状态机、库存 |
 | yichen-mall-payment | 支付抽象层与渠道实现（mock 已实现，微信/支付宝占位） |
@@ -90,8 +92,8 @@ docker compose up -d --build
 - [x] M4 联调部署：管理后台前端 + Docker Compose 一键部署
 - [x] M5 开源发布：文档站 + 社区配套 + Release v0.1.0
 - [x] M6 买家前台：H5 商城 + 游客免注册购物 + 公开商品接口 + 角色隔离
+- [x] M7 会员体系：手机号注册登录 + 游客资产迁移 + 收货地址簿 + 三角色隔离
 - [ ] 微信/支付宝真实渠道接入
-- [ ] 会员注册登录体系（替代游客身份）
 - [ ] 商品图片上传与管理
 
 ## 参与贡献

@@ -14,6 +14,8 @@ export const router = createRouter({
     { path: '/orders', component: () => import('./views/Orders.vue') },
     { path: '/order/:id', component: () => import('./views/OrderDetail.vue') },
     { path: '/search', component: () => import('./views/Search.vue') },
+    { path: '/login', component: () => import('./views/Login.vue') },
+    { path: '/addresses', component: () => import('./views/Addresses.vue') },
   ],
   scrollBehavior() {
     return { top: 0 }

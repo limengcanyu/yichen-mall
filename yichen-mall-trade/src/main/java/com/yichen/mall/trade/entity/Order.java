@@ -25,6 +25,13 @@ public class Order {
 
     private BigDecimal payAmount;
 
+    /** 收货人快照（下单时写入，后续地址修改不影响历史订单） */
+    private String receiverName;
+
+    private String receiverPhone;
+
+    private String receiverAddress;
+
     /** 0待支付 1已支付 2已发货 3已完成 4已取消 */
     private Integer status;
 
@@ -81,6 +88,30 @@ public class Order {
 
     public void setPayAmount(BigDecimal payAmount) {
         this.payAmount = payAmount;
+    }
+
+    public String getReceiverName() {
+        return receiverName;
+    }
+
+    public void setReceiverName(String receiverName) {
+        this.receiverName = receiverName;
+    }
+
+    public String getReceiverPhone() {
+        return receiverPhone;
+    }
+
+    public void setReceiverPhone(String receiverPhone) {
+        this.receiverPhone = receiverPhone;
+    }
+
+    public String getReceiverAddress() {
+        return receiverAddress;
+    }
+
+    public void setReceiverAddress(String receiverAddress) {
+        this.receiverAddress = receiverAddress;
     }
 
     public Integer getStatus() {

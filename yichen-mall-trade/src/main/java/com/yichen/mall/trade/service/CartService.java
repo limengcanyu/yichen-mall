@@ -56,6 +56,33 @@ public class CartService {
     }
 
     /**
+     * 把 {@code fromUserId} 的购物车并入 {@code toUserId}（数量累加），并清空来源购物车。
+     *
+     * <p>用于游客注册/登录后回收其购物车。仅允许从游客（负数 userId）迁出，
+     * 避免越权读取其他会员的购物车。
+     *
+     * @return 迁移的条目数
+     */
+    public int merge(Long fromUserId, Long toUserId) {
+        if (fromUserId == null || toUserId == null || fromUserId.equals(toUserId) || fromUserId >= 0) {
+            return 0;
+        }
+        Map<String, String> entries = cartOps().entries(key(fromUserId));
+        if (entries.isEmpty()) {
+            return 0;
+        }
+        entries.forEach((skuId, quantity) -> {
+            try {
+                cartOps().increment(key(toUserId), skuId, Long.parseLong(quantity));
+            } catch (NumberFormatException ignored) {
+                // 脏数据直接丢弃，不阻塞迁移
+            }
+        });
+        redisTemplate.delete(key(fromUserId));
+        return entries.size();
+    }
+
+    /**
      * 购物车列表。SKU 已删除/禁用的条目自动清理并跳过。
      */
     public List<Map<String, Object>> list(Long userId) {

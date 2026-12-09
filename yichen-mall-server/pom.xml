@@ -24,6 +24,10 @@
         </dependency>
         <dependency>
             <groupId>com.yichen</groupId>
+            <artifactId>yichen-mall-member</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.yichen</groupId>
             <artifactId>yichen-mall-product</artifactId>
         </dependency>
         <dependency>

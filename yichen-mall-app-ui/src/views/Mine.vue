@@ -2,14 +2,22 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
-import { api, currentUser, logout } from '../api'
+import { api, isMember, logoutMember, memberInfo, resetIdentity } from '../api'
 import { cartCount } from '../stores/cart'
 
 const router = useRouter()
-const user = ref(currentUser())
+const member = ref(memberInfo())
+const logged = ref(isMember())
 const stats = ref({ unpaid: 0, paid: 0, shipped: 0, completed: 0 })
 
-const displayName = computed(() => '游客 ' + (String(user.value.userId || '').replace('-', '').slice(0, 6) || '用户'))
+const displayName = computed(() => {
+  if (logged.value && member.value) return member.value.nickname || '易宸会员'
+  return '未登录'
+})
+const subline = computed(() => {
+  if (logged.value && member.value) return `${member.value.phone} · 会员 ID ${member.value.id}`
+  return '登录后购物车与订单可跨设备同步'
+})
 
 const entries = [
   { label: '待支付', status: 0, icon: 'balance-o', color: '#ff8f1f' },
@@ -20,6 +28,7 @@ const entries = [
 
 const tools = [
   { label: '全部订单', icon: 'orders-o', path: '/orders' },
+  { label: '收货地址', icon: 'location-o', path: '/addresses' },
   { label: '购物车', icon: 'cart-o', path: '/cart' },
   { label: '浏览商品', icon: 'shop-o', path: '/home' },
 ]
@@ -35,9 +44,16 @@ async function loadStats() {
   } catch { /* ignore */ }
 }
 
-async function resetIdentity() {
-  await showConfirmDialog({ title: '重置游客身份', message: '将清空当前设备身份，此前的购物车与订单将不可见。' })
-  await logout()
+async function doLogout() {
+  await showConfirmDialog({ title: '退出登录', message: '退出后回到游客身份，会员购物车与订单需重新登录后查看。' })
+  await logoutMember()
+  showToast('已退出登录')
+  setTimeout(() => location.reload(), 400)
+}
+
+async function doReset() {
+  await showConfirmDialog({ title: '重置本机身份', message: '将清空本机游客标识与登录态，此前的游客购物车与订单将不可见。' })
+  await resetIdentity()
   showToast('已重置身份')
   setTimeout(() => location.reload(), 400)
 }
@@ -48,11 +64,13 @@ onMounted(loadStats)
 <template>
   <div class="page mine">
     <div class="profile">
-      <div class="avatar">易</div>
+      <div class="avatar">{{ logged ? '宸' : '易' }}</div>
       <div class="profile-info">
         <div class="profile-name">{{ displayName }}</div>
-        <div class="profile-tag">游客模式 · 无需注册</div>
+        <div class="profile-tag">{{ subline }}</div>
       </div>
+      <van-button v-if="!logged" size="small" round class="login-cta" @click="router.push('/login')">登录 / 注册</van-button>
+      <van-button v-else size="small" round plain class="login-cta" @click="router.push('/addresses')">地址簿</van-button>
     </div>
 
     <div class="order-panel">
@@ -79,9 +97,14 @@ onMounted(loadStats)
         <span>{{ t.label }}</span>
         <van-icon name="arrow" color="#c4c8d4" />
       </div>
-      <div class="menu-item" @click="resetIdentity">
-        <van-icon name="replay" size="18" color="#ff8f1f" />
-        <span>重置游客身份</span>
+      <div v-if="logged" class="menu-item" @click="doLogout">
+        <van-icon name="revoke" size="18" color="#ff8f1f" />
+        <span>退出登录</span>
+        <van-icon name="arrow" color="#c4c8d4" />
+      </div>
+      <div v-else class="menu-item" @click="doReset">
+        <van-icon name="replay" size="18" color="#9ca3af" />
+        <span>重置本机游客身份</span>
         <van-icon name="arrow" color="#c4c8d4" />
       </div>
     </div>
@@ -89,7 +112,7 @@ onMounted(loadStats)
     <div class="about">
       <div class="about-title">易宸商城 · YiChen Mall</div>
       <div class="about-sub">易用的电商底座 —— 简易之易，众星之宸</div>
-      <div class="about-ver muted">v0.1.0 · 游客购物车 {{ cartCount }} 件</div>
+      <div class="about-ver muted">v0.2.0 · 购物车 {{ cartCount }} 件</div>
     </div>
   </div>
 </template>
@@ -111,8 +134,10 @@ onMounted(loadStats)
   display: grid; place-items: center;
   font-size: 18px; font-weight: 800;
 }
+.profile-info { flex: 1; min-width: 0; }
 .profile-name { font-size: 18px; font-weight: 700; }
 .profile-tag { font-size: 12px; opacity: .85; margin-top: 4px; }
+.login-cta { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.5); color: #fff; font-size: 12px; }
 .order-panel {
   background: #fff; margin: -18px 12px 0; border-radius: 14px;
   padding: 14px; position: relative; box-shadow: 0 4px 16px rgba(30,30,70,.06);

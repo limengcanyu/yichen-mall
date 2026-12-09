@@ -1,14 +1,33 @@
 import axios from 'axios'
 import { showToast } from 'vant'
 
-const TOKEN_KEY = 'yichen_mall_token'
+/** 会员令牌（登录后持久化） */
+const MEMBER_KEY = 'yichen_mall_member_token'
+/** 会员信息（昵称、脱敏手机号等） */
+const MEMBER_INFO_KEY = 'yichen_mall_member'
+/** 游客令牌（未登录时的隐式身份） */
+const GUEST_KEY = 'yichen_mall_guest_token'
+/** 稳定设备标识：游客 userId 由它哈希得到 */
 const CLIENT_KEY = 'yichen_mall_client_id'
-const USER_KEY = 'yichen_mall_user'
+/** 旧版本只有单一令牌，启动时迁移为游客令牌 */
+const LEGACY_KEY = 'yichen_mall_token'
+
+export interface MemberInfo {
+  id: number
+  phone: string
+  nickname?: string
+  avatar?: string
+  gender?: number
+}
 
 export const api = axios.create({ baseURL: '/api', timeout: 15000 })
 
+function activeToken(): string | null {
+  return localStorage.getItem(MEMBER_KEY) || localStorage.getItem(GUEST_KEY)
+}
+
 api.interceptors.request.use(cfg => {
-  const token = localStorage.getItem(TOKEN_KEY)
+  const token = activeToken()
   if (token) cfg.headers.Authorization = `Bearer ${token}`
   return cfg
 })
@@ -29,16 +48,13 @@ let refreshing: Promise<void> | null = null
  * 换取游客令牌。并发安全：多个请求同时 401 时只发起一次换发。
  */
 export async function ensureGuestToken(force = false): Promise<void> {
-  if (!force && localStorage.getItem(TOKEN_KEY)) return
+  if (!force && activeToken()) return
   if (!refreshing) {
     refreshing = (async () => {
       try {
         const resp = await axios.post('/api/mall/guest', { clientId: clientId() }, { timeout: 15000 })
         const data = resp.data?.data
-        if (data?.token) {
-          localStorage.setItem(TOKEN_KEY, data.token)
-          localStorage.setItem(USER_KEY, JSON.stringify({ userId: data.userId, username: data.username }))
-        }
+        if (data?.token) localStorage.setItem(GUEST_KEY, data.token)
       } catch {
         // 网络异常时保持安静，下一次请求会再尝试
       } finally {
@@ -60,41 +76,88 @@ api.interceptors.response.use(
   },
   async err => {
     const original = err.config || {}
-    // 令牌失效：自动换发游客令牌并重试一次（游客身份是隐式的，用户无感）
+    // 令牌失效：会员令牌过期则降级为游客并重试一次，用户可在「我的」重新登录
     if (err.response?.status === 401 && !original._retried) {
       original._retried = true
-      localStorage.removeItem(TOKEN_KEY)
+      const wasMember = !!localStorage.getItem(MEMBER_KEY)
+      localStorage.removeItem(MEMBER_KEY)
+      localStorage.removeItem(MEMBER_INFO_KEY)
+      localStorage.removeItem(GUEST_KEY)
       await ensureGuestToken(true)
-      if (localStorage.getItem(TOKEN_KEY)) {
-        return api.request(original)
-      }
+      if (wasMember) showToast('登录已过期，请重新登录')
+      if (activeToken()) return api.request(original)
     }
     showToast(err.response?.data?.msg || '网络错误，请稍后重试')
     return Promise.reject(err)
   },
 )
 
-/** 应用启动引导：建立游客会话。 */
+/** 应用启动引导：迁移旧令牌并建立游客会话。 */
 export async function bootstrap(): Promise<void> {
+  const legacy = localStorage.getItem(LEGACY_KEY)
+  if (legacy) {
+    if (!localStorage.getItem(GUEST_KEY)) localStorage.setItem(GUEST_KEY, legacy)
+    localStorage.removeItem(LEGACY_KEY)
+  }
   await ensureGuestToken()
 }
 
-export function isLoggedIn(): boolean {
-  return !!localStorage.getItem(TOKEN_KEY)
+/* ---------------- 会员身份 ---------------- */
+
+export function isMember(): boolean {
+  return !!localStorage.getItem(MEMBER_KEY)
 }
 
-export function currentUser(): { userId: number; username: string } {
+export function memberInfo(): MemberInfo | null {
   try {
-    return JSON.parse(localStorage.getItem(USER_KEY) || '{}')
+    const raw = localStorage.getItem(MEMBER_INFO_KEY)
+    return raw ? (JSON.parse(raw) as MemberInfo) : null
   } catch {
-    return {} as any
+    return null
   }
 }
 
-/** 重置游客身份：清除身份标识后换发一个全新的游客账号。 */
-export async function logout(): Promise<void> {
-  localStorage.removeItem(TOKEN_KEY)
-  localStorage.removeItem(USER_KEY)
+function saveMemberSession(data: { accessToken: string; member: MemberInfo }): void {
+  localStorage.setItem(MEMBER_KEY, data.accessToken)
+  localStorage.setItem(MEMBER_INFO_KEY, JSON.stringify(data.member))
+}
+
+export interface MemberAuthResult {
+  mergedCartLines: number
+  mergedOrders: number
+  member: MemberInfo
+}
+
+export async function registerMember(phone: string, password: string, nickname?: string): Promise<MemberAuthResult> {
+  const data: any = await api.post('/member/auth/register', {
+    phone, password, nickname: nickname || undefined,
+    guestToken: localStorage.getItem(GUEST_KEY) || undefined,
+  })
+  saveMemberSession(data)
+  return data
+}
+
+export async function loginMember(phone: string, password: string): Promise<MemberAuthResult> {
+  const data: any = await api.post('/member/auth/login', {
+    phone, password,
+    guestToken: localStorage.getItem(GUEST_KEY) || undefined,
+  })
+  saveMemberSession(data)
+  return data
+}
+
+/** 退出登录：丢掉会员令牌，回到同一设备的游客身份。 */
+export async function logoutMember(): Promise<void> {
+  localStorage.removeItem(MEMBER_KEY)
+  localStorage.removeItem(MEMBER_INFO_KEY)
+  await ensureGuestToken(true)
+}
+
+/** 重置本设备身份：清空 clientId 与会员登录态，换一个全新游客。 */
+export async function resetIdentity(): Promise<void> {
+  localStorage.removeItem(MEMBER_KEY)
+  localStorage.removeItem(MEMBER_INFO_KEY)
+  localStorage.removeItem(GUEST_KEY)
   localStorage.removeItem(CLIENT_KEY)
   await ensureGuestToken(true)
 }

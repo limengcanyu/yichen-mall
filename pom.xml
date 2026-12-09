@@ -15,6 +15,7 @@
         <module>yichen-mall-common</module>
         <module>yichen-mall-framework</module>
         <module>yichen-mall-system</module>
+        <module>yichen-mall-member</module>
         <module>yichen-mall-product</module>
         <module>yichen-mall-trade</module>
         <module>yichen-mall-payment</module>
@@ -80,6 +81,11 @@
             <dependency>
                 <groupId>com.yichen</groupId>
                 <artifactId>yichen-mall-system</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.yichen</groupId>
+                <artifactId>yichen-mall-member</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

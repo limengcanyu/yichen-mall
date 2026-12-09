@@ -2,18 +2,38 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { api } from '../api'
+import { api, isMember } from '../api'
 import { addToCart, cartLines, loadCart, selectedLines, updateQuantity } from '../stores/cart'
+
+interface Address {
+  id: number
+  receiverName: string
+  receiverPhone: string
+  province: string
+  city: string
+  district: string
+  detail: string
+  isDefault: number
+}
 
 const router = useRouter()
 const remark = ref('')
 const submitting = ref(false)
 const failedIds = ref<Set<number>>(new Set())
+const logged = ref(isMember())
+const addresses = ref<Address[]>([])
+const selected = ref<Address | null>(null)
+const showPicker = ref(false)
 const buyNowRaw = sessionStorage.getItem('buyNow')
 const buyNow = buyNowRaw ? JSON.parse(buyNowRaw) : null
 
 const lines = computed(() => (buyNow ? cartLines.value.filter(l => l.skuId === buyNow.skuId) : selectedLines.value))
 const total = computed(() => lines.value.reduce((sum, l) => sum + Number(l.subtotal), 0))
+const addressText = computed(() =>
+  selected.value
+    ? `${selected.value.province} ${selected.value.city} ${selected.value.district} ${selected.value.detail}`
+    : '',
+)
 
 onMounted(async () => {
   if (buyNow) {
@@ -22,7 +42,28 @@ onMounted(async () => {
     await updateQuantity(buyNow.skuId, buyNow.quantity)
   }
   await loadCart()
+  await loadAddresses()
 })
+
+async function loadAddresses() {
+  if (!logged.value) return
+  try {
+    const list = (await api.get('/member/addresses')) as any as Address[]
+    addresses.value = list || []
+    selected.value = list?.find(a => a.isDefault === 1) || list?.[0] || null
+  } catch { /* ignore */ }
+}
+
+function pickAddress() {
+  if (!logged.value) return router.push('/login')
+  if (!addresses.value.length) return router.push('/addresses')
+  showPicker.value = true
+}
+
+function choose(a: Address) {
+  selected.value = a
+  showPicker.value = false
+}
 
 async function submit() {
   if (!lines.value.length) return showToast('没有可结算的商品')
@@ -31,6 +72,9 @@ async function submit() {
     const order: any = await api.post('/orders', {
       skuIds: lines.value.map(l => l.skuId),
       remark: remark.value || undefined,
+      receiverName: selected.value?.receiverName,
+      receiverPhone: selected.value?.receiverPhone,
+      receiverAddress: addressText.value || undefined,
     })
     showToast('下单成功，请支付')
     router.replace(`/pay/${order.orderId}`)
@@ -43,11 +87,25 @@ async function submit() {
 <template>
   <div class="page checkout">
     <van-nav-bar title="确认订单" left-arrow @click-left="router.back()" />
-    <div class="address-card" @click="showToast('游客模式：订单按设备隔离，无需填写收货地址')">
+
+    <div class="address-card" @click="pickAddress">
       <div class="addr-icon"><van-icon name="location-o" size="20" /></div>
       <div class="addr-info">
-        <div class="addr-title">游客用户 · 无需注册</div>
-        <div class="addr-sub muted">购物车与订单按当前设备隔离保存</div>
+        <template v-if="selected">
+          <div class="addr-title">
+            {{ selected.receiverName }}
+            <span class="addr-phone muted">{{ selected.receiverPhone }}</span>
+          </div>
+          <div class="addr-sub muted">{{ addressText }}</div>
+        </template>
+        <template v-else-if="logged">
+          <div class="addr-title">添加收货地址</div>
+          <div class="addr-sub muted">下单前先填写收货信息</div>
+        </template>
+        <template v-else>
+          <div class="addr-title">登录后可自动带出收货地址</div>
+          <div class="addr-sub muted">未登录也能下单，订单仅保存在本机</div>
+        </template>
       </div>
       <van-icon name="arrow" color="#c4c8d4" />
     </div>
@@ -87,6 +145,24 @@ async function submit() {
       </div>
       <van-button type="primary" round class="submit-btn" :loading="submitting" @click="submit">提交订单</van-button>
     </div>
+
+    <van-popup v-model:show="showPicker" position="bottom" round>
+      <div class="picker">
+        <div class="picker-title">选择收货地址</div>
+        <div v-for="a in addresses" :key="a.id" class="picker-item" @click="choose(a)">
+          <div class="picker-line">
+            <span class="picker-name">{{ a.receiverName }}</span>
+            <span class="muted">{{ a.receiverPhone }}</span>
+            <span v-if="a.isDefault === 1" class="tag">默认</span>
+          </div>
+          <div class="picker-addr muted">{{ a.province }} {{ a.city }} {{ a.district }} {{ a.detail }}</div>
+          <van-icon v-if="selected?.id === a.id" name="success" color="#4f46e5" />
+        </div>
+        <div class="picker-add" @click="showPicker = false; router.push('/addresses')">
+          <van-icon name="plus" /> 管理收货地址
+        </div>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -97,9 +173,10 @@ async function submit() {
   margin: 12px; padding: 16px; border-radius: 12px;
 }
 .addr-icon { color: var(--brand); }
-.addr-info { flex: 1; }
+.addr-info { flex: 1; min-width: 0; }
 .addr-title { font-size: 15px; font-weight: 700; }
-.addr-sub { font-size: 12px; margin-top: 4px; }
+.addr-phone { font-size: 12px; font-weight: 400; margin-left: 6px; }
+.addr-sub { font-size: 12px; margin-top: 4px; line-height: 1.5; }
 .order-card { margin: 0 12px; background: #fff; border-radius: 12px; padding: 12px; }
 .shop-name { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; padding-bottom: 10px; }
 .order-line { display: flex; gap: 10px; padding: 8px 0; }
@@ -114,4 +191,13 @@ async function submit() {
 .submit-bar { position: absolute; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 10px 14px; gap: 12px; }
 .submit-total { flex: 1; display: flex; align-items: baseline; gap: 6px; }
 .submit-btn { padding: 0 24px; }
+.picker { padding: 14px 14px 20px; }
+.picker-title { text-align: center; font-size: 15px; font-weight: 700; padding-bottom: 8px; }
+.picker-item { position: relative; padding: 12px 30px 12px 0; border-bottom: 1px solid var(--line); }
+.picker-line { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.picker-name { font-weight: 700; }
+.picker-addr { font-size: 12px; margin-top: 4px; }
+.picker-item .van-icon { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+.picker-add { text-align: center; padding: 16px 0 4px; font-size: 13px; color: var(--brand); display: flex; align-items: center; justify-content: center; gap: 4px; }
+.tag { font-size: 10px; color: var(--brand); border: 1px solid var(--brand); border-radius: 4px; padding: 0 4px; }
 </style>

@@ -30,6 +30,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/mall/guest",
                         "/api/mall/categories",
                         "/api/mall/spus",
-                        "/api/mall/spus/**");
+                        "/api/mall/spus/**",
+                        // 会员注册与登录（改密码仍需令牌，故不整体放行 /api/member/auth/**）
+                        "/api/member/auth/register",
+                        "/api/member/auth/login");
     }
 }

@@ -1,11 +1,15 @@
 package com.yichen.mall.trade.dto;
 
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
 /**
  * 下单请求：基于购物车中勾选的 SKU。
+ *
+ * <p>收货信息为可选快照：会员从地址簿选择后随请求提交，游客可手填；
+ * 下单时写入订单，后续修改地址簿不影响历史订单。
  */
 public class OrderCreateRequest {
 
@@ -13,6 +17,15 @@ public class OrderCreateRequest {
     private List<Long> skuIds;
 
     private String remark;
+
+    @Size(max = 32, message = "收货人过长")
+    private String receiverName;
+
+    @Size(max = 20, message = "收货电话过长")
+    private String receiverPhone;
+
+    @Size(max = 255, message = "收货地址过长")
+    private String receiverAddress;
 
     public List<Long> getSkuIds() {
         return skuIds;
@@ -28,5 +41,29 @@ public class OrderCreateRequest {
 
     public void setRemark(String remark) {
         this.remark = remark;
+    }
+
+    public String getReceiverName() {
+        return receiverName;
+    }
+
+    public void setReceiverName(String receiverName) {
+        this.receiverName = receiverName;
+    }
+
+    public String getReceiverPhone() {
+        return receiverPhone;
+    }
+
+    public void setReceiverPhone(String receiverPhone) {
+        this.receiverPhone = receiverPhone;
+    }
+
+    public String getReceiverAddress() {
+        return receiverAddress;
+    }
+
+    public void setReceiverAddress(String receiverAddress) {
+        this.receiverAddress = receiverAddress;
     }
 }

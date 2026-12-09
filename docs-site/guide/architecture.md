@@ -56,6 +56,20 @@ Redis Hash，key 为 `yichen:cart:{userId}`，field 为 skuId，value 为数量�
 渠道通过 `PaymentChannel` 策略接口接入：`mock` 已完整实现，`wechat` / `alipay` 为占位。
 新增渠道只需新增一个实现 Bean，不改支付主流程。
 
+## 会员与游客身份
+
+买家有三种角色令牌，由 `role` 声明区分，`AuthInterceptor` 按前缀划界：
+
+| 角色 | 令牌来源 | userId | 可访问 |
+|------|----------|--------|--------|
+| ADMIN | `POST /api/auth/login` | 自增正数 | `/api/admin/**` |
+| MEMBER | `POST /api/member/auth/login` 或 `/register` | 自增正数 | `/api/mall/**`、`/api/cart`、`/api/orders`、`/api/member/**` |
+| GUEST | `POST /api/mall/guest`（稳定 clientId） | 哈希负数 | 同 MEMBER，但 `/api/member/**` 返回 403 |
+
+注册/登录时可携带 `guestToken`，成功后 `GuestDataMergeService` 把该游客的 Redis 购物车和
+`user_id` 为负数的历史订单迁移到会员 ID 下，购物车与订单不会因身份切换而丢失；迁移按令牌签名与
+负数 userId 校验，无法冒领他人数据。订单另存收货人/电话/地址快照，地址簿后续修改不影响历史订单。
+
 ## 多租户预留
 
 所有业务表带 `tenant_id BIGINT DEFAULT 0`（0 = 平台自营），当前不启用。
@@ -65,9 +79,10 @@ Redis Hash，key 为 `yichen:cart:{userId}`，field 为 skuId，value 为数量�
 
 | 表 | 用途 |
 |----|------|
-| sys_user | 用户/管理员 |
+| sys_user | 管理端用户/管理员 |
+| ums_member / ums_member_address | 买家会员、收货地址簿 |
 | pms_category / pms_spu / pms_sku | 分类、商品、规格库存 |
-| oms_order / oms_order_item | 订单、订单明细（SKU 名称/价格下单快照） |
+| oms_order / oms_order_item | 订单、订单明细（SKU 名称/价格/收货信息下单快照） |
 | oms_pay_record | 支付单与回调记录 |
 
 初始化脚本在 `docker/mysql/init/`，按文件名顺序执行；表结构变更以新增 SQL 文件方式追加。

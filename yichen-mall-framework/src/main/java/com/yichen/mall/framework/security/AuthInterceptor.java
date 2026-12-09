@@ -12,16 +12,22 @@ import java.nio.charset.StandardCharsets;
 /**
  * 登录鉴权拦截器：校验 Authorization: Bearer &lt;JWT&gt;，成功后写入 {@link LoginContext}。
  *
- * <p>角色隔离：{@code /api/admin/**} 仅允许 ADMIN（管理端）访问，
- * 买家游客令牌（GUEST）访问管理接口一律 403，避免越权操作商品/分类/订单。
- * 其余需登录接口（购物车/订单/支付）ADMIN 与 GUEST 均可访问，各自用 userId 隔离数据。
+ * <p>角色隔离：
+ * <ul>
+ *   <li>{@code /api/admin/**} 仅 ADMIN（管理端）</li>
+ *   <li>{@code /api/member/**} 仅 MEMBER（注册会员，地址簿/资料）</li>
+ *   <li>购物车/订单/支付 ADMIN、MEMBER、GUEST 均可访问，各自用 userId 隔离数据</li>
+ * </ul>
+ * 游客令牌（GUEST）访问管理端或会员接口一律 403，避免越权。
  */
 public class AuthInterceptor implements HandlerInterceptor {
 
     private static final String HEADER = "Authorization";
     private static final String PREFIX = "Bearer ";
     private static final String ADMIN_PREFIX = "/api/admin/";
+    private static final String MEMBER_PREFIX = "/api/member/";
     private static final String ROLE_ADMIN = "ADMIN";
+    private static final String ROLE_MEMBER = "MEMBER";
     private static final String ROLE_GUEST = "GUEST";
     private static final String BODY_401 = "{\"code\":401,\"msg\":\"" + ResultCode.UNAUTHORIZED.getMsg()
             + "\",\"data\":null}";
@@ -50,10 +56,14 @@ public class AuthInterceptor implements HandlerInterceptor {
         // 兼容早期未写入 role 声明的令牌：一律按管理端处理
         Object rawRole = claims.get("role");
         String role = rawRole == null ? ROLE_ADMIN : String.valueOf(rawRole);
-        if (request.getRequestURI().startsWith(ADMIN_PREFIX) && !ROLE_ADMIN.equals(role)) {
+        String uri = request.getRequestURI();
+        if (uri.startsWith(ADMIN_PREFIX) && !ROLE_ADMIN.equals(role)) {
             return reject(response, HttpServletResponse.SC_FORBIDDEN, BODY_403);
         }
-        if (!ROLE_ADMIN.equals(role) && !ROLE_GUEST.equals(role)) {
+        if (uri.startsWith(MEMBER_PREFIX) && !ROLE_MEMBER.equals(role)) {
+            return reject(response, HttpServletResponse.SC_FORBIDDEN, BODY_403);
+        }
+        if (!ROLE_ADMIN.equals(role) && !ROLE_MEMBER.equals(role) && !ROLE_GUEST.equals(role)) {
             return reject(response, HttpServletResponse.SC_FORBIDDEN, BODY_403);
         }
         LoginContext.set(new LoginContext.LoginUser(
