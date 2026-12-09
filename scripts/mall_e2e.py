@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""买家前台 H5 全链路接口验证（模拟前端调用路径）。
+
+覆盖：游客会话 → 公开浏览 → 加购 → 改数量 → 下单 → 支付单+确认 → 订单查询/确认收货
+外加：游客令牌访问管理端被 403 拒绝、未登录访问需鉴权接口被 401 拒绝。
+"""
+import json
+import urllib.error
+import urllib.request
+
+BASE = "http://localhost:8081"
+results = []
+TOKEN = None
+
+
+def call(method, path, body=None, token=None):
+    req = urllib.request.Request(BASE + path, method=method)
+    req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    data = json.dumps(body).encode() if body is not None else None
+    try:
+        with urllib.request.urlopen(req, data, timeout=15) as r:
+            raw = r.read()
+            try:
+                return r.status, json.loads(raw)
+            except Exception:
+                return r.status, raw.decode()
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, {"raw": raw.decode()[:120]}
+
+
+def check(name, cond, extra=""):
+    results.append(cond)
+    print(f"[{'PASS' if cond else 'FAIL'}] {name}" + ("" if cond else f"  << {extra}"))
+
+
+def ok(pair):
+    return pair[1].get("code") == 0
+
+
+# 1. 游客会话
+st, r = call("POST", "/api/mall/guest", {"clientId": "e2e-buyer-001"})
+TOKEN = r.get("data", {}).get("token") if isinstance(r, dict) else None
+check("游客会话签发 GUEST 令牌", st == 200 and ok((st, r)) and bool(TOKEN))
+
+st2, r2 = call("POST", "/api/mall/guest", {"clientId": "e2e-buyer-001"})
+same_user = isinstance(r2, dict) and r2.get("data", {}).get("userId") == (r.get("data", {}).get("userId") if isinstance(r, dict) else None)
+check("同一 clientId 映射稳定 userId", st2 == 200 and same_user)
+
+# 2. 公开浏览（免登录）
+st, r = call("GET", "/api/mall/categories")
+check("公开分类树免登录可访问", st == 200 and ok((st, r)))
+
+st, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=5")
+records = r.get("data", {}).get("records", []) if isinstance(r, dict) else []
+check("公开商品列表免登录可访问", st == 200 and ok((st, r)))
+check("商品列表只含上架商品", all(x.get("status") == 1 for x in records) if records else True, str(records[:1]))
+check("商品列表带最低价字段", all("price" in x for x in records) if records else True)
+
+if records:
+    spu_id = records[0]["id"]
+    st, r = call("GET", f"/api/mall/spus/{spu_id}")
+    detail = r.get("data", {}) if isinstance(r, dict) else {}
+    skus = detail.get("skus", [])
+    check("公开商品详情含 SKU 列表", st == 200 and ok((st, r)) and len(skus) > 0)
+else:
+    skus = []
+    check("公开商品详情含 SKU 列表", False, "无商品数据，无法测试详情")
+
+# 3. 未登录访问购物车 → 401
+st, r = call("GET", "/api/cart")
+check("未登录访问购物车被 401 拒绝", st == 401)
+
+# 4. 游客令牌访问管理端 → 403
+st, r = call("GET", "/api/admin/categories/tree", token=TOKEN)
+check("游客令牌访问管理端被 403 拒绝", st == 403)
+
+if skus:
+    sku_id = skus[0]["id"]
+    # 5. 加购
+    st, r = call("POST", "/api/cart/items", {"skuId": sku_id, "quantity": 2}, token=TOKEN)
+    check("游客加购成功", st == 200 and ok((st, r)))
+
+    st, r = call("GET", "/api/cart", token=TOKEN)
+    cart = r.get("data", []) if isinstance(r, dict) else []
+    check("游客购物车可见已加购商品", st == 200 and any(x["skuId"] == sku_id for x in cart))
+
+    # 6. 改数量
+    st, r = call("PUT", "/api/cart/items", {"skuId": sku_id, "quantity": 3}, token=TOKEN)
+    check("游客修改购物车数量", st == 200 and ok((st, r)))
+
+    # 7. 下单
+    st, r = call("POST", "/api/orders", {"skuIds": [sku_id], "remark": "H5联调"}, token=TOKEN)
+    order = r.get("data", {}) if isinstance(r, dict) else {}
+    order_id = order.get("orderId")
+    check("游客下单成功并锁定库存", st == 200 and ok((st, r)) and bool(order_id), str(r)[:160])
+
+    # 8. 创建支付单 + 确认
+    if order_id:
+        st, r = call("POST", "/api/payments", {"orderId": order_id, "channel": "mock"}, token=TOKEN)
+        pay = r.get("data", {}) if isinstance(r, dict) else {}
+        pay_no = pay.get("payNo")
+        check("游客创建支付单", st == 200 and ok((st, r)) and bool(pay_no), str(r)[:160])
+        if pay_no:
+            st, r = call("POST", f"/api/payments/{pay_no}/confirm", token=TOKEN)
+            check("游客确认支付成功", st == 200 and ok((st, r)), str(r)[:160])
+            st, r = call("GET", f"/api/orders/{order_id}", token=TOKEN)
+            od = r.get("data", {}) if isinstance(r, dict) else {}
+            check("支付后订单状态为已支付", st == 200 and od.get("status") == 1, str(od.get("status")))
+
+            # 9. 订单列表
+            st, r = call("GET", "/api/orders?pageNo=1&pageSize=10", token=TOKEN)
+            check("游客订单列表可查询", st == 200 and ok((st, r)))
+
+            # 10. 取消另一单（验证库存回补路径）；库存已被扣减时下单应被正确拒绝
+            call("POST", "/api/cart/items", {"skuId": sku_id, "quantity": 1}, token=TOKEN)
+            st, r = call("POST", "/api/orders", {"skuIds": [sku_id]}, token=TOKEN)
+            o2 = (r.get("data") or {}) if isinstance(r, dict) else {}
+            if o2.get("orderId"):
+                st, r = call("PUT", f"/api/orders/{o2['orderId']}/cancel", token=TOKEN)
+                check("游客取消订单成功", st == 200 and ok((st, r)))
+                # 再次下单验证取消后库存已回补
+                call("POST", "/api/cart/items", {"skuId": sku_id, "quantity": 1}, token=TOKEN)
+                st, r = call("POST", "/api/orders", {"skuIds": [sku_id]}, token=TOKEN)
+                check("取消订单后库存回补可再下单", st == 200 and ok((st, r)), str(r)[:160])
+            else:
+                check("库存不足时下单被正确拒绝", r.get("code") == 1000, str(r)[:160])
+
+print("\n" + "=" * 50)
+passed = sum(results)
+print(f"结果：{passed}/{len(results)} 通过")
+raise SystemExit(0 if passed == len(results) else 1)

@@ -37,6 +37,27 @@ curl -X POST http://localhost:8081/api/auth/login \
 | GET | /{id} | 详情，含 skus 列表 |
 | PUT | /{id}/status | 上/下架 `{status: 0|1}` |
 
+## 买家前台 · 公开接口（/api/mall，免登录）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | /api/mall/guest | 换取游客令牌 `{clientId}` → `{token, userId, username, expireMinutes}`；同一 clientId 稳定映射同一负数 userId |
+| GET | /api/mall/categories | 分类树（仅 status=1 启用分类） |
+| GET | /api/mall/spus?pageNo=&pageSize=&categoryId=&keyword= | 上架商品分页；**按分类筛选自动包含全部子分类**；每项带 `price`（最低 SKU 价） |
+| GET | /api/mall/spus/{id} | 上架商品详情，含 `skus`；下架商品返回业务错误 |
+
+> 游客令牌 `role=GUEST`，可调用购物车/订单/支付等登录接口（数据按 userId 隔离），
+> 但访问 `/api/admin/**` 会被拦截器拒绝（403）。管理端令牌 `role=ADMIN`，两者互不影响。
+
+```bash
+# 游客会话 → 加购 → 下单 示例
+TOKEN=$(curl -s -X POST http://localhost:8081/api/mall/guest \
+  -H 'Content-Type: application/json' -d '{"clientId":"demo-client"}' \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["token"])')
+curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"skuId":1000,"quantity":1}'
+```
+
 ## 错误码速查
 
 | code | 含义 |

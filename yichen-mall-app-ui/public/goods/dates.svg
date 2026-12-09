@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#dc2626"/>
+      <stop offset="1" stop-color="#7f1d1d"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.75" cy="0.2" r="0.8">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#g)"/>
+  <rect width="600" height="600" fill="url(#glow)"/>
+  <circle cx="120" cy="500" r="150" fill="#fff" opacity="0.05"/>
+  <circle cx="520" cy="420" r="90" fill="#fff" opacity="0.04"/>
+  <ellipse cx="360" cy="370" rx="52" ry="80" fill="none" stroke="#fff" stroke-width="12" transform="rotate(-18 360 370)"/><ellipse cx="455" cy="410" rx="52" ry="80" fill="none" stroke="#fff" stroke-width="12" transform="rotate(14 455 410)" opacity=".75"/>
+  <text x="48" y="556" font-family="Helvetica,Arial,sans-serif" font-size="22" font-weight="700"
+        fill="#fff" opacity="0.75" letter-spacing="3">YICHEN</text>
+</svg>

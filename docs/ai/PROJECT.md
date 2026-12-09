@@ -30,13 +30,14 @@
 | M3 支付 | 支付单/支付记录（oms_pay_record）、渠道策略抽象（PaymentChannel：mock 已实现，wechat/alipay 占位）、幂等确认、webhook 回调入口 | ✅ 完成 |
 | M4 联调部署 | 管理后台前端（Vue3+TS+Element Plus：登录/分类/商品/订单）、Docker Compose 一键部署（app+web+mysql+redis，nginx 反代） | ✅ 完成 |
 | M5 开源发布 | README 品牌故事、CHANGELOG、CONTRIBUTING、Issue/PR 模板、VitePress 文档站、Release v0.1.0（git tag） | ✅ 完成 |
+| M6 买家前台 | H5 商城（Vue3+Vant4：首页/分类/详情/购物车/结算/支付/订单/我的）、游客免注册身份、公开商品接口（分类树/商品列表/详情，仅上架）、JWT 角色隔离（GUEST 不能访问 /api/admin/**）、演示数据与品牌化商品图 | ✅ 完成 |
 
 ### 后续实现要点
 
 1. demo 站点部署（需用户提供云服务器或托管平台账号）
 2. GitHub 远端仓库与 Release 页面发布（需用户提供仓库地址/授权）
 3. 微信/支付宝沙箱接入
-4. 商城前台 H5 简版
+4. 会员注册登录体系（当前为游客身份，生产应替换）
 
 ## MVP 明确不做（防止范围膨胀）
 

@@ -1,6 +1,6 @@
 # 易宸商城 · Docker Compose 一键部署
 # 用法：cd yichen-mall && docker compose up -d --build
-# 访问：管理后台 http://localhost:8082 ，API http://localhost:8081/api/ping
+# 访问：买家前台 http://localhost:8083 ，管理后台 http://localhost:8082 ，API http://localhost:8081/api/ping
 #
 # 安全说明：本地 demo 模式 MySQL/Redis 不设密码，所有端口仅绑定 127.0.0.1。
 # 生产部署请改绑地址并设置密码（MYSQL_ROOT_PASSWORD / REDIS 密码），
@@ -64,6 +64,16 @@ services:
       dockerfile: Dockerfile.web
     ports:
       - "127.0.0.1:8082:80"
+    depends_on:
+      - app
+
+  # 买家前台 H5（移动端商城）
+  app-ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+    ports:
+      - "127.0.0.1:8083:80"
     depends_on:
       - app
 

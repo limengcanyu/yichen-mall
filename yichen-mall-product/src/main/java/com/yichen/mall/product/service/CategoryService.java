@@ -71,6 +71,19 @@ public class CategoryService {
     }
 
     /**
+     * 买家前台分类树：仅启用（status=1）分类，按 sort 升序。
+     */
+    public List<CategoryTreeNode> mallTree() {
+        List<Category> all = categoryMapper.selectList(new LambdaQueryWrapper<Category>()
+                .eq(Category::getStatus, 1)
+                .orderByAsc(Category::getSort));
+        Map<Long, List<CategoryTreeNode>> byParent = all.stream()
+                .map(this::toNode)
+                .collect(Collectors.groupingBy(CategoryTreeNode::getParentId));
+        return buildSubTree(byParent, ROOT_PARENT_ID);
+    }
+
+    /**
      * 全量分类树（按 sort 升序）。
      */
     public List<CategoryTreeNode> tree() {

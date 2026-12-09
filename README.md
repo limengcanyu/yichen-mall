@@ -26,8 +26,11 @@
 - **支付抽象层**：`PaymentChannel` 策略接口，模拟支付开箱可用，微信/支付宝按同一接口接入
 - **幂等支付确认**：重复回调不重复扣账，取消订单自动关闭支付单
 - **统一响应/异常体系**：`R<T>` + 全局异常处理 + 业务错误码段位
-- **一键部署**：`docker compose up -d --build` 四服务全栈启动
+- **一键部署**：`docker compose up -d --build` 五服务全栈启动
+- **买家前台 H5**：Vue 3 + Vant 4 移动端商城，首页 / 分类 / 商品详情 / 购物车 / 结算 / 支付 / 订单全链路
+- **游客免注册购物**：浏览器即身份（稳定 clientId → 隔离 userId），令牌失效自动续期，无需注册即可完成下单支付
 - **管理后台**：Vue 3 + Element Plus，品牌化界面 + 数据看板工作台，分类/商品/订单开箱管理
+- **角色隔离**：买家 GUEST 令牌与管理员 ADMIN 令牌分离，`/api/admin/**` 拒绝游客越权访问
 - **多租户预留**：业务表统一 `tenant_id`，一行配置即可开启（当前未启用）
 
 ## 快速开始
@@ -38,8 +41,11 @@ cd yichen-mall
 docker compose up -d --build
 ```
 
-启动后访问 **http://localhost:8082**（管理后台，初始账号 `admin / yichen123`，生产必须修改），
-后端 API 在 http://localhost:8081 （探活 `GET /api/ping`）。
+启动后访问：
+
+- **买家前台 H5**：http://localhost:8083 （移动端商城，桌面浏览器自动居中手机框，免注册直接逛）
+- **管理后台**：http://localhost:8082 （初始账号 `admin / yichen123`，生产必须修改）
+- **后端 API**：http://localhost:8081 （探活 `GET /api/ping`）
 
 本地开发、功能回归等详见 [开发文档](docs-site/guide/quick-start.md)。
 
@@ -55,6 +61,7 @@ docker compose up -d --build
 | yichen-mall-payment | 支付抽象层与渠道实现（mock 已实现，微信/支付宝占位） |
 | yichen-mall-server | 启动与聚合模块 |
 | yichen-mall-admin-ui | 管理后台前端（Vue 3 + TS + Element Plus） |
+| yichen-mall-app-ui | 买家前台 H5（Vue 3 + TS + Vant 4） |
 
 ## 文档
 
@@ -71,8 +78,10 @@ docker compose up -d --build
 - [x] M3 支付：支付单 + 渠道策略抽象（模拟支付闭环，微信/支付宝占位）
 - [x] M4 联调部署：管理后台前端 + Docker Compose 一键部署
 - [x] M5 开源发布：文档站 + 社区配套 + Release v0.1.0
+- [x] M6 买家前台：H5 商城 + 游客免注册购物 + 公开商品接口 + 角色隔离
 - [ ] 微信/支付宝真实渠道接入
-- [ ] 商城前台 H5 简版
+- [ ] 会员注册登录体系（替代游客身份）
+- [ ] 商品图片上传与管理
 
 ## 参与贡献
 

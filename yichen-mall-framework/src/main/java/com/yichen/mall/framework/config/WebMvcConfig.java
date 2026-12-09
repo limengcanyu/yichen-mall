@@ -22,6 +22,14 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new AuthInterceptor(jwtUtil))
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/auth/login", "/api/ping", "/api/payments/notify/**");
+                .excludePathPatterns(
+                        "/api/auth/login",
+                        "/api/ping",
+                        "/api/payments/notify/**",
+                        // 买家前台公开接口：游客会话 + 商品浏览（无需登录）
+                        "/api/mall/guest",
+                        "/api/mall/categories",
+                        "/api/mall/spus",
+                        "/api/mall/spus/**");
     }
 }

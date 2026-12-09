@@ -2,7 +2,9 @@ package com.yichen.mall.trade.service;
 
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.entity.Sku;
+import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
+import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.trade.dto.CartItemRequest;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -12,6 +14,8 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 购物车服务：Redis Hash 存储（key=yichen:cart:{userId}，field=skuId，value=数量）。
@@ -23,10 +27,12 @@ public class CartService {
 
     private final StringRedisTemplate redisTemplate;
     private final SkuMapper skuMapper;
+    private final SpuMapper spuMapper;
 
-    public CartService(StringRedisTemplate redisTemplate, SkuMapper skuMapper) {
+    public CartService(StringRedisTemplate redisTemplate, SkuMapper skuMapper, SpuMapper spuMapper) {
         this.redisTemplate = redisTemplate;
         this.skuMapper = skuMapper;
+        this.spuMapper = spuMapper;
     }
 
     public void add(Long userId, CartItemRequest request) {
@@ -55,25 +61,42 @@ public class CartService {
     public List<Map<String, Object>> list(Long userId) {
         HashOperations<String, String, String> ops = cartOps();
         Map<String, String> entries = ops.entries(key(userId));
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (Map.Entry<String, String> entry : entries.entrySet()) {
-            Long skuId = Long.valueOf(entry.getKey());
-            Sku sku = skuMapper.selectById(skuId);
+        List<Sku> skus = new ArrayList<>();
+        for (String skuIdStr : entries.keySet()) {
+            Sku sku = skuMapper.selectById(Long.valueOf(skuIdStr));
             if (sku == null || sku.getStatus() == null || sku.getStatus() != 1) {
-                ops.delete(key(userId), entry.getKey());
+                ops.delete(key(userId), skuIdStr);
                 continue;
             }
-            int quantity = Integer.parseInt(entry.getValue());
-            result.add(Map.of(
-                    "skuId", skuId,
-                    "spuId", sku.getSpuId(),
-                    "skuName", sku.getName(),
-                    "price", sku.getPrice(),
-                    "stock", sku.getStock(),
-                    "quantity", quantity,
-                    "subtotal", sku.getPrice().multiply(BigDecimal.valueOf(quantity))));
+            skus.add(sku);
+        }
+        Map<Long, Spu> spuMap = loadSpus(skus);
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Sku sku : skus) {
+            int quantity = Integer.parseInt(entries.get(String.valueOf(sku.getId())));
+            Spu spu = spuMap.get(sku.getSpuId());
+            Map<String, Object> line = new java.util.HashMap<>();
+            line.put("skuId", sku.getId());
+            line.put("spuId", sku.getSpuId());
+            line.put("skuName", sku.getName());
+            line.put("spuName", spu == null ? null : spu.getName());
+            line.put("mainImage", spu == null ? null : spu.getMainImage());
+            line.put("price", sku.getPrice());
+            line.put("stock", sku.getStock());
+            line.put("quantity", quantity);
+            line.put("subtotal", sku.getPrice().multiply(BigDecimal.valueOf(quantity)));
+            result.add(line);
         }
         return result;
+    }
+
+    private Map<Long, Spu> loadSpus(List<Sku> skus) {
+        List<Long> spuIds = skus.stream().map(Sku::getSpuId).distinct().toList();
+        if (spuIds.isEmpty()) {
+            return Map.of();
+        }
+        return spuMapper.selectBatchIds(spuIds).stream()
+                .collect(Collectors.toMap(Spu::getId, Function.identity(), (a, b) -> a));
     }
 
     /**

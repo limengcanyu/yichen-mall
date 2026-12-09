@@ -1,0 +1,118 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { showConfirmDialog, showToast } from 'vant'
+import {
+  cartLines, selectedLines, selectedTotal, isAllSelected,
+  loadCart, removeLine, toggleSelect, toggleSelectAll, updateQuantity,
+} from '../stores/cart'
+
+const router = useRouter()
+const failedIds = ref<Set<number>>(new Set())
+
+function syncQuantity(skuId: number, value: number | string) {
+  updateQuantity(skuId, Number(value))
+}
+
+async function remove(skuId: number) {
+  await showConfirmDialog({ message: '确定移除该商品？' })
+  await removeLine(skuId)
+  showToast('已移除')
+}
+
+function checkout() {
+  if (!selectedLines.value.length) return showToast('请先选择商品')
+  sessionStorage.removeItem('buyNow')
+  router.push('/checkout')
+}
+
+onMounted(loadCart)
+</script>
+
+<template>
+  <div class="page cart">
+    <van-nav-bar title="购物车" :right-text="cartLines.length ? '管理' : ''" />
+    <div v-if="cartLines.length" class="cart-list">
+      <div v-for="line in cartLines" :key="line.skuId" class="cart-item">
+        <van-checkbox
+          :model-value="line.selected"
+          @click="toggleSelect(line.skuId)"
+          checked-color="#4f46e5"
+          class="checkbox"
+        />
+        <div class="item-cover">
+          <img v-if="line.mainImage && !failedIds.has(line.skuId)" :src="line.mainImage" :alt="line.skuName"
+            @error="failedIds.add(line.skuId)" />
+          <div v-else class="goods-img">{{ (line.spuName || line.skuName)?.slice(0, 1) }}</div>
+        </div>
+        <div class="item-info">
+          <div class="item-name">{{ line.spuName || line.skuName }}</div>
+          <div class="item-sku muted">{{ line.skuName }}</div>
+          <div class="item-bottom">
+            <span class="price"><span class="price-symbol">¥</span>{{ Number(line.price).toFixed(2) }}</span>
+            <van-stepper
+              :model-value="line.quantity"
+              @update:model-value="v => syncQuantity(line.skuId, v)"
+              :min="1"
+              :max="line.stock"
+              integer
+            />
+          </div>
+        </div>
+        <van-icon name="delete-o" class="delete" @click="remove(line.skuId)" />
+      </div>
+    </div>
+    <div v-else class="empty-tip">
+      <van-icon name="cart-o" size="46" color="#d8dbe6" />
+      <div style="margin-top:12px">购物车还是空的</div>
+      <van-button type="primary" round size="small" style="margin-top:16px" @click="router.push('/home')">去逛逛</van-button>
+    </div>
+
+    <div v-if="cartLines.length" class="checkout-bar">
+      <van-checkbox :model-value="isAllSelected" @click="toggleSelectAll" checked-color="#4f46e5">
+        全选
+      </van-checkbox>
+      <div class="total">
+        <span>合计</span>
+        <span class="price"><span class="price-symbol">¥</span><span style="font-size:20px">{{ selectedTotal.toFixed(2) }}</span></span>
+      </div>
+      <van-button type="primary" round class="pay-btn" @click="checkout">结算({{ selectedLines.length }})</van-button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.cart-list { padding: 10px 12px 80px; }
+.cart-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 12px 10px;
+  margin-bottom: 10px;
+}
+.checkbox { flex-shrink: 0; }
+.item-cover { width: 68px; height: 68px; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+.item-info { flex: 1; min-width: 0; }
+.item-name { font-size: 13px; font-weight: 600; line-height: 1.4; }
+.item-sku { font-size: 11px; margin-top: 2px; }
+.item-bottom { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+.delete { color: #b9bdca; font-size: 18px; flex-shrink: 0; }
+.checkout-bar {
+  position: absolute;
+  bottom: 52px;
+  left: 0;
+  right: 0;
+  background: #fff;
+  border-top: 1px solid var(--line);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 9;
+  font-size: 13px;
+}
+.total { flex: 1; display: flex; flex-direction: column; align-items: flex-end; }
+.pay-btn { padding: 0 18px; }
+</style>

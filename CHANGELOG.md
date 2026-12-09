@@ -5,8 +5,24 @@
 
 ## [Unreleased]
 
-- 微信/支付宝真实支付渠道接入
-- 商城前台 H5 简版
+### Added
+
+- **买家前台 H5**（`yichen-mall-app-ui`）：Vue 3 + TS + Vant 4 移动端商城，
+  首页（品牌头/轮播/分类宫格/推荐）、分类（顶级包含子分类商品）、商品详情（SKU 选择）、
+  购物车、确认订单、收银台（mock 支付闭环）、订单列表/详情、「我的」
+- **游客免注册身份**：`POST /api/mall/guest` 用稳定 clientId 换取 GUEST 令牌
+  （映射到负数 userId，与管理端自增 ID 隔离）；前端令牌失效自动续期并重试
+- **公开商品接口**：`GET /api/mall/categories`、`/api/mall/spus`、`/api/mall/spus/{id}`，
+  仅返回启用分类与上架商品；分类筛选自动包含全部子分类
+- **JWT 角色隔离**：令牌新增 `role` 声明（ADMIN/GUEST），`/api/admin/**` 拒绝 GUEST 访问（403）
+- **演示数据与商品图**：`scripts/demo_data.sql` 演示分类/商品/SKU，
+  `scripts/gen_goods_images.py` 生成本地品牌化 SVG 商品图（离线可用）
+- **买家链路回归脚本**：`scripts/mall_e2e.py` 覆盖游客会话→浏览→加购→下单→支付→订单（19 项断言）
+
+### Changed
+
+- 购物车与订单明细接口补充 `mainImage`/`spuName` 字段，供前台展示商品图与商品名
+- Docker Compose 新增 `app-ui` 服务（买家前台 http://localhost:8083）
 
 ## [0.1.0] - 2026-12-05
 

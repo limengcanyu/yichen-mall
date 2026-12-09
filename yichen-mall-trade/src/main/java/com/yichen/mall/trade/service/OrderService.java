@@ -5,7 +5,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.entity.Sku;
+import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
+import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderItem;
@@ -25,6 +27,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 订单服务：下单（锁定库存）、支付、取消、发货、确认收货、超时关闭。
@@ -39,13 +43,15 @@ public class OrderService {
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final SkuMapper skuMapper;
+    private final SpuMapper spuMapper;
     private final CartService cartService;
 
     public OrderService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
-                        SkuMapper skuMapper, CartService cartService) {
+                        SkuMapper skuMapper, SpuMapper spuMapper, CartService cartService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.skuMapper = skuMapper;
+        this.spuMapper = spuMapper;
         this.cartService = cartService;
     }
 
@@ -173,8 +179,24 @@ public class OrderService {
     public Map<String, Object> detail(Long userId, Long orderId) {
         Order order = requireOwnedOrder(userId, orderId);
         Map<String, Object> result = toMap(order);
-        result.put("items", listItems(orderId).stream().map(this::itemToMap).toList());
+        List<OrderItem> items = listItems(orderId);
+        Map<Long, Spu> spuMap = loadSpus(items.stream().map(OrderItem::getSpuId).distinct().toList());
+        result.put("items", items.stream().map(it -> {
+            Map<String, Object> map = itemToMap(it);
+            Spu spu = spuMap.get(it.getSpuId());
+            map.put("mainImage", spu == null ? null : spu.getMainImage());
+            map.put("spuName", spu == null ? null : spu.getName());
+            return map;
+        }).toList());
         return result;
+    }
+
+    private Map<Long, Spu> loadSpus(List<Long> spuIds) {
+        if (spuIds.isEmpty()) {
+            return Map.of();
+        }
+        return spuMapper.selectBatchIds(spuIds).stream()
+                .collect(Collectors.toMap(Spu::getId, Function.identity(), (a, b) -> a));
     }
 
     private Order requireOwnedOrder(Long userId, Long orderId) {

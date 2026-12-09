@@ -23,10 +23,16 @@ public final class LoginContext {
         return user == null ? null : user.userId();
     }
 
+    public static String getRole() {
+        LoginUser user = HOLDER.get();
+        return user == null ? null : user.role();
+    }
+
     public static void clear() {
         HOLDER.remove();
     }
 
-    public record LoginUser(Long userId, String username) {
+    /** ADMIN（管理端）/ GUEST（买家游客）。 */
+    public record LoginUser(Long userId, String username, String role) {
     }
 }

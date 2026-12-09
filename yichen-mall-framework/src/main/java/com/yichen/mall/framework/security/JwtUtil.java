@@ -23,12 +23,23 @@ public class JwtUtil {
         this.expireMinutes = properties.getExpireMinutes();
     }
 
+    /** 管理端令牌：默认 ADMIN 角色。 */
     public String create(Long userId, String username) {
+        return create(userId, username, "ADMIN");
+    }
+
+    /**
+     * 签发令牌并写入角色声明。
+     *
+     * @param role ADMIN（管理端）/ GUEST（买家游客）
+     */
+    public String create(Long userId, String username, String role) {
         Date now = new Date();
         Date expire = new Date(now.getTime() + expireMinutes * 60_000);
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("username", username)
+                .claim("role", role)
                 .issuedAt(now)
                 .expiration(expire)
                 .signWith(key)

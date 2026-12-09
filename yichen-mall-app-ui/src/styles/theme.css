@@ -1,0 +1,102 @@
+:root {
+  --brand: #4f46e5;
+  --brand-deep: #3730a3;
+  --brand-light: #eef2ff;
+  --price: #ff4d4f;
+  --ink: #1f2233;
+  --muted: #8a90a5;
+  --line: #eceef4;
+  --card: #ffffff;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  color: var(--ink);
+  background: #f7f8fc;
+  -webkit-font-smoothing: antialiased;
+}
+#app { min-height: 100vh; }
+
+.van-nav-bar {
+  --van-nav-bar-title-font-size: 16px;
+  --van-nav-bar-title-text-color: var(--ink);
+  --van-nav-bar-icon-color: var(--ink);
+}
+.van-tabbar {
+  --van-tabbar-height: 52px;
+  --van-tabbar-item-font-size: 11px;
+  border-top: 1px solid var(--line);
+}
+.van-button--primary {
+  --van-button-primary-background: var(--brand);
+  --van-button-primary-border-color: var(--brand);
+}
+.van-tag--danger { --van-tag-danger-color: var(--price); }
+
+.page {
+  min-height: 100%;
+  padding-bottom: 16px;
+}
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  padding: 16px 14px 10px;
+}
+.section-title::before {
+  content: '';
+  width: 4px;
+  height: 16px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #6366f1, #4f46e5);
+}
+.section-more {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.price {
+  color: var(--price);
+  font-weight: 700;
+}
+.price-symbol { font-size: 12px; }
+.price-int { font-size: 18px; }
+.muted { color: var(--muted); }
+
+/* 商品图占位（无真实图片时用渐变 + 首字） */
+.goods-img {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 34px;
+  color: #fff;
+  font-weight: 700;
+  background: linear-gradient(135deg, #818cf8, #4f46e5);
+  object-fit: cover;
+}
+.goods-img img { width: 100%; height: 100%; object-fit: cover; }
+
+/* 列表缩略图：统一撑满容器，避免原图尺寸溢出被裁切 */
+.item-cover img,
+.line-cover img,
+.row-cover img,
+.goods-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.empty-tip {
+  padding: 60px 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+}
