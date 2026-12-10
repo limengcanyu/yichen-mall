@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { api } from '../api'
-import { addToCart, loadCart } from '../stores/cart'
+import { addToCart } from '../stores/cart'
 
 const route = useRoute()
 const router = useRouter()
@@ -47,15 +47,25 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="page detail" v-if="goods">
+  <div v-if="goods" class="page detail">
     <van-nav-bar title="商品详情" left-arrow @click-left="router.back()" />
     <div class="cover">
-      <img v-if="goods.mainImage && !imgFailed" :src="goods.mainImage" :alt="goods.name" @error="imgFailed = true" />
-      <div v-else class="goods-img" style="height:100%;font-size:60px">{{ goods.name?.slice(0, 1) }}</div>
+      <img
+        v-if="goods.mainImage && !imgFailed"
+        :src="goods.mainImage"
+        :alt="goods.name"
+        @error="imgFailed = true"
+      />
+      <div v-else class="goods-img" style="height: 100%; font-size: 60px">
+        {{ goods.name?.slice(0, 1) }}
+      </div>
     </div>
 
     <div class="price-block">
-      <div class="price"><span class="price-symbol">¥</span><span style="font-size:28px">{{ Number(goods.price || 0).toFixed(2) }}</span></div>
+      <div class="price">
+        <span class="price-symbol">¥</span
+        ><span style="font-size: 28px">{{ Number(goods.price || 0).toFixed(2) }}</span>
+      </div>
       <div class="sold muted">{{ goods.skus?.length || 0 }} 个规格可选</div>
     </div>
     <div class="title-block">
@@ -74,11 +84,13 @@ onMounted(load)
       <p>{{ goods.subTitle || goods.name }}</p>
       <p>易宸商城精选好物，品质保障，放心购买。</p>
       <div class="desc-imgs">
-        <div class="goods-img" style="height:140px;font-size:48px">{{ goods.name?.slice(0,1) }}</div>
+        <div class="goods-img" style="height: 140px; font-size: 48px">
+          {{ goods.name?.slice(0, 1) }}
+        </div>
       </div>
     </div>
 
-    <div style="height:70px"></div>
+    <div style="height: 70px"></div>
     <div class="action-bar">
       <div class="action-icon" @click="router.push('/cart')">
         <van-icon name="cart-o" size="20" />
@@ -92,8 +104,11 @@ onMounted(load)
       <div class="sku-popup">
         <div class="sku-popup-head">
           <div>
-            <div class="price"><span class="price-symbol">¥</span><span style="font-size:22px">{{ Number(chosenSku?.price || 0).toFixed(2) }}</span></div>
-            <div class="muted" style="font-size:12px">库存 {{ chosenSku?.stock || 0 }} 件</div>
+            <div class="price">
+              <span class="price-symbol">¥</span
+              ><span style="font-size: 22px">{{ Number(chosenSku?.price || 0).toFixed(2) }}</span>
+            </div>
+            <div class="muted" style="font-size: 12px">库存 {{ chosenSku?.stock || 0 }} 件</div>
           </div>
           <van-icon name="cross" size="20" @click="showSku = false" />
         </div>
@@ -105,7 +120,9 @@ onMounted(load)
             class="sku-option"
             :class="{ active: s.id === skuId }"
             @click="selectSku(s.id)"
-          >{{ s.name }}</div>
+          >
+            {{ s.name }}
+          </div>
         </div>
         <div class="sku-quantity">
           <span>数量</span>
@@ -119,8 +136,16 @@ onMounted(load)
 </template>
 
 <style scoped>
-.cover { width: 100%; aspect-ratio: 1; background: #f0f1f7; }
-.cover img { width: 100%; height: 100%; object-fit: cover; }
+.cover {
+  width: 100%;
+  aspect-ratio: 1;
+  background: #f0f1f7;
+}
+.cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 .price-block {
   background: linear-gradient(90deg, #fff1f0, #fff);
   padding: 12px 16px;
@@ -128,10 +153,22 @@ onMounted(load)
   align-items: baseline;
   justify-content: space-between;
 }
-.sold { font-size: 12px; }
-.title-block { background: #fff; padding: 12px 16px; }
-.goods-title { font-size: 16px; font-weight: 700; line-height: 1.4; }
-.goods-sub { font-size: 13px; margin-top: 4px; }
+.sold {
+  font-size: 12px;
+}
+.title-block {
+  background: #fff;
+  padding: 12px 16px;
+}
+.goods-title {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.goods-sub {
+  font-size: 13px;
+  margin-top: 4px;
+}
 .sku-select {
   background: #fff;
   margin-top: 10px;
@@ -141,10 +178,24 @@ onMounted(load)
   gap: 12px;
   font-size: 14px;
 }
-.sku-select .label { color: var(--muted); }
-.sku-select .value { flex: 1; }
-.desc { background: #fff; padding: 4px 16px 16px; font-size: 13px; line-height: 1.7; color: #5a6072; }
-.desc-imgs { margin-top: 10px; border-radius: 10px; overflow: hidden; }
+.sku-select .label {
+  color: var(--muted);
+}
+.sku-select .value {
+  flex: 1;
+}
+.desc {
+  background: #fff;
+  padding: 4px 16px 16px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #5a6072;
+}
+.desc-imgs {
+  margin-top: 10px;
+  border-radius: 10px;
+  overflow: hidden;
+}
 .action-bar {
   position: absolute;
   bottom: 0;
@@ -158,13 +209,38 @@ onMounted(load)
   padding: 8px 12px;
   z-index: 10;
 }
-.action-icon { display: flex; flex-direction: column; align-items: center; font-size: 10px; color: var(--muted); min-width: 42px; }
-.btn-cart { flex: 1; }
-.btn-buy { flex: 1; }
-.sku-popup { padding: 16px; }
-.sku-popup-head { display: flex; justify-content: space-between; align-items: flex-start; }
-.sku-title { font-size: 13px; color: var(--muted); margin: 16px 0 8px; }
-.sku-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.action-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 10px;
+  color: var(--muted);
+  min-width: 42px;
+}
+.btn-cart {
+  flex: 1;
+}
+.btn-buy {
+  flex: 1;
+}
+.sku-popup {
+  padding: 16px;
+}
+.sku-popup-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.sku-title {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 16px 0 8px;
+}
+.sku-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .sku-option {
   padding: 8px 14px;
   border-radius: 16px;
@@ -172,6 +248,17 @@ onMounted(load)
   font-size: 13px;
   border: 1px solid transparent;
 }
-.sku-option.active { background: var(--brand-light); color: var(--brand); border-color: var(--brand); font-weight: 600; }
-.sku-quantity { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; font-size: 14px; }
+.sku-option.active {
+  background: var(--brand-light);
+  color: var(--brand);
+  border-color: var(--brand);
+  font-weight: 600;
+}
+.sku-quantity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 0;
+  font-size: 14px;
+}
 </style>

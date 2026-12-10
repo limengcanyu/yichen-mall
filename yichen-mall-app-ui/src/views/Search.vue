@@ -43,7 +43,7 @@ onMounted(() => {
       <template #title>
         <div class="search-box">
           <van-icon name="search" size="15" color="#9aa0b4" />
-          <input v-model="keyword" placeholder="搜索商品" @keyup.enter="search" autofocus />
+          <input v-model="keyword" placeholder="搜索商品" autofocus @keyup.enter="search" />
         </div>
       </template>
       <template #right>
@@ -58,7 +58,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <van-loading v-if="loading" size="20px" style="display:block;margin:40px auto" />
+    <van-loading v-if="loading" size="20px" style="display: block; margin: 40px auto" />
     <template v-else-if="searched">
       <div v-if="goods.length" class="goods-grid">
         <GoodsCard v-for="g in goods" :key="g.id" :goods="g" />
@@ -70,12 +70,43 @@ onMounted(() => {
 
 <style scoped>
 .search-box {
-  display: flex; align-items: center; gap: 6px;
-  background: #f2f3f8; border-radius: 16px; height: 32px; padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #f2f3f8;
+  border-radius: 16px;
+  height: 32px;
+  padding: 0 12px;
 }
-.search-box input { border: none; outline: none; background: transparent; font-size: 13px; width: 100%; }
-.search-btn { color: var(--brand); font-size: 14px; font-weight: 600; }
-.hot-words { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 14px; }
-.hot-word { padding: 7px 14px; background: #fff; border-radius: 16px; font-size: 13px; color: #5a6072; }
-.goods-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 12px 14px; }
+.search-box input {
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13px;
+  width: 100%;
+}
+.search-btn {
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 600;
+}
+.hot-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 14px;
+}
+.hot-word {
+  padding: 7px 14px;
+  background: #fff;
+  border-radius: 16px;
+  font-size: 13px;
+  color: #5a6072;
+}
+.goods-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  padding: 12px 14px;
+}
 </style>

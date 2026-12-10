@@ -27,6 +27,15 @@
 
 完整规划（M0~M5、MVP 范围）在项目内 `docs/开源电商系统规划.md`。
 
+## 代码规范工具链（提交前必看）
+
+仓库已接入自动化规范检查，**提交时 pre-commit 会自动运行**：
+
+- **后端**：`mvn verify` 绑定 Spotless（validate 阶段，格式化空白/换行）与 Checkstyle（verify 阶段，静态检查，规则见 `config/checkstyle/checkstyle.xml`）。手写 getter/setter、无 Lombok、常量全大写（`log`/`logger` 例外）。
+- **前端**：两个 UI 各有 ESLint 9 flat config + Prettier（无分号、单引号、2 空格）。运行 `npm run lint` / `npm run format`。
+- **pre-commit**：根目录 husky + lint-staged，暂存文件自动跑 prettier/eslint --fix 与 Spotless。新克隆后先 `npm install`（触发 husky 安装钩子）。
+- **注意**：`semi: false` 下 Vue 模板内联事件不要写多语句（用方法封装），否则 Prettier 拆行会丢分号导致编译失败。
+
 ## 高频踩坑（先看这里）
 
 1. MP 3.5.9+ 分页插件需单独引入 `mybatis-plus-jsqlparser`

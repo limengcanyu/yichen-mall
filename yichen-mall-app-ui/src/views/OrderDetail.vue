@@ -48,7 +48,7 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="page order-detail" v-if="order">
+  <div v-if="order" class="page order-detail">
     <van-nav-bar title="订单详情" left-arrow @click-left="router.push('/orders')" />
     <div class="status-hero" :style="{ background: statusMeta[order.status]?.color }">
       <div class="status-label">{{ statusMeta[order.status]?.label }}</div>
@@ -65,8 +65,12 @@ onMounted(load)
       <div class="card-title">商品信息</div>
       <div v-for="it in order.items" :key="it.id" class="item">
         <div class="item-cover">
-          <img v-if="it.mainImage && !failedIds.has(it.id)" :src="it.mainImage" :alt="it.skuName"
-            @error="failedIds.add(it.id)" />
+          <img
+            v-if="it.mainImage && !failedIds.has(it.id)"
+            :src="it.mainImage"
+            :alt="it.skuName"
+            @error="failedIds.add(it.id)"
+          />
           <div v-else class="goods-img">{{ it.skuName?.slice(0, 1) }}</div>
         </div>
         <div class="item-info">
@@ -80,45 +84,136 @@ onMounted(load)
       </div>
       <div class="amount-row">
         <span>实付金额</span>
-        <span class="price" style="font-size:18px">¥{{ Number(order.payAmount || 0).toFixed(2) }}</span>
+        <span class="price" style="font-size: 18px"
+          >¥{{ Number(order.payAmount || 0).toFixed(2) }}</span
+        >
       </div>
     </div>
 
     <div class="card">
       <div class="card-title">订单信息</div>
-      <div class="kv"><span>订单编号</span><span>{{ order.orderNo }}</span></div>
-      <div class="kv"><span>下单时间</span><span>{{ order.createdAt?.replace('T', ' ') }}</span></div>
-      <div class="kv" v-if="order.payTime"><span>支付时间</span><span>{{ order.payTime?.replace('T', ' ') }}</span></div>
-      <div class="kv" v-if="order.remark"><span>备注</span><span>{{ order.remark }}</span></div>
+      <div class="kv">
+        <span>订单编号</span><span>{{ order.orderNo }}</span>
+      </div>
+      <div class="kv">
+        <span>下单时间</span><span>{{ order.createdAt?.replace('T', ' ') }}</span>
+      </div>
+      <div v-if="order.payTime" class="kv">
+        <span>支付时间</span><span>{{ order.payTime?.replace('T', ' ') }}</span>
+      </div>
+      <div v-if="order.remark" class="kv">
+        <span>备注</span><span>{{ order.remark }}</span>
+      </div>
     </div>
 
-    <div style="height:70px"></div>
+    <div style="height: 70px"></div>
     <div class="action-bar">
       <template v-if="order.status === 0">
         <van-button round plain type="default" @click="cancel">取消订单</van-button>
-        <van-button round type="primary" @click="router.push(`/pay/${order.id}`)">去支付</van-button>
+        <van-button round type="primary" @click="router.push(`/pay/${order.id}`)"
+          >去支付</van-button
+        >
       </template>
-      <van-button v-else-if="order.status === 2" round type="primary" @click="confirmReceive">确认收货</van-button>
-      <van-button v-else round plain type="default" @click="router.push('/home')">继续逛逛</van-button>
+      <van-button v-else-if="order.status === 2" round type="primary" @click="confirmReceive"
+        >确认收货</van-button
+      >
+      <van-button v-else round plain type="default" @click="router.push('/home')"
+        >继续逛逛</van-button
+      >
     </div>
   </div>
 </template>
 
 <style scoped>
-.status-hero { color: #fff; padding: 24px 20px; }
-.status-label { font-size: 22px; font-weight: 800; }
-.status-tip { font-size: 13px; opacity: .9; margin-top: 6px; }
-.steps-card { background: #fff; margin: 10px 12px 0; border-radius: 12px; padding: 14px 6px 4px; }
-.card { background: #fff; margin: 10px 12px 0; border-radius: 12px; padding: 14px; }
-.card-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; }
-.item { display: flex; gap: 10px; padding: 8px 0; }
-.item-cover { width: 60px; height: 60px; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
-.item-info { flex: 1; }
-.item-name { font-size: 13px; font-weight: 600; }
-.item-sku { font-size: 11px; margin-top: 2px; }
-.item-meta { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; }
-.amount-row { display: flex; justify-content: flex-end; gap: 10px; align-items: baseline; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 6px; font-size: 13px; }
-.kv { display: flex; justify-content: space-between; font-size: 13px; padding: 7px 0; color: #5a6072; }
-.kv span:first-child { color: var(--muted); }
-.action-bar { position: absolute; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--line); padding: 10px 14px; display: flex; justify-content: flex-end; gap: 10px; }
+.status-hero {
+  color: #fff;
+  padding: 24px 20px;
+}
+.status-label {
+  font-size: 22px;
+  font-weight: 800;
+}
+.status-tip {
+  font-size: 13px;
+  opacity: 0.9;
+  margin-top: 6px;
+}
+.steps-card {
+  background: #fff;
+  margin: 10px 12px 0;
+  border-radius: 12px;
+  padding: 14px 6px 4px;
+}
+.card {
+  background: #fff;
+  margin: 10px 12px 0;
+  border-radius: 12px;
+  padding: 14px;
+}
+.card-title {
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+.item {
+  display: flex;
+  gap: 10px;
+  padding: 8px 0;
+}
+.item-cover {
+  width: 60px;
+  height: 60px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.item-info {
+  flex: 1;
+}
+.item-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.item-sku {
+  font-size: 11px;
+  margin-top: 2px;
+}
+.item-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.amount-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  align-items: baseline;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.kv {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 7px 0;
+  color: #5a6072;
+}
+.kv span:first-child {
+  color: var(--muted);
+}
+.action-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #fff;
+  border-top: 1px solid var(--line);
+  padding: 10px 14px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
 </style>

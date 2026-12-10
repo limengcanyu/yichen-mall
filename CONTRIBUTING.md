@@ -9,9 +9,20 @@
 - MySQL 8 + Redis 7（本地容器见下文，或使用仓库自带 docker-compose）
 
 ```bash
-mvn -B clean verify                     # 后端全量构建 + 单测
+npm install                             # 首次：安装根目录 husky / lint-staged 钩子（重要）
+mvn -B clean verify                     # 后端全量构建 + 单测 + Spotless + Checkstyle
 cd yichen-mall-admin-ui && npm install && npm run dev   # 前端开发服务器 :5174
+cd yichen-mall-app-ui && npm install && npm run dev     # 买家前台 H5 :5175
 ```
+
+## 代码规范检查
+
+项目已接入自动化规范工具，**提交时 pre-commit 会自动对暂存文件执行格式化与 lint**：
+
+- **后端**：`mvn spotless:apply` 格式化；`mvn verify` 自动跑 Spotless + Checkstyle（规则见 `config/checkstyle/checkstyle.xml`）
+- **前端**：各 UI 目录运行 `npm run lint` / `npm run lint:fix` / `npm run format`
+- 首次克隆务必在仓库根 `npm install` 以安装 git 钩子；钩子脚本位于 `scripts/hooks/`
+- 若提交被钩子拦截，按提示修复后重新 `git add` 再提交即可
 
 ## 提交规范
 

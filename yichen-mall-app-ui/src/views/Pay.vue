@@ -51,9 +51,11 @@ onMounted(load)
 <template>
   <div class="page pay">
     <van-nav-bar title="收银台" left-arrow @click-left="router.push('/orders')" />
-    <div class="pay-amount" v-if="order">
-      <div class="muted" style="font-size:13px">待支付金额</div>
-      <div class="amount"><span style="font-size:20px">¥</span>{{ Number(order.payAmount || 0).toFixed(2) }}</div>
+    <div v-if="order" class="pay-amount">
+      <div class="muted" style="font-size: 13px">待支付金额</div>
+      <div class="amount">
+        <span style="font-size: 20px">¥</span>{{ Number(order.payAmount || 0).toFixed(2) }}
+      </div>
       <div class="order-no muted">订单号 {{ order.orderNo }}</div>
     </div>
 
@@ -66,18 +68,26 @@ onMounted(load)
         :class="{ active: channel === c.code, disabled: c.code !== 'mock' }"
         @click="channel = c.code"
       >
-        <div class="ch-icon" :style="{ background: c.color }"><van-icon :name="c.icon" color="#fff" size="18" /></div>
+        <div class="ch-icon" :style="{ background: c.color }">
+          <van-icon :name="c.icon" color="#fff" size="18" />
+        </div>
         <div class="ch-info">
           <div class="ch-name">{{ c.name }}</div>
           <div class="ch-desc muted">{{ c.desc }}</div>
         </div>
-        <van-icon :name="channel === c.code ? 'checked' : 'circle'" :color="channel === c.code ? '#4f46e5' : '#d4d7e1'" size="20" />
+        <van-icon
+          :name="channel === c.code ? 'checked' : 'circle'"
+          :color="channel === c.code ? '#4f46e5' : '#d4d7e1'"
+          size="20"
+        />
       </div>
     </div>
 
     <div style="padding: 24px 16px">
-      <van-button type="primary" block round :loading="paying" @click="pay">确认支付 ¥{{ Number(order?.payAmount || 0).toFixed(2) }}</van-button>
-      <div class="muted" style="text-align:center;font-size:12px;margin-top:14px">
+      <van-button type="primary" block round :loading="paying" @click="pay"
+        >确认支付 ¥{{ Number(order?.payAmount || 0).toFixed(2) }}</van-button
+      >
+      <div class="muted" style="text-align: center; font-size: 12px; margin-top: 14px">
         演示环境：模拟支付会完整走「创建支付单 → 确认支付 → 库存扣减」流程
       </div>
     </div>
@@ -85,19 +95,56 @@ onMounted(load)
 </template>
 
 <style scoped>
-.pay-amount { text-align: center; padding: 30px 16px 20px; }
-.amount { font-size: 40px; font-weight: 800; color: var(--price); margin-top: 6px; }
-.order-no { font-size: 12px; margin-top: 8px; }
-.channel-list { padding: 0 12px; }
-.channel {
-  display: flex; align-items: center; gap: 12px;
-  background: #fff; border-radius: 12px; padding: 14px;
-  margin-bottom: 10px; border: 1.5px solid transparent;
+.pay-amount {
+  text-align: center;
+  padding: 30px 16px 20px;
 }
-.channel.active { border-color: var(--brand); background: #fafaff; }
-.channel.disabled { opacity: .55; }
-.ch-icon { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; }
-.ch-info { flex: 1; }
-.ch-name { font-size: 14px; font-weight: 600; }
-.ch-desc { font-size: 12px; margin-top: 2px; }
+.amount {
+  font-size: 40px;
+  font-weight: 800;
+  color: var(--price);
+  margin-top: 6px;
+}
+.order-no {
+  font-size: 12px;
+  margin-top: 8px;
+}
+.channel-list {
+  padding: 0 12px;
+}
+.channel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 10px;
+  border: 1.5px solid transparent;
+}
+.channel.active {
+  border-color: var(--brand);
+  background: #fafaff;
+}
+.channel.disabled {
+  opacity: 0.55;
+}
+.ch-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+}
+.ch-info {
+  flex: 1;
+}
+.ch-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ch-desc {
+  font-size: 12px;
+  margin-top: 2px;
+}
 </style>

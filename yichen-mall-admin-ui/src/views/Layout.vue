@@ -7,7 +7,7 @@
         <span v-if="!collapsed" class="logo-text">易宸 <small>YiChen</small></span>
       </div>
 
-      <div class="menu-caption" v-if="!collapsed">工作台</div>
+      <div v-if="!collapsed" class="menu-caption">工作台</div>
       <el-menu
         :default-active="$route.path"
         :collapse="collapsed"
@@ -23,7 +23,11 @@
 
       <div class="aside-bottom">
         <div v-if="!collapsed" class="version-chip"><span class="pulse" /> v0.1.0 · 开源版</div>
-        <button class="collapse-btn" @click="collapsed = !collapsed" :title="collapsed ? '展开' : '收起'">
+        <button
+          class="collapse-btn"
+          :title="collapsed ? '展开' : '收起'"
+          @click="collapsed = !collapsed"
+        >
           <el-icon><component :is="collapsed ? Expand : Fold" /></el-icon>
         </button>
       </div>
@@ -41,7 +45,9 @@
         <div class="top-actions">
           <span class="slogan">易于打理 · 宸揽全局</span>
           <el-tooltip content="通知" placement="bottom">
-            <button class="icon-btn"><el-icon><Bell /></el-icon><i class="notify-dot" /></button>
+            <button class="icon-btn">
+              <el-icon><Bell /></el-icon><i class="notify-dot" />
+            </button>
           </el-tooltip>
           <el-divider direction="vertical" />
           <el-dropdown trigger="click" @command="onCommand">
@@ -52,8 +58,12 @@
             </div>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="user" :icon="UserFilled">{{ username }}</el-dropdown-item>
-                <el-dropdown-item command="logout" divided :icon="SwitchButton">退出登录</el-dropdown-item>
+                <el-dropdown-item command="user" :icon="UserFilled">{{
+                  username
+                }}</el-dropdown-item>
+                <el-dropdown-item command="logout" divided :icon="SwitchButton"
+                  >退出登录</el-dropdown-item
+                >
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -75,8 +85,17 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  DataAnalysis, FolderOpened, Goods, List, Fold, Expand,
-  Bell, ArrowDown, UserFilled, SwitchButton, House,
+  DataAnalysis,
+  FolderOpened,
+  Goods,
+  List,
+  Fold,
+  Expand,
+  Bell,
+  ArrowDown,
+  UserFilled,
+  SwitchButton,
+  House,
 } from '@element-plus/icons-vue'
 import { currentUsername, logout } from '../api'
 
@@ -92,8 +111,7 @@ const menus = [
   { path: '/orders', title: '订单管理', icon: List },
 ]
 
-const currentTitle = computed(() =>
-  menus.find(m => m.path === route.path)?.title || '工作台')
+const currentTitle = computed(() => menus.find(m => m.path === route.path)?.title || '工作台')
 
 function onCommand(cmd: string) {
   if (cmd === 'logout') {
@@ -104,7 +122,9 @@ function onCommand(cmd: string) {
 </script>
 
 <style scoped>
-.layout { height: 100vh; }
+.layout {
+  height: 100vh;
+}
 
 /* 侧边栏 */
 .aside {
@@ -112,7 +132,7 @@ function onCommand(cmd: string) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: width .25s ease;
+  transition: width 0.25s ease;
 }
 .aside-logo {
   height: 68px;
@@ -120,53 +140,114 @@ function onCommand(cmd: string) {
   align-items: center;
   gap: 11px;
   padding: 0 20px;
-  border-bottom: 1px solid rgba(255,255,255,.07);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   white-space: nowrap;
 }
-.aside-logo.mini { padding: 0 16px; }
-.logo-mark {
-  display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0;
-  border-radius: 10px; background: linear-gradient(135deg, #fbbf24, #f59e0b);
-  color: #1e1b4b; font-weight: 800; font-size: 18px;
-  box-shadow: 0 4px 14px rgba(245,158,11,.28);
+.aside-logo.mini {
+  padding: 0 16px;
 }
-.logo-text { color: #fff; font-size: 17px; font-weight: 700; letter-spacing: .5px; }
-.logo-text small { font-size: 10px; font-weight: 400; color: #8b93bd; letter-spacing: 1px; margin-left: 3px; }
+.logo-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #fbbf24, #f59e0b);
+  color: #1e1b4b;
+  font-weight: 800;
+  font-size: 18px;
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.28);
+}
+.logo-text {
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+.logo-text small {
+  font-size: 10px;
+  font-weight: 400;
+  color: #8b93bd;
+  letter-spacing: 1px;
+  margin-left: 3px;
+}
 
-.menu-caption { padding: 22px 24px 8px; color: #6b739e; font-size: 11px; letter-spacing: 2px; }
+.menu-caption {
+  padding: 22px 24px 8px;
+  color: #6b739e;
+  font-size: 11px;
+  letter-spacing: 2px;
+}
 .side-menu {
   background: transparent;
   border-right: none;
   padding: 0 10px;
   --el-menu-bg-color: transparent;
   --el-menu-text-color: #a8afd0;
-  --el-menu-hover-bg-color: rgba(255,255,255,.07);
+  --el-menu-hover-bg-color: rgba(255, 255, 255, 0.07);
   --el-menu-active-color: #fff;
   --el-menu-item-height: 44px;
 }
-.side-menu :deep(.el-menu-item) { border-radius: 9px; margin: 3px 0; font-size: 13px; font-weight: 500; }
+.side-menu :deep(.el-menu-item) {
+  border-radius: 9px;
+  margin: 3px 0;
+  font-size: 13px;
+  font-weight: 500;
+}
 .side-menu :deep(.el-menu-item.is-active) {
-  background: linear-gradient(90deg, rgba(99,102,241,.95), rgba(79,70,229,.75));
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.95), rgba(79, 70, 229, 0.75));
   color: #fff;
-  box-shadow: 0 6px 18px rgba(79,70,229,.35);
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.35);
 }
-.side-menu :deep(.el-menu-item .el-icon) { font-size: 17px; }
+.side-menu :deep(.el-menu-item .el-icon) {
+  font-size: 17px;
+}
 
-.aside-bottom { margin-top: auto; padding: 14px 16px; display: flex; align-items: center; gap: 8px; }
+.aside-bottom {
+  margin-top: auto;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .version-chip {
-  flex: 1; font-size: 11px; color: #98a0c8; white-space: nowrap;
-  display: flex; align-items: center; gap: 7px;
+  flex: 1;
+  font-size: 11px;
+  color: #98a0c8;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
-.pulse { width: 7px; height: 7px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 3px rgba(52,211,153,.18); }
+.pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+}
 .collapse-btn {
-  width: 30px; height: 30px; display: grid; place-items: center; flex-shrink: 0;
-  border: 1px solid rgba(255,255,255,.12); border-radius: 8px;
-  background: rgba(255,255,255,.04); color: #a8afd0; cursor: pointer;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #a8afd0;
+  cursor: pointer;
 }
-.collapse-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
+.collapse-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
 
 /* 顶栏 */
-.main-wrap { min-width: 0; }
+.main-wrap {
+  min-width: 0;
+}
 .topbar {
   height: 68px;
   display: flex;
@@ -176,31 +257,110 @@ function onCommand(cmd: string) {
   border-bottom: 1px solid var(--yc-border);
   padding: 0 26px;
 }
-.crumb { display: flex; align-items: center; gap: 9px; font-size: 13px; }
-.crumb-home { color: #818cf8; font-size: 16px; }
-.crumb-root { color: #9ca3af; }
-.crumb-sep { color: #d1d5db; }
-.crumb-current { color: #111827; font-weight: 650; }
-.top-actions { display: flex; align-items: center; gap: 14px; }
-.slogan { font-size: 12px; color: #9ca3af; letter-spacing: .5px; }
+.crumb {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+}
+.crumb-home {
+  color: #818cf8;
+  font-size: 16px;
+}
+.crumb-root {
+  color: #9ca3af;
+}
+.crumb-sep {
+  color: #d1d5db;
+}
+.crumb-current {
+  color: #111827;
+  font-weight: 650;
+}
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.slogan {
+  font-size: 12px;
+  color: #9ca3af;
+  letter-spacing: 0.5px;
+}
 .icon-btn {
-  position: relative; width: 34px; height: 34px; display: grid; place-items: center;
-  border: none; border-radius: 9px; background: transparent; color: #6b7280; cursor: pointer;
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #6b7280;
+  cursor: pointer;
 }
-.icon-btn:hover { background: #f3f4f8; color: #4f46e5; }
-.notify-dot { position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: #f87171; border: 1px solid #fff; }
-.user-chip { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 4px 6px; border-radius: 10px; }
-.user-chip:hover { background: #f5f6fa; }
+.icon-btn:hover {
+  background: #f3f4f8;
+  color: #4f46e5;
+}
+.notify-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f87171;
+  border: 1px solid #fff;
+}
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 10px;
+}
+.user-chip:hover {
+  background: #f5f6fa;
+}
 .user-avatar {
-  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px;
-  background: linear-gradient(135deg, #818cf8, #4f46e5); color: #fff; font-size: 13px; font-weight: 700;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #818cf8, #4f46e5);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
 }
-.user-name { font-size: 13px; font-weight: 600; }
-.user-arrow { color: #9ca3af; font-size: 12px; }
+.user-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.user-arrow {
+  color: #9ca3af;
+  font-size: 12px;
+}
 
 /* 内容区 */
-.content { padding: 24px 26px 32px; background: var(--yc-bg); overflow-y: auto; }
-.fade-enter-active, .fade-leave-active { transition: opacity .18s ease, transform .18s ease; }
-.fade-enter-from { opacity: 0; transform: translateY(5px); }
-.fade-leave-to { opacity: 0; }
+.content {
+  padding: 24px 26px 32px;
+  background: var(--yc-bg);
+  overflow-y: auto;
+}
+.fade-enter-active,
+.fade-leave-active {
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+.fade-enter-from {
+  opacity: 0;
+  transform: translateY(5px);
+}
+.fade-leave-to {
+  opacity: 0;
+}
 </style>

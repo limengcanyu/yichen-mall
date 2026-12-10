@@ -18,14 +18,22 @@
   --el-color-primary-dark-2: #3730a3;
   --el-border-radius-base: 8px;
   --el-border-radius-small: 6px;
-  --el-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --el-font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --el-text-color-primary: #111827;
   --el-text-color-regular: #4b5563;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
-html, body, #app { height: 100%; margin: 0; }
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
 
 body {
   background: var(--yc-bg);
@@ -35,7 +43,9 @@ body {
 }
 
 /* 页面容器 */
-.yc-page { padding: 4px 2px; }
+.yc-page {
+  padding: 4px 2px;
+}
 
 .yc-page-head {
   display: flex;
@@ -51,7 +61,11 @@ body {
   letter-spacing: -0.4px;
 }
 
-.yc-page-head p { margin: 0; color: var(--yc-muted); font-size: 13px; }
+.yc-page-head p {
+  margin: 0;
+  color: var(--yc-muted);
+  font-size: 13px;
+}
 
 /* 通用卡片 */
 .yc-card {
@@ -69,22 +83,41 @@ body {
   border-bottom: 1px solid var(--yc-border);
 }
 
-.yc-card-head h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.yc-card-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
 
-.yc-card-body { padding: 20px; }
+.yc-card-body {
+  padding: 20px;
+}
 
 /* Element Plus 组件微调 */
-.el-card { border: 1px solid var(--yc-border) !important; border-radius: 14px !important; box-shadow: var(--yc-shadow) !important; }
-.el-card__header { border-bottom: 1px solid var(--yc-border) !important; padding: 16px 20px !important; }
-.el-card__body { padding: 20px !important; }
+.el-card {
+  border: 1px solid var(--yc-border) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--yc-shadow) !important;
+}
+.el-card__header {
+  border-bottom: 1px solid var(--yc-border) !important;
+  padding: 16px 20px !important;
+}
+.el-card__body {
+  padding: 20px !important;
+}
 
 .el-button--primary {
   background: linear-gradient(135deg, #6366f1, #4f46e5);
   border-color: transparent;
   box-shadow: 0 4px 12px rgba(79, 70, 229, 0.22);
 }
-.el-button--primary:hover { background: linear-gradient(135deg, #4f46e5, #4338ca) !important; }
-.el-button--primary:active { background: var(--yc-primary-dark) !important; }
+.el-button--primary:hover {
+  background: linear-gradient(135deg, #4f46e5, #4338ca) !important;
+}
+.el-button--primary:active {
+  background: var(--yc-primary-dark) !important;
+}
 
 .el-table th.el-table__cell {
   background: #f8f9fc !important;
@@ -93,26 +126,58 @@ body {
   font-size: 12px !important;
   letter-spacing: 0.2px;
 }
-.el-table td.el-table__cell { padding: 11px 0 !important; }
-.el-table .cell { font-size: 13px; }
-.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell { background: #fcfcfe; }
-.el-table__inner-wrapper::before { display: none; }
+.el-table td.el-table__cell {
+  padding: 11px 0 !important;
+}
+.el-table .cell {
+  font-size: 13px;
+}
+.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+  background: #fcfcfe;
+}
+.el-table__inner-wrapper::before {
+  display: none;
+}
 
-.el-dialog { border-radius: 16px !important; overflow: hidden; }
-.el-dialog__header { border-bottom: 1px solid var(--yc-border); padding: 18px 24px !important; margin: 0 !important; }
-.el-dialog__title { font-weight: 650; font-size: 16px; }
-.el-dialog__body { padding: 22px 24px !important; }
-.el-dialog__footer { border-top: 1px solid var(--yc-border); padding: 14px 24px !important; }
+.el-dialog {
+  border-radius: 16px !important;
+  overflow: hidden;
+}
+.el-dialog__header {
+  border-bottom: 1px solid var(--yc-border);
+  padding: 18px 24px !important;
+  margin: 0 !important;
+}
+.el-dialog__title {
+  font-weight: 650;
+  font-size: 16px;
+}
+.el-dialog__body {
+  padding: 22px 24px !important;
+}
+.el-dialog__footer {
+  border-top: 1px solid var(--yc-border);
+  padding: 14px 24px !important;
+}
 
-.el-pagination { --el-pagination-button-bg-color: transparent; }
+.el-pagination {
+  --el-pagination-button-bg-color: transparent;
+}
 
-.el-tag--small { border-radius: 6px; font-weight: 500; }
+.el-tag--small {
+  border-radius: 6px;
+  font-weight: 500;
+}
 
-.el-input__wrapper, .el-select__wrapper {
+.el-input__wrapper,
+.el-select__wrapper {
   border-radius: 8px;
   box-shadow: 0 0 0 1px #dfe3ec inset;
 }
-.el-input__wrapper:hover, .el-select__wrapper:hover { box-shadow: 0 0 0 1px #b9bfe0 inset; }
+.el-input__wrapper:hover,
+.el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px #b9bfe0 inset;
+}
 
 /* 状态圆点 */
 .yc-dot {
@@ -123,11 +188,26 @@ body {
   margin-right: 6px;
   vertical-align: middle;
 }
-.yc-dot.green { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.13); }
-.yc-dot.blue { background: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.13); }
-.yc-dot.amber { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.13); }
-.yc-dot.gray { background: #9ca3af; box-shadow: 0 0 0 3px rgba(156, 163, 175, 0.13); }
-.yc-dot.purple { background: #8b5cf6; box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.13); }
+.yc-dot.green {
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.13);
+}
+.yc-dot.blue {
+  background: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.13);
+}
+.yc-dot.amber {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.13);
+}
+.yc-dot.gray {
+  background: #9ca3af;
+  box-shadow: 0 0 0 3px rgba(156, 163, 175, 0.13);
+}
+.yc-dot.purple {
+  background: #8b5cf6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.13);
+}
 
 /* 商品/用户头像方块 */
 .yc-avatar {
@@ -144,8 +224,22 @@ body {
   flex-shrink: 0;
 }
 
-.yc-mono { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 12px; }
+.yc-mono {
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  font-size: 12px;
+}
 
 /* 淡入动画 */
-@keyframes yc-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.yc-fade { animation: yc-fade 0.35s ease both; }
+@keyframes yc-fade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.yc-fade {
+  animation: yc-fade 0.35s ease both;
+}

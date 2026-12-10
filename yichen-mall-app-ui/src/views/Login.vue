@@ -12,9 +12,7 @@ const nickname = ref('')
 const submitting = ref(false)
 
 const title = computed(() => (mode.value === 'login' ? '登录' : '注册'))
-const canSubmit = computed(() =>
-  /^1[3-9]\d{9}$/.test(phone.value) && password.value.length >= 6,
-)
+const canSubmit = computed(() => /^1[3-9]\d{9}$/.test(phone.value) && password.value.length >= 6)
 
 function switchMode(next: 'login' | 'register') {
   mode.value = next
@@ -26,9 +24,10 @@ async function submit() {
   }
   submitting.value = true
   try {
-    const result = mode.value === 'login'
-      ? await loginMember(phone.value, password.value)
-      : await registerMember(phone.value, password.value, nickname.value)
+    const result =
+      mode.value === 'login'
+        ? await loginMember(phone.value, password.value)
+        : await registerMember(phone.value, password.value, nickname.value)
 
     const merged = result.mergedCartLines || 0
     if (merged > 0) {
@@ -58,12 +57,28 @@ async function submit() {
 
     <div class="form-card">
       <div class="tabs">
-        <div class="tab" :class="{ active: mode === 'login' }" @click="switchMode('login')">登录</div>
-        <div class="tab" :class="{ active: mode === 'register' }" @click="switchMode('register')">注册</div>
+        <div class="tab" :class="{ active: mode === 'login' }" @click="switchMode('login')">
+          登录
+        </div>
+        <div class="tab" :class="{ active: mode === 'register' }" @click="switchMode('register')">
+          注册
+        </div>
       </div>
 
-      <van-field v-model="phone" type="tel" label="手机号" placeholder="请输入 11 位手机号" maxlength="11" />
-      <van-field v-model="password" type="password" label="密码" placeholder="6-32 位密码" maxlength="32" />
+      <van-field
+        v-model="phone"
+        type="tel"
+        label="手机号"
+        placeholder="请输入 11 位手机号"
+        maxlength="11"
+      />
+      <van-field
+        v-model="password"
+        type="password"
+        label="密码"
+        placeholder="6-32 位密码"
+        maxlength="32"
+      />
       <van-field
         v-if="mode === 'register'"
         v-model="nickname"
@@ -100,32 +115,87 @@ async function submit() {
 </template>
 
 <style scoped>
-.login { background: #f6f7fb; min-height: 100%; }
-.brand { text-align: center; padding: 28px 0 8px; }
+.login {
+  background: #f6f7fb;
+  min-height: 100%;
+}
+.brand {
+  text-align: center;
+  padding: 28px 0 8px;
+}
 .brand-logo {
-  width: 62px; height: 62px; margin: 0 auto 12px;
-  border-radius: 18px; background: linear-gradient(135deg, #6366f1, #4338ca);
-  color: #fff; font-size: 20px; font-weight: 800;
-  display: grid; place-items: center; letter-spacing: 1px;
-  box-shadow: 0 8px 20px rgba(79, 70, 229, .28);
+  width: 62px;
+  height: 62px;
+  margin: 0 auto 12px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #6366f1, #4338ca);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  letter-spacing: 1px;
+  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.28);
 }
-.brand-name { font-size: 18px; font-weight: 700; color: #22263a; }
-.brand-sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
-.form-card { background: #fff; margin: 14px 12px; border-radius: 16px; padding: 16px 4px 18px; }
-.tabs { display: flex; gap: 22px; padding: 0 16px 6px; }
+.brand-name {
+  font-size: 18px;
+  font-weight: 700;
+  color: #22263a;
+}
+.brand-sub {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.form-card {
+  background: #fff;
+  margin: 14px 12px;
+  border-radius: 16px;
+  padding: 16px 4px 18px;
+}
+.tabs {
+  display: flex;
+  gap: 22px;
+  padding: 0 16px 6px;
+}
 .tab {
-  font-size: 16px; color: var(--muted); padding: 6px 0;
-  position: relative; font-weight: 600;
+  font-size: 16px;
+  color: var(--muted);
+  padding: 6px 0;
+  position: relative;
+  font-weight: 600;
 }
-.tab.active { color: #22263a; }
+.tab.active {
+  color: #22263a;
+}
 .tab.active::after {
-  content: ''; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
-  width: 22px; height: 3px; border-radius: 2px; background: var(--brand);
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 22px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--brand);
 }
-.submit { margin: 18px 16px 0; width: calc(100% - 32px); }
-.hint { font-size: 11px; line-height: 1.6; padding: 12px 20px 0; }
+.submit {
+  margin: 18px 16px 0;
+  width: calc(100% - 32px);
+}
+.hint {
+  font-size: 11px;
+  line-height: 1.6;
+  padding: 12px 20px 0;
+}
 .guest-entry {
-  text-align: center; font-size: 13px; color: var(--muted);
-  padding: 8px 0 24px; display: flex; align-items: center; justify-content: center; gap: 4px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 8px 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
 }
 </style>

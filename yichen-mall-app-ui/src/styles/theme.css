@@ -9,15 +9,23 @@
   --card: #ffffff;
 }
 
-* { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; }
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   color: var(--ink);
   background: #f7f8fc;
   -webkit-font-smoothing: antialiased;
 }
-#app { min-height: 100vh; }
+#app {
+  min-height: 100vh;
+}
 
 .van-nav-bar {
   --van-nav-bar-title-font-size: 16px;
@@ -33,7 +41,9 @@ body {
   --van-button-primary-background: var(--brand);
   --van-button-primary-border-color: var(--brand);
 }
-.van-tag--danger { --van-tag-danger-color: var(--price); }
+.van-tag--danger {
+  --van-tag-danger-color: var(--price);
+}
 
 .page {
   min-height: 100%;
@@ -64,9 +74,15 @@ body {
   color: var(--price);
   font-weight: 700;
 }
-.price-symbol { font-size: 12px; }
-.price-int { font-size: 18px; }
-.muted { color: var(--muted); }
+.price-symbol {
+  font-size: 12px;
+}
+.price-int {
+  font-size: 18px;
+}
+.muted {
+  color: var(--muted);
+}
 
 /* 商品图占位（无真实图片时用渐变 + 首字） */
 .goods-img {
@@ -81,7 +97,11 @@ body {
   background: linear-gradient(135deg, #818cf8, #4f46e5);
   object-fit: cover;
 }
-.goods-img img { width: 100%; height: 100%; object-fit: cover; }
+.goods-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 
 /* 列表缩略图：统一撑满容器，避免原图尺寸溢出被裁切 */
 .item-cover img,

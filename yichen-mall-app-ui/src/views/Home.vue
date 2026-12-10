@@ -11,7 +11,11 @@ const keyword = ref('')
 const loading = ref(false)
 
 const banners = [
-  { title: '易用的电商底座', sub: '简易 · 变易 · 不易', bg: 'linear-gradient(135deg,#6366f1,#4338ca)' },
+  {
+    title: '易用的电商底座',
+    sub: '简易 · 变易 · 不易',
+    bg: 'linear-gradient(135deg,#6366f1,#4338ca)',
+  },
   { title: '新品上架', sub: '发现生活好物', bg: 'linear-gradient(135deg,#f97316,#ef4444)' },
   { title: '限时特惠', sub: '精选商品 放心购', bg: 'linear-gradient(135deg,#0ea5e9,#2563eb)' },
 ]
@@ -74,18 +78,30 @@ onMounted(loadData)
         <div class="banner-title">{{ banners[activeBanner].title }}</div>
         <div class="banner-sub">{{ banners[activeBanner].sub }}</div>
         <div class="banner-dots">
-          <i v-for="(b, i) in banners" :key="i" :class="{ on: i === activeBanner }" @click="activeBanner = i"></i>
+          <i
+            v-for="(b, i) in banners"
+            :key="i"
+            :class="{ on: i === activeBanner }"
+            @click="activeBanner = i"
+          ></i>
         </div>
       </div>
     </div>
 
     <div class="section-title">分类导航</div>
     <div class="category-grid">
-      <div v-for="(c, i) in categories.slice(0, 10)" :key="c.id" class="category-item" @click="goCategory(c.id)">
+      <div
+        v-for="(c, i) in categories.slice(0, 10)"
+        :key="c.id"
+        class="category-item"
+        @click="goCategory(c.id)"
+      >
         <div class="cat-icon" :style="{ background: catGradient(i) }">{{ c.name.slice(0, 1) }}</div>
         <span>{{ c.name }}</span>
       </div>
-      <div v-if="!categories.length" class="muted" style="font-size:12px;padding:10px">暂无分类</div>
+      <div v-if="!categories.length" class="muted" style="font-size: 12px; padding: 10px">
+        暂无分类
+      </div>
     </div>
 
     <div class="section-title">
@@ -96,7 +112,7 @@ onMounted(loadData)
       <GoodsCard v-for="g in goods" :key="g.id" :goods="g" />
     </div>
     <div v-else-if="!loading" class="empty-tip">暂无上架商品，去管理后台上架一些吧</div>
-    <van-loading v-if="loading" size="20px" style="display:block;margin:30px auto" />
+    <van-loading v-if="loading" size="20px" style="display: block; margin: 30px auto" />
   </div>
 </template>
 
@@ -108,16 +124,35 @@ onMounted(loadData)
   border-bottom-left-radius: 20px;
   border-bottom-right-radius: 20px;
 }
-.hero-top { display: flex; align-items: center; justify-content: space-between; }
-.brand { display: flex; align-items: center; gap: 10px; }
-.brand-mark {
-  width: 36px; height: 36px; border-radius: 10px;
-  background: rgba(255,255,255,.2);
-  display: grid; place-items: center;
-  font-size: 18px; font-weight: 800;
+.hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
-.brand-name { font-size: 17px; font-weight: 700; }
-.brand-slogan { font-size: 11px; opacity: .8; margin-top: 1px; }
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.2);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 800;
+}
+.brand-name {
+  font-size: 17px;
+  font-weight: 700;
+}
+.brand-slogan {
+  font-size: 11px;
+  opacity: 0.8;
+  margin-top: 1px;
+}
 .search-bar {
   margin-top: 18px;
   background: #fff;
@@ -130,33 +165,68 @@ onMounted(loadData)
   color: #9aa0b4;
   font-size: 13px;
 }
-.banner-wrap { margin: -30px 14px 0; position: relative; z-index: 2; }
+.banner-wrap {
+  margin: -30px 14px 0;
+  position: relative;
+  z-index: 2;
+}
 .banner {
   height: 120px;
   border-radius: 14px;
   padding: 22px 20px;
   color: #fff;
   position: relative;
-  box-shadow: 0 8px 20px rgba(79, 70, 229, .2);
+  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.2);
 }
-.banner-title { font-size: 22px; font-weight: 800; }
-.banner-sub { font-size: 13px; opacity: .85; margin-top: 6px; }
-.banner-dots { position: absolute; bottom: 12px; right: 16px; display: flex; gap: 5px; }
-.banner-dots i { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.5); }
-.banner-dots i.on { width: 16px; background: #fff; }
+.banner-title {
+  font-size: 22px;
+  font-weight: 800;
+}
+.banner-sub {
+  font-size: 13px;
+  opacity: 0.85;
+  margin-top: 6px;
+}
+.banner-dots {
+  position: absolute;
+  bottom: 12px;
+  right: 16px;
+  display: flex;
+  gap: 5px;
+}
+.banner-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.5);
+}
+.banner-dots i.on {
+  width: 16px;
+  background: #fff;
+}
 .category-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 10px 4px;
   padding: 4px 14px 6px;
 }
-.category-item { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; }
+.category-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
 .cat-icon {
-  width: 44px; height: 44px; border-radius: 14px;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
   color: #fff;
-  display: grid; place-items: center;
-  font-size: 18px; font-weight: 700;
-  box-shadow: 0 4px 10px rgba(79,70,229,.18);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 700;
+  box-shadow: 0 4px 10px rgba(79, 70, 229, 0.18);
 }
 .goods-grid {
   display: grid;

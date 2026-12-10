@@ -22,6 +22,22 @@ curl http://localhost:8081/api/ping     # 探活（公开接口）
 
 ## 代码规范
 
+### 自动化工具链（已接入，提交前自动跑）
+
+| 端 | 工具 | 何时触发 | 配置 |
+|----|------|----------|------|
+| 后端 | Spotless | `mvn verify`（validate 阶段）自动 check；`mvn spotless:apply` 手动格式化 | root `pom.xml`，仅尾随空格 + 末尾换行（刻意不用 google-java-format，避免 JDK 25 兼容问题与大 diff） |
+| 后端 | Checkstyle | `mvn verify`（verify 阶段）自动 check | `config/checkstyle/checkstyle.xml`，命名/import/结构/空白，不强制 Javadoc 与行长度 |
+| 前端 | ESLint 9 | `npm run lint` / pre-commit | 两个 UI 各自 `eslint.config.js`（flat config，vue + typescript-eslint） |
+| 前端 | Prettier 3 | `npm run format` / pre-commit | 两个 UI 各自 `.prettierrc.json`（无分号、单引号、2 空格、100 列） |
+| 仓库 | husky + lint-staged | `git commit` 时 pre-commit 自动跑 | 根 `package.json` + `.husky/pre-commit` + `scripts/hooks/`，只处理暂存文件 |
+
+**新克隆后先 `npm install`（根目录）安装 husky 钩子**，否则 pre-commit 不生效。
+
+注意：`semi: false` 下 Vue 模板内联事件（`@...="..."`)不要写多条语句，Prettier 拆行会丢分号导致编译失败——封装成 script 方法调用。
+
+### 手写约定
+
 1. **统一响应**：Controller 一律返回 `R<T>`；分页返回 `R<PageResult<T>>`
 2. **业务异常**：`throw new BizException("...")` 或 `BizException(ResultCode.XXX)`，禁止 Controller 里 try-catch 拼错误响应
 3. **参数校验**：DTO 用 jakarta.validation（@NotBlank/@NotNull/@Min…），Controller 参数加 `@Valid`；嵌套对象（如 SKU 列表）加 `@Valid` 于字段

@@ -36,7 +36,9 @@ api.interceptors.request.use(cfg => {
 function clientId(): string {
   let id = localStorage.getItem(CLIENT_KEY)
   if (!id) {
-    id = 'h5-' + (globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2))
+    id =
+      'h5-' +
+      (globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2))
     localStorage.setItem(CLIENT_KEY, id)
   }
   return id
@@ -52,7 +54,11 @@ export async function ensureGuestToken(force = false): Promise<void> {
   if (!refreshing) {
     refreshing = (async () => {
       try {
-        const resp = await axios.post('/api/mall/guest', { clientId: clientId() }, { timeout: 15000 })
+        const resp = await axios.post(
+          '/api/mall/guest',
+          { clientId: clientId() },
+          { timeout: 15000 },
+        )
         const data = resp.data?.data
         if (data?.token) localStorage.setItem(GUEST_KEY, data.token)
       } catch {
@@ -128,9 +134,15 @@ export interface MemberAuthResult {
   member: MemberInfo
 }
 
-export async function registerMember(phone: string, password: string, nickname?: string): Promise<MemberAuthResult> {
+export async function registerMember(
+  phone: string,
+  password: string,
+  nickname?: string,
+): Promise<MemberAuthResult> {
   const data: any = await api.post('/member/auth/register', {
-    phone, password, nickname: nickname || undefined,
+    phone,
+    password,
+    nickname: nickname || undefined,
     guestToken: localStorage.getItem(GUEST_KEY) || undefined,
   })
   saveMemberSession(data)
@@ -139,7 +151,8 @@ export async function registerMember(phone: string, password: string, nickname?:
 
 export async function loginMember(phone: string, password: string): Promise<MemberAuthResult> {
   const data: any = await api.post('/member/auth/login', {
-    phone, password,
+    phone,
+    password,
     guestToken: localStorage.getItem(GUEST_KEY) || undefined,
   })
   saveMemberSession(data)

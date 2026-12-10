@@ -22,14 +22,22 @@ function initial(goods: any): string {
 <template>
   <div class="goods-card" @click="open">
     <div class="goods-cover">
-      <img v-if="imageUrl(goods) && !imgFailed" :src="imageUrl(goods)" :alt="goods.name" @error="imgFailed = true" />
+      <img
+        v-if="imageUrl(goods) && !imgFailed"
+        :src="imageUrl(goods)"
+        :alt="goods.name"
+        @error="imgFailed = true"
+      />
       <div v-else class="goods-img">{{ initial(goods) }}</div>
     </div>
     <div class="goods-info">
       <div class="goods-name">{{ goods.name }}</div>
       <div v-if="goods.subTitle" class="goods-sub">{{ goods.subTitle }}</div>
       <div class="goods-bottom">
-        <span class="price"><span class="price-symbol">¥</span><span class="price-int">{{ Number(goods.price || 0).toFixed(2) }}</span></span>
+        <span class="price"
+          ><span class="price-symbol">¥</span
+          ><span class="price-int">{{ Number(goods.price || 0).toFixed(2) }}</span></span
+        >
         <van-icon name="cart-o" class="cart-icon" />
       </div>
     </div>
@@ -41,7 +49,7 @@ function initial(goods: any): string {
   background: var(--card);
   border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 2px 10px rgba(30, 30, 70, .04);
+  box-shadow: 0 2px 10px rgba(30, 30, 70, 0.04);
 }
 .goods-cover {
   width: 100%;
@@ -49,7 +57,9 @@ function initial(goods: any): string {
   overflow: hidden;
   background: #f0f1f7;
 }
-.goods-info { padding: 8px 10px 10px; }
+.goods-info {
+  padding: 8px 10px 10px;
+}
 .goods-name {
   font-size: 13px;
   line-height: 1.4;
@@ -72,5 +82,8 @@ function initial(goods: any): string {
   justify-content: space-between;
   margin-top: 6px;
 }
-.cart-icon { color: var(--brand); font-size: 18px; }
+.cart-icon {
+  color: var(--brand);
+  font-size: 18px;
+}
 </style>

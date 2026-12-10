@@ -1,0 +1,20 @@
+{
+  "name": "yichen-mall-toolchain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "易宸商城 · 仓库根工具链（husky + lint-staged，统一 pre-commit 代码规范检查）",
+  "scripts": {
+    "prepare": "husky",
+    "lint": "npm run lint --prefix yichen-mall-admin-ui && npm run lint --prefix yichen-mall-app-ui",
+    "format": "npm run format --prefix yichen-mall-admin-ui && npm run format --prefix yichen-mall-app-ui"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^15.2.11"
+  },
+  "lint-staged": {
+    "*.java": "bash scripts/hooks/spotless-check.sh",
+    "yichen-mall-admin-ui/src/**/*.{ts,vue,css}": "bash scripts/hooks/frontend-fix.sh yichen-mall-admin-ui",
+    "yichen-mall-app-ui/src/**/*.{ts,vue,css}": "bash scripts/hooks/frontend-fix.sh yichen-mall-app-ui"
+  }
+}

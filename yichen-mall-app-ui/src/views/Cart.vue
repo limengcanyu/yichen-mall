@@ -3,8 +3,15 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import {
-  cartLines, selectedLines, selectedTotal, isAllSelected,
-  loadCart, removeLine, toggleSelect, toggleSelectAll, updateQuantity,
+  cartLines,
+  selectedLines,
+  selectedTotal,
+  isAllSelected,
+  loadCart,
+  removeLine,
+  toggleSelect,
+  toggleSelectAll,
+  updateQuantity,
 } from '../stores/cart'
 
 const router = useRouter()
@@ -36,26 +43,32 @@ onMounted(loadCart)
       <div v-for="line in cartLines" :key="line.skuId" class="cart-item">
         <van-checkbox
           :model-value="line.selected"
-          @click="toggleSelect(line.skuId)"
           checked-color="#4f46e5"
           class="checkbox"
+          @click="toggleSelect(line.skuId)"
         />
         <div class="item-cover">
-          <img v-if="line.mainImage && !failedIds.has(line.skuId)" :src="line.mainImage" :alt="line.skuName"
-            @error="failedIds.add(line.skuId)" />
+          <img
+            v-if="line.mainImage && !failedIds.has(line.skuId)"
+            :src="line.mainImage"
+            :alt="line.skuName"
+            @error="failedIds.add(line.skuId)"
+          />
           <div v-else class="goods-img">{{ (line.spuName || line.skuName)?.slice(0, 1) }}</div>
         </div>
         <div class="item-info">
           <div class="item-name">{{ line.spuName || line.skuName }}</div>
           <div class="item-sku muted">{{ line.skuName }}</div>
           <div class="item-bottom">
-            <span class="price"><span class="price-symbol">¥</span>{{ Number(line.price).toFixed(2) }}</span>
+            <span class="price"
+              ><span class="price-symbol">¥</span>{{ Number(line.price).toFixed(2) }}</span
+            >
             <van-stepper
               :model-value="line.quantity"
-              @update:model-value="v => syncQuantity(line.skuId, v)"
               :min="1"
               :max="line.stock"
               integer
+              @update:model-value="v => syncQuantity(line.skuId, v)"
             />
           </div>
         </div>
@@ -64,25 +77,39 @@ onMounted(loadCart)
     </div>
     <div v-else class="empty-tip">
       <van-icon name="cart-o" size="46" color="#d8dbe6" />
-      <div style="margin-top:12px">购物车还是空的</div>
-      <van-button type="primary" round size="small" style="margin-top:16px" @click="router.push('/home')">去逛逛</van-button>
+      <div style="margin-top: 12px">购物车还是空的</div>
+      <van-button
+        type="primary"
+        round
+        size="small"
+        style="margin-top: 16px"
+        @click="router.push('/home')"
+        >去逛逛</van-button
+      >
     </div>
 
     <div v-if="cartLines.length" class="checkout-bar">
-      <van-checkbox :model-value="isAllSelected" @click="toggleSelectAll" checked-color="#4f46e5">
+      <van-checkbox :model-value="isAllSelected" checked-color="#4f46e5" @click="toggleSelectAll">
         全选
       </van-checkbox>
       <div class="total">
         <span>合计</span>
-        <span class="price"><span class="price-symbol">¥</span><span style="font-size:20px">{{ selectedTotal.toFixed(2) }}</span></span>
+        <span class="price"
+          ><span class="price-symbol">¥</span
+          ><span style="font-size: 20px">{{ selectedTotal.toFixed(2) }}</span></span
+        >
       </div>
-      <van-button type="primary" round class="pay-btn" @click="checkout">结算({{ selectedLines.length }})</van-button>
+      <van-button type="primary" round class="pay-btn" @click="checkout"
+        >结算({{ selectedLines.length }})</van-button
+      >
     </div>
   </div>
 </template>
 
 <style scoped>
-.cart-list { padding: 10px 12px 80px; }
+.cart-list {
+  padding: 10px 12px 80px;
+}
 .cart-item {
   display: flex;
   align-items: center;
@@ -92,13 +119,40 @@ onMounted(loadCart)
   padding: 12px 10px;
   margin-bottom: 10px;
 }
-.checkbox { flex-shrink: 0; }
-.item-cover { width: 68px; height: 68px; border-radius: 8px; overflow: hidden; flex-shrink: 0; }
-.item-info { flex: 1; min-width: 0; }
-.item-name { font-size: 13px; font-weight: 600; line-height: 1.4; }
-.item-sku { font-size: 11px; margin-top: 2px; }
-.item-bottom { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
-.delete { color: #b9bdca; font-size: 18px; flex-shrink: 0; }
+.checkbox {
+  flex-shrink: 0;
+}
+.item-cover {
+  width: 68px;
+  height: 68px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.item-info {
+  flex: 1;
+  min-width: 0;
+}
+.item-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.item-sku {
+  font-size: 11px;
+  margin-top: 2px;
+}
+.item-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+.delete {
+  color: #b9bdca;
+  font-size: 18px;
+  flex-shrink: 0;
+}
 .checkout-bar {
   position: absolute;
   bottom: 52px;
@@ -113,6 +167,13 @@ onMounted(loadCart)
   z-index: 9;
   font-size: 13px;
 }
-.total { flex: 1; display: flex; flex-direction: column; align-items: flex-end; }
-.pay-btn { padding: 0 18px; }
+.total {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.pay-btn {
+  padding: 0 18px;
+}
 </style>

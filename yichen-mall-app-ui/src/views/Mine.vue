@@ -39,20 +39,31 @@ async function loadStats() {
       [0, 1, 2, 3].map(s => api.get('/orders', { params: { pageNo: 1, pageSize: 1, status: s } })),
     )
     stats.value = {
-      unpaid: a?.total || 0, paid: b?.total || 0, shipped: c?.total || 0, completed: d?.total || 0,
+      unpaid: a?.total || 0,
+      paid: b?.total || 0,
+      shipped: c?.total || 0,
+      completed: d?.total || 0,
     }
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 }
 
 async function doLogout() {
-  await showConfirmDialog({ title: '退出登录', message: '退出后回到游客身份，会员购物车与订单需重新登录后查看。' })
+  await showConfirmDialog({
+    title: '退出登录',
+    message: '退出后回到游客身份，会员购物车与订单需重新登录后查看。',
+  })
   await logoutMember()
   showToast('已退出登录')
   setTimeout(() => location.reload(), 400)
 }
 
 async function doReset() {
-  await showConfirmDialog({ title: '重置本机身份', message: '将清空本机游客标识与登录态，此前的游客购物车与订单将不可见。' })
+  await showConfirmDialog({
+    title: '重置本机身份',
+    message: '将清空本机游客标识与登录态，此前的游客购物车与订单将不可见。',
+  })
   await resetIdentity()
   showToast('已重置身份')
   setTimeout(() => location.reload(), 400)
@@ -69,8 +80,18 @@ onMounted(loadStats)
         <div class="profile-name">{{ displayName }}</div>
         <div class="profile-tag">{{ subline }}</div>
       </div>
-      <van-button v-if="!logged" size="small" round class="login-cta" @click="router.push('/login')">登录 / 注册</van-button>
-      <van-button v-else size="small" round plain class="login-cta" @click="router.push('/addresses')">地址簿</van-button>
+      <van-button v-if="!logged" size="small" round class="login-cta" @click="router.push('/login')"
+        >登录 / 注册</van-button
+      >
+      <van-button
+        v-else
+        size="small"
+        round
+        plain
+        class="login-cta"
+        @click="router.push('/addresses')"
+        >地址簿</van-button
+      >
     </div>
 
     <div class="order-panel">
@@ -82,7 +103,10 @@ onMounted(loadStats)
         <div v-for="e in entries" :key="e.label" class="entry" @click="router.push('/orders')">
           <div class="entry-icon" :style="{ color: e.color, background: e.color + '18' }">
             <van-icon :name="e.icon" size="20" />
-            <span v-if="[stats.unpaid, stats.paid, stats.shipped, stats.completed][entries.indexOf(e)]" class="badge">
+            <span
+              v-if="[stats.unpaid, stats.paid, stats.shipped, stats.completed][entries.indexOf(e)]"
+              class="badge"
+            >
               {{ [stats.unpaid, stats.paid, stats.shipped, stats.completed][entries.indexOf(e)] }}
             </span>
           </div>
@@ -129,41 +153,124 @@ onMounted(loadStats)
   border-bottom-right-radius: 20px;
 }
 .avatar {
-  width: 56px; height: 56px; border-radius: 50%;
-  background: rgba(255,255,255,.22);
-  display: grid; place-items: center;
-  font-size: 18px; font-weight: 800;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 800;
 }
-.profile-info { flex: 1; min-width: 0; }
-.profile-name { font-size: 18px; font-weight: 700; }
-.profile-tag { font-size: 12px; opacity: .85; margin-top: 4px; }
-.login-cta { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.5); color: #fff; font-size: 12px; }
+.profile-info {
+  flex: 1;
+  min-width: 0;
+}
+.profile-name {
+  font-size: 18px;
+  font-weight: 700;
+}
+.profile-tag {
+  font-size: 12px;
+  opacity: 0.85;
+  margin-top: 4px;
+}
+.login-cta {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.5);
+  color: #fff;
+  font-size: 12px;
+}
 .order-panel {
-  background: #fff; margin: -18px 12px 0; border-radius: 14px;
-  padding: 14px; position: relative; box-shadow: 0 4px 16px rgba(30,30,70,.06);
+  background: #fff;
+  margin: -18px 12px 0;
+  border-radius: 14px;
+  padding: 14px;
+  position: relative;
+  box-shadow: 0 4px 16px rgba(30, 30, 70, 0.06);
 }
-.panel-head { display: flex; align-items: center; margin-bottom: 12px; }
-.panel-title { font-size: 14px; font-weight: 700; }
-.order-entries { display: grid; grid-template-columns: repeat(4, 1fr); }
-.entry { display: flex; flex-direction: column; align-items: center; gap: 8px; position: relative; }
-.entry-icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; position: relative; }
+.panel-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.panel-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+.order-entries {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.entry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+.entry-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
 .badge {
-  position: absolute; top: -4px; right: -6px;
-  background: var(--price); color: #fff;
-  font-size: 10px; min-width: 16px; height: 16px; line-height: 16px;
-  border-radius: 8px; text-align: center; padding: 0 4px;
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  background: var(--price);
+  color: #fff;
+  font-size: 10px;
+  min-width: 16px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 8px;
+  text-align: center;
+  padding: 0 4px;
 }
-.entry-label { font-size: 12px; color: #5a6072; }
-.menu-card { background: #fff; margin: 10px 12px 0; border-radius: 14px; overflow: hidden; }
+.entry-label {
+  font-size: 12px;
+  color: #5a6072;
+}
+.menu-card {
+  background: #fff;
+  margin: 10px 12px 0;
+  border-radius: 14px;
+  overflow: hidden;
+}
 .menu-item {
-  display: flex; align-items: center; gap: 12px;
-  padding: 15px 16px; font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  font-size: 14px;
   border-bottom: 1px solid var(--line);
 }
-.menu-item:last-child { border-bottom: none; }
-.menu-item span { flex: 1; }
-.about { text-align: center; padding: 30px 16px; }
-.about-title { font-size: 14px; font-weight: 700; color: #3a3f52; }
-.about-sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
-.about-ver { font-size: 11px; margin-top: 8px; }
+.menu-item:last-child {
+  border-bottom: none;
+}
+.menu-item span {
+  flex: 1;
+}
+.about {
+  text-align: center;
+  padding: 30px 16px;
+}
+.about-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #3a3f52;
+}
+.about-sub {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.about-ver {
+  font-size: 11px;
+  margin-top: 8px;
+}
 </style>

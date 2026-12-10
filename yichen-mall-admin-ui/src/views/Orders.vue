@@ -10,9 +10,19 @@
 
     <!-- 订单概览 -->
     <div class="stat-grid">
-      <div class="stat-box" v-for="s in overview" :key="s.label" :style="{ '--c': s.color }" @click="setFilter(s.status)">
-        <div class="stat-box-icon"><el-icon><component :is="s.icon" /></el-icon></div>
-        <div><span>{{ s.label }}</span><strong>{{ s.value }}</strong></div>
+      <div
+        v-for="s in overview"
+        :key="s.label"
+        class="stat-box"
+        :style="{ '--c': s.color }"
+        @click="setFilter(s.status)"
+      >
+        <div class="stat-box-icon">
+          <el-icon><component :is="s.icon" /></el-icon>
+        </div>
+        <div>
+          <span>{{ s.label }}</span><strong>{{ s.value }}</strong>
+        </div>
       </div>
     </div>
 
@@ -31,7 +41,7 @@
         <span class="head-note">共 {{ total }} 单</span>
       </div>
       <div class="table-body">
-        <el-table :data="records" v-loading="loading">
+        <el-table v-loading="loading" :data="records">
           <el-table-column label="订单信息" min-width="220">
             <template #default="{ row }">
               <div class="order-cell">
@@ -41,7 +51,9 @@
             </template>
           </el-table-column>
           <el-table-column label="实付金额" width="120">
-            <template #default="{ row }"><strong class="amount">¥{{ row.payAmount }}</strong></template>
+            <template #default="{ row }"
+              ><strong class="amount">¥{{ row.payAmount }}</strong></template
+            >
           </el-table-column>
           <el-table-column label="状态" width="110">
             <template #default="{ row }">
@@ -51,24 +63,49 @@
             </template>
           </el-table-column>
           <el-table-column label="支付时间" min-width="165">
-            <template #default="{ row }"><span class="muted">{{ row.payTime || '—' }}</span></template>
+            <template #default="{ row }"
+              ><span class="muted">{{ row.payTime || '—' }}</span></template
+            >
           </el-table-column>
           <el-table-column label="操作" width="180" align="right">
             <template #default="{ row }">
-              <el-button link type="primary" :icon="View" @click="openDetail(row.id)">详情</el-button>
-              <el-button v-if="row.status === 1" link type="success" :icon="Van" @click="doShip(row)">发货</el-button>
-              <el-button v-if="row.status === 0" link type="danger" :icon="CircleClose" @click="doCancel(row)">取消</el-button>
+              <el-button link type="primary" :icon="View" @click="openDetail(row.id)"
+                >详情</el-button
+              >
+              <el-button
+                v-if="row.status === 1"
+                link
+                type="success"
+                :icon="Van"
+                @click="doShip(row)"
+                >发货</el-button
+              >
+              <el-button
+                v-if="row.status === 0"
+                link
+                type="danger"
+                :icon="CircleClose"
+                @click="doCancel(row)"
+                >取消</el-button
+              >
             </template>
           </el-table-column>
         </el-table>
 
         <div v-if="!loading && records.length === 0" class="empty-state">
-          <el-icon><Tickets /></el-icon><p>该状态下暂无订单</p>
+          <el-icon><Tickets /></el-icon>
+          <p>该状态下暂无订单</p>
         </div>
 
         <div class="pager">
-          <el-pagination background layout="total, prev, pager, next" :total="total" :page-size="query.pageSize"
-            v-model:current-page="query.pageNo" @current-change="load" />
+          <el-pagination
+            v-model:current-page="query.pageNo"
+            background
+            layout="total, prev, pager, next"
+            :total="total"
+            :page-size="query.pageSize"
+            @current-change="load"
+          />
         </div>
       </div>
     </div>
@@ -77,20 +114,36 @@
     <el-dialog v-model="detailVisible" title="订单详情" width="720px">
       <template v-if="detail">
         <div class="detail-head">
-          <div><span class="yc-mono">{{ detail.orderNo }}</span><p>创建于 {{ detail.createdAt }}</p></div>
-          <span class="status-pill" :class="statusClass(detail.status)">{{ statusLabel[detail.status] }}</span>
+          <div>
+            <span class="yc-mono">{{ detail.orderNo }}</span>
+            <p>创建于 {{ detail.createdAt }}</p>
+          </div>
+          <span class="status-pill" :class="statusClass(detail.status)">{{
+            statusLabel[detail.status]
+          }}</span>
         </div>
         <el-descriptions :column="3" border class="detail-desc">
-          <el-descriptions-item label="实付金额"><strong>¥{{ detail.payAmount }}</strong></el-descriptions-item>
-          <el-descriptions-item label="支付方式">{{ detail.status === 0 ? '待支付' : '模拟支付' }}</el-descriptions-item>
+          <el-descriptions-item label="实付金额"
+            ><strong>¥{{ detail.payAmount }}</strong></el-descriptions-item
+          >
+          <el-descriptions-item label="支付方式">{{
+            detail.status === 0 ? '待支付' : '模拟支付'
+          }}</el-descriptions-item>
           <el-descriptions-item label="支付时间">{{ detail.payTime || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="备注" :span="3">{{ detail.remark || '无' }}</el-descriptions-item>
+          <el-descriptions-item label="备注" :span="3">{{
+            detail.remark || '无'
+          }}</el-descriptions-item>
         </el-descriptions>
 
         <div class="section-title">履约进度</div>
         <el-timeline class="timeline">
-          <el-timeline-item v-for="(step, i) in timeline(detail)" :key="i"
-            :timestamp="step.time" :color="step.done ? '#4f46e5' : '#d1d5db'" :hollow="!step.done">
+          <el-timeline-item
+            v-for="(step, i) in timeline(detail)"
+            :key="i"
+            :timestamp="step.time"
+            :color="step.done ? '#4f46e5' : '#d1d5db'"
+            :hollow="!step.done"
+          >
             {{ step.text }}
           </el-timeline-item>
         </el-timeline>
@@ -98,9 +151,15 @@
         <div class="section-title">商品明细</div>
         <el-table :data="detail?.items || []" size="small">
           <el-table-column prop="skuName" label="商品规格" />
-          <el-table-column label="单价(¥)" width="100"><template #default="{ row }">¥{{ row.skuPrice }}</template></el-table-column>
+          <el-table-column label="单价(¥)" width="100"
+            ><template #default="{ row }">¥{{ row.skuPrice }}</template></el-table-column
+          >
           <el-table-column prop="quantity" label="数量" width="70" />
-          <el-table-column label="小计(¥)" width="100"><template #default="{ row }"><b>¥{{ row.totalAmount }}</b></template></el-table-column>
+          <el-table-column label="小计(¥)" width="100"
+            ><template #default="{ row }"
+              ><b>¥{{ row.totalAmount }}</b></template
+            ></el-table-column
+          >
         </el-table>
       </template>
     </el-dialog>
@@ -111,14 +170,30 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import {
-  Refresh, View, Van, CircleClose, Tickets,
-  Files, Wallet, CircleCheck,
+  Refresh,
+  View,
+  Van,
+  CircleClose,
+  Tickets,
+  Files,
+  Wallet,
+  CircleCheck,
 } from '@element-plus/icons-vue'
 import { api } from '../api'
 
-const statusLabel: Record<number, string> = { 0: '待支付', 1: '已支付', 2: '已发货', 3: '已完成', 4: '已取消' }
-const statusClass = (s: number) => ({ 0: 'amber', 1: 'blue', 2: 'purple', 3: 'green', 4: 'gray' } as Record<number, string>)[s] || 'gray'
-const dotClass = (s: number) => ({ 0: 'amber', 1: 'blue', 2: 'purple', 3: 'green', 4: 'gray' } as Record<number, string>)[s] || 'gray'
+const statusLabel: Record<number, string> = {
+  0: '待支付',
+  1: '已支付',
+  2: '已发货',
+  3: '已完成',
+  4: '已取消',
+}
+const statusClass = (s: number) =>
+  (({ 0: 'amber', 1: 'blue', 2: 'purple', 3: 'green', 4: 'gray' }) as Record<number, string>)[s] ||
+  'gray'
+const dotClass = (s: number) =>
+  (({ 0: 'amber', 1: 'blue', 2: 'purple', 3: 'green', 4: 'gray' }) as Record<number, string>)[s] ||
+  'gray'
 
 const records = ref<any[]>([])
 const total = ref(0)
@@ -151,12 +226,22 @@ async function load() {
     records.value = data.records
     total.value = Number(data.total)
 
-    const counts = await Promise.all([0, 1, 2, 3, 4].map(async s => {
-      const res: any = await api.get('/admin/orders', { params: { pageNo: 1, pageSize: 1, status: s } })
-      return Number(res.total || 0)
-    }))
+    const counts = await Promise.all(
+      [0, 1, 2, 3, 4].map(async s => {
+        const res: any = await api.get('/admin/orders', {
+          params: { pageNo: 1, pageSize: 1, status: s },
+        })
+        return Number(res.total || 0)
+      }),
+    )
     overview.value = [
-      { label: '全部订单', value: counts.reduce((a, b) => a + b, 0), color: '#4f46e5', icon: Files, status: undefined },
+      {
+        label: '全部订单',
+        value: counts.reduce((a, b) => a + b, 0),
+        color: '#4f46e5',
+        icon: Files,
+        status: undefined,
+      },
       { label: '待支付', value: counts[0], color: '#f59e0b', icon: Wallet, status: 0 },
       { label: '待发货', value: counts[1], color: '#8b5cf6', icon: Van, status: 1 },
       { label: '已完成', value: counts[3], color: '#10b981', icon: CircleCheck, status: 3 },
@@ -183,7 +268,9 @@ async function openDetail(id: number) {
 
 async function doShip(row: any) {
   await ElMessageBox.confirm(`确认订单 ${row.orderNo} 已发货？`, '发货确认', {
-    type: 'warning', confirmButtonText: '确认发货', cancelButtonText: '取消',
+    type: 'warning',
+    confirmButtonText: '确认发货',
+    cancelButtonText: '取消',
   })
   await api.put(`/admin/orders/${row.id}/ship`)
   await load()
@@ -191,7 +278,9 @@ async function doShip(row: any) {
 
 async function doCancel(row: any) {
   await ElMessageBox.confirm(`取消订单 ${row.orderNo}？锁定库存将回补。`, '取消确认', {
-    type: 'warning', confirmButtonText: '确认取消', cancelButtonText: '返回',
+    type: 'warning',
+    confirmButtonText: '确认取消',
+    cancelButtonText: '返回',
   })
   await api.put(`/admin/orders/${row.id}/cancel`)
   await load()
@@ -201,40 +290,164 @@ onMounted(load)
 </script>
 
 <style scoped>
-.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
-.stat-box {
-  display: flex; align-items: center; gap: 13px; padding: 15px 18px; cursor: pointer;
-  background: #fff; border: 1px solid var(--yc-border); border-radius: 12px; box-shadow: var(--yc-shadow);
-  transition: transform .18s ease, border-color .18s ease;
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-bottom: 18px;
 }
-.stat-box:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--c) 40%, white); }
-.stat-box-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; background: color-mix(in srgb, var(--c) 12%, white); color: var(--c); font-size: 18px; }
-.stat-box div:last-child { display: flex; flex-direction: column; gap: 2px; }
-.stat-box span { font-size: 11px; color: var(--yc-muted); }
-.stat-box strong { font-size: 21px; font-weight: 700; }
-.order-head { flex-wrap: wrap; gap: 12px; }
-.head-note { font-size: 11px; color: #9ca3af; }
-.table-body { padding: 4px 20px 20px !important; }
-.order-cell { display: flex; flex-direction: column; gap: 5px; }
-.order-no { font-weight: 600; color: #374151; }
-.order-cell small { font-size: 11px; color: #9ca3af; }
-.amount { font-size: 14px; font-weight: 700; }
-.muted { color: #9ca3af; font-size: 12px; }
-.status-pill { display: inline-flex; align-items: center; gap: 3px; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 600; }
-.status-pill.amber { background: #fef3c7; color: #b45309; }
-.status-pill.blue { background: #dbeafe; color: #1d4ed8; }
-.status-pill.purple { background: #ede9fe; color: #6d28d9; }
-.status-pill.green { background: #d1fae5; color: #047857; }
-.status-pill.gray { background: #f3f4f6; color: #6b7280; }
-.pager { display: flex; justify-content: flex-end; padding-top: 18px; }
-.empty-state { display: flex; flex-direction: column; align-items: center; padding: 46px 0 20px; color: #9ca3af; }
-.empty-state .el-icon { font-size: 42px; color: #c7d2fe; margin-bottom: 10px; }
-.empty-state p { font-size: 13px; margin: 0; }
+.stat-box {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 15px 18px;
+  cursor: pointer;
+  background: #fff;
+  border: 1px solid var(--yc-border);
+  border-radius: 12px;
+  box-shadow: var(--yc-shadow);
+  transition:
+    transform 0.18s ease,
+    border-color 0.18s ease;
+}
+.stat-box:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--c) 40%, white);
+}
+.stat-box-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--c) 12%, white);
+  color: var(--c);
+  font-size: 18px;
+}
+.stat-box div:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stat-box span {
+  font-size: 11px;
+  color: var(--yc-muted);
+}
+.stat-box strong {
+  font-size: 21px;
+  font-weight: 700;
+}
+.order-head {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.head-note {
+  font-size: 11px;
+  color: #9ca3af;
+}
+.table-body {
+  padding: 4px 20px 20px !important;
+}
+.order-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.order-no {
+  font-weight: 600;
+  color: #374151;
+}
+.order-cell small {
+  font-size: 11px;
+  color: #9ca3af;
+}
+.amount {
+  font-size: 14px;
+  font-weight: 700;
+}
+.muted {
+  color: #9ca3af;
+  font-size: 12px;
+}
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.status-pill.amber {
+  background: #fef3c7;
+  color: #b45309;
+}
+.status-pill.blue {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.status-pill.purple {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+.status-pill.green {
+  background: #d1fae5;
+  color: #047857;
+}
+.status-pill.gray {
+  background: #f3f4f6;
+  color: #6b7280;
+}
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 18px;
+}
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 46px 0 20px;
+  color: #9ca3af;
+}
+.empty-state .el-icon {
+  font-size: 42px;
+  color: #c7d2fe;
+  margin-bottom: 10px;
+}
+.empty-state p {
+  font-size: 13px;
+  margin: 0;
+}
 
-.detail-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; margin: -22px -24px 20px; background: linear-gradient(120deg, #eef2ff, #faf5ff); border-radius: 4px; }
-.detail-head p { margin: 6px 0 0; font-size: 11px; color: var(--yc-muted); }
-.detail-desc { margin-bottom: 22px; }
-.section-title { font-size: 13px; font-weight: 650; margin: 20px 0 14px; }
-.timeline { padding-left: 4px; }
-@media (max-width: 1100px) { .stat-grid { grid-template-columns: repeat(2, 1fr); } }
+.detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  margin: -22px -24px 20px;
+  background: linear-gradient(120deg, #eef2ff, #faf5ff);
+  border-radius: 4px;
+}
+.detail-head p {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--yc-muted);
+}
+.detail-desc {
+  margin-bottom: 22px;
+}
+.section-title {
+  font-size: 13px;
+  font-weight: 650;
+  margin: 20px 0 14px;
+}
+.timeline {
+  padding-left: 4px;
+}
+@media (max-width: 1100px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
 </style>

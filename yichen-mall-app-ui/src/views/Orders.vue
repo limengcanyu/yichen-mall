@@ -62,56 +62,115 @@ onMounted(load)
 <template>
   <div class="page orders">
     <van-nav-bar title="我的订单" left-arrow @click-left="router.push('/mine')" />
-    <van-tabs v-model:active="active" @change="changeTab" sticky color="#4f46e5" title-active-color="#4f46e5">
+    <van-tabs
+      v-model:active="active"
+      sticky
+      color="#4f46e5"
+      title-active-color="#4f46e5"
+      @change="changeTab"
+    >
       <van-tab v-for="(t, i) in tabs" :key="i" :title="t.name" />
     </van-tabs>
 
-    <van-loading v-if="loading" size="20px" style="display:block;margin:40px auto" />
+    <van-loading v-if="loading" size="20px" style="display: block; margin: 40px auto" />
     <div v-else-if="orders.length" class="order-list">
-      <div v-for="o in orders" :key="o.id" class="order-card" @click="router.push(`/order/${o.id}`)">
+      <div
+        v-for="o in orders"
+        :key="o.id"
+        class="order-card"
+        @click="router.push(`/order/${o.id}`)"
+      >
         <div class="order-head">
           <span class="order-no">订单号 {{ o.orderNo }}</span>
-          <span class="order-status" :style="{ color: statusMeta[o.status]?.color }">{{ statusMeta[o.status]?.label }}</span>
+          <span class="order-status" :style="{ color: statusMeta[o.status]?.color }">{{
+            statusMeta[o.status]?.label
+          }}</span>
         </div>
         <div class="order-body">
           <div class="order-amount">
-            <span class="price" style="font-size:18px">¥{{ Number(o.payAmount || 0).toFixed(2) }}</span>
+            <span class="price" style="font-size: 18px"
+              >¥{{ Number(o.payAmount || 0).toFixed(2) }}</span
+            >
           </div>
-          <span class="muted" style="font-size:12px">{{ o.createdAt?.replace('T', ' ') }}</span>
+          <span class="muted" style="font-size: 12px">{{ o.createdAt?.replace('T', ' ') }}</span>
         </div>
         <div class="order-actions">
           <van-button
             v-if="o.status === 0"
-            size="small" plain round type="default"
+            size="small"
+            plain
+            round
+            type="default"
             @click.stop="cancel(o)"
-          >取消订单</van-button>
+            >取消订单</van-button
+          >
           <van-button
             v-if="o.status === 0"
-            size="small" round type="primary"
+            size="small"
+            round
+            type="primary"
             @click.stop="router.push(`/pay/${o.id}`)"
-          >去支付</van-button>
+            >去支付</van-button
+          >
           <van-button
             v-if="o.status === 2"
-            size="small" round type="primary"
+            size="small"
+            round
+            type="primary"
             @click.stop="confirmReceive(o)"
-          >确认收货</van-button>
-          <van-button v-if="o.status === 4" size="small" round plain type="danger" @click.stop="router.push('/home')">再来一单</van-button>
+            >确认收货</van-button
+          >
+          <van-button
+            v-if="o.status === 4"
+            size="small"
+            round
+            plain
+            type="danger"
+            @click.stop="router.push('/home')"
+            >再来一单</van-button
+          >
         </div>
       </div>
     </div>
     <div v-else class="empty-tip">
       <van-icon name="orders-o" size="46" color="#d8dbe6" />
-      <div style="margin-top:12px">暂无相关订单</div>
+      <div style="margin-top: 12px">暂无相关订单</div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.order-list { padding: 12px; }
-.order-card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 10px; }
-.order-head { display: flex; justify-content: space-between; font-size: 12px; }
-.order-no { color: var(--muted); }
-.order-status { font-weight: 700; }
-.order-body { display: flex; justify-content: space-between; align-items: flex-end; margin: 12px 0; }
-.order-actions { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.order-list {
+  padding: 12px;
+}
+.order-card {
+  background: #fff;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 10px;
+}
+.order-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.order-no {
+  color: var(--muted);
+}
+.order-status {
+  font-weight: 700;
+}
+.order-body {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin: 12px 0;
+}
+.order-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
 </style>
