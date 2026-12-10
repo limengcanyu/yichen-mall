@@ -141,6 +141,36 @@
           <el-form-item label="副标题">
             <el-input v-model="createForm.subTitle" placeholder="选填，一句话卖点" />
           </el-form-item>
+          <el-form-item label="商品主图">
+            <div class="image-uploader">
+              <el-upload
+                class="image-upload"
+                :show-file-list="false"
+                :http-request="uploadMainImage"
+                accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+                :before-upload="beforeImageUpload"
+              >
+                <img
+                  v-if="createForm.mainImage"
+                  :src="createForm.mainImage"
+                  class="image-preview"
+                />
+                <div v-else class="image-placeholder">
+                  <el-icon><Plus /></el-icon>
+                  <span>点击上传</span>
+                </div>
+              </el-upload>
+              <div class="image-tip">
+                <span v-if="uploading">上传中…</span>
+                <span v-else-if="createForm.mainImage">
+                  已上传，<el-button link type="primary" @click="createForm.mainImage = ''"
+                    >移除</el-button
+                  >
+                </span>
+                <span v-else>选填，PNG/JPG/GIF/WebP/SVG，≤5MB</span>
+              </div>
+            </div>
+          </el-form-item>
         </el-form>
       </div>
       <div class="dialog-section">
@@ -229,6 +259,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { Plus, Delete, Search, RefreshLeft, View, Top, Bottom, Box } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import { api } from '../api'
 
 const records = ref<any[]>([])
@@ -244,12 +275,36 @@ const query = reactive({
 
 const createVisible = ref(false)
 const creating = ref(false)
+const uploading = ref(false)
 const createForm = reactive({
   name: '',
   subTitle: '',
+  mainImage: '',
   categoryPath: undefined as number | undefined,
   skus: [{ name: '', price: 0.01, stock: 1 } as { name: string; price: number; stock: number }],
 })
+
+function beforeImageUpload(file: File): boolean {
+  if (file.size > 5 * 1024 * 1024) {
+    ElMessage.error('图片大小不能超过 5MB')
+    return false
+  }
+  return true
+}
+
+async function uploadMainImage(option: any) {
+  uploading.value = true
+  try {
+    const form = new FormData()
+    form.append('file', option.file)
+    form.append('subDir', 'goods')
+    const result: any = await api.post('/admin/files/upload', form)
+    createForm.mainImage = result.url
+    ElMessage.success('图片上传成功')
+  } finally {
+    uploading.value = false
+  }
+}
 
 const detailVisible = ref(false)
 const detail = ref<any>(null)
@@ -301,6 +356,7 @@ function resetQuery() {
 function openCreate() {
   createForm.name = ''
   createForm.subTitle = ''
+  createForm.mainImage = ''
   createForm.categoryPath = undefined
   createForm.skus = [{ name: '', price: 0.01, stock: 1 }]
   createVisible.value = true
@@ -315,6 +371,7 @@ async function doCreate() {
     await api.post('/admin/spus', {
       name: createForm.name,
       subTitle: createForm.subTitle || undefined,
+      mainImage: createForm.mainImage || undefined,
       categoryId: createForm.categoryPath,
       skus,
     })
@@ -342,6 +399,47 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.image-uploader {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.image-upload :deep(.el-upload) {
+  border: 1px dashed var(--el-border-color);
+  border-radius: 10px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.2s;
+}
+.image-upload :deep(.el-upload:hover) {
+  border-color: var(--el-color-primary);
+}
+.image-preview {
+  width: 96px;
+  height: 96px;
+  display: block;
+  object-fit: cover;
+}
+.image-placeholder {
+  width: 96px;
+  height: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--yc-muted);
+  font-size: 12px;
+}
+.image-placeholder .el-icon {
+  font-size: 22px;
+}
+.image-tip {
+  font-size: 11px;
+  color: #9ca3af;
+  line-height: 1.6;
+}
+
 .filter-bar {
   display: flex;
   align-items: flex-end;

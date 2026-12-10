@@ -37,6 +37,12 @@ curl -X POST http://localhost:8081/api/auth/login \
 | GET | /{id} | 详情，含 skus 列表 |
 | PUT | /{id}/status | 上/下架 `{status: 0|1}` |
 
+## 文件上传（/api/admin/files，仅 ADMIN）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | /upload | multipart：`file` + `subDir`（默认 goods）。返回 `{url, originalName, size}`，`url` 可直接写回 `mainImage` 或供 H5 展示。限 PNG/JPG/GIF/WebP/SVG、≤5MB，带魔数校验。静态资源经 `/uploads/**` 映射访问（生产 Nginx 已代理到后端） |
+
 ## 买家前台 · 公开接口（/api/mall，免登录）
 
 | 方法 | 路径 | 说明 |

@@ -51,7 +51,10 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       JWT_SECRET: ${JWT_SECRET:-yichen-dev-secret-change-me-1234567890abcdefghij}
+      STORAGE_DIR: /app/uploads
       TZ: Asia/Shanghai
+    volumes:
+      - upload-data:/app/uploads
     depends_on:
       mysql:
         condition: service_healthy
@@ -80,3 +83,4 @@ services:
 volumes:
   mysql-data:
   redis-data:
+  upload-data:

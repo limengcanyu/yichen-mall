@@ -35,6 +35,12 @@ yichen:
       # 待支付订单超时自动关闭阈值（分钟）与轮询间隔（毫秒）
       timeout-minutes: 30
       check-interval-ms: 60000
+    storage:
+      # 文件存储：local=本地磁盘；生产可改路径到持久化卷
+      type: local
+      local-dir: ${STORAGE_DIR:./uploads}
+      url-prefix: /uploads
+      max-size-mb: 5
 
 logging:
   level:

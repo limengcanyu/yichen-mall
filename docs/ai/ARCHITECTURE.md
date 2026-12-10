@@ -109,6 +109,14 @@ Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累�
 2. 后期启用 MyBatis-Plus `TenantLineHandler`，一行配置开启
 3. 支付/订单服务面向接口编程，为拆分留缝
 
+## 文件存储（M8）
+
+- **抽象层**：`framework/storage/FileStorage` 接口，当前实现 `LocalDiskFileStorage`（本地磁盘），预留 S3/OSS 只需换实现不改调用方。
+- **上传接口**：`POST /api/admin/files/upload`（multipart，`file` + `subDir` 默认 goods），仅 ADMIN；配置见 `yichen.mall.storage.*`（local-dir / url-prefix / max-size-mb）。
+- **安全**：扩展名白名单 + 文件头魔数校验（防改扩展名伪装）、UUID 重命名（防覆盖/路径穿越）、5MB 上限、静态资源通过 `WebMvcConfig` 映射 `url-prefix → local-dir`。
+- **前端接入**：管理后台「新增商品」主图用 Element Plus Upload 的 `http-request` 自定义上传，成功后把返回 URL 写入 `SpuCreateRequest.mainImage`；Vite dev 与生产 Nginx 均把 `/uploads` 代理到后端。
+- **Docker 持久化**：compose 的 `app` 服务挂 `upload-data:/app/uploads` 卷，`STORAGE_DIR=/app/uploads`。
+
 ## 决策记录（ADR 摘要）
 
 - **不用 Lombok**：本机 JDK 25 与 Lombok 兼容性风险，getter/setter 手写；后续如引入需全项目统一评估
