@@ -16,6 +16,8 @@
 #   docker run -d --name yichen-mall-mysql -p 127.0.0.1:3306:3306 \
 #     -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE=yichen_mall mysql:8.4
 #   docker run -d --name yichen-mall-redis -p 127.0.0.1:6380:6379 redis:7-alpine
+# 图片上传：脚本自动拉起 MinIO 容器 yichen-mall-minio（9000 / 控制台 9001）并注入
+# STORAGE_* 环境变量；MinIO 起不来时后端回落本地磁盘 uploads/，不影响开发。
 
 set -uo pipefail
 
@@ -30,6 +32,12 @@ APP_PORT=5175
 # 本地开发依赖（与 application.yml 中的 datasource / redis 保持一致）
 MYSQL_PORT=3306
 REDIS_PORT=6380
+# 对象存储（图片上传）；未启动时后端回落本地磁盘
+MINIO_PORT=9000
+MINIO_CONTAINER=yichen-mall-minio
+MINIO_USER=yichenminio
+MINIO_PASSWORD=mallminio2026
+MINIO_BUCKET=yichen-mall
 
 API_PID="$RUN_DIR/api.pid"
 ADMIN_PID="$RUN_DIR/admin.pid"
@@ -99,6 +107,39 @@ start_infra() {
   fi
 }
 
+start_minio() {
+  # 图片上传用对象存储；容器不可用时后端回落本地磁盘，不阻塞开发。
+  if port_busy "$MINIO_PORT"; then
+    ok "MinIO($MINIO_PORT) 已在运行"
+    return 0
+  fi
+  if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+    warn "Docker 未运行，图片上传将落本地磁盘 uploads/"
+    return 0
+  fi
+
+  dim "尝试启动 MinIO 容器 $MINIO_CONTAINER …"
+  docker start "$MINIO_CONTAINER" >/dev/null 2>&1 \
+    || docker run -d --name "$MINIO_CONTAINER" \
+         -p 127.0.0.1:"$MINIO_PORT":9000 -p 127.0.0.1:9001:9001 \
+         -e MINIO_ROOT_USER="$MINIO_USER" -e MINIO_ROOT_PASSWORD="$MINIO_PASSWORD" \
+         -v "$MINIO_CONTAINER"-data:/data \
+         minio/minio:latest server /data --console-address ":9001" >/dev/null 2>&1 || true
+
+  local i=0
+  while [ "$i" -lt 30 ]; do
+    port_busy "$MINIO_PORT" && break
+    i=$((i+1)); sleep 1
+  done
+
+  if port_busy "$MINIO_PORT"; then
+    ok "MinIO 已就绪 http://localhost:$MINIO_PORT （控制台 9001）"
+  else
+    warn "MinIO 未启动，图片上传将落本地磁盘 uploads/"
+    dim "  手动启动：docker run -d --name $MINIO_CONTAINER -p 127.0.0.1:$MINIO_PORT:9000 -p 127.0.0.1:9001:9001 minio/minio server /data"
+  fi
+}
+
 start_api() {
   if port_busy "$API_PORT"; then
     warn "端口 $API_PORT 已被占用 (pid $(port_pid "$API_PORT"))，跳过后端启动"
@@ -113,8 +154,17 @@ start_api() {
   fi
   [ -z "$jar" ] && { err "仍未找到 jar"; return 1; }
 
+  # MinIO 就绪则走后端对象存储，否则用本地磁盘（application.yml 默认 local）
+  local storage_env=""
+  if port_busy "$MINIO_PORT"; then
+    storage_env="STORAGE_TYPE=minio STORAGE_ENDPOINT=http://127.0.0.1:$MINIO_PORT STORAGE_PUBLIC_URL=http://127.0.0.1:$MINIO_PORT STORAGE_ACCESS_KEY=$MINIO_USER STORAGE_SECRET_KEY=$MINIO_PASSWORD STORAGE_BUCKET=$MINIO_BUCKET"
+    dim "图片存储：MinIO http://127.0.0.1:$MINIO_PORT/$MINIO_BUCKET"
+  else
+    dim "图片存储：本地磁盘 uploads/"
+  fi
+
   dim "启动后端 $(basename "$jar") …"
-  ( cd "$ROOT" && nohup java -jar "$jar" >"$API_LOG" 2>&1 & echo $! >"$API_PID" )
+  ( cd "$ROOT" && env $storage_env nohup java -jar "$jar" >"$API_LOG" 2>&1 & echo $! >"$API_PID" )
   if wait_http "http://localhost:$API_PORT/api/ping" 90; then
     ok "后端已就绪 http://localhost:$API_PORT"
   else
@@ -143,6 +193,7 @@ start_ui() { # $1=名称 $2=目录 $3=端口 $4=日志 $5=pid文件
 do_start() {
   printf '\n%s易宸商城 · 本地开发环境%s\n\n' "$C_DIM" "$C_END"
   start_infra
+  start_minio
   start_api || true
   start_ui "管理后台" "$ROOT/yichen-mall-admin-ui" "$ADMIN_PORT" "$ADMIN_LOG" "$ADMIN_PID" || true
   start_ui "买家前台" "$ROOT/yichen-mall-app-ui"   "$APP_PORT"   "$APP_LOG"   "$APP_PID"   || true
@@ -213,6 +264,11 @@ do_status() {
     printf '%s✔%s %-8s 127.0.0.1:%s\n' "$C_OK" "$C_END" "Redis" "$REDIS_PORT"
   else
     printf '%s✘%s %-8s 未运行\n' "$C_ERR" "$C_END" "Redis"
+  fi
+  if port_busy "$MINIO_PORT"; then
+    printf '%s✔%s %-8s 127.0.0.1:%s （图片对象存储）\n' "$C_OK" "$C_END" "MinIO" "$MINIO_PORT"
+  else
+    printf '%s-%s %-8s 未运行（图片落本地磁盘）\n' "$C_DIM" "$C_END" "MinIO"
   fi
   printf '\n'
 }

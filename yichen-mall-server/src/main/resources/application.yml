@@ -13,6 +13,11 @@ spring:
     redis:
       host: 127.0.0.1
       port: 6380
+  servlet:
+    multipart:
+      # 与 yichen.mall.storage.max-size-mb 保持一致，超出由 GlobalExceptionHandler 转成友好提示
+      max-file-size: 5MB
+      max-request-size: 6MB
 
 mybatis-plus:
   configuration:
@@ -36,11 +41,17 @@ yichen:
       timeout-minutes: 30
       check-interval-ms: 60000
     storage:
-      # 文件存储：local=本地磁盘；生产可改路径到持久化卷
-      type: local
+      # 文件存储：local=本地磁盘（默认，零依赖）；minio=S3 兼容对象存储
+      type: ${STORAGE_TYPE:local}
       local-dir: ${STORAGE_DIR:./uploads}
       url-prefix: /uploads
       max-size-mb: 5
+      # 对象存储（type=minio 时生效）；public-url 供浏览器访问，留空则复用 endpoint
+      endpoint: ${STORAGE_ENDPOINT:http://127.0.0.1:9000}
+      public-url: "${STORAGE_PUBLIC_URL:}"
+      access-key: ${STORAGE_ACCESS_KEY:}
+      secret-key: ${STORAGE_SECRET_KEY:}
+      bucket: ${STORAGE_BUCKET:yichen-mall}
 
 logging:
   level:

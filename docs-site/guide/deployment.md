@@ -7,14 +7,16 @@ cd yichen-mall
 docker compose up -d --build
 ```
 
-编排的四个服务：
+编排的服务：
 
 | 服务 | 容器内 | 宿主机 | 说明 |
 |------|--------|--------|------|
-| web | nginx:80 | 127.0.0.1:8082 | 托管前端构建产物，反代 `/api` 到 app |
+| web | nginx:80 | 127.0.0.1:8082 | 管理后台静态托管，反代 `/api` 到 app |
+| app-ui | nginx:80 | 127.0.0.1:8083 | 买家前台 H5 静态托管 |
 | app | Spring Boot:8081 | 127.0.0.1:8081 | 后端 API |
 | mysql | MySQL 8:3306 | 127.0.0.1:13306 | 数据卷 `mysql-data`，初始化脚本自动执行 |
 | redis | Redis 7:6379 | 127.0.0.1:16380 | 数据卷 `redis-data`，AOF 持久化 |
+| minio | MinIO:9000 | 127.0.0.1:9000 / 9001 | 对象存储，数据卷 `minio-data`，9001 为控制台 |
 
 常用命令：
 
@@ -24,6 +26,24 @@ docker compose logs -f app        # 追踪后端日志
 docker compose down               # 停止（保留数据卷）
 docker compose down -v            # 停止并删除数据卷（清空数据）
 ```
+
+## 文件存储
+
+商品图片默认存进 MinIO（S3 兼容），由 `yichen.mall.storage.*` 控制：
+
+| 环境变量 | 默认值（compose） | 说明 |
+|----------|-------------------|------|
+| `STORAGE_TYPE` | `minio` | `minio` 对象存储 / `local` 容器磁盘 |
+| `STORAGE_ENDPOINT` | `http://minio:9000` | 后端访问对象存储的地址（容器网络内） |
+| `STORAGE_PUBLIC_URL` | `http://localhost:9000` | 浏览器访问图片的基地址，对外域名/CDN 时改这里 |
+| `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` | 取 `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | 访问凭据 |
+| `STORAGE_BUCKET` | `yichen-mall` | 桶名，首次上传自动创建并设为公共读 |
+
+- 上传接口：`POST /api/admin/files/upload`（multipart，仅 ADMIN），返回 `{url, originalName, size}`。
+- 切回本地磁盘：设 `STORAGE_TYPE=local`，图片落容器 `/app/uploads`（挂 `upload-data` 卷），
+  并由 Nginx 反代 `/uploads/` 到后端。
+- 生产建议：`STORAGE_PUBLIC_URL` 指向自己的 CDN/域名，MinIO 桶策略改为仅允许特定来源访问。
+- MinIO 控制台：http://localhost:9001 ，账号 `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`。
 
 ## 生产环境注意
 

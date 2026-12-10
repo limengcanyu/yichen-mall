@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * 全局异常处理：业务异常按业务码返回，未知异常统一降级为系统错误，避免堆栈泄露。
@@ -30,6 +31,12 @@ public class GlobalExceptionHandler {
                 .map(f -> f.getField() + " " + f.getDefaultMessage())
                 .orElse(ResultCode.PARAM_ERROR.getMsg());
         return R.fail(ResultCode.PARAM_ERROR.getCode(), msg);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public R<Void> handleUploadTooLarge(MaxUploadSizeExceededException e) {
+        log.warn("上传文件超过容器限制: {}", e.getMessage());
+        return R.fail(ResultCode.PARAM_ERROR.getCode(), "上传文件过大，请压缩后重试（单文件上限 5 MB）");
     }
 
     @ExceptionHandler(Exception.class)
