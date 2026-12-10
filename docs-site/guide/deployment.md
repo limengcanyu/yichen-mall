@@ -2,9 +2,15 @@
 
 ## Docker Compose（demo / 本地）
 
+项目只有这一套启停流程，`scripts/dev.sh` 是它的薄封装：
+
 ```bash
 cd yichen-mall
-docker compose up -d --build
+./scripts/dev.sh start     # = docker compose up -d --build
+./scripts/dev.sh status    # 容器状态 + 端口探活
+./scripts/dev.sh stop      # 停止（容器与数据都保留）
+./scripts/dev.sh down      # 移除容器与网络（数据卷保留）
+./scripts/dev.sh clean     # 连数据卷一起删除（清空数据）
 ```
 
 编排的服务：
@@ -14,9 +20,12 @@ docker compose up -d --build
 | web | nginx:80 | 127.0.0.1:8082 | 管理后台静态托管，反代 `/api` 到 app |
 | app-ui | nginx:80 | 127.0.0.1:8083 | 买家前台 H5 静态托管 |
 | app | Spring Boot:8081 | 127.0.0.1:8081 | 后端 API |
-| mysql | MySQL 8:3306 | 127.0.0.1:13306 | 数据卷 `mysql-data`，初始化脚本自动执行 |
+| mysql | MySQL 8:3306 | 127.0.0.1:13306 | 数据卷 `mysql-data`，首启执行 01~04 建表 + 05 演示数据 |
 | redis | Redis 7:6379 | 127.0.0.1:16380 | 数据卷 `redis-data`，AOF 持久化 |
 | s3 | RustFS:9000 | 127.0.0.1:9000 / 9001 | S3 兼容对象存储（默认 RustFS，可切 MinIO），数据卷 `minio-data`，9001 为控制台 |
+
+启动顺序由健康检查保证：`mysql`/`redis` healthy → `app` 起来并通过 `/api/ping` 探活 → `web`/`app-ui` 才启动，
+所以页面打开时不会遇到 502。
 
 常用命令：
 
@@ -68,8 +77,8 @@ demo 编排为了开箱即用做了妥协，上生产前**必须**处理：
 ## 从源码构建镜像
 
 ```bash
-docker compose build              # yichen-app + yichen-web
-docker images | grep yichen       # 查看镜像
+docker compose build              # 构建 app / web / app-ui 三个镜像
+docker images | grep yichen-mall  # 查看镜像
 ```
 
 - `Dockerfile`：Maven 多阶段构建后端，最终镜像仅含 JRE + 可执行 jar

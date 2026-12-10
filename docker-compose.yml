@@ -1,13 +1,26 @@
-# 易宸商城 · Docker Compose 一键部署
-# 用法：cd yichen-mall && docker compose up -d --build
-# 访问：买家前台 http://localhost:8083 ，管理后台 http://localhost:8082 ，API http://localhost:8081/api/ping
+# 易宸商城 · Docker Compose 全栈编排
+#
+# 这是本项目唯一的启动/停止方式（不再有宿主机 java / vite 的第二套流程）：
+#   ./scripts/dev.sh start       启动全部服务（内部 docker compose up -d --build）
+#   ./scripts/dev.sh stop        停止（容器保留，数据保留）
+#   ./scripts/dev.sh down        移除容器与网络（数据卷保留）
+#   ./scripts/dev.sh clean       连数据卷一起删除（会丢数据，需二次确认）
+# 等价的裸命令：docker compose up -d --build / docker compose down
+#
+# 访问（全部只监听 127.0.0.1）：
+#   买家前台 H5   http://localhost:8083
+#   管理后台      http://localhost:8082
+#   后端 API      http://localhost:8081/api/ping
+#   S3 控制台     http://localhost:9001
+# 宿主机连库（DBeaver/Navicat 用）：MySQL 127.0.0.1:13306 / Redis 127.0.0.1:16380
 #
 # 安全说明：本地 demo 模式 MySQL/Redis 不设密码，所有端口仅绑定 127.0.0.1。
-# 生产部署请改绑地址并设置密码（MYSQL_ROOT_PASSWORD / REDIS 密码），
+# 生产部署请改绑地址并设置密码（MYSQL_ROOT_PASSWORD / Redis 密码），
 # 同时通过环境变量覆盖 application.yml 中的 JWT_SECRET。
 services:
   mysql:
     image: mysql:8.4
+    restart: unless-stopped
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     environment:
       MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
@@ -17,7 +30,14 @@ services:
       - "127.0.0.1:13306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
-      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+      # 建表脚本 01~04 + 演示数据 05，按文件名顺序在首次初始化时执行。
+      # 注意：这里必须逐文件挂载。整目录以 :ro 挂载后再往里挂单文件，
+      # Docker 无法在只读目录中创建挂载点，会报 "read-only file system"。
+      - ./docker/mysql/init/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./docker/mysql/init/02_trade.sql:/docker-entrypoint-initdb.d/02_trade.sql:ro
+      - ./docker/mysql/init/03_payment.sql:/docker-entrypoint-initdb.d/03_payment.sql:ro
+      - ./docker/mysql/init/04_member.sql:/docker-entrypoint-initdb.d/04_member.sql:ro
+      - ./scripts/demo_data.sql:/docker-entrypoint-initdb.d/05_demo_data.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
       interval: 10s
@@ -27,6 +47,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "127.0.0.1:16380:6379"
@@ -43,9 +64,11 @@ services:
   #   S3_IMAGE=minio/minio:latest S3_COMMAND='server /data --console-address :9001' docker compose up -d
   # 离线导入镜像时本地 tag 可能不是 latest，同样用 S3_IMAGE 指定即可。
   # 控制台 http://localhost:9001 ，账号见 S3_ACCESS_KEY / S3_SECRET_KEY。
+  # 注：刻意不设 healthcheck —— MinIO 官方镜像没有 curl/wget，会误判 unhealthy 卡住 app。
   s3:
     image: ${S3_IMAGE:-rustfs/rustfs:latest}
     command: ${S3_COMMAND:-rustfs}
+    restart: unless-stopped
     environment:
       # RustFS 读取 RUSTFS_*，MinIO 读取 MINIO_*，两套凭据同时注入，谁用谁生效
       RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-yichen}
@@ -65,6 +88,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8081:8081"
     environment:
@@ -93,25 +117,35 @@ services:
         condition: service_healthy
       s3:
         condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/api/ping || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 60s
 
   web:
     build:
       context: .
       dockerfile: Dockerfile.web
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8082:80"
     depends_on:
-      - app
+      app:
+        condition: service_healthy
 
   # 买家前台 H5（移动端商城）
   app-ui:
     build:
       context: .
       dockerfile: Dockerfile.app
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8083:80"
     depends_on:
-      - app
+      app:
+        condition: service_healthy
 
 volumes:
   mysql-data:

@@ -2,23 +2,33 @@
 
 ## 环境要求
 
-- JDK 17+（本机 25，编译目标 17）、Maven 3.9+、Docker
-- 中间件容器（易宸专属，勿与 erp 项目容器混淆）：
+- JDK 17+（本机 25，编译目标 17）、Maven 3.9+、Docker（含 compose v2）
+- 启停统一走 Docker Compose，`scripts/dev.sh` 是薄封装，不直接跑 java / vite：
 
-| 容器 | 地址 | 说明 |
-|------|------|------|
-| yichen-mall-mysql | 127.0.0.1:3306 | 库 yichen_mall，本地联调 root 空密码（仅绑定回环） |
-| yichen-mall-redis | 127.0.0.1:6380 | 容器内 6379 |
+| 服务 | 宿主机地址 | 说明 |
+|------|-----------|------|
+| mysql | 127.0.0.1:13306 | 库 yichen_mall，root 空密码（仅绑回环），首启执行 01~04 建表 + 05 演示数据 |
+| redis | 127.0.0.1:16380 | 容器内 6379 |
+| s3 | 127.0.0.1:9000 / 9001 | RustFS，控制台 9001 |
+| app | 127.0.0.1:8081 | 后端；web 8082、app-ui 8083 |
 
 ⚠️ 8080 端口与容器 yichen-postgres / yichen-redis / 库 yichen_erp 属于另一个项目 yichen-erp-admin，**不要动**。易宸应用固定端口 **8081**。
 
 ## 常用命令
 
 ```bash
+./scripts/dev.sh start                  # 构建并启动全部服务
+./scripts/dev.sh rebuild app            # 改完后端代码重建并重启
+./scripts/dev.sh logs app               # 跟日志
+./scripts/dev.sh status                 # 容器状态 + 端口探活
+./scripts/dev.sh stop                   # 停止（数据保留）
+
 mvn -B clean verify                     # 全量构建+测试（改 pom 后必须 clean）
-mvn spring-boot:run -pl yichen-mall-server   # 启动，端口 8081
 curl http://localhost:8081/api/ping     # 探活（公开接口）
 ```
+
+IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再覆盖连接：
+`SPRING_DATASOURCE_URL=jdbc:mysql://127.0.0.1:13306/yichen_mall?...`、`SPRING_DATA_REDIS_PORT=16380`。
 
 ## 代码规范
 

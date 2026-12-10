@@ -6,13 +6,17 @@
 
 - JDK 17+（编译目标 17）、Maven 3.8+
 - Node 18+（仅前端开发需要）
-- MySQL 8 + Redis 7（本地容器见下文，或使用仓库自带 docker-compose）
+- Docker + Docker Compose v2（启停统一走 compose，无需本地装 MySQL/Redis）
 
 ```bash
 npm install                             # 首次：安装根目录 husky / lint-staged 钩子（重要）
 mvn -B clean verify                     # 后端全量构建 + 单测 + Spotless + Checkstyle
-cd yichen-mall-admin-ui && npm install && npm run dev   # 前端开发服务器 :5174
-cd yichen-mall-app-ui && npm install && npm run dev     # 买家前台 H5 :5175
+./scripts/dev.sh start                  # 起全套：MySQL/Redis/S3/后端/管理后台/买家前台
+./scripts/dev.sh rebuild app            # 改完后端代码后重建该服务
+
+# 只调前端样式时用 vite 热更新（/api 代理到 compose 的 8081）
+cd yichen-mall-admin-ui && npm install && npm run dev   # :5174
+cd yichen-mall-app-ui && npm install && npm run dev     # :5175
 ```
 
 ## 代码规范检查

@@ -86,18 +86,22 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 
 ## 部署拓扑（M4）
 
-`docker compose up -d --build` 一键启动四个服务：
+`./scripts/dev.sh start`（= `docker compose up -d --build`）一键启动六个服务：
 
 ```
 浏览器 → web(nginx:80, 宿主 8082) ─┬─ 静态资源：yichen-mall-admin-ui 构建产物
                                   └─ /api/* 反代 → app(Spring Boot:8081, 宿主 8081)
-                                        ├─ mysql:3306（宿主 13306，初始化脚本 docker/mysql/init/*.sql）
+                                        ├─ mysql:3306（宿主 13306，01~04 建表 + 05 演示数据）
                                         └─ redis:6379（宿主 16380）
+浏览器 → app-ui(nginx:80, 宿主 8083) ── 买家前台 H5 构建产物，/api 同样反代 app
+app → s3(RustFS:9000, 宿主 9000/9001) ── 商品图片，S3 协议（可切 MinIO）
 ```
 
-- `Dockerfile`：Maven 多阶段构建后端；`Dockerfile.web`：Node 构建 + Nginx 托管前端
+- **启停只有一套**：`scripts/dev.sh` 封装 docker compose（start / stop / down / restart / rebuild / status / logs / clean），不再有宿主机 java / vite 的第二套流程
+- `Dockerfile`：Maven 多阶段构建后端；`Dockerfile.web` / `Dockerfile.app`：Node 构建 + Nginx 托管前端
+- app 通过 `/api/ping` 健康检查，web / app-ui 用 `depends_on: service_healthy` 等待，避免首屏 502
 - demo 模式 MySQL/Redis 无密码、全部端口绑 127.0.0.1；生产需改绑地址+设密码+覆盖 JWT_SECRET
-- 前端开发模式：`yichen-mall-admin-ui` 内 `npm run dev`（5174 端口，Vite 代理 /api → 8081）
+- 前端热更新（可选）：`yichen-mall-admin-ui` 内 `npm run dev`（5174，Vite 代理 /api → 8081），`yichen-mall-app-ui` 为 5175
 
 ## 购物车存储（M2）
 

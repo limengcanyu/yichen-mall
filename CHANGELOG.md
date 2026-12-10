@@ -23,6 +23,15 @@
 
 - 购物车与订单明细接口补充 `mainImage`/`spuName` 字段，供前台展示商品图与商品名
 - Docker Compose 新增 `app-ui` 服务（买家前台 http://localhost:8083）
+- **启停统一为 Docker Compose**：移除第二套宿主机流程（`java -jar` + `vite dev` + pid 文件管理），
+  `scripts/dev.sh` 改为 compose 薄封装（start / stop / down / restart / rebuild / status / logs / clean），
+  同时删除重复的 `docker/docker-compose.yml`，只保留根编排
+- 统一端口：管理后台 8082、买家前台 8083、MySQL 13306、Redis 16380、S3 9000（控制台 9001），
+  所有端口仅绑 127.0.0.1
+- compose 补齐健康检查与启动顺序：`app` 通过 `/api/ping` 探活后 `web`/`app-ui` 才启动（避免首屏 502）；
+  MySQL 首启按序执行 01~04 建表 + 05 演示数据
+- 回归脚本适配统一部署：`functest.py` 默认查容器 `yichen-mall-mysql-1`；
+  `member_e2e.py` 改为动态获取有库存的 SKU（不再写死 skuId 1/2/3）
 
 ## [0.1.0] - 2026-12-05
 

@@ -68,7 +68,7 @@
 ```bash
 git clone https://github.com/limengcanyu/yichen-mall.git
 cd yichen-mall
-docker compose up -d --build
+./scripts/dev.sh start     # 构建并启动全套服务（首次约 3~8 分钟）
 ```
 
 启动后访问：
@@ -79,16 +79,21 @@ docker compose up -d --build
 
 本地开发、功能回归等详见 [开发文档](docs-site/guide/quick-start.md)。
 
-### 本地开发（源码热更新）
+### 启动与停止
+
+项目只有一套启停方式——Docker Compose。`scripts/dev.sh` 是它的薄封装：
 
 ```bash
-./scripts/dev.sh          # 启动 MySQL/Redis 容器 + 后端 + 管理后台 + 买家前台
-./scripts/dev.sh status   # 查看各服务状态
-./scripts/dev.sh logs api # 跟随后端日志（admin / app 同理）
-./scripts/dev.sh stop     # 全部关闭
+./scripts/dev.sh start     # 构建并启动全部服务（docker compose up -d --build）
+./scripts/dev.sh status    # 容器状态 + 各端口探活
+./scripts/dev.sh logs app  # 跟随后端日志（web / app-ui / mysql / redis / s3 同理）
+./scripts/dev.sh rebuild app  # 改完后端代码后重建镜像并重启该服务
+./scripts/dev.sh stop      # 停止容器，数据保留；再 start 秒级恢复
+./scripts/dev.sh down      # 移除容器与网络，数据卷保留
+./scripts/dev.sh clean     # 连数据卷一起删除（清空数据，需输入 yes 确认）
 ```
 
-启动后：买家前台 http://localhost:5175 ，管理后台 http://localhost:5174 ，API http://localhost:8081 。
+统一端口：买家前台 8083 / 管理后台 8082 / API 8081 / MySQL 13306 / Redis 16380 / S3 9000（控制台 9001）。
 
 ## 模块结构
 
