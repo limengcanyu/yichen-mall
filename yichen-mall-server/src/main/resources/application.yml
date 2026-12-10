@@ -41,7 +41,7 @@ yichen:
       timeout-minutes: 30
       check-interval-ms: 60000
     storage:
-      # 文件存储：local=本地磁盘（默认，零依赖）；minio=S3 兼容对象存储
+      # 文件存储：local=本地磁盘（默认，零依赖）；minio=S3 兼容对象存储（RustFS/MinIO/OSS/COS 通用）
       type: ${STORAGE_TYPE:local}
       local-dir: ${STORAGE_DIR:./uploads}
       url-prefix: /uploads

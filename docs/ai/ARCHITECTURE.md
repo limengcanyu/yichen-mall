@@ -112,13 +112,13 @@ Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累�
 ## 文件存储（M8）
 
 - **抽象层**：`framework/storage/FileStorage` 接口 + `FileValidator` 公共校验，两套实现：
-  - `MinioFileStorage`（默认，S3 兼容）：`putObject` 上传，首次自动建桶并设公共读策略，返回 `public-url/bucket/object` 绝对地址；
+  - `MinioFileStorage`（默认，标准 S3 协议；compose 默认后端为 **RustFS**，亦可切 MinIO/OSS/COS）：`putObject` 上传，首次自动建桶并设公共读策略，返回 `public-url/bucket/object` 绝对地址；
   - `LocalDiskFileStorage`（零依赖回退）：落 `local-dir`，返回 `url-prefix/...` 相对地址，由 Spring 静态资源映射直出。
   切换只需改 `yichen.mall.storage.type`（local / minio），调用方无需改动。
 - **上传接口**：`POST /api/admin/files/upload`（multipart，`file` + `subDir` 默认 goods），仅 ADMIN；配置见 `yichen.mall.storage.*`（type / local-dir / url-prefix / endpoint / public-url / access-key / secret-key / bucket / max-size-mb）。
 - **安全**：扩展名白名单 + 文件头魔数校验（防改扩展名伪装）、UUID 重命名（防覆盖/路径穿越）、子目录字符清洗、5MB 上限。
 - **前端接入**：管理后台「新增商品」主图用 Element Plus Upload 的 `http-request` 自定义上传，成功后把返回 URL 写入 `SpuCreateRequest.mainImage`。对象存储返回绝对 URL，前端 `<img>` 直接引用；local 模式下 Vite dev 与生产 Nginx 把 `/uploads` 代理到后端。
-- **部署**：compose 增加 `minio` 服务（卷 `minio-data`）与 `app` 的 `STORAGE_*` 环境变量；`STORAGE_PUBLIC_URL` 决定浏览器访问图片的域名，生产指向 CDN/自定义域名即可。
+- **部署**：compose 增加中性的 `s3` 服务（默认镜像 `rustfs/rustfs:latest`，卷沿用历史名 `minio-data`）与 `app` 的 `STORAGE_*` 环境变量；`S3_IMAGE` / `S3_COMMAND` 可切换到 MinIO（`S3_IMAGE=minio/minio:latest S3_COMMAND='server /data --console-address :9001'`）；`STORAGE_PUBLIC_URL` 决定浏览器访问图片的域名，生产指向 CDN/自定义域名即可。
 
 ## 决策记录（ADR 摘要）
 
@@ -128,4 +128,4 @@ Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累�
 - **支付主流程放 yichen-mall-payment**（依赖 yichen-mall-trade 单向）：M2 的 `OrderService.pay` 已迁移至此；`PUT /api/orders/{id}/pay` 保留为模拟支付快捷通道路由（实现在 PayController）
 - **支付确认用 `@Transactional(noRollbackFor = BizException.class)`**：需在抛业务异常前持久化中间状态（如订单已取消时支付单落「已关闭」）时必须加，否则异常回滚会吞掉更新（M3 实测踩坑）
 - **模拟支付先行**：真实支付依赖商户资质，M3 先用模拟支付跑通闭环
-- **文件存储默认 MinIO、保留 local 回退**：对象存储是多实例/容器化部署的前提（图片不能依赖单机磁盘），MinIO 自建零账号成本且与 S3 API 兼容，换云厂商 OSS/COS 只改配置；`FileStorage` 双实现 + `FileValidator` 共用校验，避免规则漂移。选 minio 客户端 8.5.x 而非 9.x，API 稳定且与 Java 17 兼容性已验证
+- **文件存储默认 RustFS（S3 兼容）、保留 local 回退**：对象存储是多实例/容器化部署的前提（图片不能依赖单机磁盘）。选 RustFS 而非 MinIO 作 compose 默认，是因为国内环境拉取 `minio/minio` 镜像经常受限，而 RustFS 同为 Apache-2.0、S3 兼容、镜像易获取；换 MinIO/OSS/COS 只改镜像与 endpoint 配置，后端代码零改动。`FileStorage` 双实现 + `FileValidator` 共用校验，避免规则漂移。选 minio 客户端 8.5.x 而非 9.x，API 稳定且与 Java 17 兼容性已验证

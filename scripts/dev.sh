@@ -16,8 +16,9 @@
 #   docker run -d --name yichen-mall-mysql -p 127.0.0.1:3306:3306 \
 #     -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE=yichen_mall mysql:8.4
 #   docker run -d --name yichen-mall-redis -p 127.0.0.1:6380:6379 redis:7-alpine
-# 图片上传：脚本自动拉起 MinIO 容器 yichen-mall-minio（9000 / 控制台 9001）并注入
-# STORAGE_* 环境变量；MinIO 起不来时后端回落本地磁盘 uploads/，不影响开发。
+# 图片上传：脚本自动拉起 S3 兼容对象存储（默认 RustFS 容器 yichen-mall-rustfs，
+# 9000 / 控制台 9001）并注入 STORAGE_* 环境变量；存储不可用时后端回落本地磁盘 uploads/。
+# 可用 S3_IMAGE / S3_COMMAND 覆盖镜像与启动命令（切 MinIO 见 docker-compose.yml 注释）。
 
 set -uo pipefail
 
@@ -32,12 +33,16 @@ APP_PORT=5175
 # 本地开发依赖（与 application.yml 中的 datasource / redis 保持一致）
 MYSQL_PORT=3306
 REDIS_PORT=6380
-# 对象存储（图片上传）；未启动时后端回落本地磁盘
-MINIO_PORT=9000
-MINIO_CONTAINER=yichen-mall-minio
-MINIO_USER=yichenminio
-MINIO_PASSWORD=mallminio2026
-MINIO_BUCKET=yichen-mall
+# S3 兼容对象存储（图片上传）；未启动时后端回落本地磁盘
+# 默认 RustFS；S3_IMAGE / S3_COMMAND 可由环境变量覆盖以切回 MinIO
+S3_PORT=9000
+S3_CONTAINER_RUSTFS=yichen-mall-rustfs
+S3_CONTAINER_MINIO=yichen-mall-minio
+S3_IMAGE=${S3_IMAGE:-rustfs/rustfs:latest}
+S3_COMMAND=${S3_COMMAND:-rustfs}
+S3_USER=yichen
+S3_PASSWORD=mallminio2026
+S3_BUCKET=yichen-mall
 
 API_PID="$RUN_DIR/api.pid"
 ADMIN_PID="$RUN_DIR/admin.pid"
@@ -107,10 +112,10 @@ start_infra() {
   fi
 }
 
-start_minio() {
-  # 图片上传用对象存储；容器不可用时后端回落本地磁盘，不阻塞开发。
-  if port_busy "$MINIO_PORT"; then
-    ok "MinIO($MINIO_PORT) 已在运行"
+start_s3() {
+  # 图片上传用 S3 兼容对象存储；容器不可用时后端回落本地磁盘，不阻塞开发。
+  if port_busy "$S3_PORT"; then
+    ok "S3 对象存储($S3_PORT) 已在运行"
     return 0
   fi
   if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
@@ -118,25 +123,39 @@ start_minio() {
     return 0
   fi
 
-  dim "尝试启动 MinIO 容器 $MINIO_CONTAINER …"
-  docker start "$MINIO_CONTAINER" >/dev/null 2>&1 \
-    || docker run -d --name "$MINIO_CONTAINER" \
-         -p 127.0.0.1:"$MINIO_PORT":9000 -p 127.0.0.1:9001:9001 \
-         -e MINIO_ROOT_USER="$MINIO_USER" -e MINIO_ROOT_PASSWORD="$MINIO_PASSWORD" \
-         -v "$MINIO_CONTAINER"-data:/data \
-         minio/minio:latest server /data --console-address ":9001" >/dev/null 2>&1 || true
+  # 优先复用已存在的容器（含停掉的实例），否则按 S3_IMAGE 新建
+  local container=""
+  for c in "$S3_CONTAINER_RUSTFS" "$S3_CONTAINER_MINIO"; do
+    if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx "$c"; then
+      container="$c"; break
+    fi
+  done
+  if [ -n "$container" ]; then
+    dim "启动已有对象存储容器 $container …"
+    docker start "$container" >/dev/null 2>&1 || true
+  else
+    dim "启动对象存储容器 $S3_CONTAINER_RUSTFS （$S3_IMAGE）…"
+    local -a cmd=()
+    read -ra cmd <<< "$S3_COMMAND"
+    docker run -d --name "$S3_CONTAINER_RUSTFS" \
+      -p 127.0.0.1:"$S3_PORT":9000 -p 127.0.0.1:9001:9001 \
+      -e RUSTFS_ACCESS_KEY="$S3_USER" -e RUSTFS_SECRET_KEY="$S3_PASSWORD" -e RUSTFS_VOLUMES=/data \
+      -e MINIO_ROOT_USER="$S3_USER" -e MINIO_ROOT_PASSWORD="$S3_PASSWORD" \
+      -v rustfs-data:/data \
+      "$S3_IMAGE" "${cmd[@]}" >/dev/null 2>&1 || true
+  fi
 
   local i=0
   while [ "$i" -lt 30 ]; do
-    port_busy "$MINIO_PORT" && break
+    port_busy "$S3_PORT" && break
     i=$((i+1)); sleep 1
   done
 
-  if port_busy "$MINIO_PORT"; then
-    ok "MinIO 已就绪 http://localhost:$MINIO_PORT （控制台 9001）"
+  if port_busy "$S3_PORT"; then
+    ok "S3 对象存储已就绪 http://localhost:$S3_PORT （控制台 9001）"
   else
-    warn "MinIO 未启动，图片上传将落本地磁盘 uploads/"
-    dim "  手动启动：docker run -d --name $MINIO_CONTAINER -p 127.0.0.1:$MINIO_PORT:9000 -p 127.0.0.1:9001:9001 minio/minio server /data"
+    warn "对象存储未启动，图片上传将落本地磁盘 uploads/"
+    dim "  手动启动：docker run -d --name $S3_CONTAINER_RUSTFS -p 127.0.0.1:$S3_PORT:9000 -p 127.0.0.1:9001:9001 $S3_IMAGE"
   fi
 }
 
@@ -154,11 +173,11 @@ start_api() {
   fi
   [ -z "$jar" ] && { err "仍未找到 jar"; return 1; }
 
-  # MinIO 就绪则走后端对象存储，否则用本地磁盘（application.yml 默认 local）
+  # S3 对象存储就绪则走后端对象存储，否则用本地磁盘（application.yml 默认 local）
   local storage_env=""
-  if port_busy "$MINIO_PORT"; then
-    storage_env="STORAGE_TYPE=minio STORAGE_ENDPOINT=http://127.0.0.1:$MINIO_PORT STORAGE_PUBLIC_URL=http://127.0.0.1:$MINIO_PORT STORAGE_ACCESS_KEY=$MINIO_USER STORAGE_SECRET_KEY=$MINIO_PASSWORD STORAGE_BUCKET=$MINIO_BUCKET"
-    dim "图片存储：MinIO http://127.0.0.1:$MINIO_PORT/$MINIO_BUCKET"
+  if port_busy "$S3_PORT"; then
+    storage_env="STORAGE_TYPE=minio STORAGE_ENDPOINT=http://127.0.0.1:$S3_PORT STORAGE_PUBLIC_URL=http://127.0.0.1:$S3_PORT STORAGE_ACCESS_KEY=$S3_USER STORAGE_SECRET_KEY=$S3_PASSWORD STORAGE_BUCKET=$S3_BUCKET"
+    dim "图片存储：S3 兼容对象存储 http://127.0.0.1:$S3_PORT/$S3_BUCKET"
   else
     dim "图片存储：本地磁盘 uploads/"
   fi
@@ -193,7 +212,7 @@ start_ui() { # $1=名称 $2=目录 $3=端口 $4=日志 $5=pid文件
 do_start() {
   printf '\n%s易宸商城 · 本地开发环境%s\n\n' "$C_DIM" "$C_END"
   start_infra
-  start_minio
+  start_s3
   start_api || true
   start_ui "管理后台" "$ROOT/yichen-mall-admin-ui" "$ADMIN_PORT" "$ADMIN_LOG" "$ADMIN_PID" || true
   start_ui "买家前台" "$ROOT/yichen-mall-app-ui"   "$APP_PORT"   "$APP_LOG"   "$APP_PID"   || true
@@ -265,10 +284,10 @@ do_status() {
   else
     printf '%s✘%s %-8s 未运行\n' "$C_ERR" "$C_END" "Redis"
   fi
-  if port_busy "$MINIO_PORT"; then
-    printf '%s✔%s %-8s 127.0.0.1:%s （图片对象存储）\n' "$C_OK" "$C_END" "MinIO" "$MINIO_PORT"
+  if port_busy "$S3_PORT"; then
+    printf '%s✔%s %-8s 127.0.0.1:%s （图片对象存储，RustFS/MinIO）\n' "$C_OK" "$C_END" "对象存储" "$S3_PORT"
   else
-    printf '%s-%s %-8s 未运行（图片落本地磁盘）\n' "$C_DIM" "$C_END" "MinIO"
+    printf '%s-%s %-8s 未运行（图片落本地磁盘）\n' "$C_DIM" "$C_END" "对象存储"
   fi
   printf '\n'
 }

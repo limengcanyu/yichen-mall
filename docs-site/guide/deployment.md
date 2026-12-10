@@ -16,7 +16,7 @@ docker compose up -d --build
 | app | Spring Boot:8081 | 127.0.0.1:8081 | 后端 API |
 | mysql | MySQL 8:3306 | 127.0.0.1:13306 | 数据卷 `mysql-data`，初始化脚本自动执行 |
 | redis | Redis 7:6379 | 127.0.0.1:16380 | 数据卷 `redis-data`，AOF 持久化 |
-| minio | MinIO:9000 | 127.0.0.1:9000 / 9001 | 对象存储，数据卷 `minio-data`，9001 为控制台 |
+| s3 | RustFS:9000 | 127.0.0.1:9000 / 9001 | S3 兼容对象存储（默认 RustFS，可切 MinIO），数据卷 `minio-data`，9001 为控制台 |
 
 常用命令：
 
@@ -29,21 +29,28 @@ docker compose down -v            # 停止并删除数据卷（清空数据）
 
 ## 文件存储
 
-商品图片默认存进 MinIO（S3 兼容），由 `yichen.mall.storage.*` 控制：
+商品图片默认存进 **RustFS**（S3 兼容对象存储），由 `yichen.mall.storage.*` 控制：
 
 | 环境变量 | 默认值（compose） | 说明 |
 |----------|-------------------|------|
-| `STORAGE_TYPE` | `minio` | `minio` 对象存储 / `local` 容器磁盘 |
-| `STORAGE_ENDPOINT` | `http://minio:9000` | 后端访问对象存储的地址（容器网络内） |
+| `S3_IMAGE` | `rustfs/rustfs:latest` | 对象存储镜像；切 MinIO 见下方 |
+| `S3_COMMAND` | `rustfs` | 启动命令；切 MinIO 用 `server /data --console-address :9001` |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | `yichen` / `mallminio2026` | 存储凭据，同时注入给 RustFS 与 MinIO |
+| `STORAGE_TYPE` | `minio` | **取值 `minio` 表示 S3 协议**（非品牌名）；`local` 表示容器磁盘 |
+| `STORAGE_ENDPOINT` | `http://s3:9000` | 后端访问对象存储的地址（容器网络内） |
 | `STORAGE_PUBLIC_URL` | `http://localhost:9000` | 浏览器访问图片的基地址，对外域名/CDN 时改这里 |
-| `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` | 取 `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | 访问凭据 |
 | `STORAGE_BUCKET` | `yichen-mall` | 桶名，首次上传自动创建并设为公共读 |
 
 - 上传接口：`POST /api/admin/files/upload`（multipart，仅 ADMIN），返回 `{url, originalName, size}`。
 - 切回本地磁盘：设 `STORAGE_TYPE=local`，图片落容器 `/app/uploads`（挂 `upload-data` 卷），
   并由 Nginx 反代 `/uploads/` 到后端。
-- 生产建议：`STORAGE_PUBLIC_URL` 指向自己的 CDN/域名，MinIO 桶策略改为仅允许特定来源访问。
-- MinIO 控制台：http://localhost:9001 ，账号 `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`。
+- **切回 MinIO**（需要 MinIO 特有功能时）：
+  ```bash
+  S3_IMAGE=minio/minio:latest S3_COMMAND='server /data --console-address :9001' docker compose up -d
+  ```
+  后端代码无需改动——`MinioFileStorage` 走的是标准 S3 协议。
+- 生产建议：`STORAGE_PUBLIC_URL` 指向自己的 CDN/域名，桶策略改为仅允许特定来源访问。
+- 对象存储控制台：http://localhost:9001 ，账号即 `S3_ACCESS_KEY` / `S3_SECRET_KEY`。
 
 ## 生产环境注意
 

@@ -12,7 +12,7 @@
 
 单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
 
-`Java 17` `Spring Boot 3.x` `MyBatis-Plus` `MySQL 8` `Redis 7` `MinIO` `Vue 3 + TypeScript`
+`Java 17` `Spring Boot 3.x` `MyBatis-Plus` `MySQL 8` `Redis 7` `RustFS / S3` `Vue 3 + TypeScript`
 
 </div>
 
@@ -32,12 +32,12 @@
 - **支付抽象层**：`PaymentChannel` 策略接口，模拟支付开箱可用，微信/支付宝按同一接口接入
 - **幂等支付确认**：重复回调不重复扣账，取消订单自动关闭支付单
 - **统一响应/异常体系**：`R<T>` + 全局异常处理 + 业务错误码段位
-- **一键部署**：`docker compose up -d --build` 六服务全栈启动（含 MinIO 对象存储）
+- **一键部署**：`docker compose up -d --build` 六服务全栈启动（含 RustFS 对象存储，可切 MinIO）
 - **买家前台 H5**：Vue 3 + Vant 4 移动端商城，首页 / 分类 / 商品详情 / 购物车 / 结算 / 支付 / 订单全链路
 - **游客免注册购物**：浏览器即身份（稳定 clientId → 隔离 userId），令牌失效自动续期，无需注册即可完成下单支付
 - **会员体系**：手机号注册/登录（BCrypt + JWT），登录/注册时自动把游客购物车与历史订单归并到会员名下，购物车和订单不再因换设备而丢失；收货地址簿（增删改查 + 默认地址唯一）；订单保存收货信息快照
 - **管理后台**：Vue 3 + Element Plus，品牌化界面 + 数据看板工作台，分类/商品/订单开箱管理
-- **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP/SVG，≤5MB），存储抽象层支持 **MinIO/S3 对象存储**（默认，自动建桶+公共读）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
+- **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP/SVG，≤5MB），存储抽象层支持 **S3 兼容对象存储**（默认 RustFS，自动建桶+公共读；可切 MinIO/OSS/COS）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **多租户预留**：业务表统一 `tenant_id`，一行配置即可开启（当前未启用）
 

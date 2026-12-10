@@ -38,21 +38,27 @@ services:
       timeout: 3s
       retries: 10
 
-  # 对象存储（商品图片等文件）。应用首次上传时自动建桶并设公共读策略。
-  # 控制台 http://localhost:9001 ，默认账号见 MINIO_ROOT_USER / MINIO_ROOT_PASSWORD。
-  minio:
-    # 可用 MINIO_IMAGE 覆盖（离线导入镜像时，本地 tag 往往不是 latest）
-    # 例：MINIO_IMAGE=minio/minio:RELEASE.2025-04-22T22-12-26Z docker compose up -d
-    image: ${MINIO_IMAGE:-minio/minio:latest}
-    command: server /data --console-address ":9001"
+  # S3 兼容对象存储（商品图片等文件）。应用首次上传时自动建桶并设公共读策略。
+  # 默认 RustFS；切回 MinIO 只需覆盖镜像和启动命令：
+  #   S3_IMAGE=minio/minio:latest S3_COMMAND='server /data --console-address :9001' docker compose up -d
+  # 离线导入镜像时本地 tag 可能不是 latest，同样用 S3_IMAGE 指定即可。
+  # 控制台 http://localhost:9001 ，账号见 S3_ACCESS_KEY / S3_SECRET_KEY。
+  s3:
+    image: ${S3_IMAGE:-rustfs/rustfs:latest}
+    command: ${S3_COMMAND:-rustfs}
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-yichen}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-mallminio2026}
+      # RustFS 读取 RUSTFS_*，MinIO 读取 MINIO_*，两套凭据同时注入，谁用谁生效
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-yichen}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-mallminio2026}
+      RUSTFS_VOLUMES: /data
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-yichen}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-mallminio2026}
       TZ: Asia/Shanghai
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
     volumes:
+      # 卷名保留历史 minio-data，兼容已有部署（内部就是普通对象文件，RustFS/MinIO 通用）
       - minio-data:/data
 
   app:
@@ -68,12 +74,13 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       JWT_SECRET: ${JWT_SECRET:-yichen-dev-secret-change-me-1234567890abcdefghij}
-      # 文件存储：默认走 MinIO；改成 local 则落容器磁盘（挂 upload-data 卷）
+      # 文件存储：默认走 S3 兼容对象存储（RustFS）；改成 local 则落容器磁盘（挂 upload-data 卷）
+      # 注意 STORAGE_TYPE 的取值仍是 minio（S3 协议实现，非品牌名）
       STORAGE_TYPE: ${STORAGE_TYPE:-minio}
-      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_ENDPOINT: http://s3:9000
       STORAGE_PUBLIC_URL: ${STORAGE_PUBLIC_URL:-http://localhost:9000}
-      STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:-yichen}
-      STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-mallminio2026}
+      STORAGE_ACCESS_KEY: ${S3_ACCESS_KEY:-yichen}
+      STORAGE_SECRET_KEY: ${S3_SECRET_KEY:-mallminio2026}
       STORAGE_BUCKET: ${STORAGE_BUCKET:-yichen-mall}
       STORAGE_DIR: /app/uploads
       TZ: Asia/Shanghai
@@ -84,7 +91,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio:
+      s3:
         condition: service_started
 
   web:
