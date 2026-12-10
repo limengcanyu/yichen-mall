@@ -1,13 +1,13 @@
 -- 易宸商城 · 买家前台演示数据
 -- 说明：
---   1) 回归/巡检测试产生的分类与商品统一「下架/禁用」，前台不展示但后台仍可追溯；
+--   1) 回归/巡检/临时测试产生的分类与商品统一「下架/禁用」，前台不展示但后台仍可追溯；
 --   2) 插入一批真实感演示分类与商品（显式 ID 从 100/1000 起，避免与自增数据冲突）；
 --   3) 幂等：重复执行会先删除同 ID 的演示数据再插入。
 USE yichen_mall;
 
 -- ---------- 1. 隐藏测试遗留数据 ----------
-UPDATE pms_category SET status = 0 WHERE name LIKE '%回归%' OR name LIKE '%巡检%';
-UPDATE pms_spu SET status = 0 WHERE name LIKE '%回归%' OR name LIKE '%巡检%';
+UPDATE pms_category SET status = 0 WHERE name LIKE '%回归%' OR name LIKE '%巡检%' OR name LIKE '%测试%' OR name LIKE '%临时%';
+UPDATE pms_spu SET status = 0 WHERE name LIKE '%回归%' OR name LIKE '%巡检%' OR name LIKE '%测试%' OR name LIKE '%临时%';
 
 -- ---------- 2. 清理旧演示数据（幂等） ----------
 DELETE FROM pms_sku WHERE id BETWEEN 1000 AND 1999;

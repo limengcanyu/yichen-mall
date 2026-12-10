@@ -40,6 +40,24 @@
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **多租户预留**：业务表统一 `tenant_id`，一行配置即可开启（当前未启用）
 
+## 界面预览
+
+**管理后台**（数据看板 / 商品管理 / 订单管理）
+
+| 工作台 | 商品管理 |
+|:---:|:---:|
+| ![工作台](docs/screenshots/admin-dashboard.png) | ![商品管理](docs/screenshots/admin-products.png) |
+
+订单管理
+
+![订单管理](docs/screenshots/admin-orders.png)
+
+**买家前台 H5**（首页 / 商品详情）
+
+| 首页 | 商品详情 |
+|:---:|:---:|
+| ![H5 首页](docs/screenshots/h5-home.png) | ![商品详情](docs/screenshots/h5-product.png) |
+
 ## 快速开始
 
 ```bash
