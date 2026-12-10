@@ -120,12 +120,24 @@ public class OrderService {
      */
     @Transactional
     public void cancel(Long userId, Long orderId) {
-        Order order = requireOwnedOrder(userId, orderId);
+        cancelOrder(requireOwnedOrder(userId, orderId));
+    }
+
+    /** 管理端取消订单：不校验买家归属。 */
+    public void adminCancel(Long orderId) {
+        Order order = orderMapper.selectById(orderId);
+        if (order == null) {
+            throw new BizException("订单不存在");
+        }
+        cancelOrder(order);
+    }
+
+    private void cancelOrder(Order order) {
         OrderStatus.of(order.getStatus()).checkTransitTo(OrderStatus.CANCELLED);
         order.setStatus(OrderStatus.CANCELLED.getCode());
         order.setCancelTime(LocalDateTime.now());
         orderMapper.updateById(order);
-        replenish(listItems(orderId));
+        replenish(listItems(order.getId()));
     }
 
     /**
@@ -179,8 +191,33 @@ public class OrderService {
         return PageResult.of(page.getTotal(), records);
     }
 
+    /** 管理端订单列表：全量，不按 userId 过滤，覆盖游客（负数）与会员订单。 */
+    public PageResult<Map<String, Object>> adminPage(long pageNo, long pageSize, Integer status) {
+        LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<Order>()
+                .eq(status != null, Order::getStatus, status)
+                .orderByDesc(Order::getId);
+        Page<Order> page = orderMapper.selectPage(new Page<>(pageNo, pageSize), wrapper);
+        List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap).toList();
+        return PageResult.of(page.getTotal(), records);
+    }
+
     public Map<String, Object> detail(Long userId, Long orderId) {
         Order order = requireOwnedOrder(userId, orderId);
+        return decorateDetail(order);
+    }
+
+    /** 管理端订单详情：不校验归属，任意订单均可查看。 */
+    public Map<String, Object> adminDetail(Long orderId) {
+        Order order = orderMapper.selectById(orderId);
+        if (order == null) {
+            throw new BizException("订单不存在");
+        }
+        return decorateDetail(order);
+    }
+
+    /** 组装订单详情（明细 + 商品快照），供买家端与管理端共用。 */
+    private Map<String, Object> decorateDetail(Order order) {
+        Long orderId = order.getId();
         Map<String, Object> result = toMap(order);
         List<OrderItem> items = listItems(orderId);
         Map<Long, Spu> spuMap = loadSpus(items.stream().map(OrderItem::getSpuId).distinct().toList());

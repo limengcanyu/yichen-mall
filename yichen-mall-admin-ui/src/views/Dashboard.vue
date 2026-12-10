@@ -162,8 +162,8 @@ async function load() {
     const [spus, cats, toShip, orders] = await Promise.all([
       api.get('/admin/spus', { params: { pageNo: 1, pageSize: 1 } }) as Promise<any>,
       api.get('/admin/categories/tree') as Promise<any>,
-      api.get('/orders', { params: { pageNo: 1, pageSize: 1, status: 1 } }) as Promise<any>,
-      api.get('/orders', { params: { pageNo: 1, pageSize: 100 } }) as Promise<any>,
+      api.get('/admin/orders', { params: { pageNo: 1, pageSize: 1, status: 1 } }) as Promise<any>,
+      api.get('/admin/orders', { params: { pageNo: 1, pageSize: 100 } }) as Promise<any>,
     ])
     productTotal.value = Number(spus.total || 0)
     categoryTotal.value = countCategories(cats || [])

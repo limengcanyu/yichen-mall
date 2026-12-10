@@ -145,14 +145,14 @@ function onTabChange(v: number) {
 async function load() {
   loading.value = true
   try {
-    const data: any = await api.get('/orders', {
+    const data: any = await api.get('/admin/orders', {
       params: { pageNo: query.pageNo, pageSize: query.pageSize, status: query.status },
     })
     records.value = data.records
     total.value = Number(data.total)
 
     const counts = await Promise.all([0, 1, 2, 3, 4].map(async s => {
-      const res: any = await api.get('/orders', { params: { pageNo: 1, pageSize: 1, status: s } })
+      const res: any = await api.get('/admin/orders', { params: { pageNo: 1, pageSize: 1, status: s } })
       return Number(res.total || 0)
     }))
     overview.value = [
@@ -177,7 +177,7 @@ function timeline(d: any) {
 }
 
 async function openDetail(id: number) {
-  detail.value = await api.get(`/orders/${id}`)
+  detail.value = await api.get(`/admin/orders/${id}`)
   detailVisible.value = true
 }
 
@@ -193,7 +193,7 @@ async function doCancel(row: any) {
   await ElMessageBox.confirm(`取消订单 ${row.orderNo}？锁定库存将回补。`, '取消确认', {
     type: 'warning', confirmButtonText: '确认取消', cancelButtonText: '返回',
   })
-  await api.put(`/orders/${row.id}/cancel`)
+  await api.put(`/admin/orders/${row.id}/cancel`)
   await load()
 }
 
