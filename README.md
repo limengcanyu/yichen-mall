@@ -92,6 +92,7 @@ cd yichen-mall
 ./scripts/dev.sh down      # 移除容器与网络，数据卷保留
 ./scripts/dev.sh clean     # 只删数据卷，不启动（清空数据，需输入 yes 确认）
 ./scripts/dev.sh reset     # 清空数据卷并重新初始化（改过初始化 SQL 后用这个）
+./scripts/dev.sh demo      # 复位演示数据（回归跑完留下的测试商品会被下架）
 ```
 
 > 初始化 SQL 只在**空数据卷**上执行一次。改了 `docker/mysql/init/*.sql` 或 `scripts/demo_data.sql`

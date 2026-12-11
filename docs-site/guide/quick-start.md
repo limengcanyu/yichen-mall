@@ -30,6 +30,7 @@ docker compose up -d --build
 ./scripts/dev.sh stop         # 停止，数据保留
 ./scripts/dev.sh clean        # 清空数据卷（只删不启动，慎用）
 ./scripts/dev.sh reset        # 清空并重新初始化（改过初始化 SQL 后用）
+./scripts/dev.sh demo         # 复位演示数据（回归留下的测试商品会下架）
 ```
 
 初始化 SQL 只在空数据卷上执行一次。改了 `docker/mysql/init/*.sql` 或 `scripts/demo_data.sql` 后，

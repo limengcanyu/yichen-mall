@@ -12,6 +12,7 @@ cd yichen-mall
 ./scripts/dev.sh down      # 移除容器与网络（数据卷保留）
 ./scripts/dev.sh clean     # 只删数据卷，不启动（清空数据）
 ./scripts/dev.sh reset     # 清空数据卷并重新初始化（等应用就绪）
+./scripts/dev.sh demo      # 复位演示数据（不删卷，秒级）
 ```
 
 `reset` 等价于 `clean` + `start`，`-y` 可跳过确认：

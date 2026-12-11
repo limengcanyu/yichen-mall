@@ -21,6 +21,8 @@
 - **`./scripts/dev.sh reset`**：清空数据卷并重新初始化的单命令入口（`-y` 跳过确认），
   解决「改了 init SQL 但卷已存在、改动不生效」的问题；`start` / `status` 会比对 init 脚本
   修改时间与 `mysql-data` 卷创建时间并主动提示，但**不自动删卷**
+- **`./scripts/dev.sh demo`**：秒级重跑 `scripts/demo_data.sql` 复位演示数据，
+  回归脚本跑完留在前台的测试商品会被下架
 
 ### Changed
 
@@ -42,6 +44,17 @@
   含中文的 SQL 被按 latin1 解析后再以 utf8mb4 存储（双重编码），买家前台的分类名
   与商品名显示成 `æ•°ç ...`。已在 `01~04` 与 `demo_data.sql` 顶部加 `SET NAMES utf8mb4`。
   **已有部署需执行 `./scripts/dev.sh clean` 清空数据卷后重新初始化**才能修正已写入的乱码。
+- **本地 `mvn verify` 连不上数据库**：统一 compose 后 MySQL/Redis 在 13306/16380，
+  而单测用主配置的 3306/6380。新增 `application-test.yml`（surefire 激活 `test` profile）
+  默认指向 compose 端口，CI 用 `MYSQL_PORT`/`REDIS_PORT` 指回 services 的 3306/6380
+- **`restart` / `rebuild` 不等服务就绪**：命令返回后立刻访问会 502（后端启动约 14s），
+  现统一等待 `/api/ping` 探活通过再返回
+- **后端镜像重建慢且偶发失败**：`Dockerfile` 每次构建都重新下载整棵 Maven 依赖树
+  （弱网下报 `mvn package` exit 1）。加 `--mount=type=cache` 复用 `~/.m2`：
+  冷构建 6 分钟 → 改代码后重建约 1 分钟，且不再重复下载
+- **H5 商品详情页底部占位块过于突兀**：详情区的模拟长图为紫色渐变大方块，
+  改为展示真实商品图，无图时用浅色虚线占位
+- **H5「我的」页版本号写成 v0.2.0**，与项目/后台的 v0.1.0 不一致
 
 ## [0.1.0] - 2026-12-05
 

@@ -15,6 +15,7 @@
 #   ./scripts/dev.sh logs [服务…]    跟踪日志（默认 app）
 #   ./scripts/dev.sh clean           停止并删除数据卷（清空数据，二次确认）
 #   ./scripts/dev.sh reset [-y]      清空数据卷并重新初始化（-y 跳过确认）
+#   ./scripts/dev.sh demo            复位演示数据（回归跑完留下的测试商品会被下架）
 #
 # 服务名：mysql redis s3 app web app-ui
 # 端口：API 8081 / 管理后台 8082 / 买家前台 8083
@@ -71,6 +72,19 @@ wait_http() { # $1=url $2=秒数
     i=$((i+1)); sleep 1
   done
   return 1
+}
+
+wait_ready() { # $1=后端超时秒数
+  local limit=${1:-180}
+  dim "等待后端 /api/ping 就绪 …"
+  if wait_http "http://localhost:$API_PORT/api/ping" "$limit"; then
+    ok "后端已就绪"
+  else
+    warn "后端 ${limit}s 内未就绪，用 ./scripts/dev.sh logs app 查看原因"
+    return 1
+  fi
+  wait_http "http://localhost:$ADMIN_PORT/" 60 && ok "管理后台已就绪" || warn "管理后台未就绪"
+  wait_http "http://localhost:$APP_PORT/" 60 && ok "买家前台已就绪" || warn "买家前台未就绪"
 }
 
 mtime_epoch() { # $1=文件 →  epoch 秒
@@ -136,15 +150,10 @@ do_start() {
     return $rc
   fi
 
-  dim "等待后端 /api/ping 就绪 …"
-  if wait_http "http://localhost:$API_PORT/api/ping" 180; then
-    ok "后端已就绪"
-  else
-    warn "后端 180s 内未就绪，用 ./scripts/dev.sh logs app 查看原因"
-  fi
-  wait_http "http://localhost:$ADMIN_PORT/" 60 && ok "管理后台已就绪" || warn "管理后台未就绪"
-  wait_http "http://localhost:$APP_PORT/" 60 && ok "买家前台已就绪" || warn "买家前台未就绪"
+  local ready=0
+  wait_ready || ready=1
   print_access
+  return $ready
 }
 
 do_stop() {
@@ -172,15 +181,17 @@ do_restart() {
   docker compose restart "$@"
   docker compose ps
   printf '\n'
+  wait_ready 120
 }
 
 do_rebuild() {
   ensure_docker || return 1
   printf '\n重新构建镜像 …\n'
   docker compose build "$@" || { err "构建失败"; return 1; }
-  docker compose up -d --no-deps "$@"
+  docker compose up -d --no-deps "$@" || { err "启动失败"; return 1; }
   ok "已重建并启动"
   printf '\n'
+  wait_ready
 }
 
 do_status() {
@@ -232,6 +243,24 @@ confirm_wipe() {
   fi
 }
 
+do_demo() {
+  ensure_docker || return 1
+  local sql="$ROOT/scripts/demo_data.sql"
+  [ -f "$sql" ] || { err "缺少 $sql"; return 1; }
+  if ! docker compose ps --status running --services 2>/dev/null | grep -qx mysql; then
+    err "MySQL 容器未运行，先执行 ./scripts/dev.sh start"
+    return 1
+  fi
+  printf '\n复位演示数据 …\n'
+  if docker compose exec -T mysql mysql -uroot --default-character-set=utf8mb4 <"$sql"; then
+    ok "演示数据已复位（回归产生的测试商品已下架）"
+  else
+    err "导入失败，用 ./scripts/dev.sh logs mysql 查看原因"
+    return 1
+  fi
+  printf '\n'
+}
+
 do_clean() {
   ensure_docker || return 1
   confirm_wipe || return 1
@@ -264,8 +293,9 @@ case "${1:-start}" in
   logs|log)        shift 2>/dev/null || true; do_logs "$@" ;;
   clean)           do_clean ;;
   reset)           shift 2>/dev/null || true; do_reset "$@" ;;
+  demo)            do_demo ;;
   *)
-    printf '用法：%s [start|stop|down|restart|rebuild|status|logs|clean|reset] [服务名…]\n' "$0"
+    printf '用法：%s [start|stop|down|restart|rebuild|status|logs|demo|clean|reset] [服务名…]\n' "$0"
     printf '服务名：mysql redis s3 app web app-ui\n'
     exit 1
     ;;
