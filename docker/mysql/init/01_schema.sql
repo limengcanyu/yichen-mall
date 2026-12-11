@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 -- 易宸商城 · M1 初始库表（MySQL 8，utf8mb4）
 USE yichen_mall;
 

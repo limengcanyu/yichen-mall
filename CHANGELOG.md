@@ -33,6 +33,13 @@
 - 回归脚本适配统一部署：`functest.py` 默认查容器 `yichen-mall-mysql-1`；
   `member_e2e.py` 改为动态获取有库存的 SKU（不再写死 skuId 1/2/3）
 
+### Fixed
+
+- **初始化数据中文乱码**：MySQL 官方镜像执行 initdb 时客户端字符集是 `latin1`，
+  含中文的 SQL 被按 latin1 解析后再以 utf8mb4 存储（双重编码），买家前台的分类名
+  与商品名显示成 `æ•°ç ...`。已在 `01~04` 与 `demo_data.sql` 顶部加 `SET NAMES utf8mb4`。
+  **已有部署需执行 `./scripts/dev.sh clean` 清空数据卷后重新初始化**才能修正已写入的乱码。
+
 ## [0.1.0] - 2026-12-05
 
 首个开源版本。M0~M5 全部里程碑交付。

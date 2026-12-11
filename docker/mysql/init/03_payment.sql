@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 -- 易宸 M3：支付域表结构
 USE yichen_mall;
 

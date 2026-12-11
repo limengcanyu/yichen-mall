@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 -- 易宸商城 · M2 交易域表结构（在 01_schema.sql 之后执行）
 USE yichen_mall;
 
