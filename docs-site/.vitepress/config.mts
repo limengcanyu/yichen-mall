@@ -5,6 +5,9 @@ export default defineConfig({
   description: '易宸家族的开源电商系统 —— 简易之易，众星之宸',
   lang: 'zh-CN',
   lastUpdated: true,
+  // GitHub Pages 发布在 /yichen-mall/ 子路径下，由 workflow 注入 DOCS_BASE；
+  // 本地 vitepress dev 不设该变量，走根路径，访问更顺手。
+  base: process.env.DOCS_BASE || '/',
   // 本地开发地址（localhost:8081/8082）在构建环境无法访问，属预期
   ignoreDeadLinks: 'localhostLinks',
   themeConfig: {
@@ -30,7 +33,7 @@ export default defineConfig({
         ],
       },
     ],
-    socialLinks: [{ icon: 'github', link: 'https://github.com/your-org/yichen-mall' }],
+    socialLinks: [{ icon: 'github', link: 'https://github.com/limengcanyu/yichen-mall' }],
     outline: { label: '本页目录', level: [2, 3] },
     docFooter: { prev: '上一篇', next: '下一篇' },
     returnToTopLabel: '回到顶部',
