@@ -84,9 +84,13 @@ onMounted(load)
       <p>{{ goods.subTitle || goods.name }}</p>
       <p>易宸商城精选好物，品质保障，放心购买。</p>
       <div class="desc-imgs">
-        <div class="goods-img" style="height: 140px; font-size: 48px">
-          {{ goods.name?.slice(0, 1) }}
-        </div>
+        <img
+          v-if="goods.mainImage && !imgFailed"
+          :src="goods.mainImage"
+          :alt="goods.name"
+          loading="lazy"
+        />
+        <div v-else class="desc-empty">暂无详情图</div>
       </div>
     </div>
 
@@ -195,6 +199,22 @@ onMounted(load)
   margin-top: 10px;
   border-radius: 10px;
   overflow: hidden;
+}
+.desc-imgs img {
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+}
+.desc-empty {
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--muted);
+  background: #f7f8fc;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
 }
 .action-bar {
   position: absolute;
