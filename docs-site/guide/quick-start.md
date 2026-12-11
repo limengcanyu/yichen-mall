@@ -28,8 +28,12 @@ docker compose up -d --build
 ./scripts/dev.sh status       # 容器状态 + 端口探活
 ./scripts/dev.sh logs app     # 跟日志（web / app-ui / mysql / redis / s3）
 ./scripts/dev.sh stop         # 停止，数据保留
-./scripts/dev.sh clean        # 清空数据卷（慎用）
+./scripts/dev.sh clean        # 清空数据卷（只删不启动，慎用）
+./scripts/dev.sh reset        # 清空并重新初始化（改过初始化 SQL 后用）
 ```
+
+初始化 SQL 只在空数据卷上执行一次。改了 `docker/mysql/init/*.sql` 或 `scripts/demo_data.sql` 后，
+`start` / `status` 会提示你执行 `reset` 才能让改动生效。
 
 进入后台后建议按这个顺序体验：
 1. 分类管理 → 新建一个「数码」顶级分类及其子分类「手机」

@@ -18,6 +18,9 @@
 - **演示数据与商品图**：`scripts/demo_data.sql` 演示分类/商品/SKU，
   `scripts/gen_goods_images.py` 生成本地品牌化 SVG 商品图（离线可用）
 - **买家链路回归脚本**：`scripts/mall_e2e.py` 覆盖游客会话→浏览→加购→下单→支付→订单（19 项断言）
+- **`./scripts/dev.sh reset`**：清空数据卷并重新初始化的单命令入口（`-y` 跳过确认），
+  解决「改了 init SQL 但卷已存在、改动不生效」的问题；`start` / `status` 会比对 init 脚本
+  修改时间与 `mysql-data` 卷创建时间并主动提示，但**不自动删卷**
 
 ### Changed
 

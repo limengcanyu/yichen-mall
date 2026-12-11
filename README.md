@@ -90,8 +90,12 @@ cd yichen-mall
 ./scripts/dev.sh rebuild app  # 改完后端代码后重建镜像并重启该服务
 ./scripts/dev.sh stop      # 停止容器，数据保留；再 start 秒级恢复
 ./scripts/dev.sh down      # 移除容器与网络，数据卷保留
-./scripts/dev.sh clean     # 连数据卷一起删除（清空数据，需输入 yes 确认）
+./scripts/dev.sh clean     # 只删数据卷，不启动（清空数据，需输入 yes 确认）
+./scripts/dev.sh reset     # 清空数据卷并重新初始化（改过初始化 SQL 后用这个）
 ```
+
+> 初始化 SQL 只在**空数据卷**上执行一次。改了 `docker/mysql/init/*.sql` 或 `scripts/demo_data.sql`
+> 之后必须 `reset` 才会生效，脚本会在 `start` / `status` 时主动提示。
 
 统一端口：买家前台 8083 / 管理后台 8082 / API 8081 / MySQL 13306 / Redis 16380 / S3 9000（控制台 9001）。
 

@@ -10,8 +10,20 @@ cd yichen-mall
 ./scripts/dev.sh status    # 容器状态 + 端口探活
 ./scripts/dev.sh stop      # 停止（容器与数据都保留）
 ./scripts/dev.sh down      # 移除容器与网络（数据卷保留）
-./scripts/dev.sh clean     # 连数据卷一起删除（清空数据）
+./scripts/dev.sh clean     # 只删数据卷，不启动（清空数据）
+./scripts/dev.sh reset     # 清空数据卷并重新初始化（等应用就绪）
 ```
+
+`reset` 等价于 `clean` + `start`，`-y` 可跳过确认：
+
+```bash
+./scripts/dev.sh reset -y
+```
+
+**初始化 SQL 只在空数据卷上执行一次**（MySQL 官方镜像的 initdb 行为）。因此改过
+`docker/mysql/init/*.sql` 或 `scripts/demo_data.sql` 之后，仅 `start` 不会生效，必须 `reset`。
+脚本会比对 init 脚本的修改时间与 `mysql-data` 卷的创建时间，在 `start` / `status` 时打印提醒。
+这个检查只做提示、不自动删卷——`docker compose down -v` 不可逆，不适合隐式触发。
 
 编排的服务：
 

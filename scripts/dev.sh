@@ -14,6 +14,7 @@
 #   ./scripts/dev.sh status          查看容器状态 + 各端口探活
 #   ./scripts/dev.sh logs [服务…]    跟踪日志（默认 app）
 #   ./scripts/dev.sh clean           停止并删除数据卷（清空数据，二次确认）
+#   ./scripts/dev.sh reset [-y]      清空数据卷并重新初始化（-y 跳过确认）
 #
 # 服务名：mysql redis s3 app web app-ui
 # 端口：API 8081 / 管理后台 8082 / 买家前台 8083
@@ -72,6 +73,42 @@ wait_http() { # $1=url $2=秒数
   return 1
 }
 
+mtime_epoch() { # $1=文件 →  epoch 秒
+  stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null
+}
+
+volume_created_epoch() { # $1=卷名 → epoch 秒
+  local ts
+  ts=$(docker volume inspect "$1" --format '{{.CreatedAt}}' 2>/dev/null) || return 1
+  [ -n "$ts" ] || return 1
+  python3 - "$ts" <<'PY' 2>/dev/null
+import sys, datetime
+s = sys.argv[1][:19]
+dt = datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+print(int(dt.timestamp()))
+PY
+}
+
+# initdb 只在数据卷为空时执行一次。改了初始化 SQL 而卷已存在时，改动不会生效
+# （M8 那次中文乱码就是这么来的）。这里只做提醒，绝不自动删卷。
+check_init_drift() {
+  local vol="yichen-mall_mysql-data" created changed="" f m
+  docker volume inspect "$vol" >/dev/null 2>&1 || return 0
+  created=$(volume_created_epoch "$vol") || return 0
+  for f in docker/mysql/init/*.sql scripts/demo_data.sql; do
+    [ -f "$f" ] || continue
+    m=$(mtime_epoch "$f") || continue
+    if [ -n "$m" ] && [ "$m" -gt "$created" ]; then
+      changed="$changed$(basename "$f") "
+    fi
+  done
+  [ -n "$changed" ] || return 0
+  printf '\n'
+  warn "初始化 SQL 比 MySQL 数据卷更新，但 initdb 不会在已有卷上重跑：${changed% }"
+  dim "  要让改动生效：./scripts/dev.sh reset   （清空数据卷后重新初始化，会丢数据）"
+  printf '\n'
+}
+
 print_access() {
   printf '\n'
   ok "买家前台  http://localhost:$APP_PORT"
@@ -88,6 +125,8 @@ print_access() {
 do_start() {
   ensure_docker || return 1
   ensure_compose || return 1
+
+  check_init_drift
 
   printf '\n%s易宸商城 · 启动（docker compose up -d --build）%s\n\n' "$C_DIM" "$C_END"
   docker compose up -d --build "$@"
@@ -166,6 +205,7 @@ do_status() {
   printf '\n'
   dim "MySQL 宿主机端口 ${MYSQL_PORT} / Redis ${REDIS_PORT}（容器内仍是 3306 / 6379）"
   printf '\n'
+  check_init_drift
 }
 
 do_logs() {
@@ -174,8 +214,13 @@ do_logs() {
   docker compose logs -f --tail=100 "$@"
 }
 
-do_clean() {
-  ensure_docker || return 1
+purge_volumes() {
+  docker compose down -v --remove-orphans
+  rm -rf "$ROOT/uploads"
+  mkdir -p "$ROOT/uploads"
+}
+
+confirm_wipe() {
   printf '\n%s警告：以下操作会删除 MySQL/Redis/对象存储的全部数据卷，数据不可恢复。%s\n' "$C_ERR" "$C_END"
   dim "  卷：mysql-data / redis-data / upload-data / minio-data"
   printf '确认清空请输入 yes：'
@@ -185,13 +230,28 @@ do_clean() {
     warn "已取消"
     return 1
   fi
-  docker compose down -v --remove-orphans
-  rm -rf "$ROOT/uploads"
-  mkdir -p "$ROOT/uploads"
+}
+
+do_clean() {
+  ensure_docker || return 1
+  confirm_wipe || return 1
+  purge_volumes
   ok "已清空数据卷与本地 uploads/"
   printf '\n'
   dim "重新初始化：./scripts/dev.sh start（会自动执行 01~05 初始化 SQL 与演示数据）"
+  dim "一步到位：  ./scripts/dev.sh reset"
   printf '\n'
+}
+
+do_reset() {
+  ensure_docker || return 1
+  ensure_compose || return 1
+  local force=0
+  [ "${1:-}" = "-y" ] || [ "${1:-}" = "--yes" ] && force=1
+  [ "$force" -eq 1 ] || confirm_wipe || return 1
+  purge_volumes
+  ok "旧数据卷已清空，开始重新初始化 …"
+  do_start
 }
 
 case "${1:-start}" in
@@ -202,9 +262,10 @@ case "${1:-start}" in
   rebuild)         shift 2>/dev/null || true; do_rebuild "$@" ;;
   status|ps)       do_status ;;
   logs|log)        shift 2>/dev/null || true; do_logs "$@" ;;
-  clean|reset)     do_clean ;;
+  clean)           do_clean ;;
+  reset)           shift 2>/dev/null || true; do_reset "$@" ;;
   *)
-    printf '用法：%s [start|stop|down|restart|rebuild|status|logs|clean] [服务名…]\n' "$0"
+    printf '用法：%s [start|stop|down|restart|rebuild|status|logs|clean|reset] [服务名…]\n' "$0"
     printf '服务名：mysql redis s3 app web app-ui\n'
     exit 1
     ;;
