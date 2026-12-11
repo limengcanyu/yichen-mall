@@ -10,8 +10,8 @@
 
 ```bash
 npm install                             # 首次：安装根目录 husky / lint-staged 钩子（重要）
-mvn -B clean verify                     # 后端全量构建 + 单测 + Spotless + Checkstyle
-./scripts/dev.sh start                  # 起全套：MySQL/Redis/S3/后端/管理后台/买家前台
+./scripts/dev.sh start                  # 先起全套：MySQL/Redis/S3/后端/管理后台/买家前台
+mvn -B clean verify                     # 后端全量构建 + 单测 + Spotless + Checkstyle（单测要连库）
 ./scripts/dev.sh rebuild app            # 改完后端代码后重建该服务
 
 # 只调前端样式时用 vite 热更新（/api 代理到 compose 的 8081）

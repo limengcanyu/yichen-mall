@@ -27,6 +27,10 @@ mvn -B clean verify                     # 全量构建+测试（改 pom 后必�
 curl http://localhost:8081/api/ping     # 探活（公开接口）
 ```
 
+`mvn verify` 里有两个 `@SpringBootTest` 会连真实 MySQL/Redis，所以**跑之前先 `./scripts/dev.sh start`**。
+单测通过 `application-test.yml`（surefire 激活 `test` profile）自动指向 compose 的 **13306/16380**；
+CI 里 services 监听 3306/6380，由 workflow 的 `MYSQL_PORT`/`REDIS_PORT` 环境变量覆盖。
+
 IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再覆盖连接：
 `SPRING_DATASOURCE_URL=jdbc:mysql://127.0.0.1:13306/yichen_mall?...`、`SPRING_DATA_REDIS_PORT=16380`。
 

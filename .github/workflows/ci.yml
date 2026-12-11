@@ -53,4 +53,8 @@ jobs:
           done
 
       - name: Build and verify
+        env:
+          # 单测默认连 compose 端口 13306/16380，CI 里 services 直接监听 3306/6380
+          MYSQL_PORT: 3306
+          REDIS_PORT: 6380
         run: mvn -B verify
