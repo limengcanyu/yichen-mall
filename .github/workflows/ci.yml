@@ -45,13 +45,7 @@ jobs:
           java-version: '17'
           cache: maven
 
-      - name: Initialize database schema
-        run: |
-          for f in docker/mysql/init/*.sql; do
-            echo "Applying $f"
-            mysql -h 127.0.0.1 -P 3306 -uroot yichen_mall < "$f"
-          done
-
+      # 不再手动导建表 SQL：@SpringBootTest 启动时由 Flyway 按 db/migration 建表
       - name: Build and verify
         env:
           # 单测默认连 compose 端口 13306/16380，CI 里 services 直接监听 3306/6380

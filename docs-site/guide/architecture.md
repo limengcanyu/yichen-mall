@@ -86,4 +86,4 @@ Redis Hash，key 为 `yichen:cart:{userId}`，field 为 skuId，value 为数量�
 | oms_pay_record | 支付单与回调记录 |
 | pms_comment | 商品评价（订单明细唯一、评分/图片/匿名、审核状态、商家回复） |
 
-初始化脚本在 `docker/mysql/init/`，按文件名顺序执行；表结构变更以新增 SQL 文件方式追加。
+表结构由 Flyway 管理，迁移脚本在 `yichen-mall-server/src/main/resources/db/migration/`（`V1__init_schema.sql` 为初始表结构）。表结构变更以新增 `V2__xxx.sql` 的方式追加，应用启动时自动执行，已有数据不受影响。

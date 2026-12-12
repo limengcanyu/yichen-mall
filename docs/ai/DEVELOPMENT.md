@@ -7,7 +7,7 @@
 
 | 服务 | 宿主机地址 | 说明 |
 |------|-----------|------|
-| mysql | 127.0.0.1:13306 | 库 yichen_mall，root 空密码（仅绑回环），首启执行 01~05 建表 + 06 演示数据 |
+| mysql | 127.0.0.1:13306 | 库 yichen_mall，root 空密码（仅绑回环）；表结构由 Flyway 启动时迁移，演示数据首启播种 |
 | redis | 127.0.0.1:16380 | 容器内 6379 |
 | s3 | 127.0.0.1:9000 / 9001 | RustFS，控制台 9001 |
 | app | 127.0.0.1:8081 | 后端；web 8082、app-ui 8083 |
@@ -66,7 +66,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 ## 测试规范
 
 - 单测用 spring-boot-starter-test + MockMvc（参考 `PingControllerTest`）；纯逻辑单测用 Mockito（参考 `CommentServiceTest`，注意 MP 的 LambdaQueryWrapper 需 `@BeforeAll` 用 `TableInfoHelper.initTableInfo` 初始化实体元数据）
-- `mvn verify` 共 46 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分两个并行 job：`build` 用 services 起 MySQL/Redis 并导入 init SQL 后跑 `mvn verify`，`e2e` 用 Docker Compose 起全栈跑四套回归
+- `mvn verify` 共 46 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分两个并行 job：`build` 用 services 起 MySQL/Redis 后跑 `mvn verify`（建表由 Flyway 在测试上下文启动时完成），`e2e` 用 Docker Compose 起全栈跑四套回归
 - 需要隔离数据库的单测优先用 Mockito；真库集成测试标注前置条件，或走 Testcontainers（后续引入）
 - 核心域（订单状态机、库存扣减、金额计算、评价汇总）必须有单测，目标覆盖率 ≥60%
 - 功能验收脚本（均需先 start）：

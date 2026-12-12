@@ -21,10 +21,13 @@ cd yichen-mall
 ./scripts/dev.sh reset -y
 ```
 
-**初始化 SQL 只在空数据卷上执行一次**（MySQL 官方镜像的 initdb 行为）。因此改过
-`docker/mysql/init/*.sql` 或 `scripts/demo_data.sql` 之后，仅 `start` 不会生效，必须 `reset`。
-脚本会比对 init 脚本的修改时间与 `mysql-data` 卷的创建时间，在 `start` / `status` 时打印提醒。
-这个检查只做提示、不自动删卷——`docker compose down -v` 不可逆，不适合隐式触发。
+**表结构由 Flyway 在应用启动时自动迁移**（`yichen-mall-server/src/main/resources/db/migration/`）。
+所以升级版本时不需要清库：拉新代码后 `./scripts/dev.sh rebuild app`，启动日志里会打印本次执行的
+`Migrating schema ... to version N`，已有数据完好保留。
+
+`reset` 只在下面两种情况用：想彻底回到干净初始状态，或者演示数据被改乱了想重来。
+`scripts/demo_data.sql` 属于演示数据而非表结构，商品表为空时 `start` 会自动播种，也可用
+`./scripts/dev.sh demo` 随时复位（回归测试留下的测试商品会被下架）。
 
 编排的服务：
 

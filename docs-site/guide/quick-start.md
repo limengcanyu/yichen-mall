@@ -31,12 +31,12 @@ docker compose up -d --build
 ./scripts/dev.sh logs app     # 跟日志（web / app-ui / mysql / redis / s3）
 ./scripts/dev.sh stop         # 停止，数据保留
 ./scripts/dev.sh clean        # 清空数据卷（只删不启动，慎用）
-./scripts/dev.sh reset        # 清空并重新初始化（改过初始化 SQL 后用）
+./scripts/dev.sh reset        # 清空并重新初始化（数据库彻底重来，会丢数据）
 ./scripts/dev.sh demo         # 复位演示数据（回归留下的测试商品会下架）
 ```
 
-初始化 SQL 只在空数据卷上执行一次。改了 `docker/mysql/init/*.sql` 或 `scripts/demo_data.sql` 后，
-`start` / `status` 会提示你执行 `reset` 才能让改动生效。
+表结构由 **Flyway** 在应用启动时自动迁移，改表只需新增 `V2__xxx.sql` 后 `./scripts/dev.sh rebuild app`，
+不用清库。`scripts/demo_data.sql` 只是演示数据，商品表为空时首次 `start` 会自动导入。
 
 进入后台后建议按这个顺序体验：
 1. 分类管理 → 新建一个「数码」顶级分类及其子分类「手机」

@@ -42,6 +42,12 @@
 
 ### Changed
 
+- **数据库迁移改用 Flyway**：删除 `docker/mysql/init/01~05` 与 compose 的 initdb 挂载，表结构改由
+  `yichen-mall-server/src/main/resources/db/migration/V1__init_schema.sql` 在应用启动时执行；
+  老库（v0.1.0 用 init SQL 建的、无迁移历史）自动 baseline 到 V1，**升级新版本不再需要清库丢数据**；
+  CI 的 `build` job 也不再手动导建表 SQL，由测试上下文启动时的 Flyway 建表
+- **演示数据与表结构解耦**：`scripts/demo_data.sql` 降级为 seed 数据，商品表为空时 `dev.sh start`
+  自动播种，`dev.sh demo` 仍可随时复位；`dev.sh status` 增加当前 schema 版本显示（来自 `flyway_schema_history`）
 - 购物车与订单明细接口补充 `mainImage`/`spuName` 字段，供前台展示商品图与商品名
 - Docker Compose 新增 `app-ui` 服务（买家前台 http://localhost:8083）
 - **启停统一为 Docker Compose**：移除第二套宿主机流程（`java -jar` + `vite dev` + pid 文件管理），
@@ -50,7 +56,7 @@
 - 统一端口：管理后台 8082、买家前台 8083、MySQL 13306、Redis 16380、S3 9000（控制台 9001），
   所有端口仅绑 127.0.0.1
 - compose 补齐健康检查与启动顺序：`app` 通过 `/api/ping` 探活后 `web`/`app-ui` 才启动（避免首屏 502）；
-  MySQL 首启按序执行 01~05 建表 + 06 演示数据
+  MySQL 首启只建空库，表结构由后端 Flyway 迁移创建
 - 回归脚本适配统一部署：`functest.py` 默认查容器 `yichen-mall-mysql-1`；
   `member_e2e.py` 改为动态获取有库存的 SKU（不再写死 skuId 1/2/3）
 - 商品 SPU 增加 `score`/`comment_count` 字段，评价审核状态变化时实时重算；

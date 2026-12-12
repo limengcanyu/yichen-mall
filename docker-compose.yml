@@ -30,15 +30,9 @@ services:
       - "127.0.0.1:13306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
-      # 建表脚本 01~05 + 演示数据 06，按文件名顺序在首次初始化时执行。
-      # 注意：这里必须逐文件挂载。整目录以 :ro 挂载后再往里挂单文件，
-      # Docker 无法在只读目录中创建挂载点，会报 "read-only file system"。
-      - ./docker/mysql/init/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
-      - ./docker/mysql/init/02_trade.sql:/docker-entrypoint-initdb.d/02_trade.sql:ro
-      - ./docker/mysql/init/03_payment.sql:/docker-entrypoint-initdb.d/03_payment.sql:ro
-      - ./docker/mysql/init/04_member.sql:/docker-entrypoint-initdb.d/04_member.sql:ro
-      - ./docker/mysql/init/05_comment.sql:/docker-entrypoint-initdb.d/05_comment.sql:ro
-      - ./scripts/demo_data.sql:/docker-entrypoint-initdb.d/06_demo_data.sql:ro
+      # 建表不在这里做：表结构由后端启动时的 Flyway 迁移（db/migration）自动创建，
+      # 因此 MySQL 首启只建空库，schema 永远由代码里的迁移脚本保证一致。
+      # 演示数据由 ./scripts/dev.sh start 检测到商品表为空时自动播种。
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
       interval: 10s

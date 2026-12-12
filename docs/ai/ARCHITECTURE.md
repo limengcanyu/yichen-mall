@@ -56,7 +56,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 - 前端两个 UI 的登录态判断均解析 JWT `exp`：过期即清理本地令牌并视为未登录；解析失败保守放行、由后端 401 兜底
 - JWT 密钥：配置项 `yichen.mall.jwt.secret`，支持环境变量 `JWT_SECRET` 覆盖
 
-## 数据库表（schema：docker/mysql/init/01_schema.sql）
+## 数据库表（schema：`yichen-mall-server/src/main/resources/db/migration/V1__init_schema.sql`，由 Flyway 迁移）
 
 | 表 | 说明 | 关键字段 |
 |----|------|----------|
@@ -96,7 +96,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 ```
 浏览器 → web(nginx:80, 宿主 8082) ─┬─ 静态资源：yichen-mall-admin-ui 构建产物
                                   └─ /api/* 反代 → app(Spring Boot:8081, 宿主 8081)
-                                        ├─ mysql:3306（宿主 13306，01~05 建表 + 06 演示数据）
+                                        ├─ mysql:3306（宿主 13306，Flyway 启动时迁移建表）
                                         └─ redis:6379（宿主 16380）
 浏览器 → app-ui(nginx:80, 宿主 8083) ── 买家前台 H5 构建产物，/api 同样反代 app
 app → s3(RustFS:9000, 宿主 9000/9001) ── 商品图片，S3 协议（可切 MinIO）

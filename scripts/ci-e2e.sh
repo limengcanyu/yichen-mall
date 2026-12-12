@@ -6,9 +6,10 @@
 #
 # 流程：
 #   1. docker compose up -d --build mysql redis s3 app
-#   2. 轮询 /api/ping 等待后端就绪
-#   3. 依次运行 mall / member / comment / payment 四套回归（任一失败即整体失败）
-#   4. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
+#   2. 轮询 /api/ping 等待后端就绪（表结构由后端启动时的 Flyway 迁移建好）
+#   3. 导入演示数据（空库首启时必需）
+#   4. 依次运行 mall / member / comment / payment 四套回归（任一失败即整体失败）
+#   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
 # 退出码：与首个失败的回归脚本一致；全部通过为 0。
 # 可用环境变量：
@@ -58,7 +59,10 @@ if [ "$ready" -ne 1 ]; then
   printf '[e2e] 后端 240s 内未就绪\n' >&2
   exit 1
 fi
-printf '[e2e] 后端已就绪\n'
+printf '[e2e] 后端已就绪（schema 由 Flyway 迁移建好）\n'
+
+printf '\n[e2e] 导入演示数据 …\n'
+bash scripts/dev.sh demo
 
 run() {
   printf '\n[e2e] ==== %s ====\n' "$1"

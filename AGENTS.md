@@ -13,7 +13,7 @@
 - 核心约定：Controller 一律返回 `R<T>`；业务错误抛 `BizException`；金额用 BigDecimal；所有业务表带 tenant_id（默认0）与 deleted 逻辑删除；新免登录接口在 WebMvcConfig 放行
 - 鉴权分区：`/api/auth/login`、`/api/ping`、`/api/payments/notify/**`、`/api/mall/**`（公开浏览+游客会话）、`/api/member/auth/{register,login}` 免鉴权；`/api/admin/**` 仅 ADMIN、`/api/member/**` 仅 MEMBER；购物车/订单/支付/评价三角色按 userId 隔离；JWT claim 带 `role`（ADMIN/MEMBER/GUEST）
 - 进度：M0~M8 全部完成 ✅（M0 骨架 / M1 鉴权+商品域 / M2 交易域 / M3 支付域 / M4 联调部署 / M5 开源发布 / M6 买家前台 H5 / M7 会员体系 / M8 商品评价 + 对象存储）。文档站已上线 https://limengcanyu.github.io/yichen-mall/ 。**暂缓事项（当前不排期）**：微信/支付宝真实渠道接入（需商户资质/密钥，现为 MOCK）、demo 云部署（需用户提供云服务器或托管平台账号）
-- 一键启动：`./scripts/dev.sh start`（= `docker compose up -d --build`）→ 买家前台 http://localhost:8083、管理后台 http://localhost:8082（nginx 代理 /api 到 app:8081）、MySQL 13306、Redis 16380、S3 9000/9001（均绑 127.0.0.1，demo 无密码）；首启按 01~05 建表 + 06 导入演示数据
+- 一键启动：`./scripts/dev.sh start`（= `docker compose up -d --build`）→ 买家前台 http://localhost:8083、管理后台 http://localhost:8082（nginx 代理 /api 到 app:8081）、MySQL 13306、Redis 16380、S3 9000/9001（均绑 127.0.0.1，demo 无密码）；表结构由 Flyway 启动时迁移（`yichen-mall-server/src/main/resources/db/migration/V*.sql`，老库自动 baseline 到 V1），商品表为空时自动播种演示数据
 - 买家身份：游客 clientId（localStorage 持久化）→ 稳定负数 userId 映射，交易域（购物车/订单/支付/评价）复用同一套接口；注册/登录后游客资产自动迁移到会员 ID
 - 不做清单：营销、分销、多商家、完善售后、国际化 → 全部 v2（评价已完成，不在清单）
 

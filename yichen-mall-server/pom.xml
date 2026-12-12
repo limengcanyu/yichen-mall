@@ -46,6 +46,15 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
+        <!-- 数据库版本迁移：启动时按 db/migration/V*.sql 增量升级 schema -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-mysql</artifactId>
+        </dependency>
         <!-- OpenAPI 3 文档 + Swagger UI：自动扫描全部模块的 Controller -->
         <dependency>
             <groupId>org.springdoc</groupId>

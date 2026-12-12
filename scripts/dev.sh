@@ -87,40 +87,24 @@ wait_ready() { # $1=后端超时秒数
   wait_http "http://localhost:$APP_PORT/" 60 && ok "买家前台已就绪" || warn "买家前台未就绪"
 }
 
-mtime_epoch() { # $1=文件 →  epoch 秒
-  stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null
-}
-
-volume_created_epoch() { # $1=卷名 → epoch 秒
-  local ts
-  ts=$(docker volume inspect "$1" --format '{{.CreatedAt}}' 2>/dev/null) || return 1
-  [ -n "$ts" ] || return 1
-  python3 - "$ts" <<'PY' 2>/dev/null
-import sys, datetime
-s = sys.argv[1][:19]
-dt = datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
-print(int(dt.timestamp()))
-PY
-}
-
-# initdb 只在数据卷为空时执行一次。改了初始化 SQL 而卷已存在时，改动不会生效
-# （M8 那次中文乱码就是这么来的）。这里只做提醒，绝不自动删卷。
-check_init_drift() {
-  local vol="yichen-mall_mysql-data" created changed="" f m
-  docker volume inspect "$vol" >/dev/null 2>&1 || return 0
-  created=$(volume_created_epoch "$vol") || return 0
-  for f in docker/mysql/init/*.sql scripts/demo_data.sql; do
-    [ -f "$f" ] || continue
-    m=$(mtime_epoch "$f") || continue
-    if [ -n "$m" ] && [ "$m" -gt "$created" ]; then
-      changed="$changed$(basename "$f") "
-    fi
-  done
-  [ -n "$changed" ] || return 0
-  printf '\n'
-  warn "初始化 SQL 比 MySQL 数据卷更新，但 initdb 不会在已有卷上重跑：${changed% }"
-  dim "  要让改动生效：./scripts/dev.sh reset   （清空数据卷后重新初始化，会丢数据）"
-  printf '\n'
+# Flyway 只负责表结构（见 yichen-mall-server/src/main/resources/db/migration），
+# 演示数据是 seed 数据：只有商品表为空（全新库）时才播种，已有数据的环境不会被覆盖。
+# 想强制复位演示数据用 ./scripts/dev.sh demo。
+seed_demo_if_empty() {
+  local sql="$ROOT/scripts/demo_data.sql" count
+  [ -f "$sql" ] || { warn "缺少 $sql，跳过演示数据"; return 0; }
+  docker compose ps --status running --services 2>/dev/null | grep -qx mysql || return 0
+  count=$(docker compose exec -T mysql mysql -uroot -N -B -e \
+    'SELECT COUNT(*) FROM yichen_mall.pms_spu' 2>/dev/null | tr -d '\r')
+  # 表还没建出来（迁移失败/后端未就绪）时不动手
+  [ -n "$count" ] || return 0
+  [ "$count" = "0" ] || return 0
+  printf '\n首次启动：导入演示数据 …\n'
+  if docker compose exec -T mysql mysql -uroot --default-character-set=utf8mb4 <"$sql"; then
+    ok "演示数据已导入"
+  else
+    warn "演示数据导入失败，可稍后手动执行 ./scripts/dev.sh demo"
+  fi
 }
 
 print_access() {
@@ -140,8 +124,6 @@ do_start() {
   ensure_docker || return 1
   ensure_compose || return 1
 
-  check_init_drift
-
   printf '\n%s易宸商城 · 启动（docker compose up -d --build）%s\n\n' "$C_DIM" "$C_END"
   docker compose up -d --build "$@"
   local rc=$?
@@ -152,6 +134,7 @@ do_start() {
 
   local ready=0
   wait_ready || ready=1
+  if [ "$ready" -eq 0 ]; then seed_demo_if_empty; fi
   print_access
   return $ready
 }
@@ -215,8 +198,11 @@ do_status() {
   probe "对象存储" "http://localhost:$S3_PORT/health"
   printf '\n'
   dim "MySQL 宿主机端口 ${MYSQL_PORT} / Redis ${REDIS_PORT}（容器内仍是 3306 / 6379）"
+  local schema_ver
+  schema_ver=$(docker compose exec -T mysql mysql -uroot -N -B \
+    -e 'SELECT MAX(version) FROM yichen_mall.flyway_schema_history WHERE success = 1' 2>/dev/null | tr -d '\r')
+  [ -n "$schema_ver" ] && [ "$schema_ver" != "NULL" ] && dim "schema 版本：V${schema_ver}（Flyway 管理）"
   printf '\n'
-  check_init_drift
 }
 
 do_logs() {
@@ -267,7 +253,7 @@ do_clean() {
   purge_volumes
   ok "已清空数据卷与本地 uploads/"
   printf '\n'
-  dim "重新初始化：./scripts/dev.sh start（会自动执行 01~05 初始化 SQL 与演示数据）"
+  dim "重新初始化：./scripts/dev.sh start（Flyway 自动建表 + 首次播种演示数据）"
   dim "一步到位：  ./scripts/dev.sh reset"
   printf '\n'
 }

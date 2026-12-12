@@ -100,12 +100,13 @@ cd yichen-mall
 ./scripts/dev.sh stop      # 停止容器，数据保留；再 start 秒级恢复
 ./scripts/dev.sh down      # 移除容器与网络，数据卷保留
 ./scripts/dev.sh clean     # 只删数据卷，不启动（清空数据，需输入 yes 确认）
-./scripts/dev.sh reset     # 清空数据卷并重新初始化（改过初始化 SQL 后用这个）
+./scripts/dev.sh reset     # 清空数据卷并重新初始化（数据库彻底重来，会丢数据）
 ./scripts/dev.sh demo      # 复位演示数据（回归跑完留下的测试商品会被下架）
 ```
 
-> 初始化 SQL 只在**空数据卷**上执行一次。改了 `docker/mysql/init/*.sql` 或 `scripts/demo_data.sql`
-> 之后必须 `reset` 才会生效，脚本会在 `start` / `status` 时主动提示。
+> 表结构由 **Flyway** 在应用启动时自动迁移，脚本在 `yichen-mall-server/src/main/resources/db/migration/`。
+> 改表只需新增 `V2__xxx.sql` 再 `./scripts/dev.sh rebuild app`，**不需要清库**，已有数据完好保留。
+> `scripts/demo_data.sql` 只是演示数据：商品表为空时 `start` 会自动播种，想强制复位用 `demo`。
 
 统一端口：买家前台 8083 / 管理后台 8082 / API 8081 / MySQL 13306 / Redis 16380 / S3 9000（控制台 9001）。
 

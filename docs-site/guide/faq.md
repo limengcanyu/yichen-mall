@@ -32,6 +32,19 @@
 在 `prepay` 中调用渠道下单 API 返回唤起支付参数，在 `parseNotify` 中验签并解析回调报文，
 支付主流程和其他代码无需改动。
 
+## 数据库表结构怎么改？已部署的库要清空吗？
+
+不用清空。表结构由 Flyway 管理，迁移脚本在 `yichen-mall-server/src/main/resources/db/migration/`：
+
+- **新增字段/表**：新建 `V2__add_xxx.sql`（版本号递增），`./scripts/dev.sh rebuild app` 后应用启动时
+  自动执行，日志里能看到 `Migrating schema "yichen_mall" to version 2`，已有数据保留；
+- **不要改已发布的 `V*.sql`**：Flyway 会校验 checksum，改动会导致启动失败；需要修正就再加一个 `V3__`；
+- **老库升级**：v0.1.0 用 init SQL 建的库没有迁移历史，首次启动会被自动标记为「已是 V1」，
+  不会重复建表，后续 `V2` 起正常增量执行；
+- **确认当前版本**：`./scripts/dev.sh status` 会打印「schema 版本：Vn」。
+
+只有想彻底重来（演示数据被改乱、想从零体验）才需要 `./scripts/dev.sh reset`——它会清空数据卷。
+
 ## 8080 端口能用吗？
 
 项目固定使用 **8081**（8080 常被其他本地服务占用）。如需改端口，
