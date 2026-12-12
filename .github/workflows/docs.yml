@@ -36,10 +36,9 @@ jobs:
         env:
           DOCS_BASE: /yichen-mall/
         run: npm run build
+      # Pages 已在仓库 Settings → Pages 手动开启（Source: GitHub Actions）。
+      # 不传 enablement: true —— GITHUB_TOKEN 无权自动建站，反而会让此步骤失败。
       - uses: actions/configure-pages@v5
-        with:
-          # 首次运行时自动在仓库开启 Pages（Source: GitHub Actions），免得手动点设置
-          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs-site/.vitepress/dist
