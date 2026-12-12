@@ -14,15 +14,16 @@
 | 数据库 | MySQL 8.4，库名 `yichen_mall` | utf8mb4 |
 | 缓存 | Redis 7 | M2 购物车开始使用 |
 | 认证 | JWT（jjwt 0.12.x）+ BCrypt（spring-security-crypto） | 无状态 |
-| 前端 | Vue 3 + TS（规划，未开工） | 管理后台 Element Plus |
+| 前端 | Vue 3 + TS（已实现） | 管理后台 Element Plus、买家前台 H5 用 Vant 4 |
 
 ## 模块与依赖方向
 
 ```
-yichen-mall-common  ←  yichen-mall-framework  ←  yichen-mall-system / yichen-mall-product / yichen-mall-trade / yichen-mall-payment
-yichen-mall-trade 依赖 yichen-mall-product（SKU 库存 SQL）；yichen-mall-payment 依赖 yichen-mall-trade（订单状态机与 Mapper），方向单向无循环。
+yichen-mall-common  ←  yichen-mall-framework  ←  yichen-mall-system / yichen-mall-product / yichen-mall-trade / yichen-mall-payment / yichen-mall-member / yichen-mall-comment
+yichen-mall-trade 依赖 yichen-mall-product（SKU 库存 SQL）；yichen-mall-payment 依赖 yichen-mall-trade（订单状态机与 Mapper）；yichen-mall-member 依赖 trade（游客数据迁移）；yichen-mall-comment 依赖 product/trade/member（评价校验与展示）。方向单向无循环。
                                             └────────────┬────────────┘
                                                       yichen-mall-server（启动聚合）
+前端独立模块：yichen-mall-admin-ui（8082）、yichen-mall-app-ui（8083），经 nginx 反代 /api 到 app。
 ```
 
 - `yichen-mall-common`：纯 Java 零依赖，禁止引入 Spring
@@ -65,7 +66,9 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 | oms_order_item | 订单明细 | order_id、sku_id、SKU 名称/价格下单快照、quantity |
 | oms_pay_record | 支付记录（M3） | pay_no(uk)、order_id、channel(mock/wechat/alipay)、amount、status(0待支付/1成功/2失败/3已关闭)、pay_time、callback_body |
 
-通用约定：所有业务表带 `tenant_id BIGINT DEFAULT 0`（0=平台自营）、`created_at/updated_at`（DB 维护）、`deleted`（MyBatis-Plus `@TableLogic` 逻辑删除）。表名前缀：sys_ 系统、pms_ 商品、oms_ 订单（M2）、ums_ 会员（后期）。
+补充表：`ums_member` / `ums_member_address`（会员与地址簿，04_member.sql）、`pms_comment`（商品评价，05_comment.sql，`order_item_id` 唯一约束、评分/图片/匿名/审核状态/商家回复；SPU 的 `score`/`comment_count` 随审核实时重算）。
+
+通用约定：所有业务表带 `tenant_id BIGINT DEFAULT 0`（0=平台自营）、`created_at/updated_at`（DB 维护）、`deleted`（MyBatis-Plus `@TableLogic` 逻辑删除）。表名前缀：sys_ 系统、pms_ 商品、oms_ 订单、ums_ 会员。
 
 ## 订单状态机（M2）
 
@@ -91,7 +94,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 ```
 浏览器 → web(nginx:80, 宿主 8082) ─┬─ 静态资源：yichen-mall-admin-ui 构建产物
                                   └─ /api/* 反代 → app(Spring Boot:8081, 宿主 8081)
-                                        ├─ mysql:3306（宿主 13306，01~04 建表 + 05 演示数据）
+                                        ├─ mysql:3306（宿主 13306，01~05 建表 + 06 演示数据）
                                         └─ redis:6379（宿主 16380）
 浏览器 → app-ui(nginx:80, 宿主 8083) ── 买家前台 H5 构建产物，/api 同样反代 app
 app → s3(RustFS:9000, 宿主 9000/9001) ── 商品图片，S3 协议（可切 MinIO）
@@ -113,13 +116,21 @@ Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累�
 2. 后期启用 MyBatis-Plus `TenantLineHandler`，一行配置开启
 3. 支付/订单服务面向接口编程，为拆分留缝
 
+## 商品评价（M8）
+
+- 订单状态为「已完成」后才可评价，评价挂在订单明细上（`order_item_id` 唯一约束 + 代码查重双保险），一条明细仅一次
+- 昵称是提交时快照：会员显示昵称（缺省手机号脱敏）、`anonymous=true` 显示「匿名用户」、游客（负数 userId）显示「游客用户」
+- 评分汇总只统计 `status=1`（显示中）：均分（1 位小数 HALF_UP）、各星级分布、好评率（≥4 星）、有图数；后台隐藏后实时重算并回写 `pms_spu.score`/`comment_count`
+- 接口分层：`POST /api/comments` + `GET /api/comments/order/{orderId}`（登录）；`GET /api/mall/spus/{id}/comments` + `/comment-summary`（公开）；`GET /api/admin/comments` + `PUT /{id}/status|reply`（ADMIN）
+- 图片经买家上传接口存对象存储，最多 3 张，前端 `accept=image/*` + 后端魔数校验双层防护
+
 ## 文件存储（M8）
 
 - **抽象层**：`framework/storage/FileStorage` 接口 + `FileValidator` 公共校验，两套实现：
   - `MinioFileStorage`（默认，标准 S3 协议；compose 默认后端为 **RustFS**，亦可切 MinIO/OSS/COS）：`putObject` 上传，首次自动建桶并设公共读策略，返回 `public-url/bucket/object` 绝对地址；
   - `LocalDiskFileStorage`（零依赖回退）：落 `local-dir`，返回 `url-prefix/...` 相对地址，由 Spring 静态资源映射直出。
   切换只需改 `yichen.mall.storage.type`（local / minio），调用方无需改动。
-- **上传接口**：`POST /api/admin/files/upload`（multipart，`file` + `subDir` 默认 goods），仅 ADMIN；配置见 `yichen.mall.storage.*`（type / local-dir / url-prefix / endpoint / public-url / access-key / secret-key / bucket / max-size-mb）。
+- **上传接口**：`POST /api/admin/files/upload`（multipart，`file` + `subDir` 默认 goods，仅 ADMIN）用于商品图；`POST /api/files/upload`（任意登录角色，评价图 `subDir=comment`）用于买家评价图；配置见 `yichen.mall.storage.*`（type / local-dir / url-prefix / endpoint / public-url / access-key / secret-key / bucket / max-size-mb）。
 - **安全**：扩展名白名单 + 文件头魔数校验（防改扩展名伪装）、UUID 重命名（防覆盖/路径穿越）、子目录字符清洗、5MB 上限。
 - **前端接入**：管理后台「新增商品」主图用 Element Plus Upload 的 `http-request` 自定义上传，成功后把返回 URL 写入 `SpuCreateRequest.mainImage`。对象存储返回绝对 URL，前端 `<img>` 直接引用；local 模式下 Vite dev 与生产 Nginx 把 `/uploads` 代理到后端。
 - **部署**：compose 增加中性的 `s3` 服务（默认镜像 `rustfs/rustfs:latest`，卷沿用历史名 `minio-data`）与 `app` 的 `STORAGE_*` 环境变量；`S3_IMAGE` / `S3_COMMAND` 可切换到 MinIO（`S3_IMAGE=minio/minio:latest S3_COMMAND='server /data --console-address :9001'`）；`STORAGE_PUBLIC_URL` 决定浏览器访问图片的域名，生产指向 CDN/自定义域名即可。

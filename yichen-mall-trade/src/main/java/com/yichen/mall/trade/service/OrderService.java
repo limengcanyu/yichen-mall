@@ -122,7 +122,8 @@ public class OrderService {
         cancelOrder(requireOwnedOrder(userId, orderId));
     }
 
-    /** 管理端取消订单：不校验买家归属。 */
+    /** 管理端取消订单：不校验买家归属。含状态变更 + 库存回补，需事务保证原子性。 */
+    @Transactional
     public void adminCancel(Long orderId) {
         Order order = orderMapper.selectById(orderId);
         if (order == null) {

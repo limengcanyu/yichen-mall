@@ -7,7 +7,7 @@
 
 | 服务 | 宿主机地址 | 说明 |
 |------|-----------|------|
-| mysql | 127.0.0.1:13306 | 库 yichen_mall，root 空密码（仅绑回环），首启执行 01~04 建表 + 05 演示数据 |
+| mysql | 127.0.0.1:13306 | 库 yichen_mall，root 空密码（仅绑回环），首启执行 01~05 建表 + 06 演示数据 |
 | redis | 127.0.0.1:16380 | 容器内 6379 |
 | s3 | 127.0.0.1:9000 / 9001 | RustFS，控制台 9001 |
 | app | 127.0.0.1:8081 | 后端；web 8082、app-ui 8083 |
@@ -65,11 +65,14 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 
 ## 测试规范
 
-- 单测用 spring-boot-starter-test + MockMvc（参考 `PingControllerTest`）
-- 现有测试不依赖外部 MySQL/Redis，保证 CI（GitHub Actions，JDK 17 + mvn verify）无中间件也能跑
-- 需要数据库的集成测试：标注好前置条件，或走 Testcontainers（后续引入）
-- 核心域（订单状态机、库存扣减、金额计算）必须有单测，目标覆盖率 ≥60%
-- 功能验收：运行 `scripts/functest.py`（31 项断言，覆盖 M0~M2 全链路 + docker 实查库存对账）。用法：
+- 单测用 spring-boot-starter-test + MockMvc（参考 `PingControllerTest`）；纯逻辑单测用 Mockito（参考 `CommentServiceTest`，注意 MP 的 LambdaQueryWrapper 需 `@BeforeAll` 用 `TableInfoHelper.initTableInfo` 初始化实体元数据）
+- `mvn verify` 共 38 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 用 services 起 MySQL/Redis 并导入 init SQL 后跑 `mvn verify`
+- 需要隔离数据库的单测优先用 Mockito；真库集成测试标注前置条件，或走 Testcontainers（后续引入）
+- 核心域（订单状态机、库存扣减、金额计算、评价汇总）必须有单测，目标覆盖率 ≥60%
+- 功能验收脚本（均需先 start）：
+  - `scripts/functest.py`（40 项断言，M0~M3 全链路 + docker 实查库存对账）
+  - `scripts/mall_e2e.py`（19 项，游客浏览→下单→支付）、`scripts/member_e2e.py`（24 项，会员注册→地址→下单）、`scripts/comment_e2e.py`（40 项，评价全链路）
+  用法：
   ```bash
   # 先启动应用（默认 8081），然后：
   export YICHEN_ADMIN_PASSWORD=<管理员密码>   # 凭据走环境变量，不写入代码
@@ -92,11 +95,11 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 5. **端口冲突**：本机 8080 被占用，用 8081；测试前先确认端口归属，响应结构不对时可能是别的服务在应答
 6. **JDK 25 运行**：编译目标 17 没问题，但引入新三方库（尤其字节码/注解处理类）前先确认 JDK 25 兼容
 7. **事务内抛异常会回滚之前的更新**：需要"先落中间状态再抛业务异常"时（如订单已取消 → 支付单落已关闭并拒绝），必须 `@Transactional(noRollbackFor = BizException.class)`，否则更新被回滚、状态丢失（M3 实测踩坑）
-8. **回归脚本**：改代码后运行 `python3 scripts/functest.py`（需先启动应用并 `export YICHEN_ADMIN_PASSWORD=...`），40 项断言覆盖 M0~M3
+8. **回归脚本**：改代码后按需运行 `functest.py` / `mall_e2e.py` / `member_e2e.py` / `comment_e2e.py`（需先 `./scripts/dev.sh start` 并 `export YICHEN_ADMIN_PASSWORD=...`）
 
 ## AI 工具须知
 
 - 根目录 `AGENTS.md` 是入口索引；`CLAUDE.md` 只做 `@AGENTS.md` 引用
 - 修改项目结构/技术栈/约定/接口后，必须同步更新 AGENTS.md 与 docs/ai/ 下对应文档
-- 不要擅自扩大 MVP 范围（营销、分销、评价、多商家等都在不做清单）
+- 不要擅自扩大范围（营销、分销、多商家等在不做清单；评价与会员体系已完成）
 - 完整规划文档在项目内 `docs/开源电商系统规划.md`

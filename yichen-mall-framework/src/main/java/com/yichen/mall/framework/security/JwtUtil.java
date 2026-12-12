@@ -31,7 +31,7 @@ public class JwtUtil {
     /**
      * 签发令牌并写入角色声明。
      *
-     * @param role ADMIN（管理端）/ GUEST（买家游客）
+     * @param role ADMIN（管理端）/ MEMBER（注册会员）/ GUEST（买家游客）
      */
     public String create(Long userId, String username, String role) {
         Date now = new Date();
