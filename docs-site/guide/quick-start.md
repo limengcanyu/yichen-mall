@@ -15,6 +15,8 @@ docker compose up -d --build
 | http://localhost:8083 | 买家前台 H5（Vue 3 + Vant 4） |
 | http://localhost:8082 | 管理后台（Vue 3 + Element Plus） |
 | http://localhost:8081/api/ping | 后端探活接口 |
+| http://localhost:8081/swagger-ui.html | 交互式 API 文档（Swagger UI，可在线调试全部接口） |
+| http://localhost:8081/v3/api-docs | OpenAPI 3 描述（JSON） |
 | http://localhost:9001 | S3 控制台（RustFS，商品图片） |
 | 127.0.0.1:13306 | MySQL（首次启动自动建表 + 导入演示数据） |
 | 127.0.0.1:16380 | Redis |

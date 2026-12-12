@@ -3,6 +3,11 @@
 > 基础地址：`http://localhost:8081`。除标注"公开"外均需 `Authorization: Bearer <token>`。
 > 响应统一结构：`{"code":0,"msg":"成功","data":...}`；分页 data 为 `{"total":N,"records":[...]}`。
 
+> **交互式文档**：后端启动后打开 `http://localhost:8081/swagger-ui.html`（Swagger UI），
+> 或在 `/v3/api-docs` 获取 OpenAPI 3 JSON。接口按 `admin`（管理端）/`mall`（买家端）分组；
+> 调试鉴权接口时点右上角 **Authorize** 填入登录返回的 token（无需 `Bearer ` 前缀）。
+> 本文档是接口速查表，Swagger UI 由 springdoc 运行时从 Controller 自动生成，两者内容一致。
+
 ## 认证
 
 | 方法 | 路径 | 鉴权 | 说明 |

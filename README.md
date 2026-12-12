@@ -66,6 +66,10 @@
 |:---:|:---:|
 | ![H5 首页](docs/screenshots/h5-home.png) | ![商品详情](docs/screenshots/h5-product.png) |
 
+**交互式 API 文档**（Swagger UI，按管理端/买家端分组，可在线调试）
+
+![Swagger UI](docs/screenshots/api-swagger.png)
+
 ## 快速开始
 
 ```bash
@@ -128,6 +132,11 @@ cd yichen-mall
 - [部署指南](docs-site/guide/deployment.md)：Docker Compose 与生产注意事项
 - [架构说明](docs-site/guide/architecture.md)：模块依赖、订单状态机、库存模型、支付设计
 - [常见问题](docs-site/guide/faq.md)
+- [接口清单](docs/ai/API.md)：已实现接口速查表
+
+**交互式 API 文档（Swagger UI）**：后端启动后访问 http://localhost:8081/swagger-ui.html ，
+提供全部接口的在线调试（右上角 Authorize 填入登录 token 即可调用鉴权接口）；
+OpenAPI JSON 在 http://localhost:8081/v3/api-docs 。接口按「管理端 / 买家端」分组，文档无需额外配置。
 
 ## 路线图（Roadmap）
 

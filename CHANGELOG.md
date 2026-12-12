@@ -86,6 +86,11 @@
 - **README 挂线上文档站**：顶部 Docs 徽章 + 快速开始/文档章节加入 https://limengcanyu.github.io/yichen-mall/
 - **JaCoCo 覆盖率**：父 pom 接入 `jacoco-maven-plugin`（prepare-agent + report，verify 自动生成各模块报告），
   排除 jsqlparser 超大方法避免插桩噪音；CI 上传 `jacoco-coverage` artifact（保留 14 天）；README 加测试/覆盖率徽章
+- **交互式 API 文档（OpenAPI）**：server 模块接入 `springdoc-openapi-starter-webmvc-ui`（2.10.1，
+  Spring Boot 3.x 专用 2.x 线），新增 `OpenApiConfig` 定义接口元信息、JWT Bearer 安全方案与
+  `admin`/`mall` 两个接口分组。Swagger UI `/swagger-ui.html`、OpenAPI JSON `/v3/api-docs`
+  免鉴权访问（不在拦截器 `/api/**` 范围内），右上角 Authorize 填 token 即可在线调试全部接口。
+  README/API.md/快速开始同步入口说明
 - 修正本文件中 init SQL 描述（`01~04 建表 + 05 数据` → `01~05 建表 + 06 数据`）
 
 ## [0.1.0] - 2026-12-05
