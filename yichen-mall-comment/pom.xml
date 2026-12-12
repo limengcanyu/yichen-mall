@@ -36,5 +36,11 @@
             <groupId>com.yichen</groupId>
             <artifactId>yichen-mall-member</artifactId>
         </dependency>
+        <!-- 纯逻辑单测（评分汇总/昵称口径/图片过滤等），不依赖数据库 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

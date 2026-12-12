@@ -7,6 +7,15 @@
 
 ### Added
 
+- **商品评价体系**（`yichen-mall-comment`）：订单完成后可按明细评价（单项唯一，代码校验 + 唯一索引双保险）；
+  评分汇总（均分/星级分布/好评率/有图数）实时回写商品详情与列表卡片；后台审核隐藏/恢复、关键词筛选、商家回复；
+  昵称快照区分会员昵称/匿名/游客；买家端 H5 评价表单与星级展示、管理端评价管理页；
+  新增买家图片上传接口 `POST /api/files/upload`（评价图）
+- **会员体系**（`yichen-mall-member`）：手机号注册登录、游客资产（Redis 购物车 + 负数 userId 订单）迁移到会员 ID、
+  收货地址簿与下单快照；JWT 三角色 ADMIN/MEMBER/GUEST 隔离
+- **对象存储**（S3 兼容）：`MinioFileStorage`（默认）与 `LocalDiskFileStorage` 双实现，
+  统一 `POST /api/admin/files/upload`；魔数 + 扩展名白名单校验、5MB 限制友好提示；
+  compose 默认 RustFS（国内可拉镜像），`S3_IMAGE`/`S3_COMMAND` 可一行切回 MinIO
 - **买家前台 H5**（`yichen-mall-app-ui`）：Vue 3 + TS + Vant 4 移动端商城，
   首页（品牌头/轮播/分类宫格/推荐）、分类（顶级包含子分类商品）、商品详情（SKU 选择）、
   购物车、确认订单、收银台（mock 支付闭环）、订单列表/详情、「我的」
@@ -17,7 +26,11 @@
 - **JWT 角色隔离**：令牌新增 `role` 声明（ADMIN/GUEST），`/api/admin/**` 拒绝 GUEST 访问（403）
 - **演示数据与商品图**：`scripts/demo_data.sql` 演示分类/商品/SKU，
   `scripts/gen_goods_images.py` 生成本地品牌化 SVG 商品图（离线可用）
-- **买家链路回归脚本**：`scripts/mall_e2e.py` 覆盖游客会话→浏览→加购→下单→支付→订单（19 项断言）
+- **买家链路回归脚本**：`scripts/mall_e2e.py` 覆盖游客会话→浏览→加购→下单→支付→订单（19 项断言）；
+  `scripts/member_e2e.py` 会员链路（24 项）、`scripts/comment_e2e.py` 评价全链路（40 项）
+- **文档站上线**：VitePress 文档站发布到 GitHub Pages（https://limengcanyu.github.io/yichen-mall/），
+  `.github/workflows/docs.yml` 自动部署；修复 `configure-pages` 带 `enablement: true` 导致的部署失败
+- **评价域单测**：`CommentServiceTest` 12 项，覆盖评分汇总/昵称口径/图片过滤/状态校验/评分回写（Mockito，不依赖数据库）
 - **`./scripts/dev.sh reset`**：清空数据卷并重新初始化的单命令入口（`-y` 跳过确认），
   解决「改了 init SQL 但卷已存在、改动不生效」的问题；`start` / `status` 会比对 init 脚本
   修改时间与 `mysql-data` 卷创建时间并主动提示，但**不自动删卷**
@@ -37,6 +50,10 @@
   MySQL 首启按序执行 01~04 建表 + 05 演示数据
 - 回归脚本适配统一部署：`functest.py` 默认查容器 `yichen-mall-mysql-1`；
   `member_e2e.py` 改为动态获取有库存的 SKU（不再写死 skuId 1/2/3）
+- 商品 SPU 增加 `score`/`comment_count` 字段，评价审核状态变化时实时重算；
+  `pms_spu`/`pms_comment` 初始化脚本补齐 `SET NAMES utf8mb4`
+- Docker Compose `s3` 服务默认镜像由 MinIO 改为 RustFS（S3 兼容、Apache-2.0、国内可拉），
+  持久化卷沿用 `minio-data`，端口 9000/9001 不变
 
 ### Fixed
 
