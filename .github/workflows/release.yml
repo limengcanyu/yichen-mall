@@ -1,0 +1,26 @@
+name: Release
+
+# 推送到 main 时确保 v0.1.0 Release 存在（幂等：已存在则更新正文）。
+# 用内置 GITHUB_TOKEN 创建，无需外部 token；tag v0.1.0 需已推送到远端。
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Ensure v0.1.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0
+          name: 易宸商城 YiChen Mall v0.1.0
+          body_path: docs/RELEASE_NOTES_v0.1.0.md
+          generate_release_notes: false
+          draft: false
+          prerelease: false

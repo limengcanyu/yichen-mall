@@ -32,6 +32,7 @@
         <mybatis-plus.version>3.5.12</mybatis-plus.version>
         <jjwt.version>0.12.6</jjwt.version>
         <minio.version>8.5.17</minio.version>
+        <jacoco.version>0.8.13</jacoco.version>
     </properties>
 
     <dependencyManagement>
@@ -136,10 +137,45 @@
                     <artifactId>spring-boot-maven-plugin</artifactId>
                     <version>${spring-boot.version}</version>
                 </plugin>
+                <plugin>
+                    <groupId>org.jacoco</groupId>
+                    <artifactId>jacoco-maven-plugin</artifactId>
+                    <version>${jacoco.version}</version>
+                </plugin>
             </plugins>
         </pluginManagement>
 
         <plugins>
+            <!-- JaCoCo：测试覆盖率。prepare-agent 自动注入 surefire argLine；
+                 report 在 verify 阶段为每个模块生成 target/site/jacoco 报告；
+                 server 模块额外做 report-aggregate 汇总全部依赖模块 -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                        <configuration>
+                            <!-- 排除 jsqlparser（MyBatis-Plus 传递依赖）：其 CCJSqlParserTokenManager
+                                 含超大方法，JaCoCo 插桩报 MethodTooLarge；非本项目代码，排除不影响覆盖率 -->
+                            <excludes>
+                                <exclude>net/sf/jsqlparser/**</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
             <!--
               Spotless：格式化执行者。仅做纯文本级清理（尾随空格 / 末尾换行），
               刻意不启用 google-java-format，后者在高版本 JDK 需额外开放模块访问且会重排全部代码。

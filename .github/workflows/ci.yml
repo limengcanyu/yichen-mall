@@ -58,3 +58,12 @@ jobs:
           MYSQL_PORT: 3306
           REDIS_PORT: 6380
         run: mvn -B verify
+
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-coverage
+          path: '**/target/site/jacoco/'
+          retention-days: 14
+          if-no-files-found: ignore

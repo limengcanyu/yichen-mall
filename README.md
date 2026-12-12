@@ -5,6 +5,9 @@
 **易宸家族的开源电商系统** —— 简易之易，众星之宸
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
+[![Tests](https://img.shields.io/badge/tests-46%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/coverage-JaCoCo-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
@@ -77,6 +80,7 @@ cd yichen-mall
 - **管理后台**：http://localhost:8082 （初始账号 `admin / yichen123`，生产必须修改）
 - **后端 API**：http://localhost:8081 （探活 `GET /api/ping`）
 
+📖 **在线文档**：https://limengcanyu.github.io/yichen-mall/ （快速开始 / 部署 / 架构 / FAQ）
 本地开发、功能回归等详见 [开发文档](docs-site/guide/quick-start.md)。
 
 ### 启动与停止
@@ -117,6 +121,8 @@ cd yichen-mall
 | yichen-mall-app-ui | 买家前台 H5（Vue 3 + TS + Vant 4） |
 
 ## 文档
+
+**在线文档站**：https://limengcanyu.github.io/yichen-mall/
 
 - [快速开始](docs-site/guide/quick-start.md)：环境准备、本地开发、功能回归
 - [部署指南](docs-site/guide/deployment.md)：Docker Compose 与生产注意事项

@@ -47,7 +47,7 @@
 - 统一端口：管理后台 8082、买家前台 8083、MySQL 13306、Redis 16380、S3 9000（控制台 9001），
   所有端口仅绑 127.0.0.1
 - compose 补齐健康检查与启动顺序：`app` 通过 `/api/ping` 探活后 `web`/`app-ui` 才启动（避免首屏 502）；
-  MySQL 首启按序执行 01~04 建表 + 05 演示数据
+  MySQL 首启按序执行 01~05 建表 + 06 演示数据
 - 回归脚本适配统一部署：`functest.py` 默认查容器 `yichen-mall-mysql-1`；
   `member_e2e.py` 改为动态获取有库存的 SKU（不再写死 skuId 1/2/3）
 - 商品 SPU 增加 `score`/`comment_count` 字段，评价审核状态变化时实时重算；
@@ -80,6 +80,13 @@
   现改为 401 拒绝（所有签发点均带 role，旧令牌已过期）；补 5 项角色隔离单测
 - **前端过期令牌短暂放行**：admin-ui `isLoggedIn()` / app-ui `isMember()` 原只判断令牌存在，
   现解析 JWT `exp`，过期即清理本地登录态，避免路由守卫放行已失效身份
+
+### 门面与可观测性
+
+- **README 挂线上文档站**：顶部 Docs 徽章 + 快速开始/文档章节加入 https://limengcanyu.github.io/yichen-mall/
+- **JaCoCo 覆盖率**：父 pom 接入 `jacoco-maven-plugin`（prepare-agent + report，verify 自动生成各模块报告），
+  排除 jsqlparser 超大方法避免插桩噪音；CI 上传 `jacoco-coverage` artifact（保留 14 天）；README 加测试/覆盖率徽章
+- 修正本文件中 init SQL 描述（`01~04 建表 + 05 数据` → `01~05 建表 + 06 数据`）
 
 ## [0.1.0] - 2026-12-05
 
