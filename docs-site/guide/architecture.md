@@ -84,5 +84,6 @@ Redis Hash，key 为 `yichen:cart:{userId}`，field 为 skuId，value 为数量�
 | pms_category / pms_spu / pms_sku | 分类、商品、规格库存 |
 | oms_order / oms_order_item | 订单、订单明细（SKU 名称/价格/收货信息下单快照） |
 | oms_pay_record | 支付单与回调记录 |
+| pms_comment | 商品评价（订单明细唯一、评分/图片/匿名、审核状态、商家回复） |
 
 初始化脚本在 `docker/mysql/init/`，按文件名顺序执行；表结构变更以新增 SQL 文件方式追加。

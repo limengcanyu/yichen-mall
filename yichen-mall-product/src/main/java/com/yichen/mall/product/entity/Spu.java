@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -26,6 +27,12 @@ public class Spu {
 
     /** 状态：1 上架 0 下架 */
     private Integer status;
+
+    /** 评价均分（0~5，由评价审核结果回写；无评价时为 0） */
+    private BigDecimal score;
+
+    /** 已显示的评价条数（冗余字段，避免列表页做聚合查询） */
+    private Integer commentCount;
 
     private Long tenantId;
 
@@ -82,6 +89,22 @@ public class Spu {
 
     public void setStatus(Integer status) {
         this.status = status;
+    }
+
+    public BigDecimal getScore() {
+        return score;
+    }
+
+    public void setScore(BigDecimal score) {
+        this.score = score;
+    }
+
+    public Integer getCommentCount() {
+        return commentCount;
+    }
+
+    public void setCommentCount(Integer commentCount) {
+        this.commentCount = commentCount;
     }
 
     public Long getTenantId() {

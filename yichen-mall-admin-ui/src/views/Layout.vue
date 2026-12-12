@@ -89,6 +89,7 @@ import {
   FolderOpened,
   Goods,
   List,
+  ChatDotRound,
   Fold,
   Expand,
   Bell,
@@ -109,6 +110,7 @@ const menus = [
   { path: '/categories', title: '分类管理', icon: FolderOpened },
   { path: '/products', title: '商品管理', icon: Goods },
   { path: '/orders', title: '订单管理', icon: List },
+  { path: '/comments', title: '评价管理', icon: ChatDotRound },
 ]
 
 const currentTitle = computed(() => menus.find(m => m.path === route.path)?.title || '工作台')

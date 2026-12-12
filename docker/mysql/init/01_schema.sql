@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS `pms_spu` (
     `sub_title`   VARCHAR(256) DEFAULT NULL COMMENT '副标题',
     `main_image`  VARCHAR(512) DEFAULT NULL COMMENT '主图URL',
     `status`      TINYINT      NOT NULL DEFAULT 0 COMMENT '状态：1 上架 0 下架',
+    `score`       DECIMAL(2,1) NOT NULL DEFAULT 0.0 COMMENT '评价均分（0~5，由评价审核结果回写）',
+    `comment_count` INT        NOT NULL DEFAULT 0 COMMENT '已显示的评价条数（冗余，避免列表页聚合）',
     `tenant_id`   BIGINT       NOT NULL DEFAULT 0 COMMENT '租户ID',
     `created_at`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `updated_at`  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',

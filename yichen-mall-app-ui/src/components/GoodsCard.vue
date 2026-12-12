@@ -33,6 +33,11 @@ function initial(goods: any): string {
     <div class="goods-info">
       <div class="goods-name">{{ goods.name }}</div>
       <div v-if="goods.subTitle" class="goods-sub">{{ goods.subTitle }}</div>
+      <div v-if="goods.commentCount" class="goods-score">
+        <van-icon name="star" color="#ffb400" size="10" />
+        <span class="score-val">{{ Number(goods.score || 0).toFixed(1) }}</span>
+        <span class="muted">· {{ goods.commentCount }} 条评价</span>
+      </div>
       <div class="goods-bottom">
         <span class="price"
           ><span class="price-symbol">¥</span
@@ -81,6 +86,17 @@ function initial(goods: any): string {
   align-items: center;
   justify-content: space-between;
   margin-top: 6px;
+}
+.goods-score {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  margin-top: 3px;
+}
+.score-val {
+  color: #ffb400;
+  font-weight: 600;
 }
 .cart-icon {
   color: var(--brand);

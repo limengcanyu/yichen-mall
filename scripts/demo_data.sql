@@ -78,7 +78,41 @@ INSERT INTO pms_sku (id, spu_id, name, price, stock, locked_stock, status, tenan
   (1023, 141, '500g 装', 39.00, 600, 0, 1, 0),
   (1024, 141, '1kg 装', 69.00, 400, 0, 1, 0);
 
+-- ---------- 6. 演示评价 ----------
+-- 说明：这些是「展示用」评价，不绑定真实订单——
+--   order_id / order_item_id 用负数占位（真实订单与明细都是自增正数），
+--   member_id = 0 表示非真实会员，nickname 直接给脱敏后的展示名。
+-- 目的只是让前台商品详情有评分与买家秀可看；真实评价仍必须走
+-- 「已完成订单 → 提交评价」链路（见 CommentService）。
+DELETE FROM pms_comment WHERE id BETWEEN 500 AND 599;
+
+INSERT INTO pms_comment (id, spu_id, sku_id, order_id, order_item_id, member_id, member_nickname,
+                         score, content, images, is_anonymous, status, tenant_id) VALUES
+  (500, 100, 1001, -1, -1001, 0, '林**', 5, '拍照真的强，夜景也稳。100W 充电半小时满，出差带着很省心。', NULL, 0, 1, 0),
+  (501, 100, 1000, -2, -1002, 0, '陈**', 4, '手感不错，系统流畅。就是有点压手，长时间单手用略累。', NULL, 0, 1, 0),
+  (502, 100, 1001, -3, -1003, 0, '匿名用户', 5, '第二次回购了，家里人都换这个型号。', NULL, 1, 1, 0),
+  (503, 101, 1002, -4, -1004, 0, '王**', 5, '给爸妈买的，字大图标大，续航够用两天。', NULL, 0, 1, 0),
+  (504, 103, 1007, -5, -1005, 0, '赵**', 4, '降噪比预期好，地铁里基本听不到报站。耳塞偏硬，换了小号才舒服。', NULL, 0, 1, 0),
+  (505, 111, 1010, -6, -1006, 0, '周**', 5, '青轴段落感很清脆，热插拔换轴很方便，办公室慎用会吵到同事。', NULL, 0, 1, 0),
+  (506, 120, 1012, -7, -1007, 0, '吴**', 5, '面料厚实不透，洗了三次没变形，版型偏宽松。', NULL, 0, 1, 0),
+  (507, 130, 1017, -8, -1008, 0, '郑**', 4, '雪松味道很干净，燃烧时间比标注的略短一点。', NULL, 0, 1, 0),
+  (508, 131, 1019, -9, -1009, 0, '孙**', 5, '杯壁厚，握着不烫手，釉面有细微手作痕迹反而好看。', NULL, 0, 1, 0),
+  (509, 140, 1021, -10, -1010, 0, '钱**', 5, '豆子是新鲜的，手冲出来果酸明显，性价比很高。', NULL, 0, 1, 0),
+  (510, 140, 1022, -11, -1011, 0, '冯**', 4, '口粮豆首选，大包装更划算，就是开封后要尽快喝完。', NULL, 0, 1, 0),
+  (511, 141, 1023, -12, -1012, 0, '褚**', 5, '枣子个头均匀，甜而不齁，办公室囤了一箱。', NULL, 0, 1, 0);
+
+-- 回写演示商品的评分与评价数（与 CommentService 的聚合口径一致：只统计 status=1）
+UPDATE pms_spu s
+    JOIN (SELECT spu_id, ROUND(AVG(score), 1) AS avg_score, COUNT(*) AS cnt
+          FROM pms_comment
+          WHERE status = 1 AND deleted = 0
+          GROUP BY spu_id) c ON c.spu_id = s.id
+SET s.score = c.avg_score,
+    s.comment_count = c.cnt
+WHERE s.id BETWEEN 100 AND 199;
+
 SELECT '演示数据已就绪' AS msg,
        (SELECT COUNT(*) FROM pms_spu WHERE id BETWEEN 100 AND 199) AS demo_spu,
        (SELECT COUNT(*) FROM pms_sku WHERE id BETWEEN 1000 AND 1999) AS demo_sku,
-       (SELECT COUNT(*) FROM pms_category WHERE id BETWEEN 100 AND 199) AS demo_cat;
+       (SELECT COUNT(*) FROM pms_category WHERE id BETWEEN 100 AND 199) AS demo_cat,
+       (SELECT COUNT(*) FROM pms_comment WHERE id BETWEEN 500 AND 599) AS demo_comment;

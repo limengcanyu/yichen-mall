@@ -174,3 +174,69 @@ export async function resetIdentity(): Promise<void> {
   localStorage.removeItem(CLIENT_KEY)
   await ensureGuestToken(true)
 }
+
+/* ---------------- 商品评价 ---------------- */
+
+export interface SpuComment {
+  id: number
+  nickname: string
+  score: number
+  content?: string
+  images: string[]
+  anonymous: boolean
+  reply?: string
+  replyAt?: string
+  createdAt?: string
+}
+
+export interface CommentSummary {
+  total: number
+  score: number
+  withImage: number
+  positiveRate: number
+  distribution: Record<string, number>
+}
+
+/** 商品评分汇总（均分 / 条数 / 星级分布 / 好评率）。 */
+export function spuCommentSummary(spuId: number | string): Promise<CommentSummary> {
+  return api.get(`/mall/spus/${spuId}/comment-summary`) as any
+}
+
+/** 商品评价分页；withImage=true 只看有图评价。 */
+export function spuComments(
+  spuId: number | string,
+  pageNo = 1,
+  pageSize = 10,
+  withImage = false,
+): Promise<{ total: number; records: SpuComment[] }> {
+  return api.get(`/mall/spus/${spuId}/comments`, {
+    params: { pageNo, pageSize, withImage },
+  }) as any
+}
+
+/** 某订单各明细的评价状态（是否已评、评分）。 */
+export function orderCommentState(
+  orderId: number | string,
+): Promise<Array<{ orderItemId: number; spuId: number; skuName: string; commented: boolean }>> {
+  return api.get(`/comments/order/${orderId}`) as any
+}
+
+/** 提交评价。 */
+export function submitComment(payload: {
+  orderItemId: number
+  score: number
+  content?: string
+  images?: string[]
+  anonymous?: boolean
+}): Promise<number> {
+  return api.post('/comments', payload) as any
+}
+
+/** 上传评价图，返回可访问 URL（走与商品图相同的对象存储）。 */
+export async function uploadCommentImage(file: File): Promise<string> {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('subDir', 'comment')
+  const data: any = await api.post('/files/upload', form)
+  return data.url as string
+}

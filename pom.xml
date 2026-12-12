@@ -19,6 +19,7 @@
         <module>yichen-mall-product</module>
         <module>yichen-mall-trade</module>
         <module>yichen-mall-payment</module>
+        <module>yichen-mall-comment</module>
         <module>yichen-mall-server</module>
     </modules>
 
@@ -107,6 +108,11 @@
             <dependency>
                 <groupId>com.yichen</groupId>
                 <artifactId>yichen-mall-payment</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.yichen</groupId>
+                <artifactId>yichen-mall-comment</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

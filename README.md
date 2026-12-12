@@ -111,6 +111,7 @@ cd yichen-mall
 | yichen-mall-product | 商品、分类、品牌、SKU |
 | yichen-mall-trade | 购物车、订单状态机、库存 |
 | yichen-mall-payment | 支付抽象层与渠道实现（mock 已实现，微信/支付宝占位） |
+| yichen-mall-comment | 商品评价：提交/审核/回复、评分汇总、星级分布 |
 | yichen-mall-server | 启动与聚合模块 |
 | yichen-mall-admin-ui | 管理后台前端（Vue 3 + TS + Element Plus） |
 | yichen-mall-app-ui | 买家前台 H5（Vue 3 + TS + Vant 4） |
@@ -132,6 +133,7 @@ cd yichen-mall
 - [x] M5 开源发布：文档站 + 社区配套 + Release v0.1.0
 - [x] M6 买家前台：H5 商城 + 游客免注册购物 + 公开商品接口 + 角色隔离
 - [x] M7 会员体系：手机号注册登录 + 游客资产迁移 + 收货地址簿 + 三角色隔离
+- [x] 商品评价：订单完成后评价、评分汇总、审核/回复
 - [ ] 微信/支付宝真实渠道接入
 - [x] 商品图片上传与管理
 

@@ -13,6 +13,7 @@ export const router = createRouter({
     { path: '/pay/:orderId', component: () => import('./views/Pay.vue') },
     { path: '/orders', component: () => import('./views/Orders.vue') },
     { path: '/order/:id', component: () => import('./views/OrderDetail.vue') },
+    { path: '/comment/:orderId', component: () => import('./views/Comment.vue') },
     { path: '/search', component: () => import('./views/Search.vue') },
     { path: '/login', component: () => import('./views/Login.vue') },
     { path: '/addresses', component: () => import('./views/Addresses.vue') },

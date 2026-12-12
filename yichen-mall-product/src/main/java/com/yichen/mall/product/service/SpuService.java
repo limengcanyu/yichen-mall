@@ -191,6 +191,9 @@ public class SpuService {
         map.put("subTitle", spu.getSubTitle());
         map.put("mainImage", spu.getMainImage());
         map.put("status", spu.getStatus());
+        // 评价聚合：列表卡片与详情页都直接用，避免前端再发一次请求
+        map.put("score", spu.getScore() == null ? BigDecimal.ZERO : spu.getScore());
+        map.put("commentCount", spu.getCommentCount() == null ? 0 : spu.getCommentCount());
         return map;
     }
 

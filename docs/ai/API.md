@@ -118,6 +118,23 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 支付单状态（oms_pay_record.status）：`0待支付 1成功 2失败 3已关闭`。订单已取消/超时后确认支付 → 支付单自动转已关闭并拒绝。
 
+## 商品评价（/api/comments、/api/mall/spus、/api/admin/comments）
+
+订单完成后（状态=3）可对每条订单明细评价一次；`order_item_id` 唯一约束防重复。评价提交后默认直接显示（status=1），管理端可隐藏（status=2）或回复，隐藏后前台列表与评分汇总同步剔除。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| POST | /api/comments | 登录 | 提交评价 `{orderItemId, score(1-5), content, images?, anonymous?}`；仅本人已完成订单明细，一条仅一次 |
+| GET | /api/comments/order/{orderId} | 登录 | 该订单各明细评价状态，用于渲染「去评价/已评价」 |
+| GET | /api/mall/spus/{spuId}/comments | 放行 | 公开评价分页，`withImage=true` 只看有图 |
+| GET | /api/mall/spus/{spuId}/comment-summary | 放行 | 评分汇总：均分/条数/星级分布/好评率/有图数 |
+| GET | /api/admin/comments | ADMIN | 后台分页，支持 `status`/`spuId`/`keyword` 筛选 |
+| PUT | /api/admin/comments/{id}/status | ADMIN | 显示/隐藏 `{status:1\|2}`，商品评分同步重算 |
+| PUT | /api/admin/comments/{id}/reply | ADMIN | 商家回复 `{reply}` |
+
+- 昵称口径：会员显示昵称、`anonymous=true` 显示「匿名用户」、游客显示「游客用户」。
+- 评分回写：商品详情与列表卡片返回 `score`（均分）与 `commentCount`（评价数），均随审核状态实时重算。
+
 ## 订单状态机
 
 ```

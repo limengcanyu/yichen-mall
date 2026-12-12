@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.yichen</groupId>
+        <artifactId>yichen-mall</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>yichen-mall-comment</artifactId>
+    <name>yichen-mall-comment</name>
+    <description>易宸商城 · 商品评价与口碑</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.yichen</groupId>
+            <artifactId>yichen-mall-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.yichen</groupId>
+            <artifactId>yichen-mall-framework</artifactId>
+        </dependency>
+        <!-- 评价要校验「订单已完成且归属下单人」，并回写商品评分 -->
+        <dependency>
+            <groupId>com.yichen</groupId>
+            <artifactId>yichen-mall-product</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.yichen</groupId>
+            <artifactId>yichen-mall-trade</artifactId>
+        </dependency>
+        <!-- 取会员昵称做展示快照 -->
+        <dependency>
+            <groupId>com.yichen</groupId>
+            <artifactId>yichen-mall-member</artifactId>
+        </dependency>
+    </dependencies>
+</project>

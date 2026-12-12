@@ -86,4 +86,13 @@ python3 scripts/mall_e2e.py      # 19 项断言
 python3 scripts/member_e2e.py    # 24 项断言，手机号随机可重复运行
 ```
 
-两者均需后端 8081 已启动（`./scripts/dev.sh start`），首次启动会自动导入演示分类与商品。
+评价链路（提交评价 → 展示与评分汇总 → 后台审核/回复 → 商品卡片评分回写）回归：
+
+```bash
+export YICHEN_ADMIN_PASSWORD=yichen123   # 与实际管理员密码一致
+python3 scripts/comment_e2e.py
+```
+
+脚本覆盖未登录 401、未完成订单/越权/重复评价被拒、评分越界校验、带图上传、公开列表与评分汇总、后台隐藏后前台与聚合同步、商家回复、游客越权 403。运行前建议先 `./scripts/dev.sh demo` 复位演示数据，以便有一笔已完成订单可供评价。
+
+以上脚本均需后端 8081 已启动（`./scripts/dev.sh start`），首次启动会自动导入演示分类与商品。

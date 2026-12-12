@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
-import { api } from '../api'
+import { api, orderCommentState } from '../api'
 
 const route = useRoute()
 const router = useRouter()
 const order = ref<any>(null)
 const failedIds = ref<Set<number>>(new Set())
+const commentStates = ref<any[]>([])
 
 const statusMeta: Record<number, { label: string; color: string; tip: string }> = {
   0: { label: '待支付', color: '#ff8f1f', tip: '请尽快完成支付，超时订单将自动关闭' },
@@ -21,7 +22,14 @@ const steps = ['提交订单', '支付成功', '商家发货', '确认收货']
 
 async function load() {
   order.value = await api.get(`/orders/${route.params.id}`)
+  // 已完成订单额外查一次评价状态，用于把按钮切成「已评价」
+  commentStates.value =
+    order.value?.status === 3 ? await orderCommentState(route.params.id as string) : []
 }
+
+const allCommented = computed(
+  () => commentStates.value.length > 0 && commentStates.value.every((s: any) => s.commented),
+)
 
 function stepActive(status: number): number {
   if (status === 0) return 0
@@ -117,6 +125,17 @@ onMounted(load)
       <van-button v-else-if="order.status === 2" round type="primary" @click="confirmReceive"
         >确认收货</van-button
       >
+      <template v-else-if="order.status === 3">
+        <van-button
+          round
+          plain
+          type="default"
+          :disabled="allCommented"
+          @click="router.push(`/comment/${order.id}`)"
+          >{{ allCommented ? '已评价' : '评价商品' }}</van-button
+        >
+        <van-button round type="primary" @click="router.push('/home')">继续逛逛</van-button>
+      </template>
       <van-button v-else round plain type="default" @click="router.push('/home')"
         >继续逛逛</van-button
       >

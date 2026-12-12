@@ -121,6 +121,15 @@ onMounted(load)
             >确认收货</van-button
           >
           <van-button
+            v-if="o.status === 3"
+            size="small"
+            round
+            plain
+            type="primary"
+            @click.stop="router.push(`/comment/${o.id}`)"
+            >评价</van-button
+          >
+          <van-button
             v-if="o.status === 4"
             size="small"
             round

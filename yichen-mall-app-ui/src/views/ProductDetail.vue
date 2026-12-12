@@ -1,19 +1,34 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { showToast } from 'vant'
-import { api } from '../api'
+import { showImagePreview, showToast } from 'vant'
+import { api, spuCommentSummary, spuComments, type CommentSummary, type SpuComment } from '../api'
 import { addToCart } from '../stores/cart'
 
 const route = useRoute()
 const router = useRouter()
+const spuId = String(route.params.id)
 const goods = ref<any>(null)
 const skuId = ref<number | null>(null)
 const quantity = ref(1)
 const showSku = ref(false)
 const imgFailed = ref(false)
 
+const summary = ref<CommentSummary>({
+  total: 0,
+  score: 0,
+  withImage: 0,
+  positiveRate: 0,
+  distribution: {},
+})
+const comments = ref<SpuComment[]>([])
+const onlyImage = ref(false)
+const pageNo = ref(1)
+const hasMore = ref(false)
+const loadingComments = ref(false)
+
 const chosenSku = computed(() => goods.value?.skus?.find((s: any) => s.id === skuId.value))
+const avgScore = computed(() => Number(goods.value?.score || summary.value.score || 0))
 
 async function load() {
   try {
@@ -21,9 +36,43 @@ async function load() {
     if (goods.value?.skus?.length) {
       skuId.value = goods.value.skus[0].id
     }
+    loadComments(true)
   } catch {
     showToast('商品不存在或已下架')
   }
+}
+
+async function loadComments(reset = false) {
+  if (loadingComments.value) return
+  loadingComments.value = true
+  try {
+    if (reset) {
+      pageNo.value = 1
+      comments.value = []
+      summary.value = await spuCommentSummary(spuId)
+    }
+    const data = await spuComments(spuId, pageNo.value, 5, onlyImage.value)
+    comments.value = pageNo.value === 1 ? data.records : [...comments.value, ...data.records]
+    hasMore.value = comments.value.length < data.total
+  } catch {
+    // 评价加载失败不影响主流程
+  } finally {
+    loadingComments.value = false
+  }
+}
+
+async function loadMore() {
+  pageNo.value += 1
+  await loadComments()
+}
+
+async function toggleImage() {
+  onlyImage.value = !onlyImage.value
+  await loadComments(true)
+}
+
+function preview(url: string) {
+  showImagePreview([url])
 }
 
 function selectSku(id: number) {
@@ -73,6 +122,27 @@ onMounted(load)
       <div class="goods-sub muted">{{ goods.subTitle }}</div>
     </div>
 
+    <div class="rating-card">
+      <div class="rating-score">
+        <span class="score-num">{{ avgScore.toFixed(1) }}</span>
+        <span class="score-unit">分</span>
+      </div>
+      <div class="rating-main">
+        <van-rate
+          :model-value="avgScore"
+          readonly
+          allow-half
+          size="12"
+          color="#ffb400"
+          void-color="#e6e8f0"
+        />
+        <div class="rating-meta muted">
+          {{ summary.total || goods.commentCount || 0 }} 条评价
+          <template v-if="summary.total"> · 好评率 {{ summary.positiveRate }}%</template>
+        </div>
+      </div>
+    </div>
+
     <div class="sku-select" @click="showSku = true">
       <span class="label">选择</span>
       <span class="value">{{ chosenSku?.name || '请选择规格' }}</span>
@@ -92,6 +162,57 @@ onMounted(load)
         />
         <div v-else class="desc-empty">暂无详情图</div>
       </div>
+    </div>
+
+    <div class="section-title comments-title">
+      <span>买家评价（{{ summary.total || goods.commentCount || 0 }}）</span>
+      <span
+        v-if="summary.withImage"
+        class="img-filter"
+        :class="{ active: onlyImage }"
+        @click="toggleImage"
+        >有图 {{ summary.withImage }}</span
+      >
+    </div>
+    <div class="comments">
+      <div v-for="c in comments" :key="c.id" class="comment">
+        <div class="comment-head">
+          <span class="nick">{{ c.nickname }}</span>
+          <van-rate
+            :model-value="c.score"
+            readonly
+            size="11"
+            color="#ffb400"
+            void-color="#e6e8f0"
+          />
+        </div>
+        <div v-if="c.content" class="comment-content">{{ c.content }}</div>
+        <div v-if="c.images?.length" class="comment-imgs">
+          <img
+            v-for="(img, i) in c.images"
+            :key="i"
+            :src="img"
+            alt="买家秀"
+            @click="preview(img)"
+          />
+        </div>
+        <div v-if="c.reply" class="comment-reply">商家回复：{{ c.reply }}</div>
+        <div class="comment-time muted">{{ (c.createdAt || '').replace('T', ' ') }}</div>
+      </div>
+      <div v-if="!comments.length" class="comments-empty">
+        {{ onlyImage ? '还没有带图的评价' : '还没有评价，买过的朋友快来抢沙发' }}
+      </div>
+      <van-button
+        v-if="hasMore"
+        size="small"
+        plain
+        round
+        block
+        style="margin-top: 4px"
+        :loading="loadingComments"
+        @click="loadMore"
+        >加载更多评价</van-button
+      >
     </div>
 
     <div style="height: 70px"></div>
@@ -280,5 +401,113 @@ onMounted(load)
   justify-content: space-between;
   padding: 18px 0;
   font-size: 14px;
+}
+.rating-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #fff;
+  margin-top: 10px;
+  padding: 12px 16px;
+}
+.rating-score {
+  display: flex;
+  align-items: baseline;
+  flex-shrink: 0;
+}
+.score-num {
+  font-size: 24px;
+  font-weight: 800;
+  color: #ffb400;
+  line-height: 1;
+}
+.score-unit {
+  font-size: 12px;
+  color: #ffb400;
+  margin-left: 2px;
+}
+.rating-main {
+  flex: 1;
+}
+.rating-meta {
+  font-size: 11px;
+  margin-top: 3px;
+}
+.comments-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.img-filter {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 3px 10px;
+}
+.img-filter.active {
+  color: var(--brand);
+  border-color: var(--brand);
+  background: var(--brand-light);
+}
+.comments {
+  background: #fff;
+  padding: 2px 16px 14px;
+}
+.comment {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.comment:last-child {
+  border-bottom: none;
+}
+.comment-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nick {
+  font-size: 13px;
+  font-weight: 600;
+  color: #3a4053;
+}
+.comment-content {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #5a6072;
+  margin-top: 6px;
+  word-break: break-word;
+}
+.comment-imgs {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.comment-imgs img {
+  width: 72px;
+  height: 72px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #f0f1f7;
+}
+.comment-reply {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #f7f8fc;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #5a6072;
+  line-height: 1.5;
+}
+.comment-time {
+  font-size: 11px;
+  margin-top: 6px;
+}
+.comments-empty {
+  padding: 24px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
 }
 </style>

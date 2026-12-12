@@ -30,6 +30,11 @@ const router = createRouter({
           component: () => import('./views/Orders.vue'),
           meta: { title: '订单管理' },
         },
+        {
+          path: 'comments',
+          component: () => import('./views/Comments.vue'),
+          meta: { title: '评价管理' },
+        },
       ],
     },
   ],
