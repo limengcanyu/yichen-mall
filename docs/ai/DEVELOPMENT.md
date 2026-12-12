@@ -66,17 +66,19 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 ## 测试规范
 
 - 单测用 spring-boot-starter-test + MockMvc（参考 `PingControllerTest`）；纯逻辑单测用 Mockito（参考 `CommentServiceTest`，注意 MP 的 LambdaQueryWrapper 需 `@BeforeAll` 用 `TableInfoHelper.initTableInfo` 初始化实体元数据）
-- `mvn verify` 共 38 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 用 services 起 MySQL/Redis 并导入 init SQL 后跑 `mvn verify`
+- `mvn verify` 共 46 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分两个并行 job：`build` 用 services 起 MySQL/Redis 并导入 init SQL 后跑 `mvn verify`，`e2e` 用 Docker Compose 起全栈跑四套回归
 - 需要隔离数据库的单测优先用 Mockito；真库集成测试标注前置条件，或走 Testcontainers（后续引入）
 - 核心域（订单状态机、库存扣减、金额计算、评价汇总）必须有单测，目标覆盖率 ≥60%
 - 功能验收脚本（均需先 start）：
   - `scripts/functest.py`（40 项断言，M0~M3 全链路 + docker 实查库存对账）
-  - `scripts/mall_e2e.py`（19 项，游客浏览→下单→支付）、`scripts/member_e2e.py`（24 项，会员注册→地址→下单）、`scripts/comment_e2e.py`（40 项，评价全链路）
+  - `scripts/mall_e2e.py`（19 项，游客浏览→下单→支付）、`scripts/member_e2e.py`（24 项，会员注册→地址→下单）、`scripts/comment_e2e.py`（40 项，评价全链路）、`scripts/payment_concurrency_e2e.py`（14 项，并发支付幂等）
+  - **`scripts/ci-e2e.sh`**：CI 与本地共用的一键入口。以最小服务集（mysql/redis/s3/app，不构建前端镜像）启动，依次跑完四套 e2e，失败 dump 日志、复位演示数据并 `down -v` 清卷。GitHub Actions 的 `e2e` job 每次 push/PR 自动执行，与单测 `build` job 并行；改动交易/支付/会员/评价链路后务必确认该 job 通过
   用法：
   ```bash
   # 先启动应用（默认 8081），然后：
   export YICHEN_ADMIN_PASSWORD=<管理员密码>   # 凭据走环境变量，不写入代码
   python3 scripts/functest.py                # 可用 YICHEN_BASE_URL / YICHEN_ADMIN_USER 覆盖默认值
+  bash scripts/ci-e2e.sh                     # 一键跑四套 e2e（自管启停与清卷，无需先 start）
   ```
 - 临时手测才用 curl（登录拿 token → 带 token 调接口 → 校验统一响应结构）
 
@@ -95,7 +97,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 5. **端口冲突**：本机 8080 被占用，用 8081；测试前先确认端口归属，响应结构不对时可能是别的服务在应答
 6. **JDK 25 运行**：编译目标 17 没问题，但引入新三方库（尤其字节码/注解处理类）前先确认 JDK 25 兼容
 7. **事务内抛异常会回滚之前的更新**：需要"先落中间状态再抛业务异常"时（如订单已取消 → 支付单落已关闭并拒绝），必须 `@Transactional(noRollbackFor = BizException.class)`，否则更新被回滚、状态丢失（M3 实测踩坑）
-8. **回归脚本**：改代码后按需运行 `functest.py` / `mall_e2e.py` / `member_e2e.py` / `comment_e2e.py`（需先 `./scripts/dev.sh start` 并 `export YICHEN_ADMIN_PASSWORD=...`）
+8. **回归脚本**：改代码后按需运行 `functest.py` / `mall_e2e.py` / `member_e2e.py` / `comment_e2e.py`（需先 `./scripts/dev.sh start` 并 `export YICHEN_ADMIN_PASSWORD=...`）；想一次跑全四套用 `bash scripts/ci-e2e.sh`（自管启停与清卷，跑完要重新 `dev.sh start` 才能继续开发）
 
 ## AI 工具须知
 

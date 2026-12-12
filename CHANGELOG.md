@@ -94,6 +94,9 @@
   `admin`/`mall` 两个接口分组。Swagger UI `/swagger-ui.html`、OpenAPI JSON `/v3/api-docs`
   免鉴权访问（不在拦截器 `/api/**` 范围内），右上角 Authorize 填 token 即可在线调试全部接口。
   README/API.md/快速开始同步入口说明
+- **CI 接入端到端回归**：新增并行 `e2e` job，用 Docker Compose 起最小服务集（mysql/redis/s3/app，
+  不构建前端镜像）自动跑商城 / 会员 / 评价 / 支付并发四套脚本；新增 `scripts/ci-e2e.sh` 作为
+  CI 与本地共用入口，失败 dump 容器日志、复位演示数据并清理数据卷
 - 修正本文件中 init SQL 描述（`01~04 建表 + 05 数据` → `01~05 建表 + 06 数据`）
 
 ## [0.1.0] - 2026-12-05

@@ -9,6 +9,7 @@
 - 技术栈：Java 17 / Spring Boot 3.5.x / MyBatis-Plus 3.5.12 / MySQL 8.4（yichen_mall）/ Redis 7；不用 Lombok；前端 Vue 3 + TS（管理后台 Element Plus、买家前台 H5 用 Vant 4）
 - 应用端口 **8081**（8080 被另一项目占用）；**启停统一走 Docker Compose**（`./scripts/dev.sh start|stop|status|logs|demo|clean|reset`，无宿主机 java/vite 第二套流程）；MySQL 127.0.0.1:13306、Redis 127.0.0.1:16380、S3 9000/9001、管理后台 8082、H5 8083
 - 构建：`mvn -B clean verify`（改 pom 后必须 clean；两个 `@SpringBootTest` 要连库，先 `./scripts/dev.sh start`，单测走 `test` profile 指向 13306/16380）；起服务：`./scripts/dev.sh start`，改代码后 `./scripts/dev.sh rebuild app`
+- e2e：`bash scripts/ci-e2e.sh` 一键跑商城/会员/评价/支付并发四套回归（自管启停与清卷，CI 的 `e2e` job 同款；跑完需重新 `dev.sh start` 才能继续开发）
 - 核心约定：Controller 一律返回 `R<T>`；业务错误抛 `BizException`；金额用 BigDecimal；所有业务表带 tenant_id（默认0）与 deleted 逻辑删除；新免登录接口在 WebMvcConfig 放行
 - 鉴权分区：`/api/auth/login`、`/api/ping`、`/api/payments/notify/**`、`/api/mall/**`（公开浏览+游客会话）、`/api/member/auth/{register,login}` 免鉴权；`/api/admin/**` 仅 ADMIN、`/api/member/**` 仅 MEMBER；购物车/订单/支付/评价三角色按 userId 隔离；JWT claim 带 `role`（ADMIN/MEMBER/GUEST）
 - 进度：M0~M8 全部完成 ✅（M0 骨架 / M1 鉴权+商品域 / M2 交易域 / M3 支付域 / M4 联调部署 / M5 开源发布 / M6 买家前台 H5 / M7 会员体系 / M8 商品评价 + 对象存储）。文档站已上线 https://limengcanyu.github.io/yichen-mall/ 。**暂缓事项（当前不排期）**：微信/支付宝真实渠道接入（需商户资质/密钥，现为 MOCK）、demo 云部署（需用户提供云服务器或托管平台账号）

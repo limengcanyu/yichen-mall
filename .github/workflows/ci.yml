@@ -67,3 +67,17 @@ jobs:
           path: '**/target/site/jacoco/'
           retention-days: 14
           if-no-files-found: ignore
+
+  # 端到端回归：用 Docker Compose 起最小服务集，跑通商城/会员/评价/支付并发四条链路。
+  # 与 build job 并行、互不依赖；任一链路失败即 job 失败，失败时脚本会 dump 容器日志。
+  e2e:
+    name: E2E regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      YICHEN_ADMIN_PASSWORD: yichen123
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Run e2e regression suite
+        run: bash scripts/ci-e2e.sh

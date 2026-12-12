@@ -107,3 +107,14 @@ python3 scripts/payment_concurrency_e2e.py   # 14 项断言，需 docker CLI 查
 验证并发确认全部幂等成功、订单/支付单状态正确、`locked_stock` 恰好回落 1（无重复扣减）。运行后建议 `./scripts/dev.sh demo` 复位。
 
 以上脚本均需后端 8081 已启动（`./scripts/dev.sh start`），首次启动会自动导入演示分类与商品。
+
+### 一键跑全部回归（CI 同款）
+
+```bash
+bash scripts/ci-e2e.sh
+```
+
+该脚本是 CI 与本地共用的入口：自动以最小服务集（mysql / redis / s3 / app）启动，依次跑完上面
+四套回归（19 + 24 + 40 + 14 项），任一失败即返回非 0 并 dump 容器日志，最后复位演示数据并清理数据卷。
+本地跑完如需继续开发，再执行 `./scripts/dev.sh start` 恢复六服务全栈。
+这段流程已经接入 GitHub Actions 的 `e2e` job，每次 push / PR 自动执行，与单测 job 并行。
