@@ -32,7 +32,7 @@ public final class LoginContext {
         HOLDER.remove();
     }
 
-    /** ADMIN（管理端）/ GUEST（买家游客）。 */
+    /** ADMIN（管理端）/ MEMBER（注册会员）/ GUEST（买家游客）。 */
     public record LoginUser(Long userId, String username, String role) {
     }
 }

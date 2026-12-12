@@ -86,13 +86,16 @@ public class PaymentService {
      * 支付确认（幂等）：模拟渠道确认或真实渠道异步回调统一走这里。
      * 已成功的支付单重复确认直接返回成功。
      *
+     * <p>并发幂等：查询支付单时加排他行锁（{@code SELECT ... FOR UPDATE}），
+     * 同一支付单的多个回调被串行化；先到者提交后，后到者以当前读看到 SUCCESS
+     * 直接走幂等分支返回，不会重复驱动订单状态机或重复扣减库存。
+     *
      * <p>noRollbackFor：订单已取消时要把支付单落为「已关闭」再抛业务异常，
      * 若随事务回滚该状态就丢失了（实测踩坑：异常默认回滚整个事务）。
      */
     @Transactional(noRollbackFor = BizException.class)
     public Map<String, Object> confirm(String payNo, String callbackBody) {
-        PayRecord record = payRecordMapper.selectOne(new LambdaQueryWrapper<PayRecord>()
-                .eq(PayRecord::getPayNo, payNo));
+        PayRecord record = payRecordMapper.selectForUpdate(payNo);
         if (record == null) {
             throw new BizException("支付单不存在");
         }

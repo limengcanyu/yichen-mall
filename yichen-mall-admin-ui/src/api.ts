@@ -38,6 +38,19 @@ api.interceptors.response.use(
 export const TOKEN_KEY = 'yichen_token'
 export const USER_KEY = 'yichen_user'
 
+/** 读取 JWT 的 exp（秒级时间戳）；解析失败返回 null（保守放行，交给后端 401 兜底）。 */
+function jwtExp(token: string): number | null {
+  try {
+    const seg = token.split('.')[1]
+    if (!seg) return null
+    const b64 = seg.replace(/-/g, '+').replace(/_/g, '/')
+    const payload = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)))
+    return typeof payload.exp === 'number' ? payload.exp : null
+  } catch {
+    return null
+  }
+}
+
 export function saveLogin(token: string, username: string) {
   localStorage.setItem(TOKEN_KEY, token)
   localStorage.setItem(USER_KEY, username)
@@ -48,7 +61,14 @@ export function currentUsername(): string {
 }
 
 export function isLoggedIn(): boolean {
-  return !!localStorage.getItem(TOKEN_KEY)
+  const token = localStorage.getItem(TOKEN_KEY)
+  if (!token) return false
+  const exp = jwtExp(token)
+  if (exp !== null && exp * 1000 <= Date.now()) {
+    logout() // 过期令牌：立即清理，避免路由守卫短暂放行
+    return false
+  }
+  return true
 }
 
 export function logout() {

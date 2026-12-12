@@ -95,4 +95,13 @@ python3 scripts/comment_e2e.py
 
 脚本覆盖未登录 401、未完成订单/越权/重复评价被拒、评分越界校验、带图上传、公开列表与评分汇总、后台隐藏后前台与聚合同步、商家回复、游客越权 403。运行前建议先 `./scripts/dev.sh demo` 复位演示数据，以便有一笔已完成订单可供评价。
 
+支付确认并发幂等（`SELECT ... FOR UPDATE` 行锁，8 线程同时确认同一支付单）回归：
+
+```bash
+export YICHEN_ADMIN_PASSWORD=yichen123
+python3 scripts/payment_concurrency_e2e.py   # 14 项断言，需 docker CLI 查 locked_stock
+```
+
+验证并发确认全部幂等成功、订单/支付单状态正确、`locked_stock` 恰好回落 1（无重复扣减）。运行后建议 `./scripts/dev.sh demo` 复位。
+
 以上脚本均需后端 8081 已启动（`./scripts/dev.sh start`），首次启动会自动导入演示分类与商品。

@@ -53,9 +53,14 @@ public class AuthInterceptor implements HandlerInterceptor {
         } catch (JwtException e) {
             return reject(response, HttpServletResponse.SC_UNAUTHORIZED, BODY_401);
         }
-        // 兼容早期未写入 role 声明的令牌：一律按管理端处理
+        // 安全降级：缺少 role 声明的令牌一律拒绝（视为无效身份）。
+        // 早期「无 role 默认 ADMIN」是权限提升隐患；现所有签发点均写入 role，
+        // 且令牌仅 2 小时有效，存量旧令牌早已过期，拒绝不影响正常用户。
         Object rawRole = claims.get("role");
-        String role = rawRole == null ? ROLE_ADMIN : String.valueOf(rawRole);
+        if (rawRole == null) {
+            return reject(response, HttpServletResponse.SC_UNAUTHORIZED, BODY_401);
+        }
+        String role = String.valueOf(rawRole);
         String uri = request.getRequestURI();
         if (uri.startsWith(ADMIN_PREFIX) && !ROLE_ADMIN.equals(role)) {
             return reject(response, HttpServletResponse.SC_FORBIDDEN, BODY_403);

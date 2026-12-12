@@ -52,6 +52,8 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 - 登录：`POST /api/auth/login`（公开）→ BCrypt 校验 → 签发 JWT（sub=userId，claim username，HMAC-SHA256，默认 120 分钟）
 - 其他 `/api/**` 请求带 `Authorization: Bearer <token>`，由 `AuthInterceptor` 校验并写入 `LoginContext`（ThreadLocal，afterCompletion 清理）
 - 新增公开接口必须在 `WebMvcConfig#addInterceptors` 的 excludePathPatterns 放行
+- JWT 必带 `role` 声明（ADMIN/MEMBER/GUEST）；**缺少 role 的令牌一律 401 拒绝**（不再默认当 ADMIN，避免权限提升），存量旧令牌早已过期
+- 前端两个 UI 的登录态判断均解析 JWT `exp`：过期即清理本地令牌并视为未登录；解析失败保守放行、由后端 401 兜底
 - JWT 密钥：配置项 `yichen.mall.jwt.secret`，支持环境变量 `JWT_SECRET` 覆盖
 
 ## 数据库表（schema：docker/mysql/init/01_schema.sql）

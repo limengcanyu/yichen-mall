@@ -26,6 +26,19 @@ function activeToken(): string | null {
   return localStorage.getItem(MEMBER_KEY) || localStorage.getItem(GUEST_KEY)
 }
 
+/** 读取 JWT 的 exp（秒级时间戳）；解析失败返回 null（保守放行，交给后端 401 兜底）。 */
+function jwtExp(token: string): number | null {
+  try {
+    const seg = token.split('.')[1]
+    if (!seg) return null
+    const b64 = seg.replace(/-/g, '+').replace(/_/g, '/')
+    const payload = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)))
+    return typeof payload.exp === 'number' ? payload.exp : null
+  } catch {
+    return null
+  }
+}
+
 api.interceptors.request.use(cfg => {
   const token = activeToken()
   if (token) cfg.headers.Authorization = `Bearer ${token}`
@@ -111,7 +124,16 @@ export async function bootstrap(): Promise<void> {
 /* ---------------- 会员身份 ---------------- */
 
 export function isMember(): boolean {
-  return !!localStorage.getItem(MEMBER_KEY)
+  const token = localStorage.getItem(MEMBER_KEY)
+  if (!token) return false
+  const exp = jwtExp(token)
+  if (exp !== null && exp * 1000 <= Date.now()) {
+    // 会员令牌过期：清理会员态；游客令牌仍在，activeToken 自然回退到游客
+    localStorage.removeItem(MEMBER_KEY)
+    localStorage.removeItem(MEMBER_INFO_KEY)
+    return false
+  }
+  return true
 }
 
 export function memberInfo(): MemberInfo | null {

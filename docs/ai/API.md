@@ -107,6 +107,9 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 支付流程：`POST /api/payments` 创建支付单 → 渠道预下单返回 `payParams` → 渠道回调/手动确认 → 幂等落账 → 驱动订单状态机与库存扣减。
 
+> **并发幂等**：确认时以 `SELECT ... FOR UPDATE` 对支付单加排他行锁，同一支付单的并发回调被串行化；
+> 先到者提交后，后到者以当前读看到 `SUCCESS` 直接返回，不会重复驱动订单状态机或重复扣减库存。
+
 | 方法 | 路径 | 鉴权 | 说明 |
 |------|------|------|------|
 | POST | / | 登录 | 创建支付单 `{orderId, channel}`；同订单已有待支付记录则复用 |
