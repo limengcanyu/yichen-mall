@@ -47,6 +47,11 @@ cd yichen-mall
 - CI（GitHub Actions）：MySQL/Redis services + `mvn verify` + JaCoCo 覆盖率报告
 - 文档站：GitHub Actions 自动部署到 Pages
 
+## 暂缓事项（后续版本）
+
+- 微信/支付宝真实渠道接入：当前为 MOCK 闭环；真实渠道需商户资质与密钥，暂缓排期。
+- demo 云部署：当前仅 Docker Compose 本地部署；需用户提供云服务器或托管平台账号后另行安排。
+
 ## 变更明细
 
 完整变更见仓库 [CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)。

@@ -26,6 +26,7 @@
 
 ## 支付渠道怎么接真实微信/支付宝？
 
+当前真实渠道接入**暂缓**（需商户资质与密钥），仅 MOCK 支付闭环可用。若后续具备条件，
 `PaymentChannel` 接口定义了 `prepay` 与 `parseNotify` 两个方法。
 新建渠道实现类（`@Component`，`getType()` 返回 `wechat`/`alipay`），
 在 `prepay` 中调用渠道下单 API 返回唤起支付参数，在 `parseNotify` 中验签并解析回调报文，
