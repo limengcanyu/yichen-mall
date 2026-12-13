@@ -38,7 +38,7 @@ jobs:
         run: npm run build
       # Pages 已在仓库 Settings → Pages 手动开启（Source: GitHub Actions）。
       # 不传 enablement: true —— GITHUB_TOKEN 无权自动建站，反而会让此步骤失败。
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs-site/.vitepress/dist
