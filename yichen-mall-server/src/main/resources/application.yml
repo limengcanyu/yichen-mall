@@ -62,6 +62,11 @@ yichen:
       access-key: ${STORAGE_ACCESS_KEY:}
       secret-key: ${STORAGE_SECRET_KEY:}
       bucket: ${STORAGE_BUCKET:yichen-mall}
+    payment:
+      mock:
+        # MOCK 渠道回调验签：防止任意人伪造 notify 确认他人支付单
+        verify-sign: ${MOCK_PAY_VERIFY_SIGN:true}
+        sign-secret: ${MOCK_PAY_SIGN_SECRET:yichen-dev-mock-secret}
 
 logging:
   level:

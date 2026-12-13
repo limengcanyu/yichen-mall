@@ -118,11 +118,13 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | 方法 | 路径 | 鉴权 | 说明 |
 |------|------|------|------|
 | POST | / | 登录 | 创建支付单 `{orderId, channel}`；同订单已有待支付记录则复用 |
-| POST | /{payNo}/confirm | 登录 | 确认支付（模拟渠道手动确认，等价真实回调）；幂等，重复确认返回成功 |
+| POST | /{payNo}/confirm | 登录 | 确认支付（模拟渠道手动确认）；**仅能确认本人支付单**，幂等，重复确认返回成功 |
 | GET | /{payNo} | 登录 | 支付单详情（校验归属） |
-| POST | /notify/{channel} | **放行** | 渠道异步回调 webhook（报文示例 mock：`{"payNo":"P..."}`，响应 `success`） |
+| POST | /notify/{channel} | **放行** | 渠道异步回调 webhook；渠道自行验签，MOCK 报文：`{"payNo":"P...","sign":"<HMAC-SHA256 hex>"}`，响应 `success` |
 
-支付渠道（策略模式，`PaymentChannel` 接口）：`mock`（模拟支付，已实现）/ `wechat`、`alipay`（占位，prepay 抛"尚未接入"）。
+> **安全边界**：用户主动确认与渠道回调确认已拆成两条独立 Service 路径。用户侧用户 ID 来自 JWT 上下文并校验支付单归属；回调侧无登录态，安全性由渠道验签保证。MOCK 渠道的 `sign` 在 `POST /api/payments` 返回的 `payParams.notifySign` 中给出，密钥由 `MOCK_PAY_SIGN_SECRET` 配置，可用 `MOCK_PAY_VERIFY_SIGN=false` 临时关闭验签做本地调试。
+
+支付渠道（策略模式，`PaymentChannel` 接口）：`mock`（模拟支付，已实现 HMAC 回调验签）/ `wechat`、`alipay`（占位，prepay 抛"尚未接入"）。
 
 支付单状态（oms_pay_record.status）：`0待支付 1成功 2失败 3已关闭`。订单已取消/超时后确认支付 → 支付单自动转已关闭并拒绝。
 

@@ -66,7 +66,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 ## 测试规范
 
 - 单测用 spring-boot-starter-test + MockMvc（参考 `PingControllerTest`）；纯逻辑单测用 Mockito（参考 `CommentServiceTest`，注意 MP 的 LambdaQueryWrapper 需 `@BeforeAll` 用 `TableInfoHelper.initTableInfo` 初始化实体元数据）
-- `mvn verify` 共 49 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分三个并行 job：`build` 用 services 起 MySQL/Redis 后跑 `mvn verify`（建表由 Flyway 在测试上下文启动时完成），`E2E regression` 用 Docker Compose 起全栈跑四套回归，`frontend` 对 3 个前端工程做 npm ci + 生产依赖审计 + build
+- `mvn verify` 共 58 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分三个并行 job：`build` 用 services 起 MySQL/Redis 后跑 `mvn verify`（建表由 Flyway 在测试上下文启动时完成），`E2E regression` 用 Docker Compose 起全栈跑四套回归，`frontend` 对 3 个前端工程做 npm ci + 生产依赖审计 + build
 - 可观测性：后端开启 Actuator，暴露 `/actuator/health`、`/actuator/info`（构建版本）、`/actuator/metrics`；集成测试里 `PingControllerTest` 会断言 health/info。demo 环境端点无鉴权，生产部署需限制访问
 - 需要隔离数据库的单测优先用 Mockito；真库集成测试标注前置条件，或走 Testcontainers（后续引入）
 - 核心域（订单状态机、库存扣减、金额计算、评价汇总）必须有单测，目标覆盖率 ≥60%

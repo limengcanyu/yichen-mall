@@ -83,22 +83,69 @@ public class PaymentService {
     }
 
     /**
-     * 支付确认（幂等）：模拟渠道确认或真实渠道异步回调统一走这里。
-     * 已成功的支付单重复确认直接返回成功。
+     * 用户侧支付确认（幂等）：仅能确认本人支付单。
      *
-     * <p>并发幂等：查询支付单时加排他行锁（{@code SELECT ... FOR UPDATE}），
-     * 同一支付单的多个回调被串行化；先到者提交后，后到者以当前读看到 SUCCESS
-     * 直接走幂等分支返回，不会重复驱动订单状态机或重复扣减库存。
-     *
-     * <p>noRollbackFor：订单已取消时要把支付单落为「已关闭」再抛业务异常，
-     * 若随事务回滚该状态就丢失了（实测踩坑：异常默认回滚整个事务）。
+     * <p>与渠道回调确认彻底分开：这里的用户 ID 来自 JWT 上下文，不信任前端传参；
+     * 查询支付单时加排他行锁，确认逻辑见 {@link #doConfirm(PayRecord, String)}。
      */
     @Transactional(noRollbackFor = BizException.class)
-    public Map<String, Object> confirm(String payNo, String callbackBody) {
+    public Map<String, Object> confirmByUser(Long userId, String payNo, String callbackBody) {
         PayRecord record = payRecordMapper.selectForUpdate(payNo);
         if (record == null) {
             throw new BizException("支付单不存在");
         }
+        if (record.getUserId() == null || !record.getUserId().equals(userId)) {
+            throw new BizException("无权确认该支付单");
+        }
+        return doConfirm(record, callbackBody);
+    }
+
+    /**
+     * 渠道异步回调入口：渠道自行验签解析报文 → 校验渠道与支付单一致 → 幂等确认。
+     *
+     * <p>此路径不依赖用户登录态，安全性完全由渠道验签保证；
+     * 用户主动确认请走 {@link #confirmByUser(Long, String, String)}。
+     */
+    @Transactional(noRollbackFor = BizException.class)
+    public String handleNotify(String channelCode, String callbackBody) {
+        PayChannelType channelType = PayChannelType.of(channelCode);
+        PaymentChannel channel = channels.get(channelType.getCode());
+        if (channel == null) {
+            throw new BizException("不支持的支付渠道：" + channelCode);
+        }
+        String payNo = channel.parseNotify(callbackBody);
+        PayRecord record = payRecordMapper.selectForUpdate(payNo);
+        if (record == null) {
+            throw new BizException("支付单不存在");
+        }
+        if (!channelType.getCode().equals(record.getChannel())) {
+            throw new BizException("支付渠道与支付单不一致");
+        }
+        doConfirm(record, callbackBody);
+        return "success";
+    }
+
+    /**
+     * 模拟支付快捷通道：一步完成「创建支付单 + 确认支付」。
+     * 保留 PUT /api/orders/{id}/pay 的旧调用习惯，内部走完整支付单流程。
+     */
+    @Transactional
+    public Map<String, Object> mockPay(Long userId, Long orderId) {
+        Map<String, Object> created = createPayment(userId, orderId, PayChannelType.MOCK.getCode());
+        String payNo = (String) created.get("payNo");
+        return confirmByUser(userId, payNo, "{\"payNo\":\"" + payNo + "\",\"source\":\"mock-quick-pay\"}");
+    }
+
+    /**
+     * 支付确认核心（幂等）：调用方必须先以排他行锁读取支付单。
+     *
+     * <p>并发幂等：先到者提交后，后到者以当前读看到 SUCCESS 直接走幂等分支返回，
+     * 不会重复驱动订单状态机或重复扣减库存。
+     *
+     * <p>noRollbackFor：订单已取消时要把支付单落为「已关闭」再抛业务异常，
+     * 若随事务回滚该状态就丢失了（实测踩坑：异常默认回滚整个事务）。
+     */
+    private Map<String, Object> doConfirm(PayRecord record, String callbackBody) {
         if (PayRecordStatus.of(record.getStatus()) == PayRecordStatus.SUCCESS) {
             return resultOf(record); // 幂等：已支付，直接返回
         }
@@ -121,27 +168,6 @@ public class PaymentService {
 
         markOrderPaid(order);
         return resultOf(record);
-    }
-
-    /**
-     * 渠道异步回调入口：验签解析报文 → 幂等确认。
-     */
-    @Transactional
-    public String handleNotify(String channelCode, String callbackBody) {
-        PayChannelType channelType = PayChannelType.of(channelCode);
-        String payNo = channels.get(channelType.getCode()).parseNotify(callbackBody);
-        confirm(payNo, callbackBody);
-        return "success";
-    }
-
-    /**
-     * 模拟支付快捷通道：一步完成「创建支付单 + 确认支付」。
-     * 保留 PUT /api/orders/{id}/pay 的旧调用习惯，内部走完整支付单流程。
-     */
-    @Transactional
-    public Map<String, Object> mockPay(Long userId, Long orderId) {
-        Map<String, Object> created = createPayment(userId, orderId, PayChannelType.MOCK.getCode());
-        return confirm((String) created.get("payNo"), "{\"payNo\":\"" + created.get("payNo") + "\",\"source\":\"mock-quick-pay\"}");
     }
 
     /** 查询支付单详情（校验归属）。 */

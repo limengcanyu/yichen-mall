@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-49%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-58%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-JaCoCo-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
@@ -43,7 +43,7 @@
 - **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP/SVG，≤5MB），存储抽象层支持 **S3 兼容对象存储**（默认 RustFS，自动建桶+公共读；可切 MinIO/OSS/COS）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **多租户预留**：业务表统一 `tenant_id`，一行配置即可开启（当前未启用）
-- **三重 CI 保障**：49 项单测 + 4 套端到端回归 + 3 个前端工程（构建 + 生产依赖审计）在 GitHub Actions 并行执行；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
+- **三重 CI 保障**：58 项单测 + 4 套端到端回归（100 项断言）+ 3 个前端工程（构建 + 生产依赖审计）在 GitHub Actions 并行执行；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
 - **可观测性**：Actuator 暴露 `health` / `info` / `metrics`（本地 8081），构建版本随 jar 自动写入
 
 ## 界面预览

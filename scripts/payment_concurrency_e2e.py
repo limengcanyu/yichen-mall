@@ -135,6 +135,16 @@ _, r = call("POST", "/api/payments", {"orderId": order_id, "channel": "mock"}, t
 check("创建支付单成功", r.get("code") == 0, r)
 pay_no = r["data"]["payNo"]
 
+# ---- P2 安全回归：越权确认与未签名回调必须被拒 ----
+_, other = call("POST", "/api/mall/guest", {"clientId": f"other-{client_id}"})
+check("第二个游客令牌签发", other.get("code") == 0, other)
+_, r = call("POST", f"/api/payments/{pay_no}/confirm", None, other["data"]["token"])
+check("他人确认支付单被拒绝", r.get("code") not in (0, None), r)
+_, r = call("POST", "/api/payments/notify/mock", {"payNo": pay_no, "source": "unsigned"})
+check("未签名回调被拒绝", r.get("code") not in (0, None), r)
+_, d = call("GET", f"/api/payments/{pay_no}", None, token)
+check("安全攻击后支付单仍待支付(0)", d.get("data", {}).get("status") == 0, d)
+
 # 下单后：stock 应 -1，locked_stock 应 +1
 stock_after_order = sku_stock(sku_id, spu_id)
 locked_after_order = db_locked_stock(sku_id)

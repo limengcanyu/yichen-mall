@@ -102,6 +102,9 @@ services:
       STORAGE_SECRET_KEY: ${S3_SECRET_KEY:-mallminio2026}
       STORAGE_BUCKET: ${STORAGE_BUCKET:-yichen-mall}
       STORAGE_DIR: /app/uploads
+      # MOCK 支付回调 HMAC 验签，生产/多实例部署请覆盖密钥
+      MOCK_PAY_VERIFY_SIGN: ${MOCK_PAY_VERIFY_SIGN:-true}
+      MOCK_PAY_SIGN_SECRET: ${MOCK_PAY_SIGN_SECRET:-yichen-dev-mock-secret}
       TZ: Asia/Shanghai
     volumes:
       - upload-data:/app/uploads

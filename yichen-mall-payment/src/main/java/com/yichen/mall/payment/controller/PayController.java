@@ -36,10 +36,10 @@ public class PayController {
                 request.getOrderId(), request.getChannel()));
     }
 
-    /** 确认支付（模拟渠道手动确认，等价于真实渠道的异步回调） */
+    /** 确认支付（模拟渠道手动确认，仅允许确认本人支付单） */
     @PostMapping("/api/payments/{payNo}/confirm")
     public R<Map<String, Object>> confirm(@PathVariable String payNo) {
-        return R.ok(paymentService.confirm(payNo,
+        return R.ok(paymentService.confirmByUser(LoginContext.getUserId(), payNo,
                 "{\"payNo\":\"" + payNo + "\",\"source\":\"manual-confirm\"}"));
     }
 
