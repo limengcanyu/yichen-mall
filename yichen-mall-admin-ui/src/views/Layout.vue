@@ -22,7 +22,7 @@
       </el-menu>
 
       <div class="aside-bottom">
-        <div v-if="!collapsed" class="version-chip"><span class="pulse" /> v0.1.0 · 开源版</div>
+        <div v-if="!collapsed" class="version-chip"><span class="pulse" /> v0.2.0 · 开源版</div>
         <button
           class="collapse-btn"
           :title="collapsed ? '展开' : '收起'"

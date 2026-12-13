@@ -8,6 +8,8 @@
 > **暂缓事项（本轮不排期）**：微信/支付宝真实渠道接入（需商户资质/密钥，当前仅 MOCK 支付闭环）；
 > demo 云部署（需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）。
 
+## [0.2.0] - 2026-12-13
+
 ### Added
 
 - **可观测性（Actuator）**：暴露 `/actuator/health`、`/actuator/info`、`/actuator/metrics`；
