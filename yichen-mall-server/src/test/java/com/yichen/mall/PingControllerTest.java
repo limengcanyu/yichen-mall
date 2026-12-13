@@ -38,4 +38,11 @@ class PingControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.build.version").value("0.2.0"));
     }
+
+    @Test
+    void unknownPathReturnsReal404() throws Exception {
+        mockMvc.perform(get("/no-such-path"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(404));
+    }
 }
