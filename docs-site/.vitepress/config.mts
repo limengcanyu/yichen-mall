@@ -14,6 +14,15 @@ export default defineConfig({
     nav: [
       { text: '指南', link: '/guide/quick-start' },
       { text: '架构', link: '/guide/architecture' },
+      {
+        text: '项目资料',
+        items: [
+          { text: '规划与路线图', link: '/guide/plan' },
+          { text: '接口清单', link: '/guide/api' },
+          { text: '版本说明', link: '/guide/releases' },
+          { text: '全量体检报告', link: '/guide/audit' },
+        ],
+      },
       { text: 'FAQ', link: '/guide/faq' },
     ],
     sidebar: [
@@ -29,7 +38,16 @@ export default defineConfig({
         text: '深入',
         items: [
           { text: '架构与核心设计', link: '/guide/architecture' },
+          { text: '接口清单', link: '/guide/api' },
           { text: '常见问题', link: '/guide/faq' },
+        ],
+      },
+      {
+        text: '项目资料',
+        items: [
+          { text: '规划与路线图', link: '/guide/plan' },
+          { text: '版本说明', link: '/guide/releases' },
+          { text: '全量体检报告', link: '/guide/audit' },
         ],
       },
     ],

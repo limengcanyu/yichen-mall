@@ -135,11 +135,19 @@ demo 环境未对这些端点鉴权，生产部署请限制在内网或加认证
 
 **在线文档站**：https://limengcanyu.github.io/yichen-mall/
 
+**指南**
+
 - [快速开始](docs-site/guide/quick-start.md)：环境准备、本地开发、功能回归
 - [部署指南](docs-site/guide/deployment.md)：Docker Compose 与生产注意事项
 - [架构说明](docs-site/guide/architecture.md)：模块依赖、订单状态机、库存模型、支付设计
 - [常见问题](docs-site/guide/faq.md)
-- [接口清单](docs/ai/API.md)：已实现接口速查表
+
+**项目资料**（在线文档站内可直接阅读）
+
+- [规划与路线图](https://limengcanyu.github.io/yichen-mall/guide/plan.html)：立项定位、技术选型、里程碑与暂缓事项（[规划书原文](docs/开源电商系统规划.md)）
+- [接口清单](https://limengcanyu.github.io/yichen-mall/guide/api.html)：分组速查 + Swagger 入口（[接口清单原文](docs/ai/API.md)）
+- [版本说明](https://limengcanyu.github.io/yichen-mall/guide/releases.html)：v0.1.0 / v0.2.0 发布说明与升级步骤
+- [全量体检报告](https://limengcanyu.github.io/yichen-mall/guide/audit.html)：质量体检结论与 P2/P3 修复记录（[报告原文](docs/全量体检报告_2026-12-13.md)）
 
 **交互式 API 文档（Swagger UI）**：后端启动后访问 http://localhost:8081/swagger-ui.html ，
 提供全部接口的在线调试（右上角 Authorize 填入登录 token 即可调用鉴权接口）；

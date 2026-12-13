@@ -2,7 +2,7 @@
 
 ## 访问 8082 打不开？
 
-1. 确认容器状态：`docker compose ps`，四个服务都应 Up
+1. 确认容器状态：`docker compose ps`，mysql / redis / s3 / app / web / app-ui 六个服务都应 Up
 2. 查看日志：`docker compose logs -f web` / `docker compose logs -f app`
 3. 首次构建镜像 + 下载 Maven 依赖约需几分钟，请耐心等待 app 服务 ready
 4. 端口被占用时修改 `docker-compose.yml` 中宿主机端口映射
