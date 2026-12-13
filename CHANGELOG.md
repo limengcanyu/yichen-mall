@@ -10,6 +10,11 @@
 
 ### Added
 
+- **可观测性（Actuator）**：暴露 `/actuator/health`、`/actuator/info`、`/actuator/metrics`；
+  `spring-boot-maven-plugin` 的 `build-info` 自动写入版本与构建时间，`dev.sh status` 一并探活 health
+- **依赖安全**：`.github/dependabot.yml` 每周检查 Maven / 三个 npm 工程 / GitHub Actions；
+  CI 新增 `frontend` job，对每个前端做 `npm ci` + 生产依赖审计（`--omit=dev --audit-level=high`）+ 构建。
+  开发依赖（vite / vitepress / vue-tsc）的公告交给 Dependabot 跟进，不阻塞发布
 - **商品评价体系**（`yichen-mall-comment`）：订单完成后可按明细评价（单项唯一，代码校验 + 唯一索引双保险）；
   评分汇总（均分/星级分布/好评率/有图数）实时回写商品详情与列表卡片；后台审核隐藏/恢复、关键词筛选、商家回复；
   昵称快照区分会员昵称/匿名/游客；买家端 H5 评价表单与星级展示、管理端评价管理页；
@@ -42,6 +47,7 @@
 
 ### Changed
 
+- 单测总数 46 → 48（新增 Actuator health/info 集成测试）；CI 由双 job 扩为 `build` / `E2E regression` / `frontend` 三个并行 job
 - **数据库迁移改用 Flyway**：删除 `docker/mysql/init/01~05` 与 compose 的 initdb 挂载，表结构改由
   `yichen-mall-server/src/main/resources/db/migration/V1__init_schema.sql` 在应用启动时执行；
   老库（v0.1.0 用 init SQL 建的、无迁移历史）自动 baseline 到 V1，**升级新版本不再需要清库丢数据**；

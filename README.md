@@ -43,7 +43,8 @@
 - **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP/SVG，≤5MB），存储抽象层支持 **S3 兼容对象存储**（默认 RustFS，自动建桶+公共读；可切 MinIO/OSS/COS）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **多租户预留**：业务表统一 `tenant_id`，一行配置即可开启（当前未启用）
-- **双 CI 保障**：46 项单测 + 4 套端到端回归（商城 / 会员 / 评价 / 支付并发）在 GitHub Actions 并行执行
+- **三重 CI 保障**：48 项单测 + 4 套端到端回归 + 3 个前端工程（构建 + 生产依赖审计）在 GitHub Actions 并行执行；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
+- **可观测性**：Actuator 暴露 `health` / `info` / `metrics`（本地 8081），构建版本随 jar 自动写入
 
 ## 界面预览
 
@@ -107,6 +108,10 @@ cd yichen-mall
 > 表结构由 **Flyway** 在应用启动时自动迁移，脚本在 `yichen-mall-server/src/main/resources/db/migration/`。
 > 改表只需新增 `V2__xxx.sql` 再 `./scripts/dev.sh rebuild app`，**不需要清库**，已有数据完好保留。
 > `scripts/demo_data.sql` 只是演示数据：商品表为空时 `start` 会自动播种，想强制复位用 `demo`。
+
+后端自带 Actuator（本机 `http://localhost:8081/actuator/`）：`/health` 存活状态、`/info` 构建版本、
+`/metrics` JVM 与 HikariCP 指标；`dev.sh status` 也会探活 `/actuator/health`。
+demo 环境未对这些端点鉴权，生产部署请限制在内网或加认证。
 
 统一端口：买家前台 8083 / 管理后台 8082 / API 8081 / MySQL 13306 / Redis 16380 / S3 9000（控制台 9001）。
 

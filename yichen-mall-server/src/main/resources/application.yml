@@ -66,3 +66,16 @@ yichen:
 logging:
   level:
     com.yichen.mall: info
+
+# 可观测性：本地 demo 无认证，只暴露健康/构建信息/指标，且不展示数据库细节
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: never
+  info:
+    build:
+      enabled: true

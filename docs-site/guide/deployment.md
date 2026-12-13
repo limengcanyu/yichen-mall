@@ -36,12 +36,21 @@ cd yichen-mall
 | web | nginx:80 | 127.0.0.1:8082 | 管理后台静态托管，反代 `/api` 到 app |
 | app-ui | nginx:80 | 127.0.0.1:8083 | 买家前台 H5 静态托管 |
 | app | Spring Boot:8081 | 127.0.0.1:8081 | 后端 API |
-| mysql | MySQL 8:3306 | 127.0.0.1:13306 | 数据卷 `mysql-data`，首启执行 01~04 建表 + 05 演示数据 |
+| mysql | MySQL 8:3306 | 127.0.0.1:13306 | 数据卷 `mysql-data`，Flyway 启动时迁移建表，首启播种演示数据 |
 | redis | Redis 7:6379 | 127.0.0.1:16380 | 数据卷 `redis-data`，AOF 持久化 |
 | s3 | RustFS:9000 | 127.0.0.1:9000 / 9001 | S3 兼容对象存储（默认 RustFS，可切 MinIO），数据卷 `minio-data`，9001 为控制台 |
 
 启动顺序由健康检查保证：`mysql`/`redis` healthy → `app` 起来并通过 `/api/ping` 探活 → `web`/`app-ui` 才启动，
 所以页面打开时不会遇到 502。
+
+**运行状态怎么看**：后端自带 Actuator，本机可访问
+`/actuator/health`（存活状态）、`/actuator/info`（构建版本与时间）、`/actuator/metrics`（JVM / HikariCP 指标）；
+`./scripts/dev.sh status` 也会一并探活 health 并打印当前 schema 版本。
+demo 环境没有给这些端点加鉴权，生产部署请限制在内网或挂上认证。
+
+**CI 门禁**：push / PR 会并行跑 `build`（单测）、`E2E regression`（四套端到端回归）、
+`frontend`（三个前端工程的构建与生产依赖审计）。开发依赖（vite / vitepress / vue-tsc 等）的公告
+由 Dependabot 每周提 PR 跟进，不阻塞发布。
 
 常用命令：
 

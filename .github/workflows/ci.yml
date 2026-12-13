@@ -75,3 +75,31 @@ jobs:
 
       - name: Run e2e regression suite
         run: bash scripts/ci-e2e.sh
+
+  # 前端质量门禁：三个前端工程各自 npm ci → 生产依赖审计 → 构建。
+  # 开发依赖（vite / vitepress / vue-tsc）的公告由 Dependabot 跟进，不阻塞发布。
+  frontend:
+    name: Frontend (${{ matrix.dir }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [yichen-mall-admin-ui, yichen-mall-app-ui, docs-site]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ${{ matrix.dir }}/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --prefix ${{ matrix.dir }}
+
+      - name: Audit production dependencies
+        run: npm audit --prefix ${{ matrix.dir }} --omit=dev --audit-level=high
+
+      - name: Build
+        run: npm run build --prefix ${{ matrix.dir }}

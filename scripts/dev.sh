@@ -193,6 +193,7 @@ do_status() {
     fi
   }
   probe "后端"     "http://localhost:$API_PORT/api/ping"
+  probe "健康检查" "http://localhost:$API_PORT/actuator/health"
   probe "管理后台" "http://localhost:$ADMIN_PORT/"
   probe "买家前台" "http://localhost:$APP_PORT/"
   probe "对象存储" "http://localhost:$S3_PORT/health"
