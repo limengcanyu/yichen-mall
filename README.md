@@ -11,7 +11,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.2.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.2.0)
+[![Release](https://img.shields.io/badge/release-v0.2.1-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.2.1)
 
 单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
 
@@ -146,7 +146,7 @@ demo 环境未对这些端点鉴权，生产部署请限制在内网或加认证
 
 - [规划与路线图](https://limengcanyu.github.io/yichen-mall/guide/plan.html)：立项定位、技术选型、里程碑与暂缓事项（[规划书原文](docs/开源电商系统规划.md)）
 - [接口清单](https://limengcanyu.github.io/yichen-mall/guide/api.html)：分组速查 + Swagger 入口（[接口清单原文](docs/ai/API.md)）
-- [版本说明](https://limengcanyu.github.io/yichen-mall/guide/releases.html)：v0.1.0 / v0.2.0 发布说明与升级步骤
+- [版本说明](https://limengcanyu.github.io/yichen-mall/guide/releases.html)：v0.1.0 / v0.2.0 / v0.2.1 发布说明与升级步骤
 - [全量体检报告](https://limengcanyu.github.io/yichen-mall/guide/audit.html)：质量体检结论与 P2/P3 修复记录（[报告原文](docs/全量体检报告_2026-12-13.md)）
 
 **交互式 API 文档（Swagger UI）**：后端启动后访问 http://localhost:8081/swagger-ui.html ，

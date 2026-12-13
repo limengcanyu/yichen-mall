@@ -1,8 +1,18 @@
 # 版本说明
 
+- [v0.2.1 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.1.md)（2026-12-13 · 当前）
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.2.1 · 补丁版：收口体检修复与文档补齐
+
+发布日期：2026-12-13 · Tag：`v0.2.1`
+
+- **修复体检 P3 三项**：404/405 返回真实 HTTP 状态码、README 徽章同步至 49、补齐 `SECURITY.md` 与 `CODE_OF_CONDUCT.md`；新增 404 状态码集成测试。
+- **文档站补齐资料入口**：新增规划与路线图、接口清单、版本说明、全量体检报告四页；README 同步在线链接；修正陈旧测试数字与服务数量描述。
+- **版本号统一**：Maven、三个前端、OpenAPI、`/api/ping`、单测断言、README 徽章统一为 v0.2.1。
+- **兼容性**：无破坏性 API 变更；`/api/ping` 返回值随版本更新，Flyway 无需清库即可升级。
 
 ## v0.2.0 · 可持续演进 + 质量护城河
 

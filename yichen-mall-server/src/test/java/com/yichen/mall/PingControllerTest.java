@@ -22,7 +22,7 @@ class PingControllerTest {
         mockMvc.perform(get("/api/ping"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data").value("pong @ yichen-mall v0.2.0"));
+                .andExpect(jsonPath("$.data").value("pong @ yichen-mall v0.2.1"));
     }
 
     @Test
@@ -36,7 +36,7 @@ class PingControllerTest {
     void actuatorInfoShowsBuildVersion() throws Exception {
         mockMvc.perform(get("/actuator/info"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.build.version").value("0.2.0"));
+                .andExpect(jsonPath("$.build.version").value("0.2.1"));
     }
 
     @Test
