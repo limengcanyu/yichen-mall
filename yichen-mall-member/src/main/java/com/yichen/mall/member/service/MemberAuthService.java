@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.security.JwtUtil;
+import com.yichen.mall.framework.security.LoginAttemptLimiter;
 import com.yichen.mall.member.dto.MemberInfo;
 import com.yichen.mall.member.dto.MemberLoginRequest;
 import com.yichen.mall.member.dto.MemberLoginResponse;
@@ -32,17 +33,21 @@ public class MemberAuthService {
     private static final long DEFAULT_TENANT_ID = 0L;
     private static final String ROLE_MEMBER = "MEMBER";
     private static final String ROLE_GUEST = "GUEST";
+    private static final String LOGIN_SCOPE = "member";
 
     private final MemberMapper memberMapper;
     private final JwtUtil jwtUtil;
     private final GuestDataMergeService guestDataMergeService;
+    private final LoginAttemptLimiter loginAttemptLimiter;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     public MemberAuthService(MemberMapper memberMapper, JwtUtil jwtUtil,
-                             GuestDataMergeService guestDataMergeService) {
+                             GuestDataMergeService guestDataMergeService,
+                             LoginAttemptLimiter loginAttemptLimiter) {
         this.memberMapper = memberMapper;
         this.jwtUtil = jwtUtil;
         this.guestDataMergeService = guestDataMergeService;
+        this.loginAttemptLimiter = loginAttemptLimiter;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -69,13 +74,16 @@ public class MemberAuthService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public MemberLoginResponse login(MemberLoginRequest request) {
+    public MemberLoginResponse login(MemberLoginRequest request, String clientIp) {
+        loginAttemptLimiter.checkAllowed(LOGIN_SCOPE, request.getPhone(), clientIp);
         Member member = findByPhone(request.getPhone());
         if (member == null
                 || !passwordEncoder.matches(request.getPassword(), member.getPassword())
                 || (member.getStatus() != null && member.getStatus() != 1)) {
+            loginAttemptLimiter.onFailure(LOGIN_SCOPE, request.getPhone(), clientIp);
             throw new BizException(ResultCode.PARAM_ERROR.getCode(), "手机号或密码错误");
         }
+        loginAttemptLimiter.onSuccess(LOGIN_SCOPE, request.getPhone(), clientIp);
         Member touch = new Member();
         touch.setId(member.getId());
         touch.setLastLoginAt(LocalDateTime.now());

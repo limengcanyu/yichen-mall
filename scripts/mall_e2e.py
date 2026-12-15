@@ -44,11 +44,13 @@ def ok(pair):
 
 
 # 1. 游客会话
-st, r = call("POST", "/api/mall/guest", {"clientId": "e2e-buyer-001"})
+st, r = call("POST", "/api/mall/guest", {})
 TOKEN = r.get("data", {}).get("token") if isinstance(r, dict) else None
+CLIENT_ID = r.get("data", {}).get("clientId") if isinstance(r, dict) else None
 check("游客会话签发 GUEST 令牌", st == 200 and ok((st, r)) and bool(TOKEN))
+check("游客标识带服务端签名", isinstance(CLIENT_ID, str) and "." in CLIENT_ID, CLIENT_ID)
 
-st2, r2 = call("POST", "/api/mall/guest", {"clientId": "e2e-buyer-001"})
+st2, r2 = call("POST", "/api/mall/guest", {"clientId": CLIENT_ID})
 same_user = isinstance(r2, dict) and r2.get("data", {}).get("userId") == (r.get("data", {}).get("userId") if isinstance(r, dict) else None)
 check("同一 clientId 映射稳定 userId", st2 == 200 and same_user)
 

@@ -52,7 +52,7 @@ curl -X POST http://localhost:8081/api/auth/login \
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | /api/mall/guest | 换取游客令牌 `{clientId}` → `{token, userId, username, expireMinutes}`；同一 clientId 稳定映射同一负数 userId |
+| POST | /api/mall/guest | 换取游客令牌 `{clientId?}` → `{token, clientId, userId, username, expireMinutes}`；首次不传 clientId，服务端签发带 HMAC 签名的 `clientId`，之后原样回传即稳定映射同一负数 userId；明文/被篡改则视为新游客 |
 | GET | /api/mall/categories | 分类树（仅 status=1 启用分类） |
 | GET | /api/mall/spus?pageNo=&pageSize=&categoryId=&keyword= | 上架商品分页；**按分类筛选自动包含全部子分类**；每项带 `price`（最低 SKU 价） |
 | GET | /api/mall/spus/{id} | 上架商品详情，含 `skus`；下架商品返回业务错误 |
@@ -76,6 +76,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | 0 | 成功 |
 | 400 | 参数错误（含 @Valid 校验失败，msg 带字段名） |
 | 401 | 未登录或凭证失效 |
+| 429 | 登录失败次数过多（5 次 / 15 分钟） |
 | 500 | 系统繁忙（未知异常降级） |
 | 1000 | 通用业务错误（如「请先删除子分类」「用户名或密码错误」复用 400 段） |
 
@@ -96,6 +97,8 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | / | 购物车结算下单 `{skuIds:[], remark?}` → 锁定库存 → 待支付订单，并移除已购购物项 |
+
+订单号格式为 `Y` + 17 位毫秒时间 + 5 位序号（共 23 位）；唯一键碰撞时服务端自动换号重试最多 3 次。
 | GET | /?pageNo=&pageSize=&status= | 我的订单分页 |
 | GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照） |
 | PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
@@ -151,6 +154,8 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 待支付(0) → 已支付(1) → 已发货(2) → 已完成(3)
 待支付(0) → 已取消(4)（用户取消 / 超时自动关闭，默认 30 分钟轮询）
 ```
+
+所有流转接口以条件更新落库（`WHERE status = 原状态`）。若扫描到状态后、落库前已被其它请求改变（如支付成功与超时关单并发），接口返回业务错误「订单状态已变更，请刷新后重试」，且不会重复回补库存。
 
 ## 库存模型（pms_sku）
 

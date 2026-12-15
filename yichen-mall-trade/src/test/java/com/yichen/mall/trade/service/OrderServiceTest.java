@@ -1,0 +1,325 @@
+package com.yichen.mall.trade.service;
+
+import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.product.entity.Sku;
+import com.yichen.mall.product.mapper.SkuMapper;
+import com.yichen.mall.product.mapper.SpuMapper;
+import com.yichen.mall.trade.dto.OrderCreateRequest;
+import com.yichen.mall.trade.entity.Order;
+import com.yichen.mall.trade.entity.OrderItem;
+import com.yichen.mall.trade.enums.OrderStatus;
+import com.yichen.mall.trade.mapper.OrderItemMapper;
+import com.yichen.mall.trade.mapper.OrderMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+/**
+ * 订单服务单测：覆盖下单锁库存、取消回补、超时关单与状态机条件更新。
+ *
+ * <p>重点锁定「并发下不重复回补库存」与「状态流转必须带 fromStatus 条件」两条不变量，
+ * 数据库行锁/唯一键冲突属于集成行为，由 e2e 兜底。
+ */
+class OrderServiceTest {
+
+    private static final Long USER_ID = 7L;
+    private static final Long ORDER_ID = 100L;
+
+    private OrderMapper orderMapper;
+    private OrderItemMapper orderItemMapper;
+    private SkuMapper skuMapper;
+    private SpuMapper spuMapper;
+    private CartService cartService;
+    private OrderService service;
+
+    @BeforeEach
+    void setUp() {
+        orderMapper = mock(OrderMapper.class);
+        orderItemMapper = mock(OrderItemMapper.class);
+        skuMapper = mock(SkuMapper.class);
+        spuMapper = mock(SpuMapper.class);
+        cartService = mock(CartService.class);
+        service = new OrderService(orderMapper, orderItemMapper, skuMapper, spuMapper, cartService);
+    }
+
+    private OrderCreateRequest request(Long... skuIds) {
+        OrderCreateRequest request = new OrderCreateRequest();
+        request.setSkuIds(List.of(skuIds));
+        return request;
+    }
+
+    private Order order(long id, int status, long userId) {
+        Order order = new Order();
+        order.setId(id);
+        order.setOrderNo("Y" + id);
+        order.setUserId(userId);
+        order.setStatus(status);
+        order.setTotalAmount(new BigDecimal("39.80"));
+        order.setPayAmount(new BigDecimal("39.80"));
+        return order;
+    }
+
+    private OrderItem item(long skuId, int quantity) {
+        OrderItem item = new OrderItem();
+        item.setSkuId(skuId);
+        item.setQuantity(quantity);
+        return item;
+    }
+
+    private Sku sku(long id, String price) {
+        Sku sku = new Sku();
+        sku.setId(id);
+        sku.setSpuId(200L);
+        sku.setName("SKU-" + id);
+        sku.setPrice(new BigDecimal(price));
+        sku.setStatus(1);
+        return sku;
+    }
+
+    @Test
+    void createLocksStockInsertsOrderAndClearsCart() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(2);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(skuMapper.lockStock(11L, 2)).thenReturn(1);
+        when(orderMapper.insert(any(Order.class))).thenAnswer(invocation -> {
+            invocation.getArgument(0, Order.class).setId(ORDER_ID);
+            return 1;
+        });
+
+        Map<String, Object> result = service.create(USER_ID, request(11L));
+
+        assertEquals(ORDER_ID, result.get("orderId"));
+        assertEquals(OrderStatus.UNPAID.getCode(), result.get("status"));
+        assertEquals(new BigDecimal("39.80"), result.get("payAmount"));
+        verify(orderMapper).insert(argThat((Order o) -> o.getUserId().equals(USER_ID)
+                && o.getStatus() == OrderStatus.UNPAID.getCode()
+                && o.getTotalAmount().compareTo(new BigDecimal("39.80")) == 0));
+        verify(orderItemMapper).insert(argThat((OrderItem i) -> i.getOrderId().equals(ORDER_ID)
+                && i.getSkuId().equals(11L)
+                && i.getQuantity() == 2
+                && i.getTotalAmount().compareTo(new BigDecimal("39.80")) == 0));
+        verify(cartService).removeItems(USER_ID, List.of(11L));
+    }
+
+    @Test
+    void createRejectsDuplicateSkus() {
+        assertThrows(BizException.class, () -> service.create(USER_ID, request(11L, 11L)));
+
+        verifyNoInteractions(cartService);
+        verify(orderMapper, never()).insert(any(Order.class));
+    }
+
+    @Test
+    void createRejectsWhenStockNotEnough() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(1);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(skuMapper.lockStock(11L, 1)).thenReturn(0);
+
+        BizException ex = assertThrows(BizException.class, () -> service.create(USER_ID, request(11L)));
+
+        assertTrue(ex.getMessage().contains("库存不足"));
+        verify(orderMapper, never()).insert(any(Order.class));
+        verify(cartService, never()).removeItems(any(), any());
+    }
+
+    @Test
+    void createRejectsSkuMissingFromCart() {
+        when(cartService.getQuantity(USER_ID, 11L))
+                .thenThrow(new BizException("购物车中不存在该商品：11"));
+
+        assertThrows(BizException.class, () -> service.create(USER_ID, request(11L)));
+
+        verify(skuMapper, never()).selectById(any());
+        verify(orderMapper, never()).insert(any(Order.class));
+    }
+
+    @Test
+    void createRetriesWithNewOrderNoWhenUniqueKeyCollides() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(1);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(skuMapper.lockStock(11L, 1)).thenReturn(1);
+        List<String> attemptedOrderNos = new ArrayList<>();
+        when(orderMapper.insert(any(Order.class))).thenAnswer(invocation -> {
+            Order inserted = invocation.getArgument(0, Order.class);
+            attemptedOrderNos.add(inserted.getOrderNo());
+            if (attemptedOrderNos.size() == 1) {
+                throw new DuplicateKeyException("uk_order_no");
+            }
+            inserted.setId(ORDER_ID);
+            return 1;
+        });
+
+        Map<String, Object> result = service.create(USER_ID, request(11L));
+
+        assertEquals(ORDER_ID, result.get("orderId"));
+        assertEquals(2, attemptedOrderNos.size());
+        assertEquals(2, attemptedOrderNos.stream().distinct().count(),
+                "重试必须重新生成订单号，不能复用碰撞的旧号");
+    }
+
+    @Test
+    void createFailsAfterOrderNoRetriesExhausted() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(1);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(skuMapper.lockStock(11L, 1)).thenReturn(1);
+        when(orderMapper.insert(any(Order.class)))
+                .thenThrow(new DuplicateKeyException("uk_order_no"));
+
+        BizException ex = assertThrows(BizException.class, () -> service.create(USER_ID, request(11L)));
+
+        assertTrue(ex.getMessage().contains("订单创建失败"));
+        verify(orderMapper, times(3)).insert(any(Order.class));
+    }
+
+    @Test
+    void cancelReplenishesOnlyAfterConditionalUpdateWins() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.UNPAID.getCode(), USER_ID));
+        when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.CANCELLED.getCode()), isNull(), any())).thenReturn(1);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, 2)));
+
+        service.cancel(USER_ID, ORDER_ID);
+
+        verify(orderMapper).transitStatus(eq(ORDER_ID), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.CANCELLED.getCode()), isNull(), any());
+        verify(skuMapper).unlockReplenish(11L, 2);
+        // 禁止回退到整行 updateById，否则会覆盖并发写入的支付状态
+        verify(orderMapper, never()).updateById(any(Order.class));
+    }
+
+    @Test
+    void cancelDoesNotReplenishWhenConcurrentChangeWins() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.UNPAID.getCode(), USER_ID));
+        when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.CANCELLED.getCode()), isNull(), any())).thenReturn(0);
+
+        BizException ex = assertThrows(BizException.class, () -> service.cancel(USER_ID, ORDER_ID));
+
+        assertTrue(ex.getMessage().contains("订单状态已变更"));
+        verify(skuMapper, never()).unlockReplenish(anyLong(), anyInt());
+        verify(orderItemMapper, never()).selectList(any());
+        verify(orderMapper, never()).updateById(any(Order.class));
+    }
+
+    @Test
+    void cancelPaidOrderIsRejectedBeforeWriting() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+
+        BizException ex = assertThrows(BizException.class, () -> service.cancel(USER_ID, ORDER_ID));
+
+        assertTrue(ex.getMessage().contains("不允许从 PAID"));
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+        verify(skuMapper, never()).unlockReplenish(anyLong(), anyInt());
+    }
+
+    @Test
+    void cancelByOtherUserIsRejected() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.UNPAID.getCode(), 8L));
+
+        assertThrows(BizException.class, () -> service.cancel(USER_ID, ORDER_ID));
+
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    void timeoutCancelReplenishesOnlyOrdersActuallyWon() {
+        Order unpaid = order(101L, OrderStatus.UNPAID.getCode(), USER_ID);
+        Order paid = order(102L, OrderStatus.UNPAID.getCode(), USER_ID);
+        when(orderMapper.selectList(any())).thenReturn(List.of(unpaid, paid));
+        when(orderMapper.transitStatus(eq(101L), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.CANCELLED.getCode()), isNull(), any())).thenReturn(1);
+        // 102 在扫描后被支付：条件更新 0 行，必须跳过且不回补
+        when(orderMapper.transitStatus(eq(102L), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.CANCELLED.getCode()), isNull(), any())).thenReturn(0);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, 2)));
+
+        int cancelled = service.cancelTimeoutOrders(30);
+
+        assertEquals(1, cancelled, "只统计真正关闭的订单");
+        verify(skuMapper, times(1)).unlockReplenish(11L, 2);
+        verify(orderMapper, never()).updateById(any(Order.class));
+    }
+
+    @Test
+    void shipMovesPaidToShippedConditionally() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.PAID.getCode(),
+                OrderStatus.SHIPPED.getCode(), null, null)).thenReturn(1);
+
+        service.ship(ORDER_ID);
+
+        verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.PAID.getCode(),
+                OrderStatus.SHIPPED.getCode(), null, null);
+    }
+
+    @Test
+    void shipRejectsUnpaidOrder() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.UNPAID.getCode(), USER_ID));
+
+        assertThrows(BizException.class, () -> service.ship(ORDER_ID));
+
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    void shipUnknownOrderIsRejected() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(null);
+
+        BizException ex = assertThrows(BizException.class, () -> service.ship(ORDER_ID));
+
+        assertTrue(ex.getMessage().contains("订单不存在"));
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    void confirmReceptionMovesShippedToCompleted() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID));
+        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.SHIPPED.getCode(),
+                OrderStatus.COMPLETED.getCode(), null, null)).thenReturn(1);
+
+        service.confirm(USER_ID, ORDER_ID);
+
+        verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.SHIPPED.getCode(),
+                OrderStatus.COMPLETED.getCode(), null, null);
+    }
+
+    @Test
+    void confirmReceptionFailsWhenStatusChangedConcurrently() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID));
+        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.SHIPPED.getCode(),
+                OrderStatus.COMPLETED.getCode(), null, null)).thenReturn(0);
+
+        BizException ex = assertThrows(BizException.class, () -> service.confirm(USER_ID, ORDER_ID));
+
+        assertTrue(ex.getMessage().contains("订单状态已变更"));
+    }
+}

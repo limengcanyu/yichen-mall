@@ -1,5 +1,7 @@
 package com.yichen.mall;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yichen.mall.framework.security.JwtUtil;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -7,6 +9,13 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -24,6 +33,9 @@ class MallAccessTest {
 
     @Autowired
     private JwtUtil jwtUtil;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     @Test
     void categoryTreeIsPublic() throws Exception {
@@ -46,7 +58,47 @@ class MallAccessTest {
                         .content("{\"clientId\":\"test-client-001\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data.token").isNotEmpty());
+                .andExpect(jsonPath("$.data.token").isNotEmpty())
+                .andExpect(jsonPath("$.data.clientId").isNotEmpty());
+    }
+
+    @Test
+    void guestClientIdIsSignedAndStable() throws Exception {
+        JsonNode first = guest(null);
+        String clientId = first.path("clientId").asText();
+        long userId = first.path("userId").asLong();
+        assertTrue(clientId.contains("."), "clientId 应带签名段");
+
+        JsonNode second = guest(clientId);
+        assertEquals(userId, second.path("userId").asLong());
+        assertEquals(clientId, second.path("clientId").asText());
+    }
+
+    @Test
+    void tamperedGuestClientIdGetsNewIdentity() throws Exception {
+        JsonNode first = guest(null);
+        String clientId = first.path("clientId").asText();
+        String tampered = "g-" + UUID.randomUUID() + clientId.substring(clientId.indexOf('.'));
+
+        JsonNode second = guest(tampered);
+        assertNotEquals(first.path("userId").asLong(), second.path("userId").asLong());
+        assertNotEquals(clientId, second.path("clientId").asText());
+    }
+
+    /** 不带 clientId 表示首次访问，服务端签发新身份。 */
+    private JsonNode guest(String clientId) throws Exception {
+        String body = clientId == null
+                ? "{}"
+                : objectMapper.writeValueAsString(Map.of("clientId", clientId));
+        String response = mockMvc.perform(post("/api/mall/guest")
+                        .contentType("application/json")
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+        return objectMapper.readTree(response).path("data");
     }
 
     @Test

@@ -79,14 +79,14 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
     └──用户取消/超时(默认30分钟,定时轮询)──→ 已取消(4)（回补库存）
 ```
 
-校验规则集中在 `OrderStatus#checkTransitTo`，Service 层必须用订单实际状态做校验。库存流转见 API.md「库存模型」。
+校验规则集中在 `OrderStatus#checkTransitTo`，Service 层必须用订单实际状态做校验。落库一律走 `OrderMapper.transitStatus` 条件更新（`WHERE status = 原状态`）：受影响行数为 0 视为并发冲突（已被支付/取消抢先），禁止用 `updateById` 整行覆盖。订单号由 `OrderNoGenerator` 生成（`Y` + 毫秒时间 + 5 位自增序号），`uk_order_no` 冲突时换号重试最多 3 次。库存流转见 API.md「库存模型」。
 
 ## 支付设计（M3）
 
 - **支付单独立于订单**：一次支付请求一条 `oms_pay_record`；同订单已有待支付记录则复用，避免重复支付单堆积
 - **渠道策略**：`PaymentChannel` 接口（prepay/parseNotify），按 channel 字段路由到 Spring Bean（mock/wechat/alipay），新增渠道不改主流程
 - **确认幂等**：已成功支付单重复确认直接返回成功，不重复扣库存；订单已取消/超时 → 支付单落「已关闭」并拒绝
-- **支付成功驱动**：`PaymentService.markOrderPaid` 完成订单状态机流转 + `locked_stock` 转正式扣减
+- **支付成功驱动**：`PaymentService.doConfirm` 先以条件更新抢占订单状态（待支付 → 已支付），失败则关闭支付单；成功后 `locked_stock` 转正式扣减，扣减失败抛非业务异常回滚整个事务
 - **webhook**：`POST /api/payments/notify/{channel}` 拦截器放行，验签逻辑在渠道实现内
 
 ## 部署拓扑（M4）
@@ -110,13 +110,19 @@ app → s3(RustFS:9000, 宿主 9000/9001) ── 商品图片，S3 协议（可�
 
 ## 购物车存储（M2）
 
-Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累加数量；下单后移除已购项；列表时自动清理失效 SKU。
+Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累加数量；下单后移除已购项；列表时自动清理失效 SKU。每次读写都会刷新 30 天 TTL（滑动过期），长期不活跃的购物车由 Redis 自动回收。
 
-## 多租户预留策略（只设计不实现）
+## 多租户隔离
 
-1. 业务表统一 tenant_id 字段，查询默认 tenant_id=0
-2. 后期启用 MyBatis-Plus `TenantLineHandler`，一行配置开启
-3. 支付/订单服务面向接口编程，为拆分留缝
+1. 业务表统一 `tenant_id BIGINT DEFAULT 0`（0=平台自营），`MybatisPlusConfig` 已装 `TenantLineInnerInterceptor`，所有查询/更新/删除自动追加 `tenant_id = ?`，插入时自动补列（实体已显式 set 则跳过）
+2. 租户取值来自 `TenantContext`（ThreadLocal，默认 0）；未来接单租户商户时，在认证后 set、请求结束 clear 即可，业务代码无需改
+3. 现有多处 service 手写 `eq(tenantId, 0)`，与插件条件重复但语义一致，可逐步清理；新增代码不要再手写 tenant_id 条件
+4. 支付/订单服务面向接口编程，为拆分留缝
+
+## 身份与登录安全
+
+- **游客**：`POST /api/mall/guest` 下发 `clientId = 原始ID.HMAC-SHA256`（密钥复用 JWT secret），浏览器只持久化与回传；userId 由原始 ID 稳定哈希为负数。明文/被篡改的 clientId 一律当新游客，无法伪造他人购物车与订单。旧版明文 clientId 会在一次换发后自动升级
+- **登录限流**：管理端与会员端按「scope + 账号 + IP」在 Redis 计数，连续失败 5 次锁 15 分钟（成功清零），超限返回 code 429；IP 取 `X-Forwarded-For` 首跳 → `X-Real-IP` → 直连地址。Redis 故障时放行，避免登录整体不可用
 
 ## 商品评价（M8）
 

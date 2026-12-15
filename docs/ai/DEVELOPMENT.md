@@ -66,13 +66,15 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 ## 测试规范
 
 - 单测用 spring-boot-starter-test + MockMvc（参考 `PingControllerTest`）；纯逻辑单测用 Mockito（参考 `CommentServiceTest`，注意 MP 的 LambdaQueryWrapper 需 `@BeforeAll` 用 `TableInfoHelper.initTableInfo` 初始化实体元数据）
-- `mvn verify` 共 58 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分三个并行 job：`build` 用 services 起 MySQL/Redis 后跑 `mvn verify`（建表由 Flyway 在测试上下文启动时完成），`E2E regression` 用 Docker Compose 起全栈跑四套回归，`frontend` 对 3 个前端工程做 npm ci + 生产依赖审计 + build
+- `mvn verify` 共 110 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分三个并行 job：`build` 用 services 起 MySQL/Redis 后跑 `mvn verify`（建表由 Flyway 在测试上下文启动时完成），`E2E regression` 用 Docker Compose 起全栈跑四套回归，`frontend` 对 3 个前端工程做 npm ci + 生产依赖审计 + build
 - 可观测性：后端开启 Actuator，暴露 `/actuator/health`、`/actuator/info`（构建版本）、`/actuator/metrics`；集成测试里 `PingControllerTest` 会断言 health/info。demo 环境端点无鉴权，生产部署需限制访问
+- 新增业务表必须带 `tenant_id`：`TenantLineInnerInterceptor` 会给所有 SQL 追加 `tenant_id = ?`，漏列会在运行期报 unknown column；实体显式 setTenantId 时插件会自动跳过该列，不会重复
+- 游客 `clientId`、登录限流等安全单测不要打真实 Redis（用 Mockito mock `StringRedisTemplate`/`ValueOperations`），否则会污染本机 Redis 数据
 - 需要隔离数据库的单测优先用 Mockito；真库集成测试标注前置条件，或走 Testcontainers（后续引入）
 - 核心域（订单状态机、库存扣减、金额计算、评价汇总）必须有单测，目标覆盖率 ≥60%
 - 功能验收脚本（均需先 start）：
   - `scripts/functest.py`（40 项断言，M0~M3 全链路 + docker 实查库存对账）
-  - `scripts/mall_e2e.py`（19 项，游客浏览→下单→支付）、`scripts/member_e2e.py`（24 项，会员注册→地址→下单）、`scripts/comment_e2e.py`（40 项，评价全链路）、`scripts/payment_concurrency_e2e.py`（14 项，并发支付幂等）
+  - `scripts/mall_e2e.py`（20 项，游客浏览→下单→支付）、`scripts/member_e2e.py`（24 项，会员注册→地址→下单）、`scripts/comment_e2e.py`（40 项，评价全链路）、`scripts/payment_concurrency_e2e.py`（18 项，并发支付幂等）
   - **`scripts/ci-e2e.sh`**：CI 与本地共用的一键入口。以最小服务集（mysql/redis/s3/app，不构建前端镜像）启动，依次跑完四套 e2e，失败 dump 日志、复位演示数据并 `down -v` 清卷。GitHub Actions 的 `e2e` job 每次 push/PR 自动执行，与单测 `build` job 并行；改动交易/支付/会员/评价链路后务必确认该 job 通过
   用法：
   ```bash
@@ -99,6 +101,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 6. **JDK 25 运行**：编译目标 17 没问题，但引入新三方库（尤其字节码/注解处理类）前先确认 JDK 25 兼容
 7. **事务内抛异常会回滚之前的更新**：需要"先落中间状态再抛业务异常"时（如订单已取消 → 支付单落已关闭并拒绝），必须 `@Transactional(noRollbackFor = BizException.class)`，否则更新被回滚、状态丢失（M3 实测踩坑）
 8. **回归脚本**：改代码后按需运行 `functest.py` / `mall_e2e.py` / `member_e2e.py` / `comment_e2e.py`（需先 `./scripts/dev.sh start` 并 `export YICHEN_ADMIN_PASSWORD=...`）；想一次跑全四套用 `bash scripts/ci-e2e.sh`（自管启停与清卷，跑完要重新 `dev.sh start` 才能继续开发）
+9. **状态流转必须用条件更新**：先 `selectById` 再 `updateById` 会整行覆盖，支付与超时关单并发时互相覆盖状态、重复回补库存。订单状态一律走 `OrderMapper.transitStatus(orderId, fromStatus, toStatus, payTime, cancelTime)`，受影响行数为 0 即放弃并抛业务异常；库存回补只在抢到流转权后执行（M2 遗留问题，2026-12-15 修复）
 
 ## AI 工具须知
 

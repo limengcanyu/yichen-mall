@@ -10,6 +10,7 @@ import com.yichen.mall.payment.mapper.PayRecordMapper;
 import com.yichen.mall.payment.service.PaymentService;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.trade.entity.Order;
+import com.yichen.mall.trade.entity.OrderItem;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
@@ -23,7 +24,11 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -43,6 +48,7 @@ class PaymentConfirmTest {
     private PayRecordMapper payRecordMapper;
     private OrderMapper orderMapper;
     private OrderItemMapper orderItemMapper;
+    private SkuMapper skuMapper;
     private PaymentService service;
 
     @BeforeEach
@@ -50,7 +56,7 @@ class PaymentConfirmTest {
         payRecordMapper = mock(PayRecordMapper.class);
         orderMapper = mock(OrderMapper.class);
         orderItemMapper = mock(OrderItemMapper.class);
-        SkuMapper skuMapper = mock(SkuMapper.class);
+        skuMapper = mock(SkuMapper.class);
         // 这里只测确认流程分支，关闭 MOCK 验签以免干扰；验签由 MockPaymentChannelTest 单独覆盖
         MockPaymentProperties properties = new MockPaymentProperties();
         properties.setVerifySign(false);
@@ -92,9 +98,17 @@ class PaymentConfirmTest {
     private Order order(int status) {
         Order o = new Order();
         o.setId(100L);
+        o.setOrderNo("O202612121200000001");
         o.setStatus(status);
         o.setPayAmount(new BigDecimal("10.00"));
         return o;
+    }
+
+    private OrderItem item(Long skuId, int quantity) {
+        OrderItem item = new OrderItem();
+        item.setSkuId(skuId);
+        item.setQuantity(quantity);
+        return item;
     }
 
     @Test
@@ -116,14 +130,52 @@ class PaymentConfirmTest {
         when(payRecordMapper.selectForUpdate(PAY_NO))
                 .thenReturn(record(PayRecordStatus.PENDING.getCode()));
         when(orderMapper.selectById(100L)).thenReturn(order(OrderStatus.UNPAID.getCode()));
+        when(orderMapper.transitStatus(eq(100L), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.PAID.getCode()), any(), isNull())).thenReturn(1);
         when(orderItemMapper.selectList(any())).thenReturn(List.of());
 
         Map<String, Object> result = service.confirmByUser(OWNER_ID, PAY_NO, "{}");
 
         assertEquals(PayRecordStatus.SUCCESS.getCode(), result.get("status"));
+        // 订单状态必须走条件更新（带 fromStatus），不能再整行 updateById 覆盖
+        verify(orderMapper).transitStatus(eq(100L), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.PAID.getCode()), any(), isNull());
+        verify(orderMapper, never()).updateById(any(Order.class));
         verify(payRecordMapper).updateById(argThat((PayRecord p) ->
                 p.getStatus() == PayRecordStatus.SUCCESS.getCode() && p.getPayTime() != null));
-        verify(orderMapper).updateById(argThat((Order o) -> o.getStatus() == OrderStatus.PAID.getCode()));
+    }
+
+    @Test
+    void confirmLosesRaceToTimeoutCancelClosesRecord() {
+        when(payRecordMapper.selectForUpdate(PAY_NO))
+                .thenReturn(record(PayRecordStatus.PENDING.getCode()));
+        when(orderMapper.selectById(100L)).thenReturn(order(OrderStatus.UNPAID.getCode()));
+        // 读到的还是待支付，但落库前超时任务已把订单取消 → 条件更新受影响 0 行
+        when(orderMapper.transitStatus(eq(100L), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.PAID.getCode()), any(), isNull())).thenReturn(0);
+
+        assertThrows(BizException.class, () -> service.confirmByUser(OWNER_ID, PAY_NO, "{}"));
+
+        verify(payRecordMapper).updateById(argThat((PayRecord p) ->
+                p.getStatus() == PayRecordStatus.CLOSED.getCode()));
+        verify(payRecordMapper, never()).updateById(argThat((PayRecord p) ->
+                p.getStatus() == PayRecordStatus.SUCCESS.getCode()));
+        verify(skuMapper, never()).confirmDeduct(anyLong(), anyInt());
+    }
+
+    @Test
+    void confirmFailsWhenLockedStockLost() {
+        when(payRecordMapper.selectForUpdate(PAY_NO))
+                .thenReturn(record(PayRecordStatus.PENDING.getCode()));
+        when(orderMapper.selectById(100L)).thenReturn(order(OrderStatus.UNPAID.getCode()));
+        when(orderMapper.transitStatus(eq(100L), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.PAID.getCode()), any(), isNull())).thenReturn(1);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, 2)));
+        when(skuMapper.confirmDeduct(11L, 2)).thenReturn(0);
+
+        // 非业务异常 → 事务回滚，避免「钱收了、库存没扣」
+        assertThrows(IllegalStateException.class,
+                () -> service.confirmByUser(OWNER_ID, PAY_NO, "{}"));
     }
 
     @Test
@@ -167,11 +219,15 @@ class PaymentConfirmTest {
         when(payRecordMapper.selectForUpdate(PAY_NO))
                 .thenReturn(record(PayRecordStatus.PENDING.getCode()));
         when(orderMapper.selectById(100L)).thenReturn(order(OrderStatus.UNPAID.getCode()));
+        when(orderMapper.transitStatus(eq(100L), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.PAID.getCode()), any(), isNull())).thenReturn(1);
         when(orderItemMapper.selectList(any())).thenReturn(List.of());
 
         String result = service.handleNotify("mock", "{\"payNo\":\"" + PAY_NO + "\"}");
 
         assertEquals("success", result);
+        verify(orderMapper).transitStatus(eq(100L), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.PAID.getCode()), any(), isNull());
         verify(payRecordMapper).updateById(argThat((PayRecord p) ->
                 p.getStatus() == PayRecordStatus.SUCCESS.getCode()));
     }

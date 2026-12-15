@@ -14,6 +14,7 @@ public enum ResultCode {
     PARAM_ERROR(400, "参数错误"),
     UNAUTHORIZED(401, "未登录或凭证失效"),
     FORBIDDEN(403, "无访问权限"),
+    TOO_MANY_REQUESTS(429, "请求过于频繁，请稍后再试"),
     NOT_FOUND(404, "资源不存在"),
 
     SYSTEM_ERROR(500, "系统繁忙，请稍后再试"),

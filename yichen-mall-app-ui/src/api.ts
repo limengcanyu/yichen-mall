@@ -45,16 +45,9 @@ api.interceptors.request.use(cfg => {
   return cfg
 })
 
-/** 本地稳定 clientId：同一浏览器永久不变，保证游客购物车/订单不丢失。 */
-function clientId(): string {
-  let id = localStorage.getItem(CLIENT_KEY)
-  if (!id) {
-    id =
-      'h5-' +
-      (globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2))
-    localStorage.setItem(CLIENT_KEY, id)
-  }
-  return id
+/** 服务端签发的游客标识（原始 ID + 签名）：浏览器只持久化与回传，不自行生成。 */
+function storedClientId(): string | null {
+  return localStorage.getItem(CLIENT_KEY)
 }
 
 let refreshing: Promise<void> | null = null
@@ -67,13 +60,15 @@ export async function ensureGuestToken(force = false): Promise<void> {
   if (!refreshing) {
     refreshing = (async () => {
       try {
+        const existing = storedClientId()
         const resp = await axios.post(
           '/api/mall/guest',
-          { clientId: clientId() },
+          existing ? { clientId: existing } : {},
           { timeout: 15000 },
         )
         const data = resp.data?.data
         if (data?.token) localStorage.setItem(GUEST_KEY, data.token)
+        if (data?.clientId) localStorage.setItem(CLIENT_KEY, data.clientId)
       } catch {
         // 网络异常时保持安静，下一次请求会再尝试
       } finally {

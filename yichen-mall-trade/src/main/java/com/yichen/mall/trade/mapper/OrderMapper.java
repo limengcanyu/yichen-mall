@@ -2,9 +2,34 @@ package com.yichen.mall.trade.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yichen.mall.trade.entity.Order;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
+
+import java.time.LocalDateTime;
 
 /**
  * 订单 Mapper。
+ *
+ * <p>状态流转一律走 {@link #transitStatus}：带「当前状态」条件的原子更新，
+ * 以受影响行数判定是否抢到流转权。禁止再「先读状态、校验、updateById 整行覆盖」，
+ * 否则并发下会丢失更新（例如支付与超时关单互相覆盖）。
  */
 public interface OrderMapper extends BaseMapper<Order> {
+
+    /**
+     * 条件状态流转：仅当数据库中的当前状态等于 {@code fromStatus} 时才变更。
+     *
+     * <p>时间字段只在参数非空时更新（COALESCE），避免把已有时间覆盖成 null。
+     *
+     * @return 受影响行数；0 表示状态已被其它事务改变，本次流转未生效
+     */
+    @Update("UPDATE oms_order SET status = #{toStatus}, "
+            + "pay_time = COALESCE(#{payTime,jdbcType=TIMESTAMP}, pay_time), "
+            + "cancel_time = COALESCE(#{cancelTime,jdbcType=TIMESTAMP}, cancel_time) "
+            + "WHERE id = #{orderId} AND status = #{fromStatus} AND deleted = 0")
+    int transitStatus(@Param("orderId") Long orderId,
+                      @Param("fromStatus") int fromStatus,
+                      @Param("toStatus") int toStatus,
+                      @Param("payTime") LocalDateTime payTime,
+                      @Param("cancelTime") LocalDateTime cancelTime);
 }

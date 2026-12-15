@@ -2,10 +2,12 @@ package com.yichen.mall.member.controller;
 
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
+import com.yichen.mall.framework.web.ClientIp;
 import com.yichen.mall.member.dto.MemberLoginRequest;
 import com.yichen.mall.member.dto.MemberLoginResponse;
 import com.yichen.mall.member.dto.MemberRegisterRequest;
 import com.yichen.mall.member.service.MemberAuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -34,8 +36,9 @@ public class MemberAuthController {
     }
 
     @PostMapping("/login")
-    public R<MemberLoginResponse> login(@Valid @RequestBody MemberLoginRequest request) {
-        return R.ok(memberAuthService.login(request));
+    public R<MemberLoginResponse> login(@Valid @RequestBody MemberLoginRequest request,
+                                       HttpServletRequest httpRequest) {
+        return R.ok(memberAuthService.login(request, ClientIp.resolve(httpRequest)));
     }
 
     /** 修改密码：需会员令牌。 */

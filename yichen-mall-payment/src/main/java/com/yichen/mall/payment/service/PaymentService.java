@@ -155,19 +155,51 @@ public class PaymentService {
         }
         // 订单已不是待支付（已取消/超时关闭）：关闭支付单，拒绝确认
         if (order.getStatus() != OrderStatus.UNPAID.getCode()) {
-            record.setStatus(PayRecordStatus.CLOSED.getCode());
-            record.setCallbackBody(callbackBody);
-            payRecordMapper.updateById(record);
+            closeRecord(record, callbackBody);
             throw new BizException("订单状态不允许支付，支付单已关闭");
         }
 
+        // 先抢订单状态：条件更新失败说明超时关单/人工取消已经先到，
+        // 此时支付单必须落为「已关闭」，绝不能把已取消订单改成已支付。
+        LocalDateTime now = LocalDateTime.now();
+        int updated = orderMapper.transitStatus(order.getId(), OrderStatus.UNPAID.getCode(),
+                OrderStatus.PAID.getCode(), now, null);
+        if (updated == 0) {
+            closeRecord(record, callbackBody);
+            throw new BizException("订单状态已变更，支付单已关闭");
+        }
+
         record.setStatus(PayRecordStatus.SUCCESS.getCode());
-        record.setPayTime(LocalDateTime.now());
+        record.setPayTime(now);
         record.setCallbackBody(callbackBody);
         payRecordMapper.updateById(record);
 
-        markOrderPaid(order);
+        deductLockedStock(order);
         return resultOf(record);
+    }
+
+    /** 支付失败/订单已失效：支付单落为已关闭（noRollbackFor 保证其不被回滚）。 */
+    private void closeRecord(PayRecord record, String callbackBody) {
+        record.setStatus(PayRecordStatus.CLOSED.getCode());
+        record.setCallbackBody(callbackBody);
+        payRecordMapper.updateById(record);
+    }
+
+    /**
+     * 支付成功：锁定库存转正式扣减。
+     *
+     * <p>扣减失败说明订单与库存账已经不一致（锁定库存不足），
+     * 抛非业务异常让整个事务回滚，支付单回到待确认状态，避免「钱收了、库存没扣」。
+     */
+    private void deductLockedStock(Order order) {
+        List<OrderItem> items = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
+                .eq(OrderItem::getOrderId, order.getId()));
+        for (OrderItem item : items) {
+            if (skuMapper.confirmDeduct(item.getSkuId(), item.getQuantity()) == 0) {
+                throw new IllegalStateException("支付确认时锁定库存不足，订单 " + order.getOrderNo()
+                        + " 的 SKU " + item.getSkuId() + " 与库存账不一致，请人工核对");
+            }
+        }
     }
 
     /** 查询支付单详情（校验归属）。 */
@@ -178,21 +210,6 @@ public class PaymentService {
             throw new BizException("支付单不存在");
         }
         return resultOf(record);
-    }
-
-    /**
-     * 支付成功驱动订单：待支付 → 已支付，锁定库存转正式扣减。
-     */
-    private void markOrderPaid(Order order) {
-        OrderStatus.of(order.getStatus()).checkTransitTo(OrderStatus.PAID);
-        order.setStatus(OrderStatus.PAID.getCode());
-        order.setPayTime(LocalDateTime.now());
-        orderMapper.updateById(order);
-        List<OrderItem> items = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
-                .eq(OrderItem::getOrderId, order.getId()));
-        for (OrderItem item : items) {
-            skuMapper.confirmDeduct(item.getSkuId(), item.getQuantity());
-        }
     }
 
     private Order requireOwnedOrder(Long userId, Long orderId) {

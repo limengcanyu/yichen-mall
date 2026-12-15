@@ -2,10 +2,12 @@ package com.yichen.mall.system.controller;
 
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
+import com.yichen.mall.framework.web.ClientIp;
 import com.yichen.mall.system.dto.LoginRequest;
 import com.yichen.mall.system.dto.LoginResponse;
 import com.yichen.mall.system.service.AuthService;
 import com.yichen.mall.system.service.CurrentUserService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,8 +33,9 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public R<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
-        return R.ok(authService.login(request));
+    public R<LoginResponse> login(@Valid @RequestBody LoginRequest request,
+                                 HttpServletRequest httpRequest) {
+        return R.ok(authService.login(request, ClientIp.resolve(httpRequest)));
     }
 
     @GetMapping("/me")

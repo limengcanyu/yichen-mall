@@ -8,6 +8,14 @@
 > **暂缓事项（本轮不排期）**：微信/支付宝真实渠道接入（需商户资质/密钥，当前仅 MOCK 支付闭环）；
 > demo 云部署（需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）。
 
+### Fixed
+
+- 订单状态流转改为数据库条件更新（`OrderMapper.transitStatus`，带「当前状态」条件），支付确认与超时关单并发时不再互相覆盖；`updateById` 整行写回导致的丢失更新已消除。
+- 超时关单只对真正抢到流转权的订单回补库存，多实例同时扫描不会重复回补；支付确认若订单已被取消/超时关闭，支付单自动转「已关闭」。
+- 支付成功时的锁定库存扣减增加返回值校验，扣减失败抛非业务异常回滚整个事务，避免「钱收了、库存没扣」。
+- 购物车 Redis Hash 增加 30 天滑动过期（读写自动续期），长期不活跃的游客购物车不再永久占用内存。
+- 订单号改为「`Y` + 毫秒时间 + 5 位自增序号」（`OrderNoGenerator`），替代秒级时间 + 4 位随机数；`uk_order_no` 碰撞时换号重试最多 3 次，不再直接 500。
+
 ### Security
 
 - 修复支付确认越权：`PaymentService` 拆分为用户确认与渠道回调两条路径，用户侧严格校验支付单归属，他人确认返回业务错误且不改任何状态。
@@ -15,12 +23,21 @@
 
 ### Added
 
+- 多租户隔离落地：`MybatisPlusConfig` 装入 `TenantLineInnerInterceptor`（先于分页插件），新增 `TenantContext`（ThreadLocal，默认租户 0），所有 SQL 自动带 `tenant_id` 条件。
+- 登录失败限流：管理端与会员端按「账号 + IP」Redis 计数，5 次失败锁 15 分钟、成功清零，超限返回 429；新增 `ClientIp` 解析代理头。
+- 游客 `clientId` 改为服务端 HMAC 签名（`GuestIdCodec`），`/api/mall/guest` 响应新增 `clientId`，H5 改为持久化服务端下发值；伪造/篡改标识一律按新游客处理。
 - 新增支付安全单测 9 项（越权拒绝、渠道隔离、回调验签合法/缺签/错签/畸形报文/关闭验签/prepay 签名），单测总数 49 → 58。
+- 新增 `OrderServiceTest` 14 项（下单锁库存、重复 SKU、库存不足、购物车缺项、取消与超时关单的条件更新、发货/确认收货状态机）；`PaymentConfirmTest` 补 2 项（支付与超时取消竞态、锁定库存丢失回滚）。
+- 新增 `CartServiceTest` 9 项（各写操作刷新 TTL、失效商品清理、空购物车不续期）、`OrderNoGeneratorTest` 2 项（格式与批量唯一性），`OrderServiceTest` 再补 2 项（订单号碰撞换号重试、重试耗尽）。
+- 新增 `LoginAttemptLimiterTest` 7 项、`ClientIpTest` 4 项、`TenantContextTest` 3 项、`GuestIdCodecTest` 7 项；`MallAccessTest` 补游客标识签名/篡改 2 项。
 - 支付并发 e2e 增加四项断言：第二个游客令牌签发、他人确认被拒、未签名回调被拒、攻击后支付单仍待支付。
 
 ### Changed
 
 - 接口清单与在线文档同步支付安全边界说明；全量体检报告 P2 两项标记为已修复待发布。
+- 新增 Flyway `V2__order_timeout_index.sql`：`oms_order(status, created_at)` 联合索引，覆盖超时关单扫描（V1 只有 user_id+status，单查状态会全表扫描）。
+- 单测总数 58 → 87 → 110；订单状态机、支付确认、购物车 TTL、订单号、租户隔离、游客签名与登录限流纳入回归。
+- `mall_e2e.py` 游客用例改为「服务端签发 clientId → 回传稳定映射」，并新增签名断言（19 → 20 项）。
 
 ## [0.2.1] - 2026-12-13
 

@@ -11,6 +11,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -19,11 +20,15 @@ import java.util.stream.Collectors;
 
 /**
  * 购物车服务：Redis Hash 存储（key=yichen:cart:{userId}，field=skuId，value=数量）。
+ *
+ * <p>每个购物车带 30 天滑动过期：任何写入/查看都会续期，长期不活跃的购物车
+ * 由 Redis 自动回收，避免游客数据永久占用内存。
  */
 @Service
 public class CartService {
 
     private static final String KEY_PREFIX = "yichen:cart:";
+    private static final Duration CART_TTL = Duration.ofDays(30);
 
     private final StringRedisTemplate redisTemplate;
     private final SkuMapper skuMapper;
@@ -41,14 +46,17 @@ public class CartService {
             throw new BizException("商品不存在或已下架");
         }
         cartOps().increment(key(userId), String.valueOf(request.getSkuId()), request.getQuantity());
+        touch(userId);
     }
 
     public void updateQuantity(Long userId, Long skuId, Integer quantity) {
         cartOps().put(key(userId), String.valueOf(skuId), String.valueOf(quantity));
+        touch(userId);
     }
 
     public void remove(Long userId, Long skuId) {
         cartOps().delete(key(userId), String.valueOf(skuId));
+        touch(userId);
     }
 
     public void clear(Long userId) {
@@ -78,6 +86,7 @@ public class CartService {
                 // 脏数据直接丢弃，不阻塞迁移
             }
         });
+        touch(toUserId);
         redisTemplate.delete(key(fromUserId));
         return entries.size();
     }
@@ -88,6 +97,10 @@ public class CartService {
     public List<Map<String, Object>> list(Long userId) {
         HashOperations<String, String, String> ops = cartOps();
         Map<String, String> entries = ops.entries(key(userId));
+        if (entries.isEmpty()) {
+            return List.of();
+        }
+        touch(userId); // 查看也续期：活跃用户购物车不会在结算前过期
         List<Sku> skus = new ArrayList<>();
         for (String skuIdStr : entries.keySet()) {
             Sku sku = skuMapper.selectById(Long.valueOf(skuIdStr));
@@ -143,6 +156,12 @@ public class CartService {
         }
         Object[] fields = skuIds.stream().map(String::valueOf).toArray();
         cartOps().delete(key(userId), fields);
+        touch(userId);
+    }
+
+    /** 刷新购物车过期时间（30 天滑动窗口）。 */
+    private void touch(Long userId) {
+        redisTemplate.expire(key(userId), CART_TTL);
     }
 
     private HashOperations<String, String, String> cartOps() {

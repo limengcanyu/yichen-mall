@@ -14,18 +14,18 @@ import com.yichen.mall.trade.entity.OrderItem;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.support.OrderNoGenerator;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -36,8 +36,8 @@ import java.util.stream.Collectors;
 public class OrderService {
 
     private static final long DEFAULT_TENANT_ID = 0L;
-    private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
-    private static final Random ORDER_NO_RANDOM = new Random();
+    /** 订单号并发碰撞时的最大重试次数（跨实例同毫秒生成的兜底）。 */
+    private static final int ORDER_NO_MAX_RETRY = 3;
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -86,7 +86,6 @@ public class OrderService {
         }
 
         Order order = new Order();
-        order.setOrderNo(generateOrderNo());
         order.setUserId(userId);
         order.setTotalAmount(totalAmount);
         order.setPayAmount(totalAmount);
@@ -96,7 +95,7 @@ public class OrderService {
         order.setReceiverPhone(trimToNull(request.getReceiverPhone()));
         order.setReceiverAddress(trimToNull(request.getReceiverAddress()));
         order.setTenantId(DEFAULT_TENANT_ID);
-        orderMapper.insert(order);
+        insertOrder(order);
 
         for (OrderItem item : items) {
             item.setOrderId(order.getId());
@@ -132,11 +131,18 @@ public class OrderService {
         cancelOrder(order);
     }
 
+    /**
+     * 取消订单：先按内存状态快速失败给出准确提示，再以条件更新抢流转权。
+     * 条件更新失败说明状态已被支付/其它请求改变，此时绝不能回补库存。
+     */
     private void cancelOrder(Order order) {
-        OrderStatus.of(order.getStatus()).checkTransitTo(OrderStatus.CANCELLED);
-        order.setStatus(OrderStatus.CANCELLED.getCode());
-        order.setCancelTime(LocalDateTime.now());
-        orderMapper.updateById(order);
+        OrderStatus current = OrderStatus.of(order.getStatus());
+        current.checkTransitTo(OrderStatus.CANCELLED);
+        int updated = orderMapper.transitStatus(order.getId(), current.getCode(),
+                OrderStatus.CANCELLED.getCode(), null, LocalDateTime.now());
+        if (updated == 0) {
+            throw new BizException("订单状态已变更，请刷新后重试");
+        }
         replenish(listItems(order.getId()));
     }
 
@@ -145,9 +151,12 @@ public class OrderService {
      */
     public void confirm(Long userId, Long orderId) {
         Order order = requireOwnedOrder(userId, orderId);
-        OrderStatus.of(order.getStatus()).checkTransitTo(OrderStatus.COMPLETED);
-        order.setStatus(OrderStatus.COMPLETED.getCode());
-        orderMapper.updateById(order);
+        OrderStatus current = OrderStatus.of(order.getStatus());
+        current.checkTransitTo(OrderStatus.COMPLETED);
+        if (orderMapper.transitStatus(order.getId(), current.getCode(),
+                OrderStatus.COMPLETED.getCode(), null, null) == 0) {
+            throw new BizException("订单状态已变更，请刷新后重试");
+        }
     }
 
     /**
@@ -158,27 +167,39 @@ public class OrderService {
         if (order == null) {
             throw new BizException("订单不存在");
         }
-        OrderStatus.of(order.getStatus()).checkTransitTo(OrderStatus.SHIPPED);
-        order.setStatus(OrderStatus.SHIPPED.getCode());
-        orderMapper.updateById(order);
+        OrderStatus current = OrderStatus.of(order.getStatus());
+        current.checkTransitTo(OrderStatus.SHIPPED);
+        if (orderMapper.transitStatus(order.getId(), current.getCode(),
+                OrderStatus.SHIPPED.getCode(), null, null) == 0) {
+            throw new BizException("订单状态已变更，请刷新后重试");
+        }
     }
 
     /**
      * 超时关闭：待支付且超时的订单批量取消并回补库存（定时任务调用）。
+     *
+     * <p>不信任查询时的状态快照：与支付确认、用户取消并发时，以条件更新的
+     * 受影响行数为准。只有真正把订单从「待支付」改为「已取消」的那次执行才回补库存，
+     * 多实例同时跑本任务也不会重复回补。
+     *
+     * @return 实际关闭的订单数（不包括因状态变化而跳过的）
      */
     @Transactional
     public int cancelTimeoutOrders(int timeoutMinutes) {
         List<Order> timeoutOrders = orderMapper.selectList(new LambdaQueryWrapper<Order>()
                 .eq(Order::getStatus, OrderStatus.UNPAID.getCode())
                 .lt(Order::getCreatedAt, LocalDateTime.now().minusMinutes(timeoutMinutes)));
+        int cancelled = 0;
         for (Order order : timeoutOrders) {
-            OrderStatus.of(order.getStatus()).checkTransitTo(OrderStatus.CANCELLED);
-            order.setStatus(OrderStatus.CANCELLED.getCode());
-            order.setCancelTime(LocalDateTime.now());
-            orderMapper.updateById(order);
+            int updated = orderMapper.transitStatus(order.getId(), OrderStatus.UNPAID.getCode(),
+                    OrderStatus.CANCELLED.getCode(), null, LocalDateTime.now());
+            if (updated == 0) {
+                continue; // 已被支付或人工取消：跳过，不重复回补
+            }
             replenish(listItems(order.getId()));
+            cancelled++;
         }
-        return timeoutOrders.size();
+        return cancelled;
     }
 
     public PageResult<Map<String, Object>> page(Long userId, long pageNo, long pageSize, Integer status) {
@@ -258,9 +279,23 @@ public class OrderService {
         }
     }
 
-    private String generateOrderNo() {
-        return "Y" + LocalDateTime.now().format(ORDER_NO_FMT)
-                + String.format("%04d", ORDER_NO_RANDOM.nextInt(10000));
+    /**
+     * 插入订单，订单号碰撞时换号重试。唯一键 `uk_order_no` 命中说明
+     * 另一个实例在同一毫秒生成了相同序号，重试即可；超过上限按业务失败处理。
+     */
+    private void insertOrder(Order order) {
+        for (int attempt = 1; attempt <= ORDER_NO_MAX_RETRY; attempt++) {
+            order.setOrderNo(OrderNoGenerator.next());
+            try {
+                orderMapper.insert(order);
+                return;
+            } catch (DuplicateKeyException e) {
+                if (attempt == ORDER_NO_MAX_RETRY) {
+                    throw new BizException("订单创建失败，请稍后重试");
+                }
+                order.setId(null);
+            }
+        }
     }
 
     private Map<String, Object> toMap(Order order) {
