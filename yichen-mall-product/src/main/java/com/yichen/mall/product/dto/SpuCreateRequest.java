@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -27,6 +28,7 @@ public class SpuCreateRequest {
 
     @Valid
     @NotEmpty(message = "至少需要一个 SKU")
+    @Size(max = 50, message = "单个商品最多 50 个 SKU")
     private List<SkuItem> skus;
 
     public static class SkuItem {

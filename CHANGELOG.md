@@ -31,12 +31,13 @@
 - 新增 `CartServiceTest` 9 项（各写操作刷新 TTL、失效商品清理、空购物车不续期）、`OrderNoGeneratorTest` 2 项（格式与批量唯一性），`OrderServiceTest` 再补 2 项（订单号碰撞换号重试、重试耗尽）。
 - 新增 `LoginAttemptLimiterTest` 7 项、`ClientIpTest` 4 项、`TenantContextTest` 3 项、`GuestIdCodecTest` 7 项；`MallAccessTest` 补游客标识签名/篡改 2 项。
 - 支付并发 e2e 增加四项断言：第二个游客令牌签发、他人确认被拒、未签名回调被拒、攻击后支付单仍待支付。
+- 分页与批量参数收口：新增 `PageQuery` 统一 `pageNo/pageSize` 归一化（上限 100），商品/订单/评价分页接入；下单 `skuIds` 上限 100 并拒绝空元素，新建商品 `skus` 上限 50；新增 `PageQueryTest` 4 项与 `OrderServiceTest` 3 项。
 
 ### Changed
 
 - 接口清单与在线文档同步支付安全边界说明；全量体检报告 P2 两项标记为已修复待发布。
 - 新增 Flyway `V2__order_timeout_index.sql`：`oms_order(status, created_at)` 联合索引，覆盖超时关单扫描（V1 只有 user_id+status，单查状态会全表扫描）。
-- 单测总数 58 → 87 → 110；订单状态机、支付确认、购物车 TTL、订单号、租户隔离、游客签名与登录限流纳入回归。
+- 单测总数 58 → 87 → 110 → 117；订单状态机、支付确认、购物车 TTL、订单号、租户隔离、游客签名与登录限流纳入回归。
 - `mall_e2e.py` 游客用例改为「服务端签发 clientId → 回传稳定映射」，并新增签名断言（19 → 20 项）。
 
 ## [0.2.1] - 2026-12-13

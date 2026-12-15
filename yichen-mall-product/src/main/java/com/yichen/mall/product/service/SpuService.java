@@ -2,6 +2,7 @@ package com.yichen.mall.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.dto.SpuCreateRequest;
@@ -31,6 +32,8 @@ import java.util.Set;
 public class SpuService {
 
     private static final long DEFAULT_TENANT_ID = 0L;
+    private static final long DEFAULT_ADMIN_PAGE_SIZE = 10L;
+    private static final long DEFAULT_MALL_PAGE_SIZE = 20L;
 
     private final SpuMapper spuMapper;
     private final SkuMapper skuMapper;
@@ -71,7 +74,9 @@ public class SpuService {
                 .eq(categoryId != null, Spu::getCategoryId, categoryId)
                 .like(name != null && !name.isBlank(), Spu::getName, name)
                 .orderByDesc(Spu::getId);
-        Page<Spu> page = spuMapper.selectPage(new Page<>(pageNo, pageSize), wrapper);
+        Page<Spu> page = spuMapper.selectPage(
+                new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_ADMIN_PAGE_SIZE)),
+                wrapper);
         List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap).toList();
         return PageResult.of(page.getTotal(), records);
     }
@@ -104,7 +109,9 @@ public class SpuService {
         if (categoryId != null) {
             wrapper.in(Spu::getCategoryId, categoryAndDescendantIds(categoryId));
         }
-        Page<Spu> page = spuMapper.selectPage(new Page<>(pageNo, pageSize), wrapper);
+        Page<Spu> page = spuMapper.selectPage(
+                new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_MALL_PAGE_SIZE)),
+                wrapper);
         List<Spu> spus = page.getRecords();
         Map<Long, BigDecimal> minPrices = minPriceBySpuIds(spus.stream().map(Spu::getId).toList());
         List<Map<String, Object>> records = spus.stream().map(spu -> {

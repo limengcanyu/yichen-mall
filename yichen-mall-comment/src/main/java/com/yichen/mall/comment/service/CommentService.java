@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.comment.dto.CommentCreateRequest;
 import com.yichen.mall.comment.entity.Comment;
 import com.yichen.mall.comment.mapper.CommentMapper;
+import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.member.entity.Member;
@@ -44,6 +45,7 @@ import java.util.stream.Collectors;
 public class CommentService {
 
     private static final long DEFAULT_TENANT_ID = 0L;
+    private static final long DEFAULT_PAGE_SIZE = 10L;
     private static final int STATUS_VISIBLE = 1;
     private static final int STATUS_HIDDEN = 2;
     private static final String ANONYMOUS_NAME = "匿名用户";
@@ -129,7 +131,8 @@ public class CommentService {
                 .isNotNull(withImage, Comment::getImages)
                 .ne(withImage, Comment::getImages, "")
                 .orderByDesc(Comment::getId);
-        Page<Comment> page = commentMapper.selectPage(new Page<>(pageNo, pageSize), wrapper);
+        Page<Comment> page = commentMapper.selectPage(
+                new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
         return PageResult.of(page.getTotal(), page.getRecords().stream().map(this::toView).toList());
     }
 
@@ -227,7 +230,8 @@ public class CommentService {
                 }
             });
         }
-        Page<Comment> page = commentMapper.selectPage(new Page<>(pageNo, pageSize), wrapper);
+        Page<Comment> page = commentMapper.selectPage(
+                new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
         Map<Long, Spu> spus = loadSpus(page.getRecords().stream().map(Comment::getSpuId).distinct().toList());
         List<Map<String, Object>> records = page.getRecords().stream().map(c -> {
             Map<String, Object> map = toView(c);

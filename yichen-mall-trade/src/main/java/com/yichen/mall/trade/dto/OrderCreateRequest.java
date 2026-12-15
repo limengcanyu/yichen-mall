@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.dto;
 
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -14,7 +15,8 @@ import java.util.List;
 public class OrderCreateRequest {
 
     @NotEmpty(message = "请选择要结算的商品")
-    private List<Long> skuIds;
+    @Size(max = 100, message = "一次最多结算 100 种商品")
+    private List<@NotNull(message = "SKU ID 不能为空") Long> skuIds;
 
     private String remark;
 

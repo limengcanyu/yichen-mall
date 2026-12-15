@@ -1,5 +1,6 @@
 package com.yichen.mall.trade.service;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.mapper.SkuMapper;
@@ -12,10 +13,12 @@ import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -128,6 +131,44 @@ class OrderServiceTest {
 
         verifyNoInteractions(cartService);
         verify(orderMapper, never()).insert(any(Order.class));
+    }
+
+    @Test
+    void createRejectsMoreThanMaxSkus() {
+        Long[] skuIds = new Long[101];
+        for (int i = 0; i < skuIds.length; i++) {
+            skuIds[i] = (long) (i + 1);
+        }
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.create(USER_ID, request(skuIds)));
+
+        assertTrue(ex.getMessage().contains("最多结算"));
+        verifyNoInteractions(cartService);
+        verify(orderMapper, never()).insert(any(Order.class));
+    }
+
+    @Test
+    void createRejectsNullSkuId() {
+        OrderCreateRequest request = new OrderCreateRequest();
+        request.setSkuIds(new ArrayList<>(Arrays.asList((Long) null)));
+
+        BizException ex = assertThrows(BizException.class, () -> service.create(USER_ID, request));
+
+        assertTrue(ex.getMessage().contains("空值"));
+        verifyNoInteractions(cartService);
+    }
+
+    @Test
+    void pageClampsPageNoAndPageSize() {
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(new Page<>());
+
+        service.page(USER_ID, -5, 100_000, null);
+
+        ArgumentCaptor<Page<Order>> captor = ArgumentCaptor.forClass(Page.class);
+        verify(orderMapper).selectPage(captor.capture(), any());
+        assertEquals(1L, captor.getValue().getCurrent());
+        assertEquals(100L, captor.getValue().getSize());
     }
 
     @Test

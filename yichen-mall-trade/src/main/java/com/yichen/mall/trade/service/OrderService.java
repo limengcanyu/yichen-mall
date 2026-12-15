@@ -2,6 +2,7 @@ package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.entity.Sku;
@@ -26,6 +27,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -38,6 +40,9 @@ public class OrderService {
     private static final long DEFAULT_TENANT_ID = 0L;
     /** 订单号并发碰撞时的最大重试次数（跨实例同毫秒生成的兜底）。 */
     private static final int ORDER_NO_MAX_RETRY = 3;
+    /** 单次结算的商品种类上限，防止超长事务与大批量行锁。 */
+    private static final int MAX_SETTLE_SKUS = 100;
+    private static final long DEFAULT_PAGE_SIZE = 10L;
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -62,6 +67,12 @@ public class OrderService {
         List<Long> skuIds = request.getSkuIds();
         if (new HashSet<>(skuIds).size() < skuIds.size()) {
             throw new BizException("结算商品不能重复");
+        }
+        if (skuIds.size() > MAX_SETTLE_SKUS) {
+            throw new BizException("一次最多结算 " + MAX_SETTLE_SKUS + " 种商品");
+        }
+        if (skuIds.stream().anyMatch(Objects::isNull)) {
+            throw new BizException("结算商品不能包含空值");
         }
         List<OrderItem> items = new ArrayList<>();
         BigDecimal totalAmount = BigDecimal.ZERO;
@@ -207,7 +218,8 @@ public class OrderService {
                 .eq(Order::getUserId, userId)
                 .eq(status != null, Order::getStatus, status)
                 .orderByDesc(Order::getId);
-        Page<Order> page = orderMapper.selectPage(new Page<>(pageNo, pageSize), wrapper);
+        Page<Order> page = orderMapper.selectPage(
+                new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
         List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap).toList();
         return PageResult.of(page.getTotal(), records);
     }
@@ -217,7 +229,8 @@ public class OrderService {
         LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<Order>()
                 .eq(status != null, Order::getStatus, status)
                 .orderByDesc(Order::getId);
-        Page<Order> page = orderMapper.selectPage(new Page<>(pageNo, pageSize), wrapper);
+        Page<Order> page = orderMapper.selectPage(
+                new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
         List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap).toList();
         return PageResult.of(page.getTotal(), records);
     }
