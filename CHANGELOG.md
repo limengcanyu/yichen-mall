@@ -32,13 +32,14 @@
 - 新增 `LoginAttemptLimiterTest` 7 项、`ClientIpTest` 4 项、`TenantContextTest` 3 项、`GuestIdCodecTest` 7 项；`MallAccessTest` 补游客标识签名/篡改 2 项。
 - 支付并发 e2e 增加四项断言：第二个游客令牌签发、他人确认被拒、未签名回调被拒、攻击后支付单仍待支付。
 - 分页与批量参数收口：新增 `PageQuery` 统一 `pageNo/pageSize` 归一化（上限 100），商品/订单/评价分页接入；下单 `skuIds` 上限 100 并拒绝空元素，新建商品 `skus` 上限 50；新增 `PageQueryTest` 4 项与 `OrderServiceTest` 3 项。
-- 管理端概览改为数据库聚合：新增 `GET /api/admin/dashboard`（`DashboardService` + `OrderMapper` 的 COUNT/SUM/GROUP BY），订单总数、状态分布、待发货数、累计交易额与近 7 天趋势不再依赖「拉最近 100 单在前端算」；仪表盘前端改为只渲染接口数据；`mall_e2e.py` 增加 3 项断言（20 → 23）。
+- 管理端概览改为数据库聚合：新增 `GET /api/admin/dashboard`（`DashboardService` + `OrderMapper` 的 COUNT/SUM/GROUP BY），订单总数、状态分布、待发货数、累计交易额与近 7 天趋势不再依赖「拉最近 100 单在前端算」；仪表盘前端改为只渲染接口数据；`mall_e2e.py` 增加 3 项概览断言（20 → 23）。
+- 管理员支持在线改密：`PUT /api/auth/password`（校验原密码、拒绝与旧密码相同、新密码 8-32 位），管理端头像菜单新增「修改密码」对话框，改后自动退出重新登录；`/api/auth/**`（登录除外）收紧为仅 ADMIN，会员/游客令牌一律 403。
 
 ### Changed
 
 - 接口清单与在线文档同步支付安全边界说明；全量体检报告 P2 两项标记为已修复待发布。
 - 新增 Flyway `V2__order_timeout_index.sql`：`oms_order(status, created_at)` 联合索引，覆盖超时关单扫描（V1 只有 user_id+status，单查状态会全表扫描）。
-- 单测总数 58 → 87 → 110 → 117 → 121；订单状态机、支付确认、购物车 TTL、订单号、租户隔离、游客签名与登录限流纳入回归。
+- 单测总数 58 → 87 → 110 → 117 → 121 → 125；订单状态机、支付确认、购物车 TTL、订单号、租户隔离、游客签名与登录限流纳入回归。
 - `mall_e2e.py` 游客用例改为「服务端签发 clientId → 回传稳定映射」，并新增签名断言（19 → 20 项）。
 
 ## [0.2.1] - 2026-12-13

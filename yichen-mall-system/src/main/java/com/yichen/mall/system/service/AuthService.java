@@ -49,6 +49,26 @@ public class AuthService {
         return new LoginResponse(jwtUtil.create(user.getId(), user.getUsername()), jwtUtil.getExpireMinutes());
     }
 
+    /**
+     * 当前登录管理员修改自己的密码：校验原密码，拒绝与旧密码相同。
+     */
+    public void changePassword(Long userId, String oldPassword, String newPassword) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new BizException(ResultCode.UNAUTHORIZED.getCode(), "账号不存在");
+        }
+        if (!passwordEncoder.matches(oldPassword, user.getPassword())) {
+            throw new BizException(ResultCode.PARAM_ERROR.getCode(), "原密码不正确");
+        }
+        if (passwordEncoder.matches(newPassword, user.getPassword())) {
+            throw new BizException(ResultCode.PARAM_ERROR.getCode(), "新密码不能与原密码相同");
+        }
+        SysUser update = new SysUser();
+        update.setId(userId);
+        update.setPassword(passwordEncoder.encode(newPassword));
+        userMapper.updateById(update);
+    }
+
     public String encodePassword(String rawPassword) {
         return passwordEncoder.encode(rawPassword);
     }

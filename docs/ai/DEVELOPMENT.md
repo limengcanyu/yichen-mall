@@ -66,7 +66,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 ## 测试规范
 
 - 单测用 spring-boot-starter-test + MockMvc（参考 `PingControllerTest`）；纯逻辑单测用 Mockito（参考 `CommentServiceTest`，注意 MP 的 LambdaQueryWrapper 需 `@BeforeAll` 用 `TableInfoHelper.initTableInfo` 初始化实体元数据）
-- `mvn verify` 共 121 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分三个并行 job：`build` 用 services 起 MySQL/Redis 后跑 `mvn verify`（建表由 Flyway 在测试上下文启动时完成），`E2E regression` 用 Docker Compose 起全栈跑四套回归，`frontend` 对 3 个前端工程做 npm ci + 生产依赖审计 + build
+- `mvn verify` 共 125 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分三个并行 job：`build` 用 services 起 MySQL/Redis 后跑 `mvn verify`（建表由 Flyway 在测试上下文启动时完成），`E2E regression` 用 Docker Compose 起全栈跑四套回归，`frontend` 对 3 个前端工程做 npm ci + 生产依赖审计 + build
 - 可观测性：后端开启 Actuator，暴露 `/actuator/health`、`/actuator/info`（构建版本）、`/actuator/metrics`；集成测试里 `PingControllerTest` 会断言 health/info。demo 环境端点无鉴权，生产部署需限制访问
 - 新增业务表必须带 `tenant_id`：`TenantLineInnerInterceptor` 会给所有 SQL 追加 `tenant_id = ?`，漏列会在运行期报 unknown column；实体显式 setTenantId 时插件会自动跳过该列，不会重复
 - 游客 `clientId`、登录限流等安全单测不要打真实 Redis（用 Mockito mock `StringRedisTemplate`/`ValueOperations`），否则会污染本机 Redis 数据
@@ -74,7 +74,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 - 核心域（订单状态机、库存扣减、金额计算、评价汇总）必须有单测，目标覆盖率 ≥60%
 - 功能验收脚本（均需先 start）：
   - `scripts/functest.py`（40 项断言，M0~M3 全链路 + docker 实查库存对账）
-  - `scripts/mall_e2e.py`（23 项，游客浏览→下单→支付）、`scripts/member_e2e.py`（24 项，会员注册→地址→下单）、`scripts/comment_e2e.py`（40 项，评价全链路）、`scripts/payment_concurrency_e2e.py`（18 项，并发支付幂等）
+  - `scripts/mall_e2e.py`（25 项，游客浏览→下单→支付）、`scripts/member_e2e.py`（24 项，会员注册→地址→下单）、`scripts/comment_e2e.py`（40 项，评价全链路）、`scripts/payment_concurrency_e2e.py`（18 项，并发支付幂等）
   - **`scripts/ci-e2e.sh`**：CI 与本地共用的一键入口。以最小服务集（mysql/redis/s3/app，不构建前端镜像）启动，依次跑完四套 e2e，失败 dump 日志、复位演示数据并 `down -v` 清卷。GitHub Actions 的 `e2e` job 每次 push/PR 自动执行，与单测 `build` job 并行；改动交易/支付/会员/评价链路后务必确认该 job 通过
   用法：
   ```bash

@@ -43,7 +43,7 @@
 - **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP/SVG，≤5MB），存储抽象层支持 **S3 兼容对象存储**（默认 RustFS，自动建桶+公共读；可切 MinIO/OSS/COS）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **多租户就绪**：业务表统一 `tenant_id`，MyBatis-Plus 租户插件自动隔离（默认租户 0，多租户只需接入租户上下文）
-- **三重 CI 保障**：121 项单测 + 4 套端到端回归（105 项断言）+ 3 个前端工程（构建 + 生产依赖审计）在 GitHub Actions 并行执行；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
+- **三重 CI 保障**：125 项单测 + 4 套端到端回归（107 项断言）+ 3 个前端工程（构建 + 生产依赖审计）在 GitHub Actions 并行执行；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
 - **可观测性**：Actuator 暴露 `health` / `info` / `metrics`（本地 8081），构建版本随 jar 自动写入
 
 ## 界面预览
@@ -83,7 +83,7 @@ cd yichen-mall
 启动后访问：
 
 - **买家前台 H5**：http://localhost:8083 （移动端商城，桌面浏览器自动居中手机框，免注册直接逛）
-- **管理后台**：http://localhost:8082 （初始账号 `admin / yichen123`，生产必须修改）
+- **管理后台**：http://localhost:8082 （初始账号 `admin / yichen123`，登录后可在右上角头像菜单「修改密码」，生产必须改）
 - **后端 API**：http://localhost:8081 （探活 `GET /api/ping`）
 
 📖 **在线文档**：https://limengcanyu.github.io/yichen-mall/ （快速开始 / 部署 / 架构 / FAQ）

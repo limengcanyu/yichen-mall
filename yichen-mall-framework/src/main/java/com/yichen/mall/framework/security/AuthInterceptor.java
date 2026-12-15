@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
  * <ul>
  *   <li>{@code /api/admin/**} 仅 ADMIN（管理端）</li>
  *   <li>{@code /api/member/**} 仅 MEMBER（注册会员，地址簿/资料）</li>
+ *   <li>{@code /api/auth/**}（登录之外）仅 ADMIN，避免会员/游客触碰管理端账号</li>
  *   <li>购物车/订单/支付 ADMIN、MEMBER、GUEST 均可访问，各自用 userId 隔离数据</li>
  * </ul>
  * 游客令牌（GUEST）访问管理端或会员接口一律 403，避免越权。
@@ -26,6 +27,7 @@ public class AuthInterceptor implements HandlerInterceptor {
     private static final String PREFIX = "Bearer ";
     private static final String ADMIN_PREFIX = "/api/admin/";
     private static final String MEMBER_PREFIX = "/api/member/";
+    private static final String AUTH_PREFIX = "/api/auth/";
     private static final String ROLE_ADMIN = "ADMIN";
     private static final String ROLE_MEMBER = "MEMBER";
     private static final String ROLE_GUEST = "GUEST";
@@ -66,6 +68,9 @@ public class AuthInterceptor implements HandlerInterceptor {
             return reject(response, HttpServletResponse.SC_FORBIDDEN, BODY_403);
         }
         if (uri.startsWith(MEMBER_PREFIX) && !ROLE_MEMBER.equals(role)) {
+            return reject(response, HttpServletResponse.SC_FORBIDDEN, BODY_403);
+        }
+        if (uri.startsWith(AUTH_PREFIX) && !ROLE_ADMIN.equals(role)) {
             return reject(response, HttpServletResponse.SC_FORBIDDEN, BODY_403);
         }
         if (!ROLE_ADMIN.equals(role) && !ROLE_MEMBER.equals(role) && !ROLE_GUEST.equals(role)) {

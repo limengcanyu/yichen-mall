@@ -49,7 +49,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 
 ## 鉴权设计
 
-- 登录：`POST /api/auth/login`（公开）→ BCrypt 校验 → 签发 JWT（sub=userId，claim username，HMAC-SHA256，默认 120 分钟）
+- 登录：`POST /api/auth/login`（公开）→ BCrypt 校验 → 签发 JWT（sub=userId，claim username/role，HMAC-SHA256，默认 120 分钟）；`PUT /api/auth/password` 支持管理员在线改密（校验原密码，`/api/auth/**` 登录之外仅 ADMIN）
 - 其他 `/api/**` 请求带 `Authorization: Bearer <token>`，由 `AuthInterceptor` 校验并写入 `LoginContext`（ThreadLocal，afterCompletion 清理）
 - 新增公开接口必须在 `WebMvcConfig#addInterceptors` 的 excludePathPatterns 放行
 - JWT 必带 `role` 声明（ADMIN/MEMBER/GUEST）；**缺少 role 的令牌一律 401 拒绝**（不再默认当 ADMIN，避免权限提升），存量旧令牌早已过期

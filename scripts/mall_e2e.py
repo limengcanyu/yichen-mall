@@ -151,6 +151,14 @@ trend = data.get("trend") or []
 check("概览趋势返回 7 天", len(trend) == 7 and all("date" in d and "count" in d for d in trend),
       str(trend)[:160])
 
+# 修改密码：错误原密码被拒（不改任何状态），游客无权限
+st, r = call("PUT", "/api/auth/password",
+             {"oldPassword": "definitely-wrong", "newPassword": "newpass123"}, token=ADMIN_TOKEN)
+check("改密时原密码错误被拒", r.get("code") == 400 and "原密码" in str(r.get("msg")), str(r)[:140])
+st, r = call("PUT", "/api/auth/password",
+             {"oldPassword": "x", "newPassword": "newpass123"}, token=TOKEN)
+check("游客不能修改管理员密码", st == 403, str(st))
+
 print("\n" + "=" * 50)
 passed = sum(results)
 print(f"结果：{passed}/{len(results)} 通过")

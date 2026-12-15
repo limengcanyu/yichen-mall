@@ -15,7 +15,8 @@
 |------|------|------|------|
 | GET | /api/ping | 公开 | 探活 |
 | POST | /api/auth/login | 公开 | 登录，返回 accessToken 与有效期（分钟） |
-| GET | /api/auth/me | 登录 | 当前用户 userId/username |
+| GET | /api/auth/me | ADMIN | 当前用户 userId/username |
+| PUT | /api/auth/password | ADMIN | 修改密码 `{oldPassword, newPassword}`，新密码 8-32 位、不能与原密码相同；`/api/auth/**`（登录除外）仅 ADMIN |
 
 ```bash
 # 登录示例（初始账号 admin / yichen123，仅本地开发）
