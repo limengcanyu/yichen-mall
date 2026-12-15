@@ -3,9 +3,13 @@ package com.yichen.mall.trade.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yichen.mall.trade.entity.Order;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 订单 Mapper。
@@ -32,4 +36,19 @@ public interface OrderMapper extends BaseMapper<Order> {
                       @Param("toStatus") int toStatus,
                       @Param("payTime") LocalDateTime payTime,
                       @Param("cancelTime") LocalDateTime cancelTime);
+
+    /** 按状态聚合订单数，供管理端概览使用（全量，不受分页影响）。 */
+    @Select("SELECT status AS status_val, COUNT(*) AS order_count FROM oms_order "
+            + "WHERE deleted = 0 GROUP BY status")
+    List<Map<String, Object>> countGroupByStatus();
+
+    /** 累计交易额：已支付/已发货/已完成的实付金额之和。 */
+    @Select("SELECT COALESCE(SUM(pay_amount), 0) AS amount FROM oms_order "
+            + "WHERE deleted = 0 AND status IN (1, 2, 3)")
+    BigDecimal sumPaidAmount();
+
+    /** 按自然日聚合订单数（自 since 起），供近 7 天趋势使用。 */
+    @Select("SELECT DATE(created_at) AS day_key, COUNT(*) AS day_count FROM oms_order "
+            + "WHERE deleted = 0 AND created_at >= #{since} GROUP BY DATE(created_at)")
+    List<Map<String, Object>> countDailySince(@Param("since") LocalDateTime since);
 }

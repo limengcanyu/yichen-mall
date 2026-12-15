@@ -49,7 +49,7 @@
       <div class="yc-card dist-card">
         <div class="yc-card-head">
           <h3>订单状态分布</h3>
-          <span class="card-meta">最近 {{ orderRecords.length }} 单</span>
+          <span class="card-meta">全部 {{ orderTotal }} 单</span>
         </div>
         <div class="yc-card-body">
           <div v-for="s in distribution" :key="s.label" class="dist-row">
@@ -138,12 +138,14 @@ import { api, currentUsername } from '../api'
 const username = currentUsername()
 const loading = ref(false)
 const stats = ref<any[]>([])
-const trend = ref<any[]>([])
+const trend = ref<{ date: string; label: string; count: number }[]>([])
 const orderRecords = ref<any[]>([])
 const productTotal = ref(0)
 const categoryTotal = ref(0)
+const orderTotal = ref(0)
 const pendingShip = ref(0)
 const salesAmount = ref(0)
+const statusCounts = ref<Record<string, number>>({})
 
 const statusLabel: Record<number, string> = {
   0: '待支付',
@@ -182,12 +184,12 @@ function barHeight(count: number) {
 }
 
 function percent(count: number) {
-  const total = Math.max(1, orderRecords.value.length)
+  const total = Math.max(1, orderTotal.value)
   return Math.round((count / total) * 100) + '%'
 }
 
 const distribution = computed(() => {
-  const counts = [0, 1, 2, 3, 4].map(s => orderRecords.value.filter(o => o.status === s).length)
+  const counts = [0, 1, 2, 3, 4].map(s => Number(statusCounts.value[String(s)] || 0))
   return [
     { label: '待支付', count: counts[0], dot: 'amber' },
     { label: '已支付', count: counts[1], dot: 'blue' },
@@ -200,19 +202,19 @@ const distribution = computed(() => {
 async function load() {
   loading.value = true
   try {
-    const [spus, cats, toShip, orders] = await Promise.all([
+    const [spus, cats, overview, orders] = await Promise.all([
       api.get('/admin/spus', { params: { pageNo: 1, pageSize: 1 } }) as Promise<any>,
       api.get('/admin/categories/tree') as Promise<any>,
-      api.get('/admin/orders', { params: { pageNo: 1, pageSize: 1, status: 1 } }) as Promise<any>,
-      api.get('/admin/orders', { params: { pageNo: 1, pageSize: 100 } }) as Promise<any>,
+      api.get('/admin/dashboard') as Promise<any>,
+      api.get('/admin/orders', { params: { pageNo: 1, pageSize: 5 } }) as Promise<any>,
     ])
     productTotal.value = Number(spus.total || 0)
     categoryTotal.value = countCategories(cats || [])
-    pendingShip.value = Number(toShip.total || 0)
+    pendingShip.value = Number(overview.pendingShip || 0)
+    orderTotal.value = Number(overview.orderTotal || 0)
+    statusCounts.value = overview.statusCounts || {}
+    salesAmount.value = Number(overview.salesAmount || 0)
     orderRecords.value = orders.records || []
-    salesAmount.value = orderRecords.value
-      .filter(o => o.status >= 1 && o.status <= 3)
-      .reduce((sum, o) => sum + Number(o.payAmount || 0), 0)
 
     stats.value = [
       {
@@ -239,29 +241,26 @@ async function load() {
       {
         label: '累计交易额',
         value: '¥' + salesAmount.value.toLocaleString('zh-CN', { maximumFractionDigits: 2 }),
-        hint: '最近 100 单统计',
+        hint: '全部已支付订单',
         icon: Money,
         color: '#10b981',
       },
     ]
 
-    // 近 7 天趋势（按 createdAt 日期分组）
-    const days: { date: string; label: string; count: number }[] = []
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date()
-      d.setDate(d.getDate() - i)
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      days.push({
-        date: key,
-        label: i === 0 ? '今天' : `${d.getMonth() + 1}/${d.getDate()}`,
-        count: 0,
-      })
+    // 近 7 天趋势由后端按日聚合，前端只负责补展示标签
+    const todayKey = new Date()
+    const labelOf = (date: string) => {
+      const d = new Date(date + 'T00:00:00')
+      return date ===
+        `${todayKey.getFullYear()}-${String(todayKey.getMonth() + 1).padStart(2, '0')}-${String(todayKey.getDate()).padStart(2, '0')}`
+        ? '今天'
+        : `${d.getMonth() + 1}/${d.getDate()}`
     }
-    for (const o of orderRecords.value) {
-      const hit = days.find(d => d.date === String(o.createdAt || '').slice(0, 10))
-      if (hit) hit.count++
-    }
-    trend.value = days
+    trend.value = (overview.trend || []).map((d: any) => ({
+      date: d.date,
+      label: labelOf(d.date),
+      count: Number(d.count || 0),
+    }))
   } finally {
     loading.value = false
   }

@@ -99,18 +99,28 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 |------|------|------|
 | POST | / | 购物车结算下单 `{skuIds:[], remark?}` → 锁定库存 → 待支付订单，并移除已购购物项 |
 
-订单号格式为 `Y` + 17 位毫秒时间 + 5 位序号（共 23 位）；唯一键碰撞时服务端自动换号重试最多 3 次。
 | GET | /?pageNo=&pageSize=&status= | 我的订单分页 |
 | GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照） |
 | PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
 | PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
 | PUT | /{id}/confirm | 确认收货：已发货→已完成 |
 
+订单号格式为 `Y` + 17 位毫秒时间 + 5 位序号（共 23 位）；唯一键碰撞时服务端自动换号重试最多 3 次。
+
 ## 管理端订单（/api/admin/orders）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
+| GET | /?pageNo=&pageSize=&status= | 全量订单分页，含游客订单 |
+| GET | /{id} | 订单详情，不校验买家归属 |
+| PUT | /{id}/cancel | 管理端取消待支付订单，回补库存 |
 | PUT | /{id}/ship | 发货：已支付→已发货 |
+
+## 管理端概览（/api/admin/dashboard）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | / | 返回 `orderTotal`、`statusCounts{0..4}`、`pendingShip`、`salesAmount`（status 1~3 实付合计）、`trend[{date,count}]`（近 7 天，含今天）；全部为数据库聚合，不受列表分页影响 |
 
 ## 支付（/api/payments，M3）
 

@@ -5,6 +5,7 @@
 外加：游客令牌访问管理端被 403 拒绝、未登录访问需鉴权接口被 401 拒绝。
 """
 import json
+import os
 import urllib.error
 import urllib.request
 
@@ -132,6 +133,23 @@ if skus:
                 check("取消订单后库存回补可再下单", st == 200 and ok((st, r)), str(r)[:160])
             else:
                 check("库存不足时下单被正确拒绝", r.get("code") == 1000, str(r)[:160])
+
+# 11. 管理端概览：数据库全量聚合（不受列表分页影响）
+ADMIN_PASSWORD = os.environ.get("YICHEN_ADMIN_PASSWORD", "yichen123")
+st, r = call("POST", "/api/auth/login", {"username": "admin", "password": ADMIN_PASSWORD})
+ADMIN_TOKEN = (r.get("data") or {}).get("accessToken") if isinstance(r, dict) else None
+check("管理员登录", st == 200 and bool(ADMIN_TOKEN))
+
+st, r = call("GET", "/api/admin/dashboard", token=ADMIN_TOKEN)
+data = (r.get("data") or {}) if isinstance(r, dict) else {}
+counts = data.get("statusCounts") or {}
+sum_counts = sum(int(v) for v in counts.values()) if counts else -1
+check("概览状态分布之和等于订单总数",
+      st == 200 and ok((st, r)) and sum_counts == int(data.get("orderTotal", -2)),
+      str(data)[:160])
+trend = data.get("trend") or []
+check("概览趋势返回 7 天", len(trend) == 7 and all("date" in d and "count" in d for d in trend),
+      str(trend)[:160])
 
 print("\n" + "=" * 50)
 passed = sum(results)
