@@ -43,6 +43,8 @@ public class OrderService {
     /** 单次结算的商品种类上限，防止超长事务与大批量行锁。 */
     private static final int MAX_SETTLE_SKUS = 100;
     private static final long DEFAULT_PAGE_SIZE = 10L;
+    /** 超时关单每轮最多处理条数，避免积压时一个长事务锁太多行 */
+    private static final int TIMEOUT_BATCH_SIZE = 200;
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -76,7 +78,10 @@ public class OrderService {
         }
         List<OrderItem> items = new ArrayList<>();
         BigDecimal totalAmount = BigDecimal.ZERO;
-        for (Long skuId : skuIds) {
+        // 按 skuId 升序加锁：两个请求买同一批 SKU 时加锁顺序一致，不会互相等待成环
+        List<Long> lockOrder = new ArrayList<>(skuIds);
+        lockOrder.sort(Long::compareTo);
+        for (Long skuId : lockOrder) {
             int quantity = cartService.getQuantity(userId, skuId);
             Sku sku = skuMapper.selectById(skuId);
             if (sku == null || sku.getStatus() == null || sku.getStatus() != 1) {
@@ -199,7 +204,9 @@ public class OrderService {
     public int cancelTimeoutOrders(int timeoutMinutes) {
         List<Order> timeoutOrders = orderMapper.selectList(new LambdaQueryWrapper<Order>()
                 .eq(Order::getStatus, OrderStatus.UNPAID.getCode())
-                .lt(Order::getCreatedAt, LocalDateTime.now().minusMinutes(timeoutMinutes)));
+                .lt(Order::getCreatedAt, LocalDateTime.now().minusMinutes(timeoutMinutes))
+                .orderByAsc(Order::getId)
+                .last("LIMIT " + TIMEOUT_BATCH_SIZE));
         int cancelled = 0;
         for (Order order : timeoutOrders) {
             int updated = orderMapper.transitStatus(order.getId(), OrderStatus.UNPAID.getCode(),

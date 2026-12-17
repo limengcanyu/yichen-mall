@@ -13,6 +13,7 @@ import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import org.junit.jupiter.api.BeforeEach;
+import org.mockito.InOrder;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DuplicateKeyException;
@@ -37,6 +38,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.when;
 
 /**
@@ -459,5 +461,31 @@ class OrderServiceTest {
         BizException ex = assertThrows(BizException.class, () -> service.confirm(USER_ID, ORDER_ID));
 
         assertTrue(ex.getMessage().contains("订单状态已变更"));
+    }
+
+    @Test
+    void createLocksSkusInAscendingOrder() {
+        when(cartService.getQuantity(anyLong(), anyLong())).thenReturn(1);
+        when(skuMapper.selectById(anyLong())).thenAnswer(inv -> {
+            Sku sku = new Sku();
+            sku.setId(inv.getArgument(0));
+            sku.setSpuId(1L);
+            sku.setName("x");
+            sku.setPrice(new BigDecimal("9.90"));
+            sku.setStatus(1);
+            return sku;
+        });
+        when(skuMapper.lockStock(anyLong(), eq(1))).thenReturn(1);
+        when(orderMapper.insert(any(Order.class))).thenAnswer(inv -> {
+            ((Order) inv.getArgument(0)).setId(1L);
+            return 1;
+        });
+
+        service.create(7L, request(30L, 10L, 20L));
+
+        InOrder inOrder = inOrder(skuMapper);
+        inOrder.verify(skuMapper).lockStock(10L, 1);
+        inOrder.verify(skuMapper).lockStock(20L, 1);
+        inOrder.verify(skuMapper).lockStock(30L, 1);
     }
 }

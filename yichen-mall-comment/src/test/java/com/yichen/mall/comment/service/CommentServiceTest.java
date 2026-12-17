@@ -7,6 +7,7 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import com.yichen.mall.comment.dto.CommentCreateRequest;
 import com.yichen.mall.comment.entity.Comment;
 import com.yichen.mall.comment.mapper.CommentMapper;
+import com.yichen.mall.framework.storage.StorageProperties;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.member.entity.Member;
 import com.yichen.mall.member.mapper.MemberMapper;
@@ -18,10 +19,10 @@ import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -57,9 +58,11 @@ class CommentServiceTest {
     private SpuMapper spuMapper;
     @Mock
     private MemberMapper memberMapper;
+    private final StorageProperties storageProperties = new StorageProperties();
 
-    @InjectMocks
     private CommentService service;
+
+    private static final String IMAGE_BASE = "http://localhost:9000/yichen-mall/comment/";
 
     /** LambdaQueryWrapper 需要实体元数据缓存；纯单测无 Spring 容器，手动初始化。 */
     @BeforeAll
@@ -70,6 +73,15 @@ class CommentServiceTest {
         TableInfoHelper.initTableInfo(assistant, Order.class);
         TableInfoHelper.initTableInfo(assistant, OrderItem.class);
         TableInfoHelper.initTableInfo(assistant, Member.class);
+    }
+
+    @BeforeEach
+    void setUpService() {
+        storageProperties.setUrlPrefix("/uploads");
+        storageProperties.setPublicUrl("http://localhost:9000");
+        storageProperties.setEndpoint("http://localhost:9000");
+        service = new CommentService(commentMapper, orderMapper, orderItemMapper, spuMapper,
+                memberMapper, storageProperties);
     }
 
     // ------------------------------------------------------------------ 评分汇总
@@ -184,7 +196,7 @@ class CommentServiceTest {
     }
 
     @Test
-    void createRejectsIllegalImageProtocol() {
+    void createRejectsImageOutsideOwnStorage() {
         OrderItem item = new OrderItem();
         item.setId(11L);
         item.setOrderId(100L);
@@ -199,7 +211,11 @@ class CommentServiceTest {
         req.setImages(List.of("javascript:alert(1)"));
 
         BizException ex = assertThrows(BizException.class, () -> service.create(5L, req));
-        assertEquals("图片地址不合法", ex.getMessage());
+        assertTrue(ex.getMessage().contains("本站"));
+
+        req.setImages(List.of("https://evil.example.com/track.png"));
+        BizException external = assertThrows(BizException.class, () -> service.create(5L, req));
+        assertTrue(external.getMessage().contains("本站"));
     }
 
     @Test
@@ -216,7 +232,7 @@ class CommentServiceTest {
 
         CommentCreateRequest req = request(11L, 5);
         req.setContent("  很好  ");
-        req.setImages(List.of("https://x/a.png"));
+        req.setImages(List.of(IMAGE_BASE + "a.png"));
         service.create(5L, req);
 
         ArgumentCaptor<Comment> cap = ArgumentCaptor.forClass(Comment.class);
@@ -224,7 +240,7 @@ class CommentServiceTest {
         Comment saved = cap.getValue();
         assertEquals("张三", saved.getMemberNickname());
         assertEquals("很好", saved.getContent());
-        assertEquals("https://x/a.png", saved.getImages());
+        assertEquals(IMAGE_BASE + "a.png", saved.getImages());
         assertEquals(1, saved.getStatus());
         assertEquals(0, saved.getIsAnonymous());
         assertNotNull(inserted);
@@ -282,19 +298,21 @@ class CommentServiceTest {
         when(spuMapper.selectById(200L)).thenReturn(spu);
 
         CommentCreateRequest req = request(11L, 5);
-        req.setImages(List.of("https://x/1.png", "https://x/2.png", "https://x/3.png", "https://x/4.png"));
+        req.setImages(List.of(IMAGE_BASE + "1.png", IMAGE_BASE + "2.png",
+                IMAGE_BASE + "3.png", IMAGE_BASE + "4.png"));
         service.create(5L, req);
 
         ArgumentCaptor<Comment> cap = ArgumentCaptor.forClass(Comment.class);
         verify(commentMapper).insert(cap.capture());
-        assertEquals("https://x/1.png,https://x/2.png,https://x/3.png", cap.getValue().getImages());
+        assertEquals(IMAGE_BASE + "1.png," + IMAGE_BASE + "2.png," + IMAGE_BASE + "3.png",
+                cap.getValue().getImages());
     }
 
     // ------------------------------------------------------------------ 公开分页与汇总
 
     @Test
     void mallPageClampsAndSplitsImages() {
-        Comment c = comment(5, "https://x/1.png,https://x/2.png");
+        Comment c = comment(5, IMAGE_BASE + "1.png," + IMAGE_BASE + "2.png");
         c.setId(9L);
         c.setSpuId(200L);
         Page<Comment> page = new Page<>();
@@ -306,7 +324,8 @@ class CommentServiceTest {
 
         assertEquals(1, result.getTotal());
         assertEquals(9L, result.getRecords().get(0).get("id"));
-        assertEquals(List.of("https://x/1.png", "https://x/2.png"), result.getRecords().get(0).get("images"));
+        assertEquals(List.of(IMAGE_BASE + "1.png", IMAGE_BASE + "2.png"),
+                result.getRecords().get(0).get("images"));
         assertFalse((Boolean) result.getRecords().get(0).get("anonymous"));
     }
 

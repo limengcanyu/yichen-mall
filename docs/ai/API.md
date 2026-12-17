@@ -32,7 +32,7 @@ curl -X POST http://localhost:8081/api/auth/login \
 |------|------|------|
 | POST | / | 创建分类 `{name, parentId(默认0=顶级), sort(默认0)}` → 返回新 id |
 | PUT | / | 更新分类 `{id, name, sort?, status?}` |
-| DELETE | /{id} | 逻辑删除；有子分类时返回业务错误 1000「请先删除子分类」 |
+| DELETE | /{id} | 逻辑删除；有子分类或分类下仍有商品时返回业务错误（提示先删子分类 / 先移走商品） |
 | GET | /tree | 全量分类树（children 嵌套，按 sort 升序） |
 
 ## 商品 SPU/SKU（/api/admin/spus）
@@ -55,7 +55,7 @@ curl -X POST http://localhost:8081/api/auth/login \
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | /upload | multipart：`file` + `subDir`（默认 goods）。返回 `{url, originalName, size}`，`url` 可直接写回 `mainImage` 或供 H5 展示。限 PNG/JPG/GIF/WebP/SVG、≤5MB，带魔数校验。静态资源经 `/uploads/**` 映射访问（生产 Nginx 已代理到后端） |
+| POST | /upload | multipart：`file` + `subDir`（仅 `goods` / `category`）。返回 `{url, originalName, size}`，`url` 可直接写回 `mainImage`。限 PNG/JPG/GIF/WebP、≤5MB，带魔数校验；每用户每小时 60 次上传上限；**不再接受 SVG**（避免同源脚本执行）。静态资源经 `/uploads/**` 映射 |
 
 ## 买家前台 · 公开接口（/api/mall，免登录）
 
@@ -156,7 +156,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 | 方法 | 路径 | 鉴权 | 说明 |
 |------|------|------|------|
-| POST | /api/comments | 登录 | 提交评价 `{orderItemId, score(1-5), content, images?, anonymous?}`；仅本人已完成订单明细，一条仅一次 |
+| POST | /api/comments | 登录 | 提交评价 `{orderItemId, score(1-5), content, images?, anonymous?}`；仅本人已完成订单明细，一条仅一次（并发重复提交由唯一索引兜底为业务错误）；`images` 最多 3 张且必须是本站上传地址 |
 | GET | /api/comments/order/{orderId} | 登录 | 该订单各明细评价状态，用于渲染「去评价/已评价」 |
 | GET | /api/mall/spus/{spuId}/comments | 放行 | 公开评价分页，`withImage=true` 只看有图 |
 | GET | /api/mall/spus/{spuId}/comment-summary | 放行 | 评分汇总：均分/条数/星级分布/好评率/有图数 |

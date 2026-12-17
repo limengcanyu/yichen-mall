@@ -21,6 +21,13 @@ import java.util.Map;
 public interface OrderMapper extends BaseMapper<Order> {
 
     /**
+     * 排他读取订单行：创建支付单时用它串行化同一订单的并发请求，
+     * 避免「先查待支付单再插入」之间被另一个请求插队造出两张支付单。
+     */
+    @Select("SELECT * FROM oms_order WHERE id = #{id} AND deleted = 0 FOR UPDATE")
+    Order selectByIdForUpdate(@Param("id") Long id);
+
+    /**
      * 条件状态流转：仅当数据库中的当前状态等于 {@code fromStatus} 时才变更。
      *
      * <p>时间字段只在参数非空时更新（COALESCE），避免把已有时间覆盖成 null。

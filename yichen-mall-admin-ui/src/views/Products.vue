@@ -153,7 +153,7 @@
                 class="image-upload"
                 :show-file-list="false"
                 :http-request="uploadMainImage"
-                accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+                accept="image/png,image/jpeg,image/gif,image/webp"
                 :before-upload="beforeImageUpload"
               >
                 <img
@@ -173,7 +173,7 @@
                     >移除</el-button
                   >
                 </span>
-                <span v-else>选填，PNG/JPG/GIF/WebP/SVG，≤5MB</span>
+                <span v-else>选填，PNG/JPG/GIF/WebP，≤5MB</span>
               </div>
             </div>
           </el-form-item>

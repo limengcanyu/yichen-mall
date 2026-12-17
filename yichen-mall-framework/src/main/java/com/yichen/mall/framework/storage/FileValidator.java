@@ -4,7 +4,6 @@ import com.yichen.mall.common.exception.BizException;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
 
@@ -87,10 +86,6 @@ public final class FileValidator {
                 case ".webp":
                     return n >= 12 && head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F'
                             && head[8] == 'W' && head[9] == 'E' && head[10] == 'B' && head[11] == 'P';
-                case ".svg":
-                    // SVG 为文本，宽松校验：开头允许 BOM/空白后跟 <svg 或 <?xml
-                    String text = new String(head, 0, n, StandardCharsets.UTF_8);
-                    return text.contains("<svg") || text.contains("<?xml");
                 default:
                     return true;
             }

@@ -8,6 +8,7 @@ import com.yichen.mall.comment.mapper.CommentMapper;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.storage.StorageProperties;
 import com.yichen.mall.member.entity.Member;
 import com.yichen.mall.member.mapper.MemberMapper;
 import com.yichen.mall.product.entity.Spu;
@@ -17,6 +18,7 @@ import com.yichen.mall.trade.entity.OrderItem;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,14 +60,17 @@ public class CommentService {
     private final OrderItemMapper orderItemMapper;
     private final SpuMapper spuMapper;
     private final MemberMapper memberMapper;
+    private final StorageProperties storageProperties;
 
     public CommentService(CommentMapper commentMapper, OrderMapper orderMapper, OrderItemMapper orderItemMapper,
-                          SpuMapper spuMapper, MemberMapper memberMapper) {
+                          SpuMapper spuMapper, MemberMapper memberMapper,
+                          StorageProperties storageProperties) {
         this.commentMapper = commentMapper;
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.spuMapper = spuMapper;
         this.memberMapper = memberMapper;
+        this.storageProperties = storageProperties;
     }
 
     // ------------------------------------------------------------------ 买家端
@@ -113,7 +118,12 @@ public class CommentService {
         comment.setIsAnonymous(anonymous ? 1 : 0);
         comment.setStatus(STATUS_VISIBLE);
         comment.setTenantId(DEFAULT_TENANT_ID);
-        commentMapper.insert(comment);
+        try {
+            commentMapper.insert(comment);
+        } catch (DuplicateKeyException e) {
+            // 并发重复提交：唯一索引按「订单明细」兜底，转成业务提示而不是 500
+            throw new BizException("该商品已评价过，不能重复评价");
+        }
 
         recomputeSpu(item.getSpuId());
         return comment.getId();
@@ -345,8 +355,8 @@ public class CommentService {
                 continue;
             }
             String trimmed = url.trim();
-            if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://") && !trimmed.startsWith("/")) {
-                throw new BizException("图片地址不合法");
+            if (!isOwnStorageUrl(trimmed)) {
+                throw new BizException("图片地址必须来自本站上传结果");
             }
             result.add(trimmed);
             if (result.size() >= IMAGE_MAX) {
@@ -354,6 +364,34 @@ public class CommentService {
             }
         }
         return result;
+    }
+
+    /**
+     * 评价图只允许本站存储地址：本地存储的 {@code /uploads/...} 或对象存储的对外基地址。
+     *
+     * <p>拒绝任意外链，避免把评价区当成图床/引用追踪的跳板。
+     */
+    private boolean isOwnStorageUrl(String url) {
+        String prefix = storageProperties.getUrlPrefix();
+        if (prefix != null && !prefix.isBlank()) {
+            String normalized = prefix.endsWith("/") ? prefix : prefix + "/";
+            if (url.startsWith(normalized)) {
+                return true;
+            }
+        }
+        String publicUrl = storageProperties.getPublicUrl();
+        if (publicUrl != null && !publicUrl.isBlank()) {
+            String normalized = publicUrl.endsWith("/") ? publicUrl : publicUrl + "/";
+            if (url.startsWith(normalized)) {
+                return true;
+            }
+        }
+        String endpoint = storageProperties.getEndpoint();
+        if (endpoint != null && !endpoint.isBlank()) {
+            String normalized = endpoint.endsWith("/") ? endpoint : endpoint + "/";
+            return url.startsWith(normalized);
+        }
+        return false;
     }
 
     private Map<String, Object> toView(Comment c) {

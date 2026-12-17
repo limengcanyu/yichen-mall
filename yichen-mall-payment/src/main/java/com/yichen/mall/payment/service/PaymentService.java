@@ -65,6 +65,8 @@ public class PaymentService {
         if (order.getStatus() != OrderStatus.UNPAID.getCode()) {
             throw new BizException("订单状态不允许支付（当前状态码：" + order.getStatus() + "）");
         }
+        // 锁住订单行再查待支付单：并发创建同一订单的支付单时串行执行，不会各插一张
+        orderMapper.selectByIdForUpdate(orderId);
         // 同一订单已有待支付记录：复用，避免重复支付单堆积
         PayRecord record = findPendingByOrderId(orderId);
         if (record == null) {

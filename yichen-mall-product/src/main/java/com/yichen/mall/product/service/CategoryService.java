@@ -6,7 +6,9 @@ import com.yichen.mall.product.dto.CategoryCreateRequest;
 import com.yichen.mall.product.dto.CategoryTreeNode;
 import com.yichen.mall.product.dto.CategoryUpdateRequest;
 import com.yichen.mall.product.entity.Category;
+import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.CategoryMapper;
+import com.yichen.mall.product.mapper.SpuMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.Comparator;
@@ -24,9 +26,11 @@ public class CategoryService {
     private static final long ROOT_PARENT_ID = 0L;
 
     private final CategoryMapper categoryMapper;
+    private final SpuMapper spuMapper;
 
-    public CategoryService(CategoryMapper categoryMapper) {
+    public CategoryService(CategoryMapper categoryMapper, SpuMapper spuMapper) {
         this.categoryMapper = categoryMapper;
+        this.spuMapper = spuMapper;
     }
 
     public Long create(CategoryCreateRequest request) {
@@ -66,6 +70,11 @@ public class CategoryService {
                 .eq(Category::getParentId, id));
         if (childCount > 0) {
             throw new BizException("请先删除子分类");
+        }
+        long spuCount = spuMapper.selectCount(new LambdaQueryWrapper<Spu>()
+                .eq(Spu::getCategoryId, id));
+        if (spuCount > 0) {
+            throw new BizException("该分类下还有 " + spuCount + " 个商品，请先移走或删除商品");
         }
         categoryMapper.deleteById(id);
     }
