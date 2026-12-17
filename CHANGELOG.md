@@ -35,11 +35,13 @@
 - 管理端概览改为数据库聚合：新增 `GET /api/admin/dashboard`（`DashboardService` + `OrderMapper` 的 COUNT/SUM/GROUP BY），订单总数、状态分布、待发货数、累计交易额与近 7 天趋势不再依赖「拉最近 100 单在前端算」；仪表盘前端改为只渲染接口数据；`mall_e2e.py` 增加 3 项概览断言（20 → 23）。
 - 管理员支持在线改密：`PUT /api/auth/password`（校验原密码、拒绝与旧密码相同、新密码 8-32 位），管理端头像菜单新增「修改密码」对话框，改后自动退出重新登录；`/api/auth/**`（登录除外）收紧为仅 ADMIN，会员/游客令牌一律 403。
 
+- 覆盖率补到文档承诺的 60%：单测 125 → 205（27 个类），JaCoCo 整体行/分支 52%/47% → 68.5%/62.7%；新增 `RTest`、`GlobalExceptionHandlerTest`、`PaymentFlowTest`、`SpuServiceTest`、`MemberAuthServiceTest`、`MemberAddressServiceTest`、`GuestDataMergeServiceTest`，并扩充 `CommentServiceTest`（13）、`OrderServiceTest`（7）、`AuthServiceTest`（5）；`product`、`member` 两个模块补 `spring-boot-starter-test`，至此 9 个后端模块均有单测与覆盖率报告。
+
 ### Changed
 
 - 接口清单与在线文档同步支付安全边界说明；全量体检报告 P2 两项标记为已修复待发布。
 - 新增 Flyway `V2__order_timeout_index.sql`：`oms_order(status, created_at)` 联合索引，覆盖超时关单扫描（V1 只有 user_id+status，单查状态会全表扫描）。
-- 单测总数 58 → 87 → 110 → 117 → 121 → 125；订单状态机、支付确认、购物车 TTL、订单号、租户隔离、游客签名与登录限流纳入回归。
+- 单测总数 58 → 87 → 110 → 117 → 121 → 125 → 205；订单状态机、支付确认、购物车 TTL、订单号、租户隔离、游客签名与登录限流纳入回归。
 - `mall_e2e.py` 游客用例改为「服务端签发 clientId → 回传稳定映射」，并新增签名断言（19 → 20 项）。
 
 ## [0.2.1] - 2026-12-13

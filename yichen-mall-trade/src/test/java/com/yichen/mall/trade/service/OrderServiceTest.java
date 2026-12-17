@@ -3,6 +3,7 @@ package com.yichen.mall.trade.service;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.entity.Sku;
+import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
@@ -350,6 +351,102 @@ class OrderServiceTest {
 
         verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.SHIPPED.getCode(),
                 OrderStatus.COMPLETED.getCode(), null, null);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void detailIncludesItemSnapshotAndSpuInfo() {
+        Order order = order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID);
+        order.setReceiverName("张三");
+        order.setReceiverPhone("13800001111");
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+        OrderItem first = item(11L, 2);
+        first.setId(1L);
+        first.setSpuId(200L);
+        first.setSkuName("灰枣 500g");
+        OrderItem second = item(12L, 1);
+        second.setId(2L);
+        second.setSpuId(201L);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(first, second));
+        Spu spu = new Spu();
+        spu.setId(200L);
+        spu.setName("新疆灰枣");
+        spu.setMainImage("/goods/dates.svg");
+        when(spuMapper.selectBatchIds(any())).thenReturn(List.of(spu));
+
+        Map<String, Object> detail = service.detail(USER_ID, ORDER_ID);
+
+        assertEquals("张三", detail.get("receiverName"));
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("items");
+        assertEquals(2, items.size());
+        assertEquals("新疆灰枣", items.get(0).get("spuName"));
+        assertEquals("/goods/dates.svg", items.get(0).get("mainImage"));
+        assertEquals(null, items.get(1).get("spuName"));
+    }
+
+    @Test
+    void detailRejectsOtherUsersOrder() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), 999L));
+
+        BizException ex = assertThrows(BizException.class, () -> service.detail(USER_ID, ORDER_ID));
+        assertTrue(ex.getMessage().contains("订单不存在"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void adminDetailSkipsOwnershipCheck() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), 999L));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of());
+
+        Map<String, Object> detail = service.adminDetail(ORDER_ID);
+
+        assertEquals(ORDER_ID, detail.get("id"));
+        assertTrue(((List<Map<String, Object>>) detail.get("items")).isEmpty());
+    }
+
+    @Test
+    void adminDetailRejectsMissingOrder() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(null);
+
+        BizException ex = assertThrows(BizException.class, () -> service.adminDetail(ORDER_ID));
+        assertTrue(ex.getMessage().contains("订单不存在"));
+    }
+
+    @Test
+    void adminCancelMovesUnpaidAndReplenishes() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.UNPAID.getCode(), 999L));
+        when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.CANCELLED.getCode()), isNull(), any())).thenReturn(1);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, 2)));
+
+        service.adminCancel(ORDER_ID);
+
+        verify(skuMapper).unlockReplenish(11L, 2);
+    }
+
+    @Test
+    void adminCancelRejectsMissingOrder() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(null);
+
+        BizException ex = assertThrows(BizException.class, () -> service.adminCancel(ORDER_ID));
+        assertTrue(ex.getMessage().contains("订单不存在"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void adminPageWrapsRecordsWithStatus() {
+        Page<Order> page = new Page<>();
+        page.setRecords(List.of(order(ORDER_ID, OrderStatus.PAID.getCode(), 999L)));
+        page.setTotal(1);
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        var result = service.adminPage(1, 10, OrderStatus.PAID.getCode());
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(OrderStatus.PAID.getCode(), result.getRecords().get(0).get("status"));
     }
 
     @Test

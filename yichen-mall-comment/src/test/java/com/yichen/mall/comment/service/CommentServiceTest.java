@@ -2,6 +2,7 @@ package com.yichen.mall.comment.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import com.yichen.mall.comment.dto.CommentCreateRequest;
 import com.yichen.mall.comment.entity.Comment;
@@ -29,7 +30,10 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -284,6 +288,207 @@ class CommentServiceTest {
         ArgumentCaptor<Comment> cap = ArgumentCaptor.forClass(Comment.class);
         verify(commentMapper).insert(cap.capture());
         assertEquals("https://x/1.png,https://x/2.png,https://x/3.png", cap.getValue().getImages());
+    }
+
+    // ------------------------------------------------------------------ 公开分页与汇总
+
+    @Test
+    void mallPageClampsAndSplitsImages() {
+        Comment c = comment(5, "https://x/1.png,https://x/2.png");
+        c.setId(9L);
+        c.setSpuId(200L);
+        Page<Comment> page = new Page<>();
+        page.setRecords(List.of(c));
+        page.setTotal(1);
+        when(commentMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        var result = service.mallPage(200L, -3, 100_000, false);
+
+        assertEquals(1, result.getTotal());
+        assertEquals(9L, result.getRecords().get(0).get("id"));
+        assertEquals(List.of("https://x/1.png", "https://x/2.png"), result.getRecords().get(0).get("images"));
+        assertFalse((Boolean) result.getRecords().get(0).get("anonymous"));
+    }
+
+    @Test
+    void mallPageEmptyImagesBecomeEmptyList() {
+        Comment c = comment(4, null);
+        c.setId(10L);
+        Page<Comment> page = new Page<>();
+        page.setRecords(List.of(c));
+        page.setTotal(1);
+        when(commentMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        assertEquals(List.of(), service.mallPage(200L, 1, 10, false).getRecords().get(0).get("images"));
+    }
+
+    // ------------------------------------------------------------------ 订单评价状态
+
+    @Test
+    void listByOrderRejectsOtherUsersOrder() {
+        Order order = new Order();
+        order.setId(100L);
+        order.setUserId(999L);
+        when(orderMapper.selectById(100L)).thenReturn(order);
+
+        BizException ex = assertThrows(BizException.class, () -> service.listByOrder(5L, 100L));
+        assertEquals("订单不存在", ex.getMessage());
+    }
+
+    @Test
+    void listByOrderReturnsEmptyWhenNoItems() {
+        Order order = new Order();
+        order.setId(100L);
+        order.setUserId(5L);
+        when(orderMapper.selectById(100L)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of());
+
+        assertTrue(service.listByOrder(5L, 100L).isEmpty());
+    }
+
+    @Test
+    void listByOrderMarksCommentedItem() {
+        Order order = new Order();
+        order.setId(100L);
+        order.setUserId(5L);
+        when(orderMapper.selectById(100L)).thenReturn(order);
+        OrderItem item = new OrderItem();
+        item.setId(11L);
+        item.setSpuId(200L);
+        item.setSkuName("灰枣 500g");
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item));
+        Comment c = comment(5, null);
+        c.setId(9L);
+        c.setOrderItemId(11L);
+        when(commentMapper.selectList(any())).thenReturn(List.of(c));
+
+        Map<String, Object> row = service.listByOrder(5L, 100L).get(0);
+
+        assertEquals(true, row.get("commented"));
+        assertEquals(9L, row.get("commentId"));
+        assertEquals("灰枣 500g", row.get("skuName"));
+    }
+
+    // ------------------------------------------------------------------ 管理端
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void adminPageJoinsSpuNameAndPlaceholder() {
+        Comment c = comment(5, null);
+        c.setId(9L);
+        c.setSpuId(200L);
+        c.setStatus(1);
+        c.setMemberId(5L);
+        c.setOrderId(100L);
+        Comment orphan = comment(3, null);
+        orphan.setId(10L);
+        orphan.setSpuId(201L);
+        Page<Comment> page = new Page<>();
+        page.setRecords(List.of(c, orphan));
+        page.setTotal(2);
+        when(commentMapper.selectPage(any(Page.class), any())).thenReturn(page);
+        Spu spu = new Spu();
+        spu.setId(200L);
+        spu.setName("新疆灰枣");
+        spu.setMainImage("/goods/dates.svg");
+        when(spuMapper.selectBatchIds(any())).thenReturn(List.of(spu));
+
+        var result = service.adminPage(1, 10, 1, null, null);
+
+        assertEquals(2, result.getTotal());
+        Map<String, Object> first = result.getRecords().get(0);
+        assertEquals("新疆灰枣", first.get("spuName"));
+        assertEquals("/goods/dates.svg", first.get("spuImage"));
+        assertEquals("商品已删除", result.getRecords().get(1).get("spuName"));
+        assertNull(result.getRecords().get(1).get("spuImage"));
+    }
+
+    @Test
+    void adminPageKeywordSearchesSpuNames() {
+        Page<Comment> page = new Page<>();
+        page.setRecords(List.of());
+        page.setTotal(0);
+        when(spuMapper.selectList(any())).thenReturn(List.of());
+        when(commentMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        service.adminPage(1, 10, null, null, "灰枣");
+
+        verify(commentMapper).selectPage(any(Page.class), any());
+    }
+
+    @Test
+    void changeStatusHidesAndZeroesSpuScore() {
+        Comment c = comment(5, null);
+        c.setId(9L);
+        c.setSpuId(200L);
+        c.setStatus(1);
+        when(commentMapper.selectById(9L)).thenReturn(c);
+        when(commentMapper.selectList(any())).thenReturn(List.of());
+        Spu spu = new Spu();
+        spu.setId(200L);
+        spu.setScore(new BigDecimal("4.5"));
+        spu.setCommentCount(3);
+        when(spuMapper.selectById(200L)).thenReturn(spu);
+
+        service.changeStatus(9L, 2);
+
+        verify(commentMapper).updateById(c);
+        assertEquals(2, c.getStatus());
+        assertEquals(BigDecimal.ZERO.setScale(1), spu.getScore());
+        assertEquals(0, spu.getCommentCount());
+    }
+
+    @Test
+    void replyTrimsAndStampsTime() {
+        Comment c = comment(5, null);
+        c.setId(9L);
+        when(commentMapper.selectById(9L)).thenReturn(c);
+
+        service.reply(9L, "  感谢支持  ");
+
+        assertEquals("感谢支持", c.getReply());
+        assertNotNull(c.getReplyAt());
+        verify(commentMapper).updateById(c);
+    }
+
+    @Test
+    void changeStatusRejectsMissingComment() {
+        when(commentMapper.selectById(9L)).thenReturn(null);
+
+        BizException ex = assertThrows(BizException.class, () -> service.changeStatus(9L, 1));
+        assertEquals("评价不存在", ex.getMessage());
+    }
+
+    // ------------------------------------------------------------------ 提交评价补充
+
+    @Test
+    void createRejectsMissingOrderItem() {
+        when(orderItemMapper.selectById(11L)).thenReturn(null);
+
+        BizException ex = assertThrows(BizException.class, () -> service.create(5L, request(11L, 5)));
+        assertEquals("订单明细不存在", ex.getMessage());
+    }
+
+    @Test
+    void createRejectsTooLongContent() {
+        prepareCompletedOrder(5L);
+        CommentCreateRequest req = request(11L, 5);
+        req.setContent("x".repeat(501));
+
+        BizException ex = assertThrows(BizException.class, () -> service.create(5L, req));
+        assertTrue(ex.getMessage().contains("500"));
+    }
+
+    @Test
+    void createSkipsRecomputeWhenSpuMissing() {
+        prepareCompletedOrder(5L);
+        when(commentMapper.selectList(any())).thenReturn(List.of());
+        when(spuMapper.selectById(200L)).thenReturn(null);
+
+        service.create(5L, request(11L, 5));
+
+        verify(commentMapper).insert(any(Comment.class));
+        verify(spuMapper, never()).updateById(any(Spu.class));
     }
 
     // ------------------------------------------------------------------ helpers
