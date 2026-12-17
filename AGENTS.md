@@ -45,4 +45,5 @@
 2. 自定义 parent 必须开 compiler `<parameters>true</parameters>`，且改 pom 后要 `mvn clean` 才生效
 3. 不用 Lombok（JDK 25 兼容性），getter/setter 手写
 4. 8080 端口与 yichen-postgres/yichen-redis 容器属于另一项目 yichen-erp-admin，勿动
-5. 状态机校验必须用订单**实际状态** `OrderStatus.of(order.getStatus()).checkTransitTo(target)`，不能写死枚举常量（M2 踩过：写死 UNPAID 导致已支付订单可被取消）
+5. app 容器入口是 `docker/entrypoint.sh`（chown uploads 卷 → `gosu mall` 降权，进程 uid 10001）；改 `Dockerfile` 时别把 ENTRYPOINT 改回直连云 java，否则又变 root 运行
+6. 状态机校验必须用订单**实际状态** `OrderStatus.of(order.getStatus()).checkTransitTo(target)`，不能写死枚举常量（M2 踩过：写死 UNPAID 导致已支付订单可被取消）

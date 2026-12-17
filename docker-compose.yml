@@ -108,6 +108,9 @@ services:
       TZ: Asia/Shanghai
     volumes:
       - upload-data:/app/uploads
+    # 业务进程以 mall(10001) 运行，禁止 setuid 提权
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       mysql:
         condition: service_healthy

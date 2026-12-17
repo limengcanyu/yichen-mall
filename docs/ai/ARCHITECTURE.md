@@ -106,6 +106,7 @@ app → s3(RustFS:9000, 宿主 9000/9001) ── 商品图片，S3 协议（可�
 
 - **启停只有一套**：`scripts/dev.sh` 封装 docker compose（start / stop / down / restart / rebuild / status / logs / clean），不再有宿主机 java / vite 的第二套流程
 - `Dockerfile`：Maven 多阶段构建后端；`Dockerfile.web` / `Dockerfile.app`：Node 构建 + Nginx 托管前端
+- **app 容器非 root 运行**：入口脚本 `docker/entrypoint.sh` 以 root 起、把 `/app/uploads` 卷 chown 给 `mall`（uid/gid 10001）后用 `gosu` 降权，PID 1 为 `mall` 的 java 进程；compose 加了 `security_opt: no-new-privileges`。web / app-ui 沿用 `nginx:alpine`（master 绑 80 需 root，worker 已是 nginx，只发静态文件）
 - app 通过 `/api/ping` 健康检查，web / app-ui 用 `depends_on: service_healthy` 等待，避免首屏 502
 - demo 模式 MySQL/Redis 无密码、全部端口绑 127.0.0.1；生产需改绑地址+设密码+覆盖 JWT_SECRET
 - 前端热更新（可选）：`yichen-mall-admin-ui` 内 `npm run dev`（5174，Vite 代理 /api → 8081），`yichen-mall-app-ui` 为 5175
