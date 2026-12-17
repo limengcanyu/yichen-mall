@@ -159,6 +159,78 @@ st, r = call("PUT", "/api/auth/password",
              {"oldPassword": "x", "newPassword": "newpass123"}, token=TOKEN)
 check("游客不能修改管理员密码", st == 403, str(st))
 
+
+# 12. 管理端商品编辑与库存调整
+st, r = call("GET", "/api/admin/categories/tree", token=ADMIN_TOKEN)
+tree = (r.get("data") or []) if isinstance(r, dict) else []
+
+
+def first_category(nodes):
+    for n in nodes:
+        if n.get("children"):
+            found = first_category(n["children"])
+            if found:
+                return found
+        return n.get("id")
+    return None
+
+
+category_id = first_category(tree)
+st, r = call("POST", "/api/admin/spus", {
+    "name": "e2e 编辑用例商品",
+    "categoryId": category_id,
+    "subTitle": "初始副标题",
+    "skus": [
+        {"name": "保留规格", "price": 100.00, "stock": 20},
+        {"name": "待删规格", "price": 120.00, "stock": 5},
+    ],
+}, token=ADMIN_TOKEN)
+edit_spu_id = (r.get("data") if isinstance(r, dict) else None)
+check("管理端创建编辑用例商品", st == 200 and ok((st, r)) and bool(edit_spu_id), str(r)[:160])
+
+st, r = call("GET", f"/api/admin/spus/{edit_spu_id}", token=ADMIN_TOKEN)
+spu_detail = (r.get("data") or {}) if isinstance(r, dict) else {}
+edit_skus = spu_detail.get("skus") or []
+keep_sku = next((x for x in edit_skus if x["name"] == "保留规格"), None)
+drop_sku = next((x for x in edit_skus if x["name"] == "待删规格"), None)
+call("PUT", f"/api/admin/spus/{edit_spu_id}/status", {"status": 1}, token=ADMIN_TOKEN)
+
+st, r = call("PUT", f"/api/admin/spus/{edit_spu_id}", {
+    "name": "e2e 改名后的商品",
+    "categoryId": category_id,
+    "subTitle": "改后副标题",
+    "skus": [
+        {"id": keep_sku["id"], "name": "保留规格改", "price": 88.00, "status": 1},
+    ],
+}, token=ADMIN_TOKEN)
+check("管理端编辑商品并删除未售出 SKU", st == 200 and ok((st, r)), str(r)[:160])
+
+st, r = call("GET", f"/api/mall/spus/{edit_spu_id}")
+mall = (r.get("data") or {}) if isinstance(r, dict) else {}
+mall_skus = mall.get("skus") or []
+check("编辑后买家看到新名称与新价格",
+      mall.get("name") == "e2e 改名后的商品"
+      and any(x["name"] == "保留规格改" and float(x["price"]) == 88.0 for x in mall_skus)
+      and all(x["id"] != drop_sku["id"] for x in mall_skus),
+      str(mall.get("name")) + " " + str(mall_skus)[:120])
+
+st, r = call("PUT", f"/api/admin/skus/{keep_sku['id']}/stock",
+             {"mode": "DELTA", "value": 7}, token=ADMIN_TOKEN)
+check("调库存增量补货", st == 200 and ok((st, r)) and int((r.get("data") or {}).get("stock", -1)) == 27,
+      str(r)[:160])
+
+st, r = call("PUT", f"/api/admin/skus/{keep_sku['id']}/stock",
+             {"mode": "DELTA", "value": -100}, token=ADMIN_TOKEN)
+check("库存不足的扣减被拒绝", r.get("code") == 400 and "库存不足" in str(r.get("msg")), str(r)[:140])
+
+st, r = call("PUT", f"/api/admin/skus/{keep_sku['id']}/stock",
+             {"mode": "SET", "value": 0}, token=ADMIN_TOKEN)
+check("调库存绝对覆盖为 0", st == 200 and ok((st, r)) and (r.get("data") or {}).get("stock") == 0,
+      str(r)[:160])
+call("POST", "/api/cart/items", {"skuId": keep_sku["id"], "quantity": 1}, token=TOKEN)
+st, r = call("POST", "/api/orders", {"skuIds": [keep_sku["id"]]}, token=TOKEN)
+check("库存为 0 时买家下单被拒绝", r.get("code") == 1000, str(r)[:160])
+
 print("\n" + "=" * 50)
 passed = sum(results)
 print(f"结果：{passed}/{len(results)} 通过")

@@ -25,6 +25,19 @@ public interface SkuMapper extends BaseMapper<Sku> {
     int confirmDeduct(@Param("skuId") Long skuId, @Param("qty") Integer qty);
 
     /**
+     * 盘点式覆盖可用库存（绝对值）。
+     */
+    @Update("UPDATE pms_sku SET stock = #{stock} WHERE id = #{skuId} AND deleted = 0")
+    int setStock(@Param("skuId") Long skuId, @Param("stock") Integer stock);
+
+    /**
+     * 补货/纠错式增减可用库存；结果为负时不生效。
+     */
+    @Update("UPDATE pms_sku SET stock = stock + #{delta} "
+            + "WHERE id = #{skuId} AND deleted = 0 AND stock + #{delta} >= 0")
+    int adjustStock(@Param("skuId") Long skuId, @Param("delta") Integer delta);
+
+    /**
      * 取消/超时回补：锁定库存释放回可用库存。
      */
     @Update("UPDATE pms_sku SET stock = stock + #{qty}, locked_stock = locked_stock - #{qty} "

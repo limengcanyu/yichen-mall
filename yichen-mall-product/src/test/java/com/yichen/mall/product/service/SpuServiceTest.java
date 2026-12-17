@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.dto.SpuCreateRequest;
+import com.yichen.mall.product.dto.SpuUpdateRequest;
 import com.yichen.mall.product.entity.Category;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
@@ -42,6 +43,7 @@ class SpuServiceTest {
     private SpuMapper spuMapper;
     private SkuMapper skuMapper;
     private CategoryMapper categoryMapper;
+    private SkuReferenceChecker skuReferenceChecker;
     private SpuService service;
 
     @BeforeAll
@@ -57,7 +59,8 @@ class SpuServiceTest {
         spuMapper = mock(SpuMapper.class);
         skuMapper = mock(SkuMapper.class);
         categoryMapper = mock(CategoryMapper.class);
-        service = new SpuService(spuMapper, skuMapper, categoryMapper);
+        skuReferenceChecker = mock(SkuReferenceChecker.class);
+        service = new SpuService(spuMapper, skuMapper, categoryMapper, skuReferenceChecker);
     }
 
     @Test
@@ -249,5 +252,148 @@ class SpuServiceTest {
         category.setId(id);
         category.setParentId(parentId);
         return category;
+    }
+
+    // ------------------------------------------------------------------ 编辑商品
+
+    @Test
+    void updateRewritesSpuFieldsAndSkus() {
+        Spu spu = spu(1L);
+        when(spuMapper.selectById(1L)).thenReturn(spu);
+        Sku kept = sku(11L, "旧规格", "10.00", 5);
+        Sku removed = sku(12L, "待删规格", "20.00", 3);
+        when(skuMapper.selectList(any())).thenReturn(List.of(kept, removed));
+        when(skuReferenceChecker.isReferencedByOrder(12L)).thenReturn(false);
+
+        SpuUpdateRequest request = updateRequest(List.of(
+                existingItem(11L, "新规格", "88.00", 1),
+                newItem("新增规格", "99.00", 30, 1)));
+
+        service.update(1L, request);
+
+        assertEquals("改名后的商品", spu.getName());
+        assertEquals(88L, spu.getCategoryId());
+        assertEquals("新规格", kept.getName());
+        assertEquals(new BigDecimal("88.00"), kept.getPrice());
+        assertEquals(1, kept.getStatus());
+        assertEquals(5, kept.getStock());
+        ArgumentCaptor<Sku> inserted = ArgumentCaptor.forClass(Sku.class);
+        verify(skuMapper).insert(inserted.capture());
+        assertEquals("新增规格", inserted.getValue().getName());
+        assertEquals(30, inserted.getValue().getStock());
+        assertEquals(1L, inserted.getValue().getSpuId());
+        verify(skuMapper).deleteById(12L);
+        verify(spuMapper).updateById(spu);
+    }
+
+    @Test
+    void updateKeepsStockOfExistingSku() {
+        when(spuMapper.selectById(1L)).thenReturn(spu(1L));
+        Sku kept = sku(11L, "规格", "10.00", 8);
+        when(skuMapper.selectList(any())).thenReturn(List.of(kept));
+
+        SpuUpdateRequest.SkuItem item = existingItem(11L, "规格", "12.00", 1);
+        item.setStock(999);
+        service.update(1L, updateRequest(List.of(item)));
+
+        assertEquals(8, kept.getStock());
+    }
+
+    @Test
+    void updateRejectsDeletingSkuWithOrders() {
+        when(spuMapper.selectById(1L)).thenReturn(spu(1L));
+        Sku sold = sku(12L, "已卖出规格", "20.00", 3);
+        when(skuMapper.selectList(any())).thenReturn(List.of(sold));
+        when(skuReferenceChecker.isReferencedByOrder(12L)).thenReturn(true);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.update(1L, updateRequest(List.of(newItem("另一个", "9.00", 1, 1)))));
+
+        assertTrue(ex.getMessage().contains("不能删除"));
+        verify(skuMapper, never()).deleteById(12L);
+    }
+
+    @Test
+    void updateRejectsForeignSkuAndDuplicateId() {
+        when(spuMapper.selectById(1L)).thenReturn(spu(1L));
+        when(skuMapper.selectList(any())).thenReturn(List.of(sku(11L, "规格", "10.00", 5)));
+
+        BizException foreign = assertThrows(BizException.class,
+                () -> service.update(1L, updateRequest(List.of(existingItem(99L, "越权", "10.00", 1)))));
+        assertTrue(foreign.getMessage().contains("不属于该商品"));
+
+        BizException duplicated = assertThrows(BizException.class, () -> service.update(1L,
+                updateRequest(List.of(existingItem(11L, "A", "10.00", 1),
+                        existingItem(11L, "B", "10.00", 1)))));
+        assertTrue(duplicated.getMessage().contains("重复"));
+    }
+
+    @Test
+    void updateRejectsMissingSpu() {
+        when(spuMapper.selectById(9L)).thenReturn(null);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.update(9L, updateRequest(List.of(newItem("规格", "10.00", 1, 1)))));
+
+        assertEquals(404, ex.getCode());
+        verify(spuMapper, never()).updateById(any(Spu.class));
+    }
+
+    @Test
+    void updateDisablesSkuThroughStatus() {
+        when(spuMapper.selectById(1L)).thenReturn(spu(1L));
+        Sku sku = sku(11L, "规格", "10.00", 5);
+        when(skuMapper.selectList(any())).thenReturn(List.of(sku));
+
+        service.update(1L, updateRequest(List.of(existingItem(11L, "规格", "10.00", 0))));
+
+        assertEquals(0, sku.getStatus());
+    }
+
+    private Spu spu(Long id) {
+        Spu spu = new Spu();
+        spu.setId(id);
+        spu.setName("原商品");
+        spu.setCategoryId(1L);
+        spu.setStatus(1);
+        return spu;
+    }
+
+    private Sku sku(Long id, String name, String price, int stock) {
+        Sku sku = new Sku();
+        sku.setId(id);
+        sku.setSpuId(1L);
+        sku.setName(name);
+        sku.setPrice(new BigDecimal(price));
+        sku.setStock(stock);
+        sku.setStatus(1);
+        return sku;
+    }
+
+    private SpuUpdateRequest updateRequest(List<SpuUpdateRequest.SkuItem> skus) {
+        SpuUpdateRequest request = new SpuUpdateRequest();
+        request.setName("改名后的商品");
+        request.setCategoryId(88L);
+        request.setSubTitle("新副标题");
+        request.setSkus(skus);
+        return request;
+    }
+
+    private SpuUpdateRequest.SkuItem existingItem(Long id, String name, String price, int status) {
+        SpuUpdateRequest.SkuItem item = new SpuUpdateRequest.SkuItem();
+        item.setId(id);
+        item.setName(name);
+        item.setPrice(new BigDecimal(price));
+        item.setStatus(status);
+        return item;
+    }
+
+    private SpuUpdateRequest.SkuItem newItem(String name, String price, int stock, int status) {
+        SpuUpdateRequest.SkuItem item = new SpuUpdateRequest.SkuItem();
+        item.setName(name);
+        item.setPrice(new BigDecimal(price));
+        item.setStock(stock);
+        item.setStatus(status);
+        return item;
     }
 }

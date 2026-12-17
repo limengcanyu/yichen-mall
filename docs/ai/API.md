@@ -42,7 +42,14 @@ curl -X POST http://localhost:8081/api/auth/login \
 | POST | / | 创建商品（SPU+SKU 同事务）：`{name, categoryId, subTitle?, mainImage?, skus:[{name, price, stock}]}`，新建商品默认下架(status=0) |
 | GET | /?pageNo=&pageSize=&categoryId=&name= | 分页查询，name 模糊匹配 |
 | GET | /{id} | 详情，含 skus 列表 |
+| PUT | /{id} | 编辑商品（SPU 字段 + SKU diff）：`{name, categoryId, subTitle?, mainImage?, skus:[{id?, name, price, stock?, status?}]}`。带 id 为更新、无 id 为新增、缺失为删除；已有 SKU 的 `stock` 被忽略（走调库存接口）；有订单引用的 SKU 不能删除，只能 `status=0` 停用 |
 | PUT | /{id}/status | 上/下架 `{status: 0|1}` |
+
+## SKU 库存（/api/admin/skus）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| PUT | /{id}/stock | 调整可用库存：`{mode: "SET"\|"DELTA", value}`。SET 覆盖为绝对值（≥0），DELTA 为增减量（结果不得为负）；只动 `stock`，不动 `locked_stock`；返回 `{id, stock, lockedStock}` |
 
 ## 文件上传（/api/admin/files，仅 ADMIN）
 

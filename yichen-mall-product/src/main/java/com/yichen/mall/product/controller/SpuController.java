@@ -4,6 +4,7 @@ import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.product.dto.SpuCreateRequest;
 import com.yichen.mall.product.dto.SpuStatusRequest;
+import com.yichen.mall.product.dto.SpuUpdateRequest;
 import com.yichen.mall.product.service.SpuService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,6 +48,12 @@ public class SpuController {
     @GetMapping("/{id}")
     public R<Map<String, Object>> detail(@PathVariable Long id) {
         return R.ok(spuService.detail(id));
+    }
+
+    @PutMapping("/{id}")
+    public R<Void> update(@PathVariable Long id, @Valid @RequestBody SpuUpdateRequest request) {
+        spuService.update(id, request);
+        return R.ok();
     }
 
     @PutMapping("/{id}/status")

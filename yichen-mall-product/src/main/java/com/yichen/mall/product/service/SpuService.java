@@ -5,7 +5,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.product.dto.SpuCreateRequest;
+import com.yichen.mall.product.dto.SpuUpdateRequest;
 import com.yichen.mall.product.entity.Category;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
@@ -38,11 +40,14 @@ public class SpuService {
     private final SpuMapper spuMapper;
     private final SkuMapper skuMapper;
     private final CategoryMapper categoryMapper;
+    private final SkuReferenceChecker skuReferenceChecker;
 
-    public SpuService(SpuMapper spuMapper, SkuMapper skuMapper, CategoryMapper categoryMapper) {
+    public SpuService(SpuMapper spuMapper, SkuMapper skuMapper, CategoryMapper categoryMapper,
+                      SkuReferenceChecker skuReferenceChecker) {
         this.spuMapper = spuMapper;
         this.skuMapper = skuMapper;
         this.categoryMapper = categoryMapper;
+        this.skuReferenceChecker = skuReferenceChecker;
     }
 
     @Transactional
@@ -67,6 +72,72 @@ public class SpuService {
             skuMapper.insert(sku);
         }
         return spu.getId();
+    }
+
+    /**
+     * 编辑商品：SPU 字段直改，SKU 按 id 做 diff（缺失即删除）。
+     *
+     * <p>已有 SKU 的库存不在此接口修改——编辑表单里的库存是打开页面那一刻的快照，
+     * 整行覆盖会抹掉期间下单与取消回补。删除受订单引用保护，有订单的 SKU 只能停用。
+     */
+    @Transactional
+    public void update(Long id, SpuUpdateRequest request) {
+        Spu spu = spuMapper.selectById(id);
+        if (spu == null) {
+            throw new BizException(ResultCode.NOT_FOUND.getCode(), "商品不存在");
+        }
+        List<Sku> existing = skuMapper.selectList(new LambdaQueryWrapper<Sku>()
+                .eq(Sku::getSpuId, id));
+        Map<Long, Sku> existingById = new HashMap<>();
+        for (Sku sku : existing) {
+            existingById.put(sku.getId(), sku);
+        }
+        Set<Long> seenIds = new HashSet<>();
+        for (SpuUpdateRequest.SkuItem item : request.getSkus()) {
+            if (item.getId() == null) {
+                skuMapper.insert(newSku(id, item));
+                continue;
+            }
+            Sku target = existingById.get(item.getId());
+            if (target == null) {
+                throw new BizException(ResultCode.PARAM_ERROR.getCode(), "SKU 不属于该商品");
+            }
+            if (!seenIds.add(item.getId())) {
+                throw new BizException(ResultCode.PARAM_ERROR.getCode(), "SKU 重复提交");
+            }
+            target.setName(item.getName().trim());
+            target.setPrice(item.getPrice());
+            if (item.getStatus() != null) {
+                target.setStatus(item.getStatus());
+            }
+            skuMapper.updateById(target);
+        }
+        for (Sku old : existing) {
+            if (seenIds.contains(old.getId())) {
+                continue;
+            }
+            if (skuReferenceChecker.isReferencedByOrder(old.getId())) {
+                throw new BizException(ResultCode.PARAM_ERROR.getCode(),
+                        "SKU【" + old.getName() + "】已有订单，不能删除，请改为停用");
+            }
+            skuMapper.deleteById(old.getId());
+        }
+        spu.setName(request.getName().trim());
+        spu.setCategoryId(request.getCategoryId());
+        spu.setSubTitle(request.getSubTitle());
+        spu.setMainImage(request.getMainImage());
+        spuMapper.updateById(spu);
+    }
+
+    private Sku newSku(Long spuId, SpuUpdateRequest.SkuItem item) {
+        Sku sku = new Sku();
+        sku.setSpuId(spuId);
+        sku.setName(item.getName().trim());
+        sku.setPrice(item.getPrice());
+        sku.setStock(item.getStock() == null ? 0 : item.getStock());
+        sku.setStatus(item.getStatus() == null ? 1 : item.getStatus());
+        sku.setTenantId(DEFAULT_TENANT_ID);
+        return sku;
     }
 
     public PageResult<Map<String, Object>> page(long pageNo, long pageSize, Long categoryId, String name) {

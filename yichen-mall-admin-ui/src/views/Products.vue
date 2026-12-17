@@ -83,6 +83,8 @@
               <el-button link type="primary" :icon="View" @click="openDetail(row.id)"
                 >详情</el-button
               >
+              <el-button link type="primary" :icon="Edit" @click="openEdit(row)">编辑</el-button
+              >
               <el-button
                 v-if="row.status !== 1"
                 link
@@ -116,14 +118,18 @@
       </div>
     </div>
 
-    <!-- 新增商品 -->
-    <el-dialog v-model="createVisible" title="新增商品" width="660px">
+    <!-- 新增 / 编辑商品 -->
+    <el-dialog
+      v-model="formVisible"
+      :title="editingId ? `编辑商品 #${editingId}` : '新增商品'"
+      width="660px"
+    >
       <div class="dialog-section">
         <div class="section-title"><span class="section-index">1</span>基础信息</div>
-        <el-form :model="createForm" label-width="86px">
+        <el-form :model="form" label-width="86px">
           <el-form-item label="商品名称">
             <el-input
-              v-model="createForm.name"
+              v-model="form.name"
               placeholder="请输入商品名称"
               maxlength="40"
               show-word-limit
@@ -131,7 +137,7 @@
           </el-form-item>
           <el-form-item label="所属分类">
             <el-cascader
-              v-model="createForm.categoryPath"
+              v-model="form.categoryPath"
               :options="categoryTree"
               :props="{ value: 'id', label: 'name', emitPath: false, checkStrictly: true }"
               placeholder="选择分类（建议选择叶子分类）"
@@ -139,7 +145,7 @@
             />
           </el-form-item>
           <el-form-item label="副标题">
-            <el-input v-model="createForm.subTitle" placeholder="选填，一句话卖点" />
+            <el-input v-model="form.subTitle" placeholder="选填，一句话卖点" />
           </el-form-item>
           <el-form-item label="商品主图">
             <div class="image-uploader">
@@ -151,8 +157,8 @@
                 :before-upload="beforeImageUpload"
               >
                 <img
-                  v-if="createForm.mainImage"
-                  :src="createForm.mainImage"
+                  v-if="form.mainImage"
+                  :src="form.mainImage"
                   class="image-preview"
                 />
                 <div v-else class="image-placeholder">
@@ -162,8 +168,8 @@
               </el-upload>
               <div class="image-tip">
                 <span v-if="uploading">上传中…</span>
-                <span v-else-if="createForm.mainImage">
-                  已上传，<el-button link type="primary" @click="createForm.mainImage = ''"
+                <span v-else-if="form.mainImage">
+                  已上传，<el-button link type="primary" @click="form.mainImage = ''"
                     >移除</el-button
                   >
                 </span>
@@ -181,14 +187,14 @@
             type="primary"
             :icon="Plus"
             class="add-sku"
-            @click="createForm.skus.push({ name: '', price: 0.01, stock: 1 })"
+            @click="form.skus.push({ name: '', price: 0.01, stock: 1 })"
             >添加规格</el-button
           >
         </div>
         <div class="sku-head">
-          <span>规格名称</span><span>售价（¥）</span><span>库存</span><span />
+          <span>规格名称</span><span>售价（¥）</span><span>库存 / 状态</span><span />
         </div>
-        <div v-for="(sku, i) in createForm.skus" :key="i" class="sku-row">
+        <div v-for="(sku, i) in form.skus" :key="sku.id ?? `new-${i}`" class="sku-row">
           <el-input v-model="sku.name" placeholder="如：曜石黑 256G" />
           <el-input-number
             v-model="sku.price"
@@ -196,19 +202,50 @@
             :precision="2"
             controls-position="right"
           />
-          <el-input-number v-model="sku.stock" :min="1" :step="1" controls-position="right" />
-          <el-button
-            link
-            type="danger"
-            :icon="Delete"
-            :disabled="createForm.skus.length <= 1"
-            @click="createForm.skus.splice(i, 1)"
-          />
+          <div class="sku-stock">
+            <el-input-number
+              v-if="!sku.id"
+              v-model="sku.stock"
+              :min="0"
+              :step="1"
+              controls-position="right"
+            />
+            <template v-else>
+              <span class="sku-stock-text">可用 {{ sku.stock }}</span>
+              <el-button link type="primary" size="small" @click="openStock(sku)"
+                >调库存</el-button
+              >
+            </template>
+          </div>
+          <div class="sku-ops">
+            <el-switch
+              v-if="sku.id"
+              v-model="sku.status"
+              :active-value="1"
+              :inactive-value="0"
+              inline-prompt
+              active-text="启用"
+              inactive-text="停用"
+              style="--el-switch-on-color: var(--el-color-success)"
+            />
+            <el-button
+              link
+              type="danger"
+              :icon="Delete"
+              :disabled="form.skus.length <= 1"
+              @click="form.skus.splice(i, 1)"
+            />
+          </div>
         </div>
+        <p v-if="editingId" class="sku-tip">
+          已有 SKU 的库存请用「调库存」修改，避免覆盖期间的下单/取消变动；有订单记录的 SKU 不能删除，可改为停用。
+        </p>
       </div>
       <template #footer>
-        <el-button @click="createVisible = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="doCreate">创建商品</el-button>
+        <el-button @click="formVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="doSave">{{
+          editingId ? '保存修改' : '创建商品'
+        }}</el-button>
       </template>
     </el-dialog>
 
@@ -250,7 +287,44 @@
           </el-table-column>
           <el-table-column prop="stock" label="可用库存" width="100" />
           <el-table-column prop="lockedStock" label="锁定库存" width="100" />
+          <el-table-column label="操作" width="90" align="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openStock(row)">调库存</el-button>
+            </template>
+          </el-table-column>
         </el-table>
+      </template>
+    </el-dialog>
+
+    <!-- 调库存 -->
+    <el-dialog v-model="stockVisible" title="调整可用库存" width="420px">
+      <div v-if="stockTarget" class="stock-dialog">
+        <p class="stock-sku">
+          <b>{{ stockTarget.name }}</b>
+          <span class="yc-mono">#{{ stockTarget.id }}</span>
+        </p>
+        <el-radio-group v-model="stockForm.mode">
+          <el-radio-button value="DELTA">增减</el-radio-button>
+          <el-radio-button value="SET">设为</el-radio-button>
+        </el-radio-group>
+        <el-input-number
+          v-model="stockForm.value"
+          :step="1"
+          :precision="0"
+          controls-position="right"
+          style="width: 100%; margin-top: 12px"
+        />
+        <p class="stock-hint">
+          {{
+            stockForm.mode === 'DELTA'
+              ? '补货填正数，纠错填负数；结果不能小于 0'
+              : '盘点式覆盖为新的可用库存，锁定中的库存不受影响'
+          }}
+        </p>
+      </div>
+      <template #footer>
+        <el-button @click="stockVisible = false">取消</el-button>
+        <el-button type="primary" :loading="stockSaving" @click="doAdjustStock">确定</el-button>
       </template>
     </el-dialog>
   </div>
@@ -258,7 +332,17 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { Plus, Delete, Search, RefreshLeft, View, Top, Bottom, Box } from '@element-plus/icons-vue'
+import {
+  Plus,
+  Delete,
+  Edit,
+  Search,
+  RefreshLeft,
+  View,
+  Top,
+  Bottom,
+  Box,
+} from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
 
@@ -273,15 +357,25 @@ const query = reactive({
   categoryPath: undefined as number | undefined,
 })
 
-const createVisible = ref(false)
-const creating = ref(false)
+interface SkuForm {
+  id?: number
+  name: string
+  price: number
+  stock: number
+  status?: number
+}
+
+const formVisible = ref(false)
+const saving = ref(false)
 const uploading = ref(false)
-const createForm = reactive({
+const editingId = ref<number | null>(null)
+const emptySkus = (): SkuForm[] => [{ name: '', price: 0.01, stock: 1 }]
+const form = reactive({
   name: '',
   subTitle: '',
   mainImage: '',
   categoryPath: undefined as number | undefined,
-  skus: [{ name: '', price: 0.01, stock: 1 } as { name: string; price: number; stock: number }],
+  skus: emptySkus(),
 })
 
 function beforeImageUpload(file: File): boolean {
@@ -299,7 +393,7 @@ async function uploadMainImage(option: any) {
     form.append('file', option.file)
     form.append('subDir', 'goods')
     const result: any = await api.post('/admin/files/upload', form)
-    createForm.mainImage = result.url
+    form.mainImage = result.url
     ElMessage.success('图片上传成功')
   } finally {
     uploading.value = false
@@ -354,31 +448,94 @@ function resetQuery() {
 }
 
 function openCreate() {
-  createForm.name = ''
-  createForm.subTitle = ''
-  createForm.mainImage = ''
-  createForm.categoryPath = undefined
-  createForm.skus = [{ name: '', price: 0.01, stock: 1 }]
-  createVisible.value = true
+  editingId.value = null
+  form.name = ''
+  form.subTitle = ''
+  form.mainImage = ''
+  form.categoryPath = undefined
+  form.skus = emptySkus()
+  formVisible.value = true
 }
 
-async function doCreate() {
-  if (!createForm.name.trim() || !createForm.categoryPath) return
-  const skus = createForm.skus.filter(s => s.name.trim())
-  if (!skus.length) return
-  creating.value = true
+async function openEdit(row: any) {
+  const data: any = await api.get(`/admin/spus/${row.id}`)
+  editingId.value = row.id
+  form.name = data.name || ''
+  form.subTitle = data.subTitle || ''
+  form.mainImage = data.mainImage || ''
+  form.categoryPath = data.categoryId
+  form.skus = (data.skus || []).map((sku: any) => ({
+    id: sku.id,
+    name: sku.name,
+    price: Number(sku.price),
+    stock: sku.stock ?? 0,
+    status: sku.status ?? 1,
+  }))
+  if (!form.skus.length) form.skus = emptySkus()
+  formVisible.value = true
+}
+
+async function doSave() {
+  if (!form.name.trim() || !form.categoryPath) {
+    ElMessage.warning('请填写商品名称并选择分类')
+    return
+  }
+  const skus = form.skus.filter(s => s.name.trim())
+  if (!skus.length) {
+    ElMessage.warning('至少需要一个 SKU')
+    return
+  }
+  saving.value = true
   try {
-    await api.post('/admin/spus', {
-      name: createForm.name,
-      subTitle: createForm.subTitle || undefined,
-      mainImage: createForm.mainImage || undefined,
-      categoryId: createForm.categoryPath,
-      skus,
-    })
-    createVisible.value = false
+    const payload = {
+      name: form.name,
+      subTitle: form.subTitle || undefined,
+      mainImage: form.mainImage || undefined,
+      categoryId: form.categoryPath,
+      skus: skus.map(s => ({ id: s.id, name: s.name, price: s.price, stock: s.stock, status: s.status })),
+    }
+    if (editingId.value) {
+      await api.put(`/admin/spus/${editingId.value}`, payload)
+      ElMessage.success('商品已更新')
+    } else {
+      await api.post('/admin/spus', payload)
+      ElMessage.success('商品已创建')
+    }
+    formVisible.value = false
     await load()
   } finally {
-    creating.value = false
+    saving.value = false
+  }
+}
+
+const stockVisible = ref(false)
+const stockSaving = ref(false)
+const stockTarget = ref<any>(null)
+const stockForm = reactive({ mode: 'DELTA', value: 10 })
+
+function openStock(sku: any) {
+  stockTarget.value = sku
+  stockForm.mode = 'DELTA'
+  stockForm.value = 10
+  stockVisible.value = true
+}
+
+async function doAdjustStock() {
+  if (!stockTarget.value) return
+  stockSaving.value = true
+  try {
+    const result: any = await api.put(`/admin/skus/${stockTarget.value.id}/stock`, {
+      mode: stockForm.mode,
+      value: stockForm.value,
+    })
+    stockTarget.value.stock = result.stock
+    stockTarget.value.lockedStock = result.lockedStock
+    const row = form.skus.find(s => s.id === stockTarget.value.id)
+    if (row) row.stock = result.stock
+    ElMessage.success('库存已更新')
+    stockVisible.value = false
+  } finally {
+    stockSaving.value = false
   }
 }
 
@@ -574,6 +731,40 @@ onMounted(() => {
 }
 .add-sku {
   margin-left: auto;
+}
+.sku-stock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sku-stock-text {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  white-space: nowrap;
+}
+.sku-ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.sku-tip {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.6;
+}
+.stock-sku {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 12px;
+}
+.stock-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.6;
 }
 .sku-head,
 .sku-row {

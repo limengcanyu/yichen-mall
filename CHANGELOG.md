@@ -36,12 +36,13 @@
 - 管理员支持在线改密：`PUT /api/auth/password`（校验原密码、拒绝与旧密码相同、新密码 8-32 位），管理端头像菜单新增「修改密码」对话框，改后自动退出重新登录；`/api/auth/**`（登录除外）收紧为仅 ADMIN，会员/游客令牌一律 403。
 
 - 覆盖率补到文档承诺的 60%：单测 125 → 205（27 个类），JaCoCo 整体行/分支 52%/47% → 68.5%/62.7%；新增 `RTest`、`GlobalExceptionHandlerTest`、`PaymentFlowTest`、`SpuServiceTest`、`MemberAuthServiceTest`、`MemberAddressServiceTest`、`GuestDataMergeServiceTest`，并扩充 `CommentServiceTest`（13）、`OrderServiceTest`（7）、`AuthServiceTest`（5）；`product`、`member` 两个模块补 `spring-boot-starter-test`，至此 9 个后端模块均有单测与覆盖率报告。
+- 管理端支持编辑商品与调库存：`PUT /api/admin/spus/{id}` 以 SKU diff 增改删（已有 SKU 的库存不在编辑接口覆盖，避免抹掉期间下单/取消变动；有订单引用的 SKU 拒绝删除，改为停用），`PUT /api/admin/skus/{id}/stock` 支持 `SET` 绝对值与 `DELTA` 增减、条件 UPDATE 原子执行且不碰锁定库存；商品模块通过 `SkuReferenceChecker` 端口反查订单引用，不引入 product → trade 依赖；管理端商品页新增编辑抽屉、SKU 停用开关与调库存弹窗；`mall_e2e.py` 增加 7 条断言（25 → 32），`SpuServiceTest` +6、新增 `SkuStockServiceTest` 6 项。
 
 ### Changed
 
 - 接口清单与在线文档同步支付安全边界说明；全量体检报告 P2 两项标记为已修复待发布。
 - 新增 Flyway `V2__order_timeout_index.sql`：`oms_order(status, created_at)` 联合索引，覆盖超时关单扫描（V1 只有 user_id+status，单查状态会全表扫描）。
-- 单测总数 58 → 87 → 110 → 117 → 121 → 125 → 205；订单状态机、支付确认、购物车 TTL、订单号、租户隔离、游客签名与登录限流纳入回归。
+- 单测总数 58 → 87 → 110 → 117 → 121 → 125 → 205 → 217；订单状态机、支付确认、购物车 TTL、订单号、租户隔离、游客签名与登录限流纳入回归。
 - `mall_e2e.py` 游客用例改为「服务端签发 clientId → 回传稳定映射」，并新增签名断言（19 → 20 项）。
 
 ## [0.2.1] - 2026-12-13
