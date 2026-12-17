@@ -150,6 +150,43 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 支付单状态（oms_pay_record.status）：`0待支付 1成功 2失败 3已关闭`。订单已取消/超时后确认支付 → 支付单自动转已关闭并拒绝。
 
+## 会员体系（/api/member/**，需会员令牌）
+
+会员注册/登录**免鉴权**（`/api/member/auth/{register,login}` 在 WebMvcConfig 放行），其余均要求 JWT 里 `role=MEMBER`；管理员令牌访问会 403。注册/登录请求可带 `guestToken`（游客 clientId），成功后游客的购物车与订单自动迁移到会员 ID，返回体里的 `mergedCartLines` / `mergedOrders` 是迁移条数。
+
+### 注册与登录（/api/member/auth）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| POST | /register | **放行** | `{phone, password, nickname?, guestToken?}`；手机号 `1[3-9]\d{9}` 且未注册，密码 6-32 位，昵称 ≤32。返回 `{accessToken, expireMinutes, member, mergedCartLines, mergedOrders}` |
+| POST | /login | **放行** | `{phone, password, guestToken?}`；失败同样计入登录限流（5 次锁 15 分钟）。返回体同注册 |
+| PUT | /password | MEMBER | 修改密码 `{oldPassword, newPassword}`，新密码 6-32 位且不能与原密码相同 |
+
+### 会员资料（/api/member）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /profile | MEMBER | 当前会员信息（手机号、昵称、头像、性别、注册时间） |
+| PUT | /profile | MEMBER | `{nickname?, avatar?, gender?}`；昵称 ≤32、头像 ≤255 |
+
+### 收货地址簿（/api/member/addresses）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | / | MEMBER | 本人地址列表，默认地址排前 |
+| POST | / | MEMBER | `{receiverName, receiverPhone, province, city, district, detail, isDefault?}` |
+| PUT | /{id} | MEMBER | 全量更新同上字段 |
+| DELETE | /{id} | MEMBER | 逻辑删除，仅本人地址 |
+| PUT | /{id}/default | MEMBER | 设为默认（同会员其余地址自动取消默认） |
+
+> 地址只做会员自助管理；下单时选择的地址会被快照进订单（`receiver_*` 字段），后续改地址不影响历史订单。
+
+## 买家上传（/api/files，登录用户）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| POST | /upload | 任意登录态 | multipart：`file` + `subDir`（**仅 `comment`**，评价配图）。返回 `{url, originalName, size}`，`url` 可直接填进评价的 `images`。限 PNG/JPG/GIF/WebP、≤5MB、魔数校验、每用户每小时 60 次；提交评价时 `images` 的地址必须来自本站存储（见「商品评价」） |
+
 ## 商品评价（/api/comments、/api/mall/spus、/api/admin/comments）
 
 订单完成后（状态=3）可对每条订单明细评价一次；`order_item_id` 唯一约束防重复。评价提交后默认直接显示（status=1），管理端可隐藏（status=2）或回复，隐藏后前台列表与评分汇总同步剔除。

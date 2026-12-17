@@ -101,5 +101,10 @@ jobs:
       - name: Audit production dependencies
         run: npm audit --prefix ${{ matrix.dir }} --omit=dev --audit-level=high
 
+      # docs-site 只是 VitePress 文档，没有 lint 脚本
+      - name: Lint
+        if: matrix.dir != 'docs-site'
+        run: npm run lint --prefix ${{ matrix.dir }}
+
       - name: Build
         run: npm run build --prefix ${{ matrix.dir }}

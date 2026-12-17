@@ -6,7 +6,7 @@
   "description": "易宸商城 · 管理后台前端（Vue 3 + TS + Element Plus）",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -30,6 +30,7 @@
     "prettier": "^3.10.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.75.0",
-    "vite": "^6.0.7"
+    "vite": "^6.0.7",
+    "vue-tsc": "^2.2.12"
   }
 }

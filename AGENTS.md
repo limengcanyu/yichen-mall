@@ -10,7 +10,7 @@
 - 应用端口 **8081**（8080 被另一项目占用）；**启停统一走 Docker Compose**（`./scripts/dev.sh start|stop|status|logs|demo|clean|reset`，无宿主机 java/vite 第二套流程）；MySQL 127.0.0.1:13306、Redis 127.0.0.1:16380、S3 9000/9001、管理后台 8082、H5 8083
 - 构建：`mvn -B clean verify` 共 224 单测（改 pom 后必须 clean；两个 `@SpringBootTest` 要连库，先 `./scripts/dev.sh start`，单测走 `test` profile 指向 13306/16380）；起服务：`./scripts/dev.sh start`，改代码后 `./scripts/dev.sh rebuild app`
 - e2e：`bash scripts/ci-e2e.sh` 一键跑商城/会员/评价/支付并发四套回归（自管启停与清卷，CI 的 `e2e` job 同款；跑完需重新 `dev.sh start` 才能继续开发）
-- CI 三个并行 job：`build`（单测）、`E2E regression`（四套回归）、`frontend`（3 个前端 npm ci + 生产依赖审计 + build）；`.github/dependabot.yml` 每周跟进 Maven/npm/Actions 依赖
+- CI 三个并行 job：`build`（单测）、`E2E regression`（四套回归）、`frontend`（3 个前端 npm ci + 生产依赖审计 + lint + build，管理端 build 内置 `vue-tsc --noEmit`）；`.github/dependabot.yml` 每周跟进 Maven/npm/Actions 依赖
 - 可观测性：Actuator 走**独立管理端口 8091**（compose 不发布，只能 `docker compose exec app curl 127.0.0.1:8091/actuator/health`），业务端口 /actuator 一律 404；`dev.sh status` 用 exec 探活。Swagger UI / OpenAPI 默认开在 8081（`http://localhost:8081/swagger-ui.html`），生产设 `SWAGGER_ENABLED=false` 关闭；nginx 对 `/actuator|/v3/api-docs|/swagger-ui` 直接 404
 - 核心约定：Controller 一律返回 `R<T>`；业务错误抛 `BizException`；金额用 BigDecimal；所有业务表必须带 tenant_id（默认0，MyBatis-Plus 租户插件自动追加条件，新表漏加会直接报未知列）与 deleted 逻辑删除；新免登录接口在 WebMvcConfig 放行；游客身份 = 服务端签名 clientId（浏览器不得自行生成），登录失败 5 次锁 15 分钟；订单状态流转必须走 `OrderMapper.transitStatus` 条件更新，禁止 `updateById` 整行覆盖（并发会丢失状态、重复回补库存）
 - 鉴权分区：`/api/auth/login`、`/api/ping`、`/api/payments/notify/**`、`/api/mall/**`（公开浏览+游客会话）、`/api/member/auth/{register,login}` 免鉴权；`/api/admin/**` 仅 ADMIN、`/api/member/**` 仅 MEMBER；购物车/订单/支付/评价三角色按 userId 隔离；JWT claim 带 `role`（ADMIN/MEMBER/GUEST）
@@ -35,7 +35,7 @@
 仓库已接入自动化规范检查，**提交时 pre-commit 会自动运行**：
 
 - **后端**：`mvn verify` 绑定 Spotless（validate 阶段，格式化空白/换行）与 Checkstyle（verify 阶段，静态检查，规则见 `config/checkstyle/checkstyle.xml`）。手写 getter/setter、无 Lombok、常量全大写（`log`/`logger` 例外）。
-- **前端**：两个 UI 各有 ESLint 9 flat config + Prettier（无分号、单引号、2 空格）。运行 `npm run lint` / `npm run format`。
+- **前端**：两个 UI 各有 ESLint 9 flat config + Prettier（无分号、单引号、2 空格）。运行 `npm run lint` / `npm run format`。管理端 `npm run build` = `vue-tsc --noEmit && vite build`，**类型错误会直接挡住构建**（曾靠它发现 `Products.vue` 里 `const form = new FormData()` 遮蔽 `reactive(form)` 导致主图写不进去的 bug）
 - **pre-commit**：根目录 husky + lint-staged，暂存文件自动跑 prettier/eslint --fix 与 Spotless。新克隆后先 `npm install`（触发 husky 安装钩子）。
 - **注意**：`semi: false` 下 Vue 模板内联事件不要写多语句（用方法封装），否则 Prettier 拆行会丢分号导致编译失败。
 

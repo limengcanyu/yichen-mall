@@ -42,7 +42,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 |----|------|----------|------|
 | 后端 | Spotless | `mvn verify`（validate 阶段）自动 check；`mvn spotless:apply` 手动格式化 | root `pom.xml`，仅尾随空格 + 末尾换行（刻意不用 google-java-format，避免 JDK 25 兼容问题与大 diff） |
 | 后端 | Checkstyle | `mvn verify`（verify 阶段）自动 check | `config/checkstyle/checkstyle.xml`，命名/import/结构/空白，不强制 Javadoc 与行长度 |
-| 前端 | ESLint 9 | `npm run lint` / pre-commit | 两个 UI 各自 `eslint.config.js`（flat config，vue + typescript-eslint） |
+| 前端 | ESLint 9 + vue-tsc | `npm run lint`、`npm run build`（含 `vue-tsc --noEmit`）/ pre-commit | 两个 UI 各自 `eslint.config.js`（flat config，vue + typescript-eslint）；CI 的 frontend job 会跑 lint 与 build |
 | 前端 | Prettier 3 | `npm run format` / pre-commit | 两个 UI 各自 `.prettierrc.json`（无分号、单引号、2 空格、100 列） |
 | 仓库 | husky + lint-staged | `git commit` 时 pre-commit 自动跑 | 根 `package.json` + `.husky/pre-commit` + `scripts/hooks/`，只处理暂存文件 |
 
@@ -66,7 +66,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 ## 测试规范
 
 - 单测用 spring-boot-starter-test + MockMvc（参考 `PingControllerTest`）；纯逻辑单测用 Mockito（参考 `CommentServiceTest`，注意 MP 的 LambdaQueryWrapper 需 `@BeforeAll` 用 `TableInfoHelper.initTableInfo` 初始化实体元数据）
-- `mvn verify` 共 224 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分三个并行 job：`build` 用 services 起 MySQL/Redis 后跑 `mvn verify`（建表由 Flyway 在测试上下文启动时完成），`E2E regression` 用 Docker Compose 起全栈跑四套回归，`frontend` 对 3 个前端工程做 npm ci + 生产依赖审计 + build
+- `mvn verify` 共 224 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分三个并行 job：`build` 用 services 起 MySQL/Redis 后跑 `mvn verify`（建表由 Flyway 在测试上下文启动时完成），`E2E regression` 用 Docker Compose 起全栈跑四套回归，`frontend` 对 3 个前端工程做 npm ci + 生产依赖审计 + lint（文档站无 lint 跳过）+ build
 - 可观测性：后端开启 Actuator，暴露 `/actuator/health`、`/actuator/info`（构建版本）、`/actuator/metrics`；集成测试里 `PingControllerTest` 会断言 health/info。demo 环境端点无鉴权，生产部署需限制访问
 - 新增业务表必须带 `tenant_id`：`TenantLineInnerInterceptor` 会给所有 SQL 追加 `tenant_id = ?`，漏列会在运行期报 unknown column；实体显式 setTenantId 时插件会自动跳过该列，不会重复
 - 游客 `clientId`、登录限流等安全单测不要打真实 Redis（用 Mockito mock `StringRedisTemplate`/`ValueOperations`），否则会污染本机 Redis 数据

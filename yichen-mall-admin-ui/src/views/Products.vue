@@ -389,10 +389,11 @@ function beforeImageUpload(file: File): boolean {
 async function uploadMainImage(option: any) {
   uploading.value = true
   try {
-    const form = new FormData()
-    form.append('file', option.file)
-    form.append('subDir', 'goods')
-    const result: any = await api.post('/admin/files/upload', form)
+    const body = new FormData()
+    body.append('file', option.file)
+    body.append('subDir', 'goods')
+    const result: any = await api.post('/admin/files/upload', body)
+    // 注意：这里的 body 不能叫 form，否则会遮蔽上面的 reactive(form)，主图永远写不进去
     form.mainImage = result.url
     ElMessage.success('图片上传成功')
   } finally {
