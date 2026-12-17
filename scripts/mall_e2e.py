@@ -308,6 +308,35 @@ check("清理后购物车不再有该失效行",
       all(x["skuId"] != pick_sku["id"] for x in (r.get("data") or [])), str(r)[:120])
 mysql_exec(f"update pms_sku set status=1 where id={pick_sku['id']}")
 
+# 14. 首页运营位：后台维护、前台可见、下架与删除后立即消失
+st, r = call("GET", "/api/mall/banners")
+public_banners = r.get("data") or []
+check("首页运营位公开列表带演示数据且按顺序返回",
+      st == 200 and len(public_banners) >= 3 and public_banners[0].get("title") == "易用的电商底座",
+      str(public_banners)[:200])
+st, r = call("GET", "/api/admin/banners", token=ADMIN_TOKEN)
+admin_sorts = [b.get("sort") for b in (r.get("data") or [])]
+check("管理端运营位按排序值升序", st == 200 and admin_sorts == sorted(admin_sorts), str(admin_sorts))
+
+st, r = call("POST", "/api/admin/banners", {
+    "title": "e2e 运营位", "subtitle": "临时", "linkType": "NONE", "sort": 99, "status": 1,
+}, token=ADMIN_TOKEN)
+banner_id = r.get("data") if isinstance(r, dict) else None
+check("后台新增运营位返回主键", st == 200 and ok((st, r)) and isinstance(banner_id, int), str(r)[:160])
+st, r = call("GET", "/api/mall/banners")
+check("新增后前台立即可见",
+      any(b.get("id") == banner_id for b in (r.get("data") or [])), str(r)[:160])
+st, r = call("PUT", f"/api/admin/banners/{banner_id}", {
+    "title": "e2e 运营位", "linkType": "NONE", "sort": 99, "status": 0,
+}, token=ADMIN_TOKEN)
+st, r = call("GET", "/api/mall/banners")
+check("下架后前台不再返回",
+      ok((st, r)) and all(b.get("id") != banner_id for b in (r.get("data") or [])), str(r)[:160])
+call("DELETE", f"/api/admin/banners/{banner_id}", token=ADMIN_TOKEN)
+st, r = call("GET", "/api/admin/banners", token=ADMIN_TOKEN)
+check("删除后管理端列表也不再出现",
+      ok((st, r)) and all(b.get("id") != banner_id for b in (r.get("data") or [])), str(r)[:160])
+
 def overview():
     st_, r_ = call("GET", "/api/admin/dashboard", token=ADMIN_TOKEN)
     return st_, ((r_.get("data") or {}) if isinstance(r_, dict) else {})

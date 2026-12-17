@@ -51,19 +51,24 @@ curl -X POST http://localhost:8081/api/auth/login \
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | PUT | /{id}/stock | 调整可用库存：`{mode: "SET"\|"DELTA", value}`。SET 覆盖为绝对值（≥0），DELTA 为增减量（结果不得为负）；只动 `stock`，不动 `locked_stock`；返回 `{id, stock, lockedStock}`。每次调整写一条 ADJUST 库存流水 |
+| GET | /api/admin/banners | 运营位列表（含下架），按 `sort`、`id` 升序，额外返回 `status`、`updatedAt` |
+| POST | /api/admin/banners | 新增运营位：`{title, subtitle?, imageUrl?, linkType?, linkTarget?, sort?, status?}`；`title` 必填，`linkType=PRODUCT/CATEGORY` 时 `linkTarget` 必填，`NONE` 时忽略目标；返回主键 |
+| PUT | /api/admin/banners/{id} | 编辑运营位（全量覆盖可变字段）；不存在返回「运营位不存在」 |
+| DELETE | /api/admin/banners/{id} | 逻辑删除，买家端立即不可见 |
 | GET | /api/admin/stock-logs | 库存流水分页：`skuId`、`orderNo`、`changeType` 可选筛选（可组合），`pageNo`/`pageSize`（默认 20，上限 100），按 `id` 倒序。每项含 `changeType`（1 锁定/2 支付扣减/3 取消回补/4 盘点调整）、`changeQty`、`lockedQty`、`stockAfter`、`lockedStockAfter`、`orderNo`、`operator`、`remark` |
 
 ## 文件上传（/api/admin/files，仅 ADMIN）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | /upload | multipart：`file` + `subDir`（仅 `goods` / `category`）。返回 `{url, originalName, size}`，`url` 可直接写回 `mainImage`。限 PNG/JPG/GIF/WebP、≤5MB，带魔数校验；每用户每小时 60 次上传上限；**不再接受 SVG**（避免同源脚本执行）。静态资源经 `/uploads/**` 映射 |
+| POST | /upload | multipart：`file` + `subDir`（仅 `goods` / `category` / `banner`）。返回 `{url, originalName, size}`，`url` 可直接写回 `mainImage`。限 PNG/JPG/GIF/WebP、≤5MB，带魔数校验；每用户每小时 60 次上传上限；**不再接受 SVG**（避免同源脚本执行）。静态资源经 `/uploads/**` 映射 |
 
 ## 买家前台 · 公开接口（/api/mall，免登录）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | /api/mall/guest | 换取游客令牌 `{clientId?}` → `{token, clientId, userId, username, expireMinutes}`；首次不传 clientId，服务端签发带 HMAC 签名的 `clientId`，之后原样回传即稳定映射同一负数 userId；明文/被篡改则视为新游客 |
+| GET | /api/mall/banners | 首页运营位（仅 status=1，按 `sort`、`id` 升序）；每项含 `title`、`subtitle`、`imageUrl`（可空，空则前台用渐变底）、`linkType`（NONE/PRODUCT/CATEGORY）、`linkTarget` |
 | GET | /api/mall/categories | 分类树（仅 status=1 启用分类） |
 | GET | /api/mall/spus?pageNo=&pageSize=&categoryId=&keyword= | 上架商品分页；**按分类筛选自动包含全部子分类**；每项带 `price`（最低 SKU 价）、`score`/`commentCount`/`soldCount` |
 | GET | /api/mall/spus/{id} | 上架商品详情，含 `skus`；下架商品返回业务错误 |

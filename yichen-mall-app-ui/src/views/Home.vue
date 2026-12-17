@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import GoodsCard from '../components/GoodsCard.vue'
+import { type BannerItem, bannerBg, bannerRoute, normalizeBanners } from '../utils/banner'
 
 const router = useRouter()
 const categories = ref<any[]>([])
@@ -10,26 +11,40 @@ const goods = ref<any[]>([])
 const keyword = ref('')
 const loading = ref(false)
 
-const banners = [
-  {
-    title: '易用的电商底座',
-    sub: '简易 · 变易 · 不易',
-    bg: 'linear-gradient(135deg,#6366f1,#4338ca)',
-  },
-  { title: '新品上架', sub: '发现生活好物', bg: 'linear-gradient(135deg,#f97316,#ef4444)' },
-  { title: '限时特惠', sub: '精选商品 放心购', bg: 'linear-gradient(135deg,#0ea5e9,#2563eb)' },
-]
+// 运营位由管理端维护，接口为空/失败时 normalizeBanners 回退默认三条
+const banners = ref<BannerItem[]>(normalizeBanners([]))
 const activeBanner = ref(0)
+
+function bannerStyle(index: number): Record<string, string> {
+  const banner = banners.value[index]
+  if (banner?.imageUrl) {
+    return {
+      backgroundImage: `linear-gradient(90deg,rgba(17,24,39,.45),rgba(17,24,39,.1)), url("${banner.imageUrl}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
+  return { background: bannerBg(index) }
+}
+
+function openBanner(index: number) {
+  const target = bannerRoute(banners.value[index])
+  if (target) router.push(target)
+}
 
 async function loadData() {
   loading.value = true
   try {
-    const [cats, list]: any = await Promise.all([
+    const [cats, list, bannerList]: any = await Promise.all([
       api.get('/mall/categories'),
       api.get('/mall/spus', { params: { pageNo: 1, pageSize: 20 } }),
+      // 运营位是锦上添花：单独兜住异常，别拖累分类和商品
+      api.get('/mall/banners').catch(() => []),
     ])
     categories.value = cats || []
     goods.value = list?.records || []
+    banners.value = normalizeBanners(bannerList)
+    if (activeBanner.value >= banners.value.length) activeBanner.value = 0
   } finally {
     loading.value = false
   }
@@ -74,9 +89,14 @@ onMounted(loadData)
     </header>
 
     <div class="banner-wrap">
-      <div class="banner" :style="{ background: banners[activeBanner].bg }">
+      <div
+        class="banner"
+        :class="{ clickable: !!bannerRoute(banners[activeBanner]) }"
+        :style="bannerStyle(activeBanner)"
+        @click="openBanner(activeBanner)"
+      >
         <div class="banner-title">{{ banners[activeBanner].title }}</div>
-        <div class="banner-sub">{{ banners[activeBanner].sub }}</div>
+        <div class="banner-sub">{{ banners[activeBanner].subtitle }}</div>
         <div class="banner-dots">
           <i
             v-for="(b, i) in banners"
@@ -177,6 +197,9 @@ onMounted(loadData)
   color: #fff;
   position: relative;
   box-shadow: 0 8px 20px rgba(79, 70, 229, 0.2);
+}
+.banner.clickable {
+  cursor: pointer;
 }
 .banner-title {
   font-size: 22px;

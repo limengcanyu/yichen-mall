@@ -68,7 +68,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 | oms_order_item | 订单明细 | order_id、sku_id、SKU 名称/价格下单快照、quantity |
 | oms_pay_record | 支付记录（M3） | pay_no(uk)、order_id、channel(mock/wechat/alipay)、amount、status(0待支付/1成功/2失败/3已关闭)、pay_time、callback_body |
 
-补充表：`pms_stock_log`（库存流水，V3__stock_log_and_sold_count.sql，`sku_id`/`change_type`/`change_qty`/`locked_qty`/`stock_after`/`locked_stock_after`/`order_no`/`operator`/`remark`，索引 `(sku_id,id)`、`order_no`）；`ums_member` / `ums_member_address`（会员与地址簿，04_member.sql）、`pms_comment`（商品评价，05_comment.sql，`order_item_id` 唯一约束、评分/图片/匿名/审核状态/商家回复；SPU 的 `score`/`comment_count` 随审核实时重算）。
+补充表：`sys_banner`（首页运营位，V4__sys_banner.sql，`title`/`subtitle`/`image_url`/`link_type`/`link_target`/`sort`/`status`，索引 `(status,sort)`；只决定首页展示什么，不含券/秒杀等交易规则）；`pms_stock_log`（库存流水，V3__stock_log_and_sold_count.sql，`sku_id`/`change_type`/`change_qty`/`locked_qty`/`stock_after`/`locked_stock_after`/`order_no`/`operator`/`remark`，索引 `(sku_id,id)`、`order_no`）；`ums_member` / `ums_member_address`（会员与地址簿，04_member.sql）、`pms_comment`（商品评价，05_comment.sql，`order_item_id` 唯一约束、评分/图片/匿名/审核状态/商家回复；SPU 的 `score`/`comment_count` 随审核实时重算）。
 
 通用约定：所有业务表带 `tenant_id BIGINT DEFAULT 0`（0=平台自营）、`created_at/updated_at`（DB 维护）、`deleted`（MyBatis-Plus `@TableLogic` 逻辑删除）。表名前缀：sys_ 系统、pms_ 商品、oms_ 订单、ums_ 会员。
 

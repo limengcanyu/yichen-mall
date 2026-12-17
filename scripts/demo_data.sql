@@ -111,8 +111,17 @@ SET s.score = c.avg_score,
     s.comment_count = c.cnt
 WHERE s.id BETWEEN 100 AND 199;
 
+-- ---------- 7. 首页运营位 ----------
+-- 无配图，前台用渐变底（真实图请到管理端「首页运营位」上传后填写）
+DELETE FROM sys_banner WHERE id BETWEEN 1 AND 9;
+INSERT INTO sys_banner (id, title, subtitle, image_url, link_type, link_target, sort, status, tenant_id)
+VALUES (1, '易用的电商底座', '简易 · 变易 · 不易', NULL, 'NONE', NULL, 1, 1, 0),
+       (2, '新品上架', '星辰 X5 Pro 首发', NULL, 'PRODUCT', 100, 2, 1, 0),
+       (3, '数码电子', '手机 · 平板 · 智能穿戴', NULL, 'CATEGORY', 100, 3, 1, 0);
+
 SELECT '演示数据已就绪' AS msg,
        (SELECT COUNT(*) FROM pms_spu WHERE id BETWEEN 100 AND 199) AS demo_spu,
        (SELECT COUNT(*) FROM pms_sku WHERE id BETWEEN 1000 AND 1999) AS demo_sku,
        (SELECT COUNT(*) FROM pms_category WHERE id BETWEEN 100 AND 199) AS demo_cat,
-       (SELECT COUNT(*) FROM pms_comment WHERE id BETWEEN 500 AND 599) AS demo_comment;
+       (SELECT COUNT(*) FROM pms_comment WHERE id BETWEEN 500 AND 599) AS demo_comment,
+       (SELECT COUNT(*) FROM sys_banner WHERE id BETWEEN 1 AND 9) AS demo_banner;

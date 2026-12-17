@@ -29,6 +29,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         // 买家前台公开接口：游客会话 + 商品浏览（无需登录）
                         "/api/mall/guest",
                         "/api/mall/categories",
+                        "/api/mall/banners",
                         "/api/mall/spus",
                         "/api/mall/spus/**",
                         // 会员注册与登录（改密码仍需令牌，故不整体放行 /api/member/auth/**）

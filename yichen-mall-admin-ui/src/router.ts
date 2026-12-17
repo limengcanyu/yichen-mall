@@ -31,6 +31,11 @@ const router = createRouter({
           meta: { title: '订单管理' },
         },
         {
+          path: 'banners',
+          component: () => import('./views/Banners.vue'),
+          meta: { title: '首页运营位' },
+        },
+        {
           path: 'stock-logs',
           component: () => import('./views/StockLogs.vue'),
           meta: { title: '库存流水' },

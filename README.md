@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-239%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-247%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-JaCoCo-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
@@ -39,16 +39,16 @@
 - **买家前台 H5**：Vue 3 + Vant 4 移动端商城，首页 / 分类 / 商品详情 / 购物车 / 结算 / 支付 / 订单全链路
 - **游客免注册购物**：浏览器即身份（稳定 clientId → 隔离 userId），令牌失效自动续期，无需注册即可完成下单支付
 - **会员体系**：手机号注册/登录（BCrypt + JWT），登录/注册时自动把游客购物车与历史订单归并到会员名下，购物车和订单不再因换设备而丢失；收货地址簿（增删改查 + 默认地址唯一）；订单保存收货信息快照
-- **管理后台**：Vue 3 + Element Plus，品牌化界面 + 数据看板工作台，分类/商品/订单/评价开箱管理，库存流水可追溯（按 SKU 或订单号查每次锁定、扣减、回补、盘点）
+- **管理后台**：Vue 3 + Element Plus，品牌化界面 + 数据看板工作台，分类/商品/订单/评价开箱管理，库存流水可追溯（按 SKU 或订单号查每次锁定、扣减、回补、盘点），首页运营位可视化维护（文案/配图/点击去向/排序/上下架）
 - **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP，≤5MB，已移除 SVG），存储抽象层支持 **S3 兼容对象存储**（默认 RustFS，自动建桶+公共读；可切 MinIO/OSS/COS）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **多租户就绪**：业务表统一 `tenant_id`，MyBatis-Plus 租户插件自动隔离（默认租户 0，多租户只需接入租户上下文）
-- **三重 CI 保障**：239 项后端单测 + 39 项前端单测（vitest）+ 4 套端到端回归（131 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
+- **三重 CI 保障**：247 项后端单测 + 48 项前端单测（vitest）+ 4 套端到端回归（137 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
 - **可观测性**：Actuator 暴露 `health` / `info` / `metrics`（本地 8081），构建版本随 jar 自动写入
 
 ## 界面预览
 
-**管理后台**（数据看板 / 商品管理 / 订单管理 / 库存流水）
+**管理后台**（数据看板 / 商品管理 / 订单管理 / 库存流水 / 首页运营位）
 
 | 工作台 | 商品管理 |
 |:---:|:---:|

@@ -23,6 +23,7 @@
 
 ### Added
 
+- **首页运营位（M9-5）**：新增 `sys_banner` 表（V4 迁移）与 `GET /api/mall/banners`（免登录，仅上架项按 `sort` 升序）、`GET/POST/PUT/DELETE /api/admin/banners`；管理端新增「首页运营位」页（前台效果预览、上下架开关、抽屉编辑、跳转商品/分类选择、`subDir=banner` 图片上传），H5 首页轮播改为读接口并支持按类型跳商品详情/分类列表，接口空或失败回退默认三条不白屏。边界：只决定首页展示什么，不含券/秒杀等营销能力（营销仍在 v2 不做清单）。`BannerServiceTest` 8 项、`bannerPreview.spec.ts` 3 项、`banner.spec.ts` 6 项，`mall_e2e.py` 增 6 条断言（131 → 137）。
 - 多租户隔离落地：`MybatisPlusConfig` 装入 `TenantLineInnerInterceptor`（先于分页插件），新增 `TenantContext`（ThreadLocal，默认租户 0），所有 SQL 自动带 `tenant_id` 条件。
 - 登录失败限流：管理端与会员端按「账号 + IP」Redis 计数，5 次失败锁 15 分钟、成功清零，超限返回 429；新增 `ClientIp` 解析代理头。
 - 游客 `clientId` 改为服务端 HMAC 签名（`GuestIdCodec`），`/api/mall/guest` 响应新增 `clientId`，H5 改为持久化服务端下发值；伪造/篡改标识一律按新游客处理。

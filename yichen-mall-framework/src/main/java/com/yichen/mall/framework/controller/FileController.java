@@ -25,8 +25,8 @@ public class FileController {
     /** 允许的图片类型 */
     private static final String[] IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"};
 
-    /** 管理端只允许商品图与分类图目录 */
-    private static final Set<String> ALLOWED_SUB_DIRS = Set.of("goods", "category");
+    /** 管理端只允许商品图、分类图与首页运营位图目录 */
+    private static final Set<String> ALLOWED_SUB_DIRS = Set.of("goods", "category", "banner");
 
     private final FileStorage fileStorage;
     private final StorageProperties properties;
