@@ -72,6 +72,8 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 
 通用约定：所有业务表带 `tenant_id BIGINT DEFAULT 0`（0=平台自营）、`created_at/updated_at`（DB 维护）、`deleted`（MyBatis-Plus `@TableLogic` 逻辑删除）。表名前缀：sys_ 系统、pms_ 商品、oms_ 订单、ums_ 会员。
 
+**已知取舍：唯一索引不含 `deleted`。** `sys_user.username`、`ums_member.phone`、`pms_comment.order_item_id` 等唯一键都是「全表唯一」，删除一条记录后同名/同手机号/同订单明细不能再次写入。这是有意为之：账号与手机号永不复用的语义更安全，也避免 `(phone, deleted)` 这类复合键让「删除多条同手机号」失败。若将来业务确实需要复用（如商品编码），改法是把唯一键改成 `(业务键, deleted)` 并把 `deleted` 从 0/1 换成删除时间戳（0 表示未删除），需配套迁移脚本。
+
 ## 订单状态机（M2）
 
 ```

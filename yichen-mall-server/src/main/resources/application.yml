@@ -72,8 +72,11 @@ logging:
   level:
     com.yichen.mall: info
 
-# 可观测性：本地 demo 无认证，只暴露健康/构建信息/指标，且不展示数据库细节
+# 可观测性：管理端点走独立端口，compose 不发布该端口（仅容器内可达）
+# 需要时：docker compose exec app curl -s http://127.0.0.1:8091/actuator/health
 management:
+  server:
+    port: ${MANAGEMENT_PORT:8091}
   endpoints:
     web:
       exposure:
@@ -84,3 +87,10 @@ management:
   info:
     build:
       enabled: true
+
+# 接口文档：默认开启方便本地/开源 demo；生产部署设 SWAGGER_ENABLED=false
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}

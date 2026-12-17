@@ -5,7 +5,7 @@
 > 分页参数统一归一化（`common/api/PageQuery`）：`pageNo < 1` 按第 1 页处理，`pageSize` 非正数取各接口默认值，**上限 100**（超出按 100 返回）；下单 `skuIds` 最多 100 个、新建商品 `skus` 最多 50 条，超出返回参数校验错误。
 
 > **交互式文档**：后端启动后打开 `http://localhost:8081/swagger-ui.html`（Swagger UI），
-> 或在 `/v3/api-docs` 获取 OpenAPI 3 JSON。接口按 `admin`（管理端）/`mall`（买家端）分组；
+> 或在 `/v3/api-docs` 获取 OpenAPI 3 JSON（生产设 `SWAGGER_ENABLED=false` 关闭）。Actuator 在独立管理端口 8091，业务端口不响应 `/actuator/**`。接口按 `admin`（管理端）/`mall`（买家端）分组；
 > 调试鉴权接口时点右上角 **Authorize** 填入登录返回的 token（无需 `Bearer ` 前缀）。
 > 本文档是接口速查表，Swagger UI 由 springdoc 运行时从 Controller 自动生成，两者内容一致。
 

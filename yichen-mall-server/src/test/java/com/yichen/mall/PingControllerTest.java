@@ -26,17 +26,12 @@ class PingControllerTest {
     }
 
     @Test
-    void actuatorHealthIsPublic() throws Exception {
+    void actuatorIsNotServedOnBusinessPort() throws Exception {
+        // 管理端点已拆到独立端口（默认 8091，compose 不发布），业务端口不应再响应
         mockMvc.perform(get("/actuator/health"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("UP"));
-    }
-
-    @Test
-    void actuatorInfoShowsBuildVersion() throws Exception {
+                .andExpect(status().isNotFound());
         mockMvc.perform(get("/actuator/info"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.build.version").value("0.2.1"));
+                .andExpect(status().isNotFound());
     }
 
     @Test

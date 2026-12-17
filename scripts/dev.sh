@@ -193,7 +193,13 @@ do_status() {
     fi
   }
   probe "后端"     "http://localhost:$API_PORT/api/ping"
-  probe "健康检查" "http://localhost:$API_PORT/actuator/health"
+  # 管理端点在独立端口（容器内 8091），宿主机不发布，只能 exec 进容器探活
+  local mgmt
+  mgmt=$(docker compose exec -T app curl -fsS -m 3 http://127.0.0.1:8091/actuator/health 2>/dev/null | tr -d '\r')
+  case "$mgmt" in
+    *'"status":"UP"'*) printf '%s✔%s %-12s %s\n' "$C_OK" "$C_END" "健康检查" "app:8091/actuator/health" ;;
+    *)                 printf '%s✘%s %-12s %s\n' "$C_ERR" "$C_END" "健康检查" "app:8091/actuator/health" ;;
+  esac
   probe "管理后台" "http://localhost:$ADMIN_PORT/"
   probe "买家前台" "http://localhost:$APP_PORT/"
   probe "对象存储" "http://localhost:$S3_PORT/health"
