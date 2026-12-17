@@ -43,6 +43,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 | 后端 | Spotless | `mvn verify`（validate 阶段）自动 check；`mvn spotless:apply` 手动格式化 | root `pom.xml`，仅尾随空格 + 末尾换行（刻意不用 google-java-format，避免 JDK 25 兼容问题与大 diff） |
 | 后端 | Checkstyle | `mvn verify`（verify 阶段）自动 check | `config/checkstyle/checkstyle.xml`，命名/import/结构/空白，不强制 Javadoc 与行长度 |
 | 前端 | ESLint 9 + vue-tsc + vitest | `npm run lint`、`npm run test`、`npm run build`（含 `vue-tsc --noEmit`）/ pre-commit | 两个 UI 各自 `eslint.config.js`（flat config，vue + typescript-eslint）与 `vitest.config.ts`（node 环境，`src/**/*.spec.ts`）；CI 的 frontend job 会跑 lint、test 与 build |
+| 后端 | OpenAPI 注解 | `@Tag` / `@Operation` / `@Schema` | 新增或改接口时同步补；参考 `StockLogController`、`SkuStockRequest`；依赖由父 pom 以 `provided` 引入 |
 | 前端 | Prettier 3 | `npm run format` / pre-commit | 两个 UI 各自 `.prettierrc.json`（无分号、单引号、2 空格、100 列） |
 | 仓库 | husky + lint-staged | `git commit` 时 pre-commit 自动跑 | 根 `package.json` + `.husky/pre-commit` + `scripts/hooks/`，只处理暂存文件 |
 

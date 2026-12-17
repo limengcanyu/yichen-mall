@@ -35,6 +35,8 @@
         <jacoco.version>0.8.13</jacoco.version>
         <!-- Spring Boot 3.x 必须配对 springdoc 2.x（3.x 仅支持 Spring Boot 4） -->
         <springdoc.version>2.10.1</springdoc.version>
+        <!-- 与 springdoc 2.10.1 自带的 swagger-core 版本保持一致 -->
+        <swagger-annotations.version>2.2.55</swagger-annotations.version>
     </properties>
 
     <dependencyManagement>
@@ -126,6 +128,17 @@
             </dependency>
         </dependencies>
     </dependencyManagement>
+
+    <dependencies>
+        <!-- OpenAPI 注解（@Tag/@Operation/@Schema）：各业务模块的 Controller/DTO 直接可用，
+             provided 不进入运行时依赖；运行时由 server 模块的 springdoc 提供注解类 -->
+        <dependency>
+            <groupId>io.swagger.core.v3</groupId>
+            <artifactId>swagger-annotations-jakarta</artifactId>
+            <version>${swagger-annotations.version}</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
 
     <build>
         <pluginManagement>

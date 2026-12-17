@@ -1,6 +1,7 @@
 # API.md — 已实现接口清单
 
 > 基础地址：`http://localhost:8081`。除标注"公开"外均需 `Authorization: Bearer <token>`。
+> **OpenAPI 注解约定**：新增/修改接口要带 `@Tag` + `@Operation`（`summary` 一句话、`description` 写口径与副作用），参数用 `@Parameter`，DTO 关键字段用 `@Schema`；在线文档 `http://localhost:8081/swagger-ui.html`，原始描述 `http://localhost:8081/v3/api-docs`。参考实现：`StockLogController`、`SkuController`、`SkuStockRequest`。
 > 响应统一结构：`{"code":0,"msg":"成功","data":...}`；分页 data 为 `{"total":N,"records":[...]}`。
 > 分页参数统一归一化（`common/api/PageQuery`）：`pageNo < 1` 按第 1 页处理，`pageSize` 非正数取各接口默认值，**上限 100**（超出按 100 返回）；下单 `skuIds` 最多 100 个、新建商品 `skus` 最多 50 条，超出返回参数校验错误。
 
