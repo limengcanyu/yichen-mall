@@ -52,13 +52,15 @@
           </el-table-column>
           <el-table-column label="实付金额" width="120">
             <template #default="{ row }"
-              ><strong class="amount">¥{{ row.payAmount }}</strong></template
+              ><strong class="amount">¥{{ formatAmount(row.payAmount) }}</strong></template
             >
           </el-table-column>
           <el-table-column label="状态" width="110">
             <template #default="{ row }">
-              <span class="status-pill" :class="statusClass(row.status)">
-                <i class="yc-dot" :class="dotClass(row.status)" />{{ statusLabel[row.status] }}
+              <span class="status-pill" :class="orderStatusDot(row.status)">
+                <i class="yc-dot" :class="orderStatusDot(row.status)" />{{
+                  orderStatusText(row.status)
+                }}
               </span>
             </template>
           </el-table-column>
@@ -118,13 +120,13 @@
             <span class="yc-mono">{{ detail.orderNo }}</span>
             <p>创建于 {{ detail.createdAt }}</p>
           </div>
-          <span class="status-pill" :class="statusClass(detail.status)">{{
-            statusLabel[detail.status]
+          <span class="status-pill" :class="orderStatusDot(detail.status)">{{
+            orderStatusText(detail.status)
           }}</span>
         </div>
         <el-descriptions :column="3" border class="detail-desc">
           <el-descriptions-item label="实付金额"
-            ><strong>¥{{ detail.payAmount }}</strong></el-descriptions-item
+            ><strong>¥{{ formatAmount(detail.payAmount) }}</strong></el-descriptions-item
           >
           <el-descriptions-item label="支付方式">{{
             detail.status === 0 ? '待支付' : '模拟支付'
@@ -157,7 +159,7 @@
           <el-table-column prop="quantity" label="数量" width="70" />
           <el-table-column label="小计(¥)" width="100"
             ><template #default="{ row }"
-              ><b>¥{{ row.totalAmount }}</b></template
+              ><b>¥{{ formatAmount(row.totalAmount) }}</b></template
             ></el-table-column
           >
         </el-table>
@@ -180,20 +182,8 @@ import {
   CircleCheck,
 } from '@element-plus/icons-vue'
 import { api } from '../api'
-
-const statusLabel: Record<number, string> = {
-  0: '待支付',
-  1: '已支付',
-  2: '已发货',
-  3: '已完成',
-  4: '已取消',
-}
-const statusClass = (s: number) =>
-  (({ 0: 'amber', 1: 'blue', 2: 'purple', 3: 'green', 4: 'gray' }) as Record<number, string>)[s] ||
-  'gray'
-const dotClass = (s: number) =>
-  (({ 0: 'amber', 1: 'blue', 2: 'purple', 3: 'green', 4: 'gray' }) as Record<number, string>)[s] ||
-  'gray'
+import { formatAmount } from '../utils/money'
+import { orderStatusDot, orderStatusText } from '../utils/orderStatus'
 
 const records = ref<any[]>([])
 const total = ref(0)

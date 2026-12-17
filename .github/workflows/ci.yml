@@ -106,5 +106,10 @@ jobs:
         if: matrix.dir != 'docs-site'
         run: npm run lint --prefix ${{ matrix.dir }}
 
+      # 纯函数单测（utils/*.spec.ts）；docs-site 没有测试脚本
+      - name: Test
+        if: matrix.dir != 'docs-site'
+        run: npm run test --prefix ${{ matrix.dir }}
+
       - name: Build
         run: npm run build --prefix ${{ matrix.dir }}

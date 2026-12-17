@@ -2,6 +2,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
+import { formatPrice } from '../utils/money'
 
 const route = useRoute()
 const router = useRouter()
@@ -96,7 +97,7 @@ onMounted(loadCats)
               <div class="row-sub muted">{{ g.subTitle }}</div>
               <div class="row-bottom">
                 <span class="price"
-                  ><span class="price-symbol">¥</span>{{ Number(g.price || 0).toFixed(2) }}</span
+                  ><span class="price-symbol">¥</span>{{ formatPrice(g.price) }}</span
                 >
                 <van-icon name="arrow" color="#c4c8d4" />
               </div>

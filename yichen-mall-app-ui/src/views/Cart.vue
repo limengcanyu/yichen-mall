@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
+import { formatPrice } from '../utils/money'
 import {
   cartLines,
   selectedLines,
@@ -61,7 +62,7 @@ onMounted(loadCart)
           <div class="item-sku muted">{{ line.skuName }}</div>
           <div class="item-bottom">
             <span class="price"
-              ><span class="price-symbol">¥</span>{{ Number(line.price).toFixed(2) }}</span
+              ><span class="price-symbol">¥</span>{{ formatPrice(line.price) }}</span
             >
             <van-stepper
               :model-value="line.quantity"
@@ -96,7 +97,7 @@ onMounted(loadCart)
         <span>合计</span>
         <span class="price"
           ><span class="price-symbol">¥</span
-          ><span style="font-size: 20px">{{ selectedTotal.toFixed(2) }}</span></span
+          ><span style="font-size: 20px">{{ formatPrice(selectedTotal) }}</span></span
         >
       </div>
       <van-button type="primary" round class="pay-btn" @click="checkout"

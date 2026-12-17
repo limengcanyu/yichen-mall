@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { showToast } from 'vant'
+import { jwtExp } from './utils/jwt'
 
 /** 会员令牌（登录后持久化） */
 const MEMBER_KEY = 'yichen_mall_member_token'
@@ -26,19 +27,6 @@ function activeToken(): string | null {
   return localStorage.getItem(MEMBER_KEY) || localStorage.getItem(GUEST_KEY)
 }
 
-/** 读取 JWT 的 exp（秒级时间戳）；解析失败返回 null（保守放行，交给后端 401 兜底）。 */
-function jwtExp(token: string): number | null {
-  try {
-    const seg = token.split('.')[1]
-    if (!seg) return null
-    const b64 = seg.replace(/-/g, '+').replace(/_/g, '/')
-    const payload = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)))
-    return typeof payload.exp === 'number' ? payload.exp : null
-  } catch {
-    return null
-  }
-}
-
 api.interceptors.request.use(cfg => {
   const token = activeToken()
   if (token) cfg.headers.Authorization = `Bearer ${token}`
@@ -61,11 +49,9 @@ export async function ensureGuestToken(force = false): Promise<void> {
     refreshing = (async () => {
       try {
         const existing = storedClientId()
-        const resp = await axios.post(
-          '/api/mall/guest',
-          existing ? { clientId: existing } : {},
-          { timeout: 15000 },
-        )
+        const resp = await axios.post('/api/mall/guest', existing ? { clientId: existing } : {}, {
+          timeout: 15000,
+        })
         const data = resp.data?.data
         if (data?.token) localStorage.setItem(GUEST_KEY, data.token)
         if (data?.clientId) localStorage.setItem(CLIENT_KEY, data.clientId)

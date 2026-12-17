@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { api, isMember } from '../api'
+import { formatPrice } from '../utils/money'
 import { addToCart, cartLines, loadCart, selectedLines, updateQuantity } from '../stores/cart'
 
 interface Address {
@@ -135,7 +136,7 @@ async function submit() {
           <div class="line-name">{{ line.spuName || line.skuName }}</div>
           <div class="line-sku muted">{{ line.skuName }}</div>
           <div class="line-meta">
-            <span class="price">¥{{ Number(line.price).toFixed(2) }}</span>
+            <span class="price">¥{{ formatPrice(line.price) }}</span>
             <span class="muted">× {{ line.quantity }}</span>
           </div>
         </div>
@@ -146,7 +147,7 @@ async function submit() {
       </div>
       <div class="total-row">
         <span>合计</span>
-        <span class="price" style="font-size: 18px">¥{{ total.toFixed(2) }}</span>
+        <span class="price" style="font-size: 18px">¥{{ formatPrice(total) }}</span>
       </div>
     </div>
 
@@ -154,7 +155,7 @@ async function submit() {
     <div class="submit-bar">
       <div class="submit-total">
         <span class="muted" style="font-size: 12px">实付</span>
-        <span class="price" style="font-size: 20px">¥{{ total.toFixed(2) }}</span>
+        <span class="price" style="font-size: 20px">¥{{ formatPrice(total) }}</span>
       </div>
       <van-button type="primary" round class="submit-btn" :loading="submitting" @click="submit"
         >提交订单</van-button

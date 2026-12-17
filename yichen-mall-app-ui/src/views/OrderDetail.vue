@@ -3,20 +3,14 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api, orderCommentState } from '../api'
+import { formatPrice } from '../utils/money'
+import { orderStatusMeta } from '../utils/orderStatus'
 
 const route = useRoute()
 const router = useRouter()
 const order = ref<any>(null)
 const failedIds = ref<Set<number>>(new Set())
 const commentStates = ref<any[]>([])
-
-const statusMeta: Record<number, { label: string; color: string; tip: string }> = {
-  0: { label: '待支付', color: '#ff8f1f', tip: '请尽快完成支付，超时订单将自动关闭' },
-  1: { label: '待发货', color: '#4f46e5', tip: '商家正在准备发货' },
-  2: { label: '待收货', color: '#0ea5e9', tip: '商品已发出，请注意查收' },
-  3: { label: '已完成', color: '#12b76a', tip: '交易完成，感谢购买' },
-  4: { label: '已取消', color: '#9aa0b4', tip: '订单已取消' },
-}
 
 const steps = ['提交订单', '支付成功', '商家发货', '确认收货']
 
@@ -58,9 +52,9 @@ onMounted(load)
 <template>
   <div v-if="order" class="page order-detail">
     <van-nav-bar title="订单详情" left-arrow @click-left="router.push('/orders')" />
-    <div class="status-hero" :style="{ background: statusMeta[order.status]?.color }">
-      <div class="status-label">{{ statusMeta[order.status]?.label }}</div>
-      <div class="status-tip">{{ statusMeta[order.status]?.tip }}</div>
+    <div class="status-hero" :style="{ background: orderStatusMeta(order.status).color }">
+      <div class="status-label">{{ orderStatusMeta(order.status).label }}</div>
+      <div class="status-tip">{{ orderStatusMeta(order.status).tip }}</div>
     </div>
 
     <div v-if="order.status !== 4" class="steps-card">
@@ -85,16 +79,14 @@ onMounted(load)
           <div class="item-name">{{ it.spuName || it.skuName }}</div>
           <div class="item-sku muted">{{ it.skuName }}</div>
           <div class="item-meta">
-            <span class="price">¥{{ Number(it.skuPrice).toFixed(2) }}</span>
+            <span class="price">¥{{ formatPrice(it.skuPrice) }}</span>
             <span class="muted">× {{ it.quantity }}</span>
           </div>
         </div>
       </div>
       <div class="amount-row">
         <span>实付金额</span>
-        <span class="price" style="font-size: 18px"
-          >¥{{ Number(order.payAmount || 0).toFixed(2) }}</span
-        >
+        <span class="price" style="font-size: 18px">¥{{ formatPrice(order.payAmount) }}</span>
       </div>
     </div>
 

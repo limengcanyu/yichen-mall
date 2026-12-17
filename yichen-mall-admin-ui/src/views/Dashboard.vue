@@ -81,8 +81,8 @@
           <el-table-column prop="payAmount" label="金额(¥)" width="100" />
           <el-table-column label="状态" width="100">
             <template #default="{ row }"
-              ><span class="status-pill" :class="statusClass(row.status)">{{
-                statusLabel[row.status]
+              ><span class="status-pill" :class="orderStatusDot(row.status)">{{
+                orderStatusText(row.status)
               }}</span></template
             >
           </el-table-column>
@@ -134,6 +134,13 @@ import {
   Goods,
 } from '@element-plus/icons-vue'
 import { api, currentUsername } from '../api'
+import { formatAmount } from '../utils/money'
+import {
+  ORDER_STATUS_DOT,
+  ORDER_STATUS_TEXT,
+  orderStatusDot,
+  orderStatusText,
+} from '../utils/orderStatus'
 
 const username = currentUsername()
 const loading = ref(false)
@@ -147,13 +154,6 @@ const pendingShip = ref(0)
 const salesAmount = ref(0)
 const statusCounts = ref<Record<string, number>>({})
 
-const statusLabel: Record<number, string> = {
-  0: '待支付',
-  1: '已支付',
-  2: '已发货',
-  3: '已完成',
-  4: '已取消',
-}
 const recentOrders = computed(() => orderRecords.value.slice(0, 5))
 
 const today = new Date().toLocaleDateString('zh-CN', {
@@ -166,13 +166,6 @@ const greeting = computed(() => {
   const h = new Date().getHours()
   return h < 6 ? '夜深了' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'
 })
-
-function statusClass(s: number) {
-  return (
-    ({ 0: 'amber', 1: 'blue', 2: 'purple', 3: 'green', 4: 'gray' } as Record<number, string>)[s] ||
-    'gray'
-  )
-}
 
 function countCategories(nodes: any[]): number {
   return nodes.reduce((sum, n) => sum + 1 + countCategories(n.children || []), 0)
@@ -188,16 +181,13 @@ function percent(count: number) {
   return Math.round((count / total) * 100) + '%'
 }
 
-const distribution = computed(() => {
-  const counts = [0, 1, 2, 3, 4].map(s => Number(statusCounts.value[String(s)] || 0))
-  return [
-    { label: '待支付', count: counts[0], dot: 'amber' },
-    { label: '已支付', count: counts[1], dot: 'blue' },
-    { label: '已发货', count: counts[2], dot: 'purple' },
-    { label: '已完成', count: counts[3], dot: 'green' },
-    { label: '已取消', count: counts[4], dot: 'gray' },
-  ]
-})
+const distribution = computed(() =>
+  [0, 1, 2, 3, 4].map(s => ({
+    label: ORDER_STATUS_TEXT[s],
+    count: Number(statusCounts.value[String(s)] || 0),
+    dot: ORDER_STATUS_DOT[s],
+  })),
+)
 
 async function load() {
   loading.value = true
@@ -240,7 +230,7 @@ async function load() {
       },
       {
         label: '累计交易额',
-        value: '¥' + salesAmount.value.toLocaleString('zh-CN', { maximumFractionDigits: 2 }),
+        value: '¥' + formatAmount(salesAmount.value),
         hint: '全部已支付订单',
         icon: Money,
         color: '#10b981',

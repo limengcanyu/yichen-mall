@@ -3,6 +3,8 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api } from '../api'
+import { formatPrice } from '../utils/money'
+import { orderStatusMeta } from '../utils/orderStatus'
 
 const router = useRouter()
 const active = ref(0)
@@ -16,14 +18,6 @@ const tabs = [
   { name: '待收货', status: 2 },
   { name: '已完成', status: 3 },
 ]
-
-const statusMeta: Record<number, { label: string; color: string }> = {
-  0: { label: '待支付', color: '#ff8f1f' },
-  1: { label: '待发货', color: '#4f46e5' },
-  2: { label: '待收货', color: '#0ea5e9' },
-  3: { label: '已完成', color: '#12b76a' },
-  4: { label: '已取消', color: '#9aa0b4' },
-}
 
 async function load() {
   loading.value = true
@@ -82,15 +76,13 @@ onMounted(load)
       >
         <div class="order-head">
           <span class="order-no">订单号 {{ o.orderNo }}</span>
-          <span class="order-status" :style="{ color: statusMeta[o.status]?.color }">{{
-            statusMeta[o.status]?.label
+          <span class="order-status" :style="{ color: orderStatusMeta(o.status).color }">{{
+            orderStatusMeta(o.status).label
           }}</span>
         </div>
         <div class="order-body">
           <div class="order-amount">
-            <span class="price" style="font-size: 18px"
-              >¥{{ Number(o.payAmount || 0).toFixed(2) }}</span
-            >
+            <span class="price" style="font-size: 18px">¥{{ formatPrice(o.payAmount) }}</span>
           </div>
           <span class="muted" style="font-size: 12px">{{ o.createdAt?.replace('T', ' ') }}</span>
         </div>

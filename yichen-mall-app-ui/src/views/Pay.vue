@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { api } from '../api'
+import { formatPrice } from '../utils/money'
 import { loadCart } from '../stores/cart'
 
 const route = useRoute()
@@ -54,7 +55,7 @@ onMounted(load)
     <div v-if="order" class="pay-amount">
       <div class="muted" style="font-size: 13px">待支付金额</div>
       <div class="amount">
-        <span style="font-size: 20px">¥</span>{{ Number(order.payAmount || 0).toFixed(2) }}
+        <span style="font-size: 20px">¥</span>{{ formatPrice(order?.payAmount) }}
       </div>
       <div class="order-no muted">订单号 {{ order.orderNo }}</div>
     </div>
@@ -85,7 +86,7 @@ onMounted(load)
 
     <div style="padding: 24px 16px">
       <van-button type="primary" block round :loading="paying" @click="pay"
-        >确认支付 ¥{{ Number(order?.payAmount || 0).toFixed(2) }}</van-button
+        >确认支付 ¥{{ formatPrice(order?.payAmount) }}</van-button
       >
       <div class="muted" style="text-align: center; font-size: 12px; margin-top: 14px">
         演示环境：模拟支付会完整走「创建支付单 → 确认支付 → 库存扣减」流程

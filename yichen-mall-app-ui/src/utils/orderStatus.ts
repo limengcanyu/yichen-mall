@@ -1,0 +1,21 @@
+/** 买家视角的订单状态文案（1 叫「待发货」、2 叫「待收货」）。 */
+export interface OrderStatusMeta {
+  label: string
+  color: string
+  tip: string
+}
+
+export const ORDER_STATUS_META: Record<number, OrderStatusMeta> = {
+  0: { label: '待支付', color: '#ff8f1f', tip: '请尽快完成支付，超时订单将自动关闭' },
+  1: { label: '待发货', color: '#4f46e5', tip: '商家正在准备发货' },
+  2: { label: '待收货', color: '#0ea5e9', tip: '商品已发出，请注意查收' },
+  3: { label: '已完成', color: '#12b76a', tip: '交易完成，感谢购买' },
+  4: { label: '已取消', color: '#9aa0b4', tip: '订单已取消' },
+}
+
+export const UNKNOWN_ORDER_STATUS: OrderStatusMeta = { label: '未知', color: '#9aa0b4', tip: '' }
+
+export function orderStatusMeta(status: number | null | undefined): OrderStatusMeta {
+  if (status === null || status === undefined) return UNKNOWN_ORDER_STATUS
+  return ORDER_STATUS_META[status] ?? UNKNOWN_ORDER_STATUS
+}

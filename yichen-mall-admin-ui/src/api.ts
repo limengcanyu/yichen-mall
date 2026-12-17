@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import { jwtExp } from './utils/jwt'
 
 /** 统一 API 客户端：自动携带 token、解包 R<T> 结构、401 跳登录 */
 export const api = axios.create({ baseURL: '/api', timeout: 10000 })
@@ -37,19 +38,6 @@ api.interceptors.response.use(
 
 export const TOKEN_KEY = 'yichen_token'
 export const USER_KEY = 'yichen_user'
-
-/** 读取 JWT 的 exp（秒级时间戳）；解析失败返回 null（保守放行，交给后端 401 兜底）。 */
-function jwtExp(token: string): number | null {
-  try {
-    const seg = token.split('.')[1]
-    if (!seg) return null
-    const b64 = seg.replace(/-/g, '+').replace(/_/g, '/')
-    const payload = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)))
-    return typeof payload.exp === 'number' ? payload.exp : null
-  } catch {
-    return null
-  }
-}
 
 export function saveLogin(token: string, username: string) {
   localStorage.setItem(TOKEN_KEY, token)

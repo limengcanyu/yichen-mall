@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showImagePreview, showToast } from 'vant'
 import { api, spuCommentSummary, spuComments, type CommentSummary, type SpuComment } from '../api'
 import { addToCart } from '../stores/cart'
+import { formatPrice } from '../utils/money'
 
 const route = useRoute()
 const router = useRouter()
@@ -113,7 +114,7 @@ onMounted(load)
     <div class="price-block">
       <div class="price">
         <span class="price-symbol">¥</span
-        ><span style="font-size: 28px">{{ Number(goods.price || 0).toFixed(2) }}</span>
+        ><span style="font-size: 28px">{{ formatPrice(goods.price) }}</span>
       </div>
       <div class="sold muted">
         已售 {{ goods.soldCount || 0 }} · {{ goods.skus?.length || 0 }} 个规格可选
@@ -233,7 +234,7 @@ onMounted(load)
           <div>
             <div class="price">
               <span class="price-symbol">¥</span
-              ><span style="font-size: 22px">{{ Number(chosenSku?.price || 0).toFixed(2) }}</span>
+              ><span style="font-size: 22px">{{ formatPrice(chosenSku?.price) }}</span>
             </div>
             <div class="muted" style="font-size: 12px">库存 {{ chosenSku?.stock || 0 }} 件</div>
           </div>

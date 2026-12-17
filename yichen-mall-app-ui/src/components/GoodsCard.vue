@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { formatPrice } from '../utils/money'
 
 const props = defineProps<{ goods: any }>()
 const router = useRouter()
@@ -41,7 +42,7 @@ function initial(goods: any): string {
       <div class="goods-bottom">
         <span class="price"
           ><span class="price-symbol">¥</span
-          ><span class="price-int">{{ Number(goods.price || 0).toFixed(2) }}</span></span
+          ><span class="price-int">{{ formatPrice(goods.price) }}</span></span
         >
         <span v-if="goods.soldCount" class="sold muted">已售 {{ goods.soldCount }}</span>
         <van-icon name="cart-o" class="cart-icon" />
