@@ -184,6 +184,7 @@ class OrderServiceTest {
         BizException ex = assertThrows(BizException.class, () -> service.create(USER_ID, request(11L)));
 
         assertTrue(ex.getMessage().contains("库存不足"));
+        assertTrue(ex.getMessage().contains("仅剩"), "报错应带剩余件数，便于前端提示：" + ex.getMessage());
         verify(orderMapper, never()).insert(any(Order.class));
         verify(cartService, never()).removeItems(any(), any());
     }

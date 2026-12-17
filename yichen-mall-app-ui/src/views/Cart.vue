@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { formatPrice } from '../utils/money'
+import { type ShortageLine, shortText, shortagesOf } from '../utils/stock'
 import {
   cartLines,
   selectedLines,
@@ -30,16 +31,33 @@ async function remove(skuId: number) {
 
 function checkout() {
   if (!selectedLines.value.length) return showToast('请先选择商品')
+  const short = shortagesOf(selectedLines.value)
+  if (short.length) return showToast(`${short[0].name} ${shortText(short[0])}`)
   sessionStorage.removeItem('buyNow')
   router.push('/checkout')
 }
 
-onMounted(loadCart)
+/** 进页面时数量超过库存的行：步进器会收窄数量，这里补一句说明，避免用户以为数量丢了 */
+const clamped = ref<ShortageLine[]>([])
+
+onMounted(async () => {
+  await loadCart()
+  clamped.value = shortagesOf(cartLines.value)
+})
 </script>
 
 <template>
   <div class="page cart">
     <van-nav-bar title="购物车" :right-text="cartLines.length ? '管理' : ''" />
+    <div v-if="clamped.length" class="stock-note">
+      <van-icon name="warning-o" />
+      <div class="stock-note-body">
+        <div v-for="s in clamped" :key="s.skuId">
+          {{ s.name }} 仅剩 {{ s.stock }} 件，已按库存调整数量
+        </div>
+      </div>
+    </div>
+
     <div v-if="cartLines.length" class="cart-list">
       <div v-for="line in cartLines" :key="line.skuId" class="cart-item">
         <van-checkbox
@@ -142,6 +160,21 @@ onMounted(loadCart)
 .item-sku {
   font-size: 11px;
   margin-top: 2px;
+}
+.stock-note {
+  display: flex;
+  gap: 6px;
+  margin: 10px 12px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.stock-note-body {
+  flex: 1;
 }
 .item-bottom {
   display: flex;

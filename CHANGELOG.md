@@ -50,6 +50,7 @@
 
 
 - 管理端新增「库存流水」页面（`/stock-logs`）：SKU ID / 订单号 / 变更类型三个筛选 + 分页表格（类型彩色标签、可用与锁定变更带正负号与红绿配色、变更后余量快照、订单号、操作人、备注）；商品页编辑抽屉与详情弹窗的 SKU 行新增「流水」入口，带 `skuId` 直接跳转并自动筛选。`GET /api/admin/stock-logs` 补可选 `changeType` 参数（避免类型筛选只作用于当前页）；新增 `src/utils/stockLogType.ts`、`src/utils/number.ts` 与各 2~3 条 vitest（管理端 13 → 18），后端 `StockLogServiceTest` 补分页映射与分页参数归一化断言（235 → 236）。
+- 下单前库存预校验：结算页按购物车数量与可用库存比对，不足时展示红条（逐行「仅剩 N 件（已选 M 件）」）并禁用提交，提交前再拉一次购物车刷新库存后判定，避免「点了才报错」；购物车进页面时对「数量被步进器收窄」给出说明（`X 仅剩 N 件，已按库存调整数量`），点结算前同样先拦一次。新增 `src/utils/stock.ts`（`shortagesOf`/`shortText`）与 5 条 vitest（H5 13 → 18）。后端下单报错文案改为 `库存不足：「名称」仅剩 N 件`（`OrderServiceTest` 补断言，单测仍 236）。
 
 ### Changed
 

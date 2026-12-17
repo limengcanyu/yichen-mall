@@ -93,7 +93,8 @@ public class OrderService {
                 throw new BizException("商品不存在或已下架：" + skuId);
             }
             if (skuMapper.lockStock(skuId, quantity) == 0) {
-                throw new BizException("库存不足：" + sku.getName());
+                // 余量取自上面的 SKU 快照，仅作提示；真实判定由条件 UPDATE 决定（并发下可能偏大）
+                throw new BizException("库存不足：「" + sku.getName() + "」仅剩 " + sku.getStock() + " 件");
             }
             OrderItem item = new OrderItem();
             item.setSkuId(skuId);

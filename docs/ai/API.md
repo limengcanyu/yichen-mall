@@ -117,6 +117,8 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 订单号格式为 `Y` + 17 位毫秒时间 + 5 位序号（共 23 位）；唯一键碰撞时服务端自动换号重试最多 3 次。
 
+库存不足时报错文案为 `库存不足：「SKU 名称」仅剩 N 件`（N 取自下单前的 SKU 快照，仅作提示；能否下单仍由 `lockStock` 条件 UPDATE 决定）。买家前台结算页会在进入时与提交前各比对一次购物车数量与可用库存，不足时禁用提交并提示余量。
+
 ## 管理端订单（/api/admin/orders）
 
 | 方法 | 路径 | 说明 |

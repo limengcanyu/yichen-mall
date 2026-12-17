@@ -5,6 +5,7 @@ import { showToast } from 'vant'
 import { api, isMember } from '../api'
 import { formatPrice } from '../utils/money'
 import { addToCart, cartLines, loadCart, selectedLines, updateQuantity } from '../stores/cart'
+import { shortText, shortagesOf } from '../utils/stock'
 
 interface Address {
   id: number
@@ -32,6 +33,7 @@ const lines = computed(() =>
   buyNow ? cartLines.value.filter(l => l.skuId === buyNow.skuId) : selectedLines.value,
 )
 const total = computed(() => lines.value.reduce((sum, l) => sum + Number(l.subtotal), 0))
+const shortages = computed(() => shortagesOf(lines.value))
 const addressText = computed(() =>
   selected.value
     ? `${selected.value.province} ${selected.value.city} ${selected.value.district} ${selected.value.detail}`
@@ -77,8 +79,18 @@ function manageAddresses() {
 
 async function submit() {
   if (!lines.value.length) return showToast('没有可结算的商品')
+  if (shortages.value.length) {
+    return showToast(`${shortages.value[0].name} ${shortText(shortages.value[0])}`)
+  }
   submitting.value = true
   try {
+    // 页面停留期间可能被买走：提交前刷新库存再判一次
+    await loadCart()
+    if (shortages.value.length) {
+      const first = shortages.value[0]
+      showToast(`${first.name} ${shortText(first)}`)
+      return
+    }
     const order: any = await api.post('/orders', {
       skuIds: lines.value.map(l => l.skuId),
       remark: remark.value || undefined,
@@ -120,6 +132,14 @@ async function submit() {
       <van-icon name="arrow" color="#c4c8d4" />
     </div>
 
+    <div v-if="shortages.length" class="stock-warn">
+      <div class="warn-title"><van-icon name="warning-o" /> 部分商品库存不足</div>
+      <div v-for="s in shortages" :key="s.skuId" class="warn-line">
+        {{ s.name }}：{{ shortText(s) }}
+      </div>
+      <div class="warn-tip">请返回购物车调整数量后再提交</div>
+    </div>
+
     <div class="order-card">
       <div class="shop-name"><van-icon name="shop-o" /> 易宸商城</div>
       <div v-for="line in lines" :key="line.skuId" class="order-line">
@@ -157,8 +177,14 @@ async function submit() {
         <span class="muted" style="font-size: 12px">实付</span>
         <span class="price" style="font-size: 20px">¥{{ formatPrice(total) }}</span>
       </div>
-      <van-button type="primary" round class="submit-btn" :loading="submitting" @click="submit"
-        >提交订单</van-button
+      <van-button
+        type="primary"
+        round
+        class="submit-btn"
+        :loading="submitting"
+        :disabled="shortages.length > 0"
+        @click="submit"
+        >{{ shortages.length ? '库存不足' : '提交订单' }}</van-button
       >
     </div>
 
@@ -212,6 +238,31 @@ async function submit() {
   font-size: 12px;
   margin-top: 4px;
   line-height: 1.5;
+}
+.stock-warn {
+  margin: 0 12px 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 12px;
+}
+.warn-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.warn-line {
+  margin-top: 6px;
+  line-height: 1.5;
+}
+.warn-tip {
+  margin-top: 6px;
+  color: #dc2626;
+  opacity: 0.8;
 }
 .order-card {
   margin: 0 12px;
