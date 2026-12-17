@@ -43,6 +43,7 @@
 - 应用容器非 root：`Dockerfile` 安装 gosu 并建 `mall`（10001）用户，入口 `docker/entrypoint.sh` 先把 `/app/uploads` 卷 chown 给该用户再降权执行 java；compose 增加 `security_opt: no-new-privileges`。web/app-ui 仍用 `nginx:alpine`（worker 已是 nginx）。
 - 观测与文档暴露面收敛：Actuator 拆到独立管理端口 `8091`（`MANAGEMENT_PORT` 可改，compose 不发布，只有容器内可达），业务端口 `/actuator/**` 返回 404，`dev.sh status` 改为 `docker compose exec app curl` 探活；Swagger UI / OpenAPI 由 `SWAGGER_ENABLED` 开关（默认开，生产置 false）；nginx 对 `/actuator`、`/v3/api-docs`、`/swagger-ui` 直接 404 兜底。
 - `docs/ai/ARCHITECTURE.md` 写明「唯一索引不含 `deleted`」的已知取舍与将来的迁移改法。
+- e2e 补百单量级统计断言：`mall_e2e.py` 末尾直连容器 MySQL 插 120 条种子订单（`remark='e2e-bulk'`，状态 0:30/1:30/2:25/3:20/4:15，`created_at` 按 `i%7` 铺满近 7 天 10:00），以「基线 + 种子增量」严格核对概览 `orderTotal` / `statusCounts` / `salesAmount`（Decimal 比较）/ `trend` 四项，跑完清理并断言概览回到基线；商城套件 36 → 41 条（累计 123 → 128）。已反向验证：把聚合 SQL 换成「最近 100 单」形态后 `orderTotal` 与状态分布两条断言变红。
 - 库存可追溯 + 商品销量：新增 Flyway `V3__stock_log_and_sold_count.sql`（`pms_stock_log` 表 + `pms_spu.sold_count`）；`StockLogService.record` 在下单锁定、支付扣减、取消/超时回补、后台调库存四处写流水（含变更量与变更后余量快照，写失败只 warn 不阻断主流程）；`GET /api/admin/stock-logs` 按 SKU/订单号倒序分页；支付确认时按 SPU 聚合 `incrementSoldCount`，商品列表与详情返回 `soldCount`，H5 商品卡片/详情与管理端商品表展示「已售/销量」。新增 `StockLogServiceTest`（3）、`SpuServiceTest` 补 2 项销量断言、`PaymentConfirmTest` 补销量聚合与流水断言；`mall_e2e.py` 补 4 条断言（32 → 36）。
 
 

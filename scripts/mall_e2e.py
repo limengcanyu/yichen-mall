@@ -6,10 +6,13 @@
 """
 import json
 import os
+import subprocess
 import urllib.error
 import urllib.request
+from decimal import Decimal
 
 BASE = "http://localhost:8081"
+MYSQL_CONTAINER = os.environ.get("YICHEN_MYSQL_CONTAINER", "yichen-mall-mysql-1")
 results = []
 TOKEN = None
 paid_order_no = None
@@ -258,6 +261,114 @@ check("调库存绝对覆盖为 0", st == 200 and ok((st, r)) and (r.get("data")
 call("POST", "/api/cart/items", {"skuId": keep_sku["id"], "quantity": 1}, token=TOKEN)
 st, r = call("POST", "/api/orders", {"skuIds": [keep_sku["id"]]}, token=TOKEN)
 check("库存为 0 时买家下单被拒绝", r.get("code") == 1000, str(r)[:160])
+
+# 13. 百单量级统计：概览是数据库全量聚合，不能被 100 条截断
+BULK_STATUS = {0: 30, 1: 30, 2: 25, 3: 20, 4: 15}
+BULK_TOTAL = sum(BULK_STATUS.values())
+
+
+def mysql_exec(sql):
+    out = subprocess.run(
+        ["docker", "exec", MYSQL_CONTAINER, "mysql", "-uroot", "-D", "yichen_mall", "-N", "-e", sql],
+        capture_output=True, text=True, timeout=30,
+    )
+    if out.returncode != 0:
+        raise RuntimeError(f"执行 SQL 失败: {out.stderr.strip()[:200]}")
+    return out.stdout.strip()
+
+
+def overview():
+    st_, r_ = call("GET", "/api/admin/dashboard", token=ADMIN_TOKEN)
+    return st_, ((r_.get("data") or {}) if isinstance(r_, dict) else {})
+
+
+def trend_map(data):
+    return {d.get("date"): int(d.get("count") or 0) for d in (data.get("trend") or [])}
+
+
+def decimal_of(value):
+    return Decimal(str(value if value is not None else 0)).quantize(Decimal("0.01"))
+
+
+st, base = overview()
+base_total = int(base.get("orderTotal") or 0)
+base_counts = {k: int(v) for k, v in (base.get("statusCounts") or {}).items()}
+base_amount = decimal_of(base.get("salesAmount"))
+base_trend = trend_map(base)
+
+# 种子订单：状态 0:30 / 1:30 / 2:25 / 3:20 / 4:15，金额 1.50~9.50 循环，
+# created_at 按 i%7 铺到近 7 天的 10:00（避开 MySQL 与 JVM 的零点边界）
+values = []
+expected_counts = {}
+expected_amount = Decimal("0.00")
+seed_per_day = {}
+i = 0
+for status, count in BULK_STATUS.items():
+    for _ in range(count):
+        amount = (Decimal(i % 9 + 1) + Decimal("0.50")).quantize(Decimal("0.01"))
+        day = i % 7
+        values.append(
+            f"('E2EBULK{i + 1:06d}', {900000 + i}, {amount}, {amount}, 0, 'e2e-bulk', "
+            f"DATE_SUB(CURDATE(), INTERVAL {day} DAY) + INTERVAL 10 HOUR, {status})"
+        )
+        expected_counts[status] = expected_counts.get(status, 0) + 1
+        if status in (1, 2, 3):
+            expected_amount += amount
+        seed_per_day[day] = seed_per_day.get(day, 0) + 1
+        i += 1
+
+mysql_exec(
+    "INSERT INTO oms_order (order_no, user_id, total_amount, pay_amount, tenant_id, remark, created_at, status) "
+    "VALUES " + ", ".join(values)
+)
+try:
+    st, after = overview()
+    check(
+        "百单量级订单总数全量聚合",
+        base_total >= 0 and st == 200 and int(after.get("orderTotal") or 0) == base_total + BULK_TOTAL,
+        f"{base_total} -> {after.get('orderTotal')}",
+    )
+
+    after_counts = {k: int(v) for k, v in (after.get("statusCounts") or {}).items()}
+    check(
+        "百单量级状态分布逐项正确",
+        st == 200 and all(after_counts.get(str(k), -1) == base_counts.get(str(k), 0) + v
+                          for k, v in expected_counts.items()),
+        str({k: (base_counts.get(str(k), 0), after_counts.get(str(k))) for k in expected_counts}),
+    )
+
+    check(
+        "百单量级累计交易额正确",
+        st == 200 and decimal_of(after.get("salesAmount")) == base_amount + expected_amount,
+        f"{base_amount} + {expected_amount} != {after.get('salesAmount')}",
+    )
+
+    # trend 固定返回 7 天（旧→新），day=0 是今天 = dates[-1]，逐个日期核对增量
+    dates = sorted(trend_map(after).keys())
+    after_trend = trend_map(after)
+    trend_ok = len(dates) == 7 and all(
+        after_trend.get(dates[-1 - day], -1) == base_trend.get(dates[-1 - day], 0) + cnt
+        for day, cnt in seed_per_day.items()
+    )
+    check(
+        "百单量级近 7 天趋势逐日正确",
+        st == 200 and trend_ok,
+        str({dates[-1 - d]: (base_trend.get(dates[-1 - d], 0), after_trend.get(dates[-1 - d]))
+             for d in seed_per_day}),
+    )
+finally:
+    mysql_exec("DELETE FROM oms_order WHERE remark = 'e2e-bulk'")
+
+left = mysql_exec("SELECT COUNT(*) FROM oms_order WHERE remark = 'e2e-bulk'")
+st, restored = overview()
+check(
+    "种子订单清理后概览回到基线",
+    left.strip() == "0"
+    and st == 200
+    and int(restored.get("orderTotal") or 0) == base_total
+    and decimal_of(restored.get("salesAmount")) == base_amount,
+    f"left={left} total={restored.get('orderTotal')} base={base_total}",
+)
 
 print("\n" + "=" * 50)
 passed = sum(results)
