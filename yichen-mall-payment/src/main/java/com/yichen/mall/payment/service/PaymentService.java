@@ -8,7 +8,10 @@ import com.yichen.mall.payment.entity.PayRecord;
 import com.yichen.mall.payment.enums.PayChannelType;
 import com.yichen.mall.payment.enums.PayRecordStatus;
 import com.yichen.mall.payment.mapper.PayRecordMapper;
+import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SkuMapper;
+import com.yichen.mall.product.mapper.SpuMapper;
+import com.yichen.mall.product.service.StockLogService;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderItem;
 import com.yichen.mall.trade.enums.OrderStatus;
@@ -44,16 +47,21 @@ public class PaymentService {
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final SkuMapper skuMapper;
+    private final SpuMapper spuMapper;
+    private final StockLogService stockLogService;
     private final NotifyReplayGuard replayGuard;
     private final Map<String, PaymentChannel> channels;
 
     public PaymentService(PayRecordMapper payRecordMapper, OrderMapper orderMapper,
-                          OrderItemMapper orderItemMapper, SkuMapper skuMapper,
-                          NotifyReplayGuard replayGuard, List<PaymentChannel> channelList) {
+                          OrderItemMapper orderItemMapper, SkuMapper skuMapper, SpuMapper spuMapper,
+                          StockLogService stockLogService, NotifyReplayGuard replayGuard,
+                          List<PaymentChannel> channelList) {
         this.payRecordMapper = payRecordMapper;
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.skuMapper = skuMapper;
+        this.spuMapper = spuMapper;
+        this.stockLogService = stockLogService;
         this.replayGuard = replayGuard;
         this.channels = channelList.stream()
                 .collect(Collectors.toMap(PaymentChannel::getType, Function.identity()));
@@ -213,12 +221,20 @@ public class PaymentService {
     private void deductLockedStock(Order order) {
         List<OrderItem> items = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
                 .eq(OrderItem::getOrderId, order.getId()));
+        Map<Long, Integer> soldBySpu = new HashMap<>();
         for (OrderItem item : items) {
             if (skuMapper.confirmDeduct(item.getSkuId(), item.getQuantity()) == 0) {
                 throw new IllegalStateException("支付确认时锁定库存不足，订单 " + order.getOrderNo()
                         + " 的 SKU " + item.getSkuId() + " 与库存账不一致，请人工核对");
             }
+            stockLogService.record(item.getSkuId(), StockLogType.PAY, 0, -item.getQuantity(),
+                    order.getOrderNo(), "pay:" + order.getUserId(), "支付成功扣减锁定库存");
+            if (item.getSpuId() != null) {
+                soldBySpu.merge(item.getSpuId(), item.getQuantity(), Integer::sum);
+            }
         }
+        // 销量按 SPU 聚合累加（口径 = 已付款件数，取消不回退）
+        soldBySpu.forEach((spuId, qty) -> spuMapper.incrementSoldCount(spuId, qty));
     }
 
     /** 查询支付单详情（校验归属）。 */

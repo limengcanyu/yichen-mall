@@ -49,7 +49,8 @@ curl -X POST http://localhost:8081/api/auth/login \
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| PUT | /{id}/stock | 调整可用库存：`{mode: "SET"\|"DELTA", value}`。SET 覆盖为绝对值（≥0），DELTA 为增减量（结果不得为负）；只动 `stock`，不动 `locked_stock`；返回 `{id, stock, lockedStock}` |
+| PUT | /{id}/stock | 调整可用库存：`{mode: "SET"\|"DELTA", value}`。SET 覆盖为绝对值（≥0），DELTA 为增减量（结果不得为负）；只动 `stock`，不动 `locked_stock`；返回 `{id, stock, lockedStock}`。每次调整写一条 ADJUST 库存流水 |
+| GET | /api/admin/stock-logs | 库存流水分页：`skuId`、`orderNo` 可选筛选，`pageNo`/`pageSize`（默认 20，上限 100），按 `id` 倒序。每项含 `changeType`（1 锁定/2 支付扣减/3 取消回补/4 盘点调整）、`changeQty`、`lockedQty`、`stockAfter`、`lockedStockAfter`、`orderNo`、`operator`、`remark` |
 
 ## 文件上传（/api/admin/files，仅 ADMIN）
 
@@ -63,7 +64,7 @@ curl -X POST http://localhost:8081/api/auth/login \
 |------|------|------|
 | POST | /api/mall/guest | 换取游客令牌 `{clientId?}` → `{token, clientId, userId, username, expireMinutes}`；首次不传 clientId，服务端签发带 HMAC 签名的 `clientId`，之后原样回传即稳定映射同一负数 userId；明文/被篡改则视为新游客 |
 | GET | /api/mall/categories | 分类树（仅 status=1 启用分类） |
-| GET | /api/mall/spus?pageNo=&pageSize=&categoryId=&keyword= | 上架商品分页；**按分类筛选自动包含全部子分类**；每项带 `price`（最低 SKU 价） |
+| GET | /api/mall/spus?pageNo=&pageSize=&categoryId=&keyword= | 上架商品分页；**按分类筛选自动包含全部子分类**；每项带 `price`（最低 SKU 价）、`score`/`commentCount`/`soldCount` |
 | GET | /api/mall/spus/{id} | 上架商品详情，含 `skus`；下架商品返回业务错误 |
 
 > 游客令牌 `role=GUEST`，可调用购物车/订单/支付等登录接口（数据按 userId 隔离），
@@ -218,6 +219,8 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 ## 库存模型（pms_sku）
 
 - `stock`：可用库存；`locked_stock`：锁定库存
+- 每次库存变动都落一条 `pms_stock_log`（`change_type` 1 锁定 / 2 支付扣减 / 3 取消回补 / 4 盘点调整），记变更量与变更后余量快照；流水写失败只 warn，不阻断库存主流程
+- `pms_spu.sold_count`：销量口径是**已付款件数**（支付确认时按 SPU 聚合累加），取消与超时不回退；商品列表与详情直接返回 `soldCount`
 - 下单：`stock -= n, locked_stock += n`（原子条件更新，可用不足则失败）
 - 支付：`locked_stock -= n`；取消/超时：`stock += n, locked_stock -= n`
 

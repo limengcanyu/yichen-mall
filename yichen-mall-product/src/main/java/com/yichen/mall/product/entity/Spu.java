@@ -34,6 +34,9 @@ public class Spu {
     /** 已显示的评价条数（冗余字段，避免列表页做聚合查询） */
     private Integer commentCount;
 
+    /** 累计销量：支付成功时累加，取消不回退 */
+    private Integer soldCount;
+
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -97,6 +100,14 @@ public class Spu {
 
     public void setScore(BigDecimal score) {
         this.score = score;
+    }
+
+    public Integer getSoldCount() {
+        return soldCount;
+    }
+
+    public void setSoldCount(Integer soldCount) {
+        this.soldCount = soldCount;
     }
 
     public Integer getCommentCount() {

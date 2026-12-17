@@ -28,7 +28,7 @@ class SkuStockServiceTest {
     @BeforeEach
     void setUp() {
         skuMapper = mock(SkuMapper.class);
-        service = new SkuStockService(skuMapper);
+        service = new SkuStockService(skuMapper, mock(StockLogService.class));
     }
 
     @Test

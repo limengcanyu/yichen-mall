@@ -8,7 +8,9 @@ import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
+import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SpuMapper;
+import com.yichen.mall.product.service.StockLogService;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderItem;
@@ -51,14 +53,17 @@ public class OrderService {
     private final SkuMapper skuMapper;
     private final SpuMapper spuMapper;
     private final CartService cartService;
+    private final StockLogService stockLogService;
 
     public OrderService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
-                        SkuMapper skuMapper, SpuMapper spuMapper, CartService cartService) {
+                        SkuMapper skuMapper, SpuMapper spuMapper, CartService cartService,
+                        StockLogService stockLogService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.skuMapper = skuMapper;
         this.spuMapper = spuMapper;
         this.cartService = cartService;
+        this.stockLogService = stockLogService;
     }
 
     /**
@@ -117,6 +122,8 @@ public class OrderService {
             item.setOrderId(order.getId());
             item.setTenantId(DEFAULT_TENANT_ID);
             orderItemMapper.insert(item);
+            stockLogService.record(item.getSkuId(), StockLogType.LOCK, -item.getQuantity(),
+                    item.getQuantity(), order.getOrderNo(), "user:" + userId, "下单锁定库存");
         }
         cartService.removeItems(userId, skuIds);
 
@@ -134,7 +141,7 @@ public class OrderService {
      */
     @Transactional
     public void cancel(Long userId, Long orderId) {
-        cancelOrder(requireOwnedOrder(userId, orderId));
+        cancelOrder(requireOwnedOrder(userId, orderId), "user:" + userId);
     }
 
     /** 管理端取消订单：不校验买家归属。含状态变更 + 库存回补，需事务保证原子性。 */
@@ -144,14 +151,14 @@ public class OrderService {
         if (order == null) {
             throw new BizException("订单不存在");
         }
-        cancelOrder(order);
+        cancelOrder(order, "admin");
     }
 
     /**
      * 取消订单：先按内存状态快速失败给出准确提示，再以条件更新抢流转权。
      * 条件更新失败说明状态已被支付/其它请求改变，此时绝不能回补库存。
      */
-    private void cancelOrder(Order order) {
+    private void cancelOrder(Order order, String operator) {
         OrderStatus current = OrderStatus.of(order.getStatus());
         current.checkTransitTo(OrderStatus.CANCELLED);
         int updated = orderMapper.transitStatus(order.getId(), current.getCode(),
@@ -159,7 +166,7 @@ public class OrderService {
         if (updated == 0) {
             throw new BizException("订单状态已变更，请刷新后重试");
         }
-        replenish(listItems(order.getId()));
+        replenish(order, listItems(order.getId()), operator);
     }
 
     /**
@@ -214,7 +221,7 @@ public class OrderService {
             if (updated == 0) {
                 continue; // 已被支付或人工取消：跳过，不重复回补
             }
-            replenish(listItems(order.getId()));
+            replenish(order, listItems(order.getId()), "system:timeout");
             cancelled++;
         }
         return cancelled;
@@ -293,9 +300,12 @@ public class OrderService {
                 .eq(OrderItem::getOrderId, orderId));
     }
 
-    private void replenish(List<OrderItem> items) {
+    private void replenish(Order order, List<OrderItem> items, String operator) {
         for (OrderItem item : items) {
-            skuMapper.unlockReplenish(item.getSkuId(), item.getQuantity());
+            if (skuMapper.unlockReplenish(item.getSkuId(), item.getQuantity()) > 0) {
+                stockLogService.record(item.getSkuId(), StockLogType.RELEASE, item.getQuantity(),
+                        -item.getQuantity(), order.getOrderNo(), operator, "取消/超时回补库存");
+            }
         }
     }
 

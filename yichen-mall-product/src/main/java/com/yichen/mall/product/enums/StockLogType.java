@@ -1,0 +1,35 @@
+package com.yichen.mall.product.enums;
+
+/**
+ * 库存流水变更类型。
+ */
+public enum StockLogType {
+
+    /** 下单锁定：可用 -n，锁定 +n */
+    LOCK(1, "下单锁定"),
+
+    /** 支付成功：锁定 -n（可用已在下单时扣过） */
+    PAY(2, "支付扣减"),
+
+    /** 取消/超时回补：可用 +n，锁定 -n */
+    RELEASE(3, "取消回补"),
+
+    /** 管理端人工调整可用库存 */
+    ADJUST(4, "人工调整");
+
+    private final int code;
+    private final String label;
+
+    StockLogType(int code, String label) {
+        this.code = code;
+        this.label = label;
+    }
+
+    public int getCode() {
+        return code;
+    }
+
+    public String getLabel() {
+        return label;
+    }
+}

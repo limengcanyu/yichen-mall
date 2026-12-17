@@ -62,13 +62,13 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 |----|------|----------|
 | sys_user | 管理端用户 | username（uk + tenant_id）、password(BCrypt)、status、deleted |
 | pms_category | 商品分类 | parent_id（树）、sort、status |
-| pms_spu | 商品 SPU | category_id、name、sub_title、main_image、status(0 下架/1 上架) |
+| pms_spu | 商品 SPU | category_id、name、sub_title、main_image、status(0 下架/1 上架)、sold_count（销量，已付款件数） |
 | pms_sku | 商品 SKU | spu_id、price(DECIMAL 10,2)、stock/locked_stock（可用/锁定）、attributes(JSON) |
 | oms_order | 订单主表 | order_no(uk)、user_id、total/pay_amount、status、pay/cancel_time |
 | oms_order_item | 订单明细 | order_id、sku_id、SKU 名称/价格下单快照、quantity |
 | oms_pay_record | 支付记录（M3） | pay_no(uk)、order_id、channel(mock/wechat/alipay)、amount、status(0待支付/1成功/2失败/3已关闭)、pay_time、callback_body |
 
-补充表：`ums_member` / `ums_member_address`（会员与地址簿，04_member.sql）、`pms_comment`（商品评价，05_comment.sql，`order_item_id` 唯一约束、评分/图片/匿名/审核状态/商家回复；SPU 的 `score`/`comment_count` 随审核实时重算）。
+补充表：`pms_stock_log`（库存流水，V3__stock_log_and_sold_count.sql，`sku_id`/`change_type`/`change_qty`/`locked_qty`/`stock_after`/`locked_stock_after`/`order_no`/`operator`/`remark`，索引 `(sku_id,id)`、`order_no`）；`ums_member` / `ums_member_address`（会员与地址簿，04_member.sql）、`pms_comment`（商品评价，05_comment.sql，`order_item_id` 唯一约束、评分/图片/匿名/审核状态/商家回复；SPU 的 `score`/`comment_count` 随审核实时重算）。
 
 通用约定：所有业务表带 `tenant_id BIGINT DEFAULT 0`（0=平台自营）、`created_at/updated_at`（DB 维护）、`deleted`（MyBatis-Plus `@TableLogic` 逻辑删除）。表名前缀：sys_ 系统、pms_ 商品、oms_ 订单、ums_ 会员。
 
@@ -134,6 +134,13 @@ Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累�
 - 评分汇总只统计 `status=1`（显示中）：均分（1 位小数 HALF_UP）、各星级分布、好评率（≥4 星）、有图数；后台隐藏后实时重算并回写 `pms_spu.score`/`comment_count`
 - 接口分层：`POST /api/comments` + `GET /api/comments/order/{orderId}`（登录）；`GET /api/mall/spus/{id}/comments` + `/comment-summary`（公开）；`GET /api/admin/comments` + `PUT /{id}/status|reply`（ADMIN）
 - 图片经买家上传接口存对象存储，最多 3 张，前端 `accept=image/*` + 后端魔数校验双层防护
+
+## 库存流水与销量（建议项 1）
+
+- **流水是旁路**：`StockLogService.record` 在业务层调用（下单锁定、支付扣减、取消/超时回补、后台调库存），内部 try/catch + warn，写失败不回滚库存主流程——库存正确性靠 `pms_sku` 条件更新保证，流水只用于对账与追溯
+- **快照口径**：每条流水记录变更量（`change_qty`/`locked_qty`）与变更后余量（`stock_after`/`locked_stock_after`），事后可直接还原任一时刻的库存状态，无需按时间累加
+- **销量口径**：`pms_spu.sold_count` 只统计已付款件数，支付确认时按 SPU 聚合一次 `incrementSoldCount`；取消/超时不回退（销量表达「卖出去多少」，退货走售后不在 v1 范围）
+- **查询**：`GET /api/admin/stock-logs` 按 SKU 或订单号倒序翻页；商品列表/详情统一输出 `soldCount`，前端只读取不计算
 
 ## 文件存储（M8）
 

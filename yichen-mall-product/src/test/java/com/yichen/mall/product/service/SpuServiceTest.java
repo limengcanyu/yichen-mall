@@ -109,10 +109,26 @@ class SpuServiceTest {
         Map<String, Object> row = result.getRecords().get(0);
         assertEquals(BigDecimal.ZERO, row.get("score"));
         assertEquals(0, row.get("commentCount"));
+        assertEquals(0, row.get("soldCount"));
         ArgumentCaptor<Page<Spu>> pageCaptor = ArgumentCaptor.forClass(Page.class);
         verify(spuMapper).selectPage(pageCaptor.capture(), any());
         assertEquals(1L, pageCaptor.getValue().getCurrent());
         assertEquals(100L, pageCaptor.getValue().getSize());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void pageExposesSoldCount() {
+        Page<Spu> page = new Page<>();
+        Spu spu = spu(200L, 1);
+        spu.setSoldCount(37);
+        page.setRecords(List.of(spu));
+        page.setTotal(1);
+        when(spuMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        Map<String, Object> row = service.page(1, 10, null, null).getRecords().get(0);
+
+        assertEquals(37, row.get("soldCount"));
     }
 
     @Test
@@ -135,6 +151,7 @@ class SpuServiceTest {
         List<Map<String, Object>> skus = (List<Map<String, Object>>) detail.get("skus");
         assertEquals(1, skus.size());
         assertEquals("SKU-1023", skus.get(0).get("name"));
+        assertEquals(0, detail.get("soldCount"), "soldCount 为空时按 0 输出");
     }
 
     @Test

@@ -43,6 +43,7 @@ function initial(goods: any): string {
           ><span class="price-symbol">¥</span
           ><span class="price-int">{{ Number(goods.price || 0).toFixed(2) }}</span></span
         >
+        <span v-if="goods.soldCount" class="sold muted">已售 {{ goods.soldCount }}</span>
         <van-icon name="cart-o" class="cart-icon" />
       </div>
     </div>
@@ -86,6 +87,11 @@ function initial(goods: any): string {
   align-items: center;
   justify-content: space-between;
   margin-top: 6px;
+}
+.sold {
+  margin-left: auto;
+  margin-right: 6px;
+  font-size: 11px;
 }
 .goods-score {
   display: flex;

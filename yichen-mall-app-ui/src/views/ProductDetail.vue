@@ -115,7 +115,9 @@ onMounted(load)
         <span class="price-symbol">¥</span
         ><span style="font-size: 28px">{{ Number(goods.price || 0).toFixed(2) }}</span>
       </div>
-      <div class="sold muted">{{ goods.skus?.length || 0 }} 个规格可选</div>
+      <div class="sold muted">
+        已售 {{ goods.soldCount || 0 }} · {{ goods.skus?.length || 0 }} 个规格可选
+      </div>
     </div>
     <div class="title-block">
       <div class="goods-title">{{ goods.name }}</div>

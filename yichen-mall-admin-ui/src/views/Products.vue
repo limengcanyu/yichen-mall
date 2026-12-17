@@ -69,6 +69,9 @@
               }}</span></template
             >
           </el-table-column>
+          <el-table-column prop="soldCount" label="销量" width="90">
+            <template #default="{ row }">{{ row.soldCount || 0 }}</template>
+          </el-table-column>
           <el-table-column label="状态" width="100">
             <template #default="{ row }">
               <span class="state-pill" :class="row.status === 1 ? 'on' : 'off'">
@@ -83,8 +86,7 @@
               <el-button link type="primary" :icon="View" @click="openDetail(row.id)"
                 >详情</el-button
               >
-              <el-button link type="primary" :icon="Edit" @click="openEdit(row)">编辑</el-button
-              >
+              <el-button link type="primary" :icon="Edit" @click="openEdit(row)">编辑</el-button>
               <el-button
                 v-if="row.status !== 1"
                 link
@@ -156,11 +158,7 @@
                 accept="image/png,image/jpeg,image/gif,image/webp"
                 :before-upload="beforeImageUpload"
               >
-                <img
-                  v-if="form.mainImage"
-                  :src="form.mainImage"
-                  class="image-preview"
-                />
+                <img v-if="form.mainImage" :src="form.mainImage" class="image-preview" />
                 <div v-else class="image-placeholder">
                   <el-icon><Plus /></el-icon>
                   <span>点击上传</span>
@@ -212,9 +210,7 @@
             />
             <template v-else>
               <span class="sku-stock-text">可用 {{ sku.stock }}</span>
-              <el-button link type="primary" size="small" @click="openStock(sku)"
-                >调库存</el-button
-              >
+              <el-button link type="primary" size="small" @click="openStock(sku)">调库存</el-button>
             </template>
           </div>
           <div class="sku-ops">
@@ -238,7 +234,8 @@
           </div>
         </div>
         <p v-if="editingId" class="sku-tip">
-          已有 SKU 的库存请用「调库存」修改，避免覆盖期间的下单/取消变动；有订单记录的 SKU 不能删除，可改为停用。
+          已有 SKU 的库存请用「调库存」修改，避免覆盖期间的下单/取消变动；有订单记录的 SKU
+          不能删除，可改为停用。
         </p>
       </div>
       <template #footer>
@@ -493,7 +490,13 @@ async function doSave() {
       subTitle: form.subTitle || undefined,
       mainImage: form.mainImage || undefined,
       categoryId: form.categoryPath,
-      skus: skus.map(s => ({ id: s.id, name: s.name, price: s.price, stock: s.stock, status: s.status })),
+      skus: skus.map(s => ({
+        id: s.id,
+        name: s.name,
+        price: s.price,
+        stock: s.stock,
+        status: s.status,
+      })),
     }
     if (editingId.value) {
       await api.put(`/admin/spus/${editingId.value}`, payload)

@@ -66,7 +66,8 @@ class OrderServiceTest {
         skuMapper = mock(SkuMapper.class);
         spuMapper = mock(SpuMapper.class);
         cartService = mock(CartService.class);
-        service = new OrderService(orderMapper, orderItemMapper, skuMapper, spuMapper, cartService);
+        service = new OrderService(orderMapper, orderItemMapper, skuMapper, spuMapper, cartService,
+                mock(com.yichen.mall.product.service.StockLogService.class));
     }
 
     private OrderCreateRequest request(Long... skuIds) {

@@ -43,6 +43,7 @@
 - 应用容器非 root：`Dockerfile` 安装 gosu 并建 `mall`（10001）用户，入口 `docker/entrypoint.sh` 先把 `/app/uploads` 卷 chown 给该用户再降权执行 java；compose 增加 `security_opt: no-new-privileges`。web/app-ui 仍用 `nginx:alpine`（worker 已是 nginx）。
 - 观测与文档暴露面收敛：Actuator 拆到独立管理端口 `8091`（`MANAGEMENT_PORT` 可改，compose 不发布，只有容器内可达），业务端口 `/actuator/**` 返回 404，`dev.sh status` 改为 `docker compose exec app curl` 探活；Swagger UI / OpenAPI 由 `SWAGGER_ENABLED` 开关（默认开，生产置 false）；nginx 对 `/actuator`、`/v3/api-docs`、`/swagger-ui` 直接 404 兜底。
 - `docs/ai/ARCHITECTURE.md` 写明「唯一索引不含 `deleted`」的已知取舍与将来的迁移改法。
+- 库存可追溯 + 商品销量：新增 Flyway `V3__stock_log_and_sold_count.sql`（`pms_stock_log` 表 + `pms_spu.sold_count`）；`StockLogService.record` 在下单锁定、支付扣减、取消/超时回补、后台调库存四处写流水（含变更量与变更后余量快照，写失败只 warn 不阻断主流程）；`GET /api/admin/stock-logs` 按 SKU/订单号倒序分页；支付确认时按 SPU 聚合 `incrementSoldCount`，商品列表与详情返回 `soldCount`，H5 商品卡片/详情与管理端商品表展示「已售/销量」。新增 `StockLogServiceTest`（3）、`SpuServiceTest` 补 2 项销量断言、`PaymentConfirmTest` 补销量聚合与流水断言；`mall_e2e.py` 补 4 条断言（32 → 36）。
 
 
 
@@ -50,7 +51,7 @@
 
 - 接口清单与在线文档同步支付安全边界说明；全量体检报告 P2 两项标记为已修复待发布。
 - 新增 Flyway `V2__order_timeout_index.sql`：`oms_order(status, created_at)` 联合索引，覆盖超时关单扫描（V1 只有 user_id+status，单查状态会全表扫描）。
-- 单测总数 58 → 87 → 110 → 117 → 121 → 125 → 205 → 217；订单状态机、支付确认、购物车 TTL、订单号、租户隔离、游客签名与登录限流纳入回归。
+- 单测总数 58 → 87 → 110 → 117 → 121 → 125 → 205 → 217 → 235；订单状态机、支付确认、购物车 TTL、订单号、租户隔离、游客签名与登录限流纳入回归。
 - `mall_e2e.py` 游客用例改为「服务端签发 clientId → 回传稳定映射」，并新增签名断言（19 → 20 项）。
 
 ## [0.2.1] - 2026-12-13

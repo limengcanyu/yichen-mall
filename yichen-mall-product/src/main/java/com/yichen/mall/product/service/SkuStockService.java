@@ -4,6 +4,7 @@ import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.entity.Sku;
+import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SkuMapper;
 import org.springframework.stereotype.Service;
 
@@ -20,9 +21,11 @@ import java.util.Map;
 public class SkuStockService {
 
     private final SkuMapper skuMapper;
+    private final StockLogService stockLogService;
 
-    public SkuStockService(SkuMapper skuMapper) {
+    public SkuStockService(SkuMapper skuMapper, StockLogService stockLogService) {
         this.skuMapper = skuMapper;
+        this.stockLogService = stockLogService;
     }
 
     public Map<String, Object> adjust(Long skuId, SkuStockRequest request) {
@@ -30,6 +33,7 @@ public class SkuStockService {
         if (sku == null) {
             throw new BizException(ResultCode.NOT_FOUND.getCode(), "SKU 不存在");
         }
+        int stockBefore = sku.getStock() == null ? 0 : sku.getStock();
         boolean setMode = SkuStockRequest.MODE_SET.equals(request.getMode());
         int value = request.getValue();
         if (setMode && value < 0) {
@@ -45,6 +49,10 @@ public class SkuStockService {
                     "库存不足，当前可用 " + current);
         }
         Sku latest = skuMapper.selectById(skuId);
+        int stockAfterValue = latest == null || latest.getStock() == null ? 0 : latest.getStock();
+        int delta = stockAfterValue - stockBefore;
+        stockLogService.record(skuId, StockLogType.ADJUST, delta, 0, null, "admin",
+                (setMode ? "盘点覆盖为 " : "增减 ") + value);
         Map<String, Object> result = new HashMap<>();
         result.put("id", skuId);
         result.put("stock", latest == null ? null : latest.getStock());

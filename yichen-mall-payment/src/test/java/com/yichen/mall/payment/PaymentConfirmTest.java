@@ -27,11 +27,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -52,6 +55,8 @@ class PaymentConfirmTest {
     private OrderMapper orderMapper;
     private OrderItemMapper orderItemMapper;
     private SkuMapper skuMapper;
+    private com.yichen.mall.product.mapper.SpuMapper spuMapper;
+    private com.yichen.mall.product.service.StockLogService stockLogService;
     private PaymentService service;
 
     @BeforeEach
@@ -60,12 +65,14 @@ class PaymentConfirmTest {
         orderMapper = mock(OrderMapper.class);
         orderItemMapper = mock(OrderItemMapper.class);
         skuMapper = mock(SkuMapper.class);
+        spuMapper = mock(com.yichen.mall.product.mapper.SpuMapper.class);
+        stockLogService = mock(com.yichen.mall.product.service.StockLogService.class);
         // 这里只测确认流程分支，关闭 MOCK 验签以免干扰；验签由 MockPaymentChannelTest 单独覆盖
         MockPaymentProperties properties = new MockPaymentProperties();
         properties.setVerifySign(false);
         List<PaymentChannel> channels = List.of(new MockPaymentChannel(properties), new StubAlipayChannel());
         service = new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper,
-                new NotifyReplayGuard(null), channels);
+                spuMapper, stockLogService, new NotifyReplayGuard(null), channels);
     }
 
     /** 仅用于验证「回调渠道与支付单渠道不一致」分支，不实现真实支付。 */
@@ -147,6 +154,29 @@ class PaymentConfirmTest {
         verify(orderMapper, never()).updateById(any(Order.class));
         verify(payRecordMapper).updateById(argThat((PayRecord p) ->
                 p.getStatus() == PayRecordStatus.SUCCESS.getCode() && p.getPayTime() != null));
+    }
+
+    @Test
+    void confirmRecordsPayStockLogAndAggregatesSoldCountBySpu() {
+        when(payRecordMapper.selectForUpdate(PAY_NO))
+                .thenReturn(record(PayRecordStatus.PENDING.getCode()));
+        when(orderMapper.selectById(100L)).thenReturn(order(OrderStatus.UNPAID.getCode()));
+        when(orderMapper.transitStatus(eq(100L), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.PAID.getCode()), any(), isNull())).thenReturn(1);
+        OrderItem a = item(11L, 2);
+        a.setSpuId(200L);
+        OrderItem b = item(12L, 1);
+        b.setSpuId(200L);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(a, b));
+        when(skuMapper.confirmDeduct(anyLong(), anyInt())).thenReturn(1);
+
+        service.confirmByUser(OWNER_ID, PAY_NO, "{}");
+
+        verify(stockLogService, times(2)).record(anyLong(),
+                eq(com.yichen.mall.product.enums.StockLogType.PAY), eq(0), anyInt(),
+                eq("O202612121200000001"), startsWith("pay:"), anyString());
+        // 同一 SPU 的两条明细合并成一次累加：销量 2 + 1 = 3
+        verify(spuMapper).incrementSoldCount(200L, 3);
     }
 
     @Test
@@ -269,7 +299,7 @@ class PaymentConfirmTest {
 
     private PaymentService serviceWith(PaymentChannel channel, NotifyReplayGuard guard) {
         return new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper,
-                guard, List.of(channel));
+                spuMapper, stockLogService, guard, List.of(channel));
     }
 
     @Test

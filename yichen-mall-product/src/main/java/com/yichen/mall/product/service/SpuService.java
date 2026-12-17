@@ -272,6 +272,7 @@ public class SpuService {
         // 评价聚合：列表卡片与详情页都直接用，避免前端再发一次请求
         map.put("score", spu.getScore() == null ? BigDecimal.ZERO : spu.getScore());
         map.put("commentCount", spu.getCommentCount() == null ? 0 : spu.getCommentCount());
+        map.put("soldCount", spu.getSoldCount() == null ? 0 : spu.getSoldCount());
         return map;
     }
 

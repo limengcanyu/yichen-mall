@@ -12,6 +12,7 @@ import urllib.request
 BASE = "http://localhost:8081"
 results = []
 TOKEN = None
+paid_order_no = None
 
 
 def call(method, path, body=None, token=None):
@@ -69,6 +70,7 @@ if records:
     spu_id = records[0]["id"]
     st, r = call("GET", f"/api/mall/spus/{spu_id}")
     detail = r.get("data", {}) if isinstance(r, dict) else {}
+    sold_before = detail.get("soldCount", 0)
     skus = detail.get("skus", [])
     check("公开商品详情含 SKU 列表", st == 200 and ok((st, r)) and len(skus) > 0)
 else:
@@ -114,7 +116,17 @@ if skus:
             check("游客确认支付成功", st == 200 and ok((st, r)), str(r)[:160])
             st, r = call("GET", f"/api/orders/{order_id}", token=TOKEN)
             od = r.get("data", {}) if isinstance(r, dict) else {}
+            paid_order_no = od.get("orderNo")
             check("支付后订单状态为已支付", st == 200 and od.get("status") == 1, str(od.get("status")))
+
+            st, r = call("GET", f"/api/mall/spus/{spu_id}")
+            sold_after = (r.get("data") or {}).get("soldCount") if isinstance(r, dict) else None
+            check(
+                "支付后商品销量按件数累加",
+                st == 200 and sold_after == sold_before + 3,
+                f"{sold_before} -> {sold_after}",
+            )
+
 
             # 9. 订单列表
             st, r = call("GET", "/api/orders?pageNo=1&pageSize=10", token=TOKEN)
@@ -139,6 +151,22 @@ ADMIN_PASSWORD = os.environ.get("YICHEN_ADMIN_PASSWORD", "yichen123")
 st, r = call("POST", "/api/auth/login", {"username": "admin", "password": ADMIN_PASSWORD})
 ADMIN_TOKEN = (r.get("data") or {}).get("accessToken") if isinstance(r, dict) else None
 check("管理员登录", st == 200 and bool(ADMIN_TOKEN))
+
+# 库存流水按 SKU 可查（锁定 + 支付两条）
+st, r = call("GET", f"/api/admin/stock-logs?skuId={sku_id}&pageSize=50", token=ADMIN_TOKEN)
+logs = (r.get("data") or {}).get("records", []) if isinstance(r, dict) else []
+types = {x.get("changeType") for x in logs}
+check("库存流水记录锁定与支付扣减", st == 200 and 1 in types and 2 in types, str(types))
+check(
+    "支付流水挂单号可回溯",
+    any(x.get("changeType") == 2 and x.get("orderNo") == paid_order_no for x in logs),
+    str([x.get("orderNo") for x in logs][:3]),
+)
+check(
+    "库存流水按 id 倒序",
+    all(logs[i].get("id", 0) > logs[i + 1].get("id", 0) for i in range(len(logs) - 1)),
+    str([x.get("id") for x in logs][:3]),
+)
 
 st, r = call("GET", "/api/admin/dashboard", token=ADMIN_TOKEN)
 data = (r.get("data") or {}) if isinstance(r, dict) else {}

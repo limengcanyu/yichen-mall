@@ -49,6 +49,8 @@ class PaymentFlowTest {
         orderMapper = mock(OrderMapper.class);
         service = new PaymentService(payRecordMapper, orderMapper,
                 mock(OrderItemMapper.class), mock(SkuMapper.class),
+                mock(com.yichen.mall.product.mapper.SpuMapper.class),
+                mock(com.yichen.mall.product.service.StockLogService.class),
                 new NotifyReplayGuard(null), List.of(new MockChannel()));
     }
 
