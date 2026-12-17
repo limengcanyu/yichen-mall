@@ -92,7 +92,7 @@ public class CartService {
     }
 
     /**
-     * 购物车列表。SKU 已删除/禁用的条目自动清理并跳过。
+     * 购物车列表。已下架/已删除的 SKU 不静默丢弃，标记为失效行返回，由买家自己清理。
      */
     public List<Map<String, Object>> list(Long userId) {
         HashOperations<String, String, String> ops = cartOps();
@@ -101,33 +101,71 @@ public class CartService {
             return List.of();
         }
         touch(userId); // 查看也续期：活跃用户购物车不会在结算前过期
-        List<Sku> skus = new ArrayList<>();
-        for (String skuIdStr : entries.keySet()) {
-            Sku sku = skuMapper.selectById(Long.valueOf(skuIdStr));
-            if (sku == null || sku.getStatus() == null || sku.getStatus() != 1) {
-                ops.delete(key(userId), skuIdStr);
+        List<Long> skuIds = entries.keySet().stream().map(Long::valueOf).toList();
+        Map<Long, Sku> skuMap = skuIds.isEmpty() ? Map.of()
+                : skuMapper.selectBatchIds(skuIds).stream()
+                .collect(Collectors.toMap(Sku::getId, Function.identity(), (a, b) -> a));
+        Map<Long, Spu> spuMap = loadSpus(new ArrayList<>(skuMap.values()));
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Long skuId : skuIds) {
+            Sku sku = skuMap.get(skuId);
+            int quantity = Integer.parseInt(entries.get(String.valueOf(skuId)));
+            Map<String, Object> line = new java.util.HashMap<>();
+            line.put("skuId", skuId);
+            line.put("quantity", quantity);
+            if (sku == null) {
+                line.put("spuId", null);
+                line.put("skuName", null);
+                line.put("spuName", null);
+                line.put("mainImage", null);
+                line.put("price", BigDecimal.ZERO);
+                line.put("stock", 0);
+                line.put("subtotal", BigDecimal.ZERO);
+                line.put("invalid", true);
+                line.put("invalidReason", "商品已不存在");
+                result.add(line);
                 continue;
             }
-            skus.add(sku);
-        }
-        Map<Long, Spu> spuMap = loadSpus(skus);
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (Sku sku : skus) {
-            int quantity = Integer.parseInt(entries.get(String.valueOf(sku.getId())));
             Spu spu = spuMap.get(sku.getSpuId());
-            Map<String, Object> line = new java.util.HashMap<>();
-            line.put("skuId", sku.getId());
             line.put("spuId", sku.getSpuId());
             line.put("skuName", sku.getName());
             line.put("spuName", spu == null ? null : spu.getName());
             line.put("mainImage", spu == null ? null : spu.getMainImage());
             line.put("price", sku.getPrice());
             line.put("stock", sku.getStock());
-            line.put("quantity", quantity);
             line.put("subtotal", sku.getPrice().multiply(BigDecimal.valueOf(quantity)));
+            boolean offline = sku.getStatus() == null || sku.getStatus() != 1;
+            line.put("invalid", offline);
+            if (offline) {
+                line.put("invalidReason", "商品已下架");
+            }
             result.add(line);
         }
         return result;
+    }
+
+    /**
+     * 清理失效商品：只删已下架/已删除的 SKU，有效商品不动。返回清理条数。
+     */
+    public int clearInvalid(Long userId) {
+        HashOperations<String, String, String> ops = cartOps();
+        Map<String, String> entries = ops.entries(key(userId));
+        if (entries.isEmpty()) {
+            return 0;
+        }
+        List<String> invalidFields = new ArrayList<>();
+        for (String skuIdStr : entries.keySet()) {
+            Sku sku = skuMapper.selectById(Long.valueOf(skuIdStr));
+            if (sku == null || sku.getStatus() == null || sku.getStatus() != 1) {
+                invalidFields.add(skuIdStr);
+            }
+        }
+        if (invalidFields.isEmpty()) {
+            return 0;
+        }
+        ops.delete(key(userId), invalidFields.toArray());
+        touch(userId);
+        return invalidFields.size();
     }
 
     private Map<Long, Spu> loadSpus(List<Sku> skus) {

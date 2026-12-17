@@ -51,6 +51,7 @@
 
 - 管理端新增「库存流水」页面（`/stock-logs`）：SKU ID / 订单号 / 变更类型三个筛选 + 分页表格（类型彩色标签、可用与锁定变更带正负号与红绿配色、变更后余量快照、订单号、操作人、备注）；商品页编辑抽屉与详情弹窗的 SKU 行新增「流水」入口，带 `skuId` 直接跳转并自动筛选。`GET /api/admin/stock-logs` 补可选 `changeType` 参数（避免类型筛选只作用于当前页）；新增 `src/utils/stockLogType.ts`、`src/utils/number.ts` 与各 2~3 条 vitest（管理端 13 → 18），后端 `StockLogServiceTest` 补分页映射与分页参数归一化断言（235 → 236）。
 - 下单前库存预校验：结算页按购物车数量与可用库存比对，不足时展示红条（逐行「仅剩 N 件（已选 M 件）」）并禁用提交，提交前再拉一次购物车刷新库存后判定，避免「点了才报错」；购物车进页面时对「数量被步进器收窄」给出说明（`X 仅剩 N 件，已按库存调整数量`），点结算前同样先拦一次。新增 `src/utils/stock.ts`（`shortagesOf`/`shortText`）与 5 条 vitest（H5 13 → 18）。后端下单报错文案改为 `库存不足：「名称」仅剩 N 件`（`OrderServiceTest` 补断言，单测仍 236）。
+- 购物车失效商品可见可清：`CartService.list` 不再静默删除已下架/已删除的 SKU，改为带 `invalid=true` / `invalidReason` 返回；新增 `DELETE /api/cart/invalid` 一键清理（返回条数）；H5 购物车单列「失效商品」区（灰显、标注原因、可单行移除或一键清理），角标/合计/结算数量/全选只统计有效行，`stores/cart` 抽出 `validLines`/`invalidLines`，新增 `src/utils/cart.ts`（`splitCart`）与 3 条 vitest（H5 18 → 21）。`CartServiceTest` 由「失效行被丢弃」改为「保留为失效行」，并补「清理只删失效」「SKU 不存在」两项（后端单测 236 → 239）；`mall_e2e.py` 补 3 条断言（41 → 44）。
 
 ### Changed
 

@@ -277,6 +277,37 @@ def mysql_exec(sql):
     return out.stdout.strip()
 
 
+# 12.5 购物车失效商品：下架后保留为失效行，清理接口只删失效项
+st, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=20")
+pick_sku = None
+for spu in ((r.get("data") or {}).get("records") or []):
+    st_, detail = call("GET", f"/api/mall/spus/{spu['id']}")
+    for sku in (((detail.get("data") or {}).get("skus")) or []):
+        # 详情接口的 sku 不带 status 字段时按在售处理（下架 SPU 不会出现在列表里）
+        if sku.get("status", 1) == 1 and int(sku.get("stock") or 0) > 0:
+            pick_sku = sku
+            break
+    if pick_sku:
+        break
+assert pick_sku is not None, "演示数据里应有可售 SKU"
+call("POST", "/api/cart/items", {"skuId": pick_sku["id"], "quantity": 1}, token=TOKEN)
+mysql_exec(f"update pms_sku set status=0 where id={pick_sku['id']}")
+st, r = call("GET", "/api/cart", token=TOKEN)
+cart_now = r.get("data") or []
+invalid_line = next((x for x in cart_now if x["skuId"] == pick_sku["id"]), None)
+check("下架商品在购物车保留为失效行",
+      invalid_line is not None and invalid_line.get("invalid") is True
+      and invalid_line.get("invalidReason") == "商品已下架",
+      str(invalid_line)[:160])
+st, r = call("DELETE", "/api/cart/invalid", token=TOKEN)
+removed = r.get("data") if isinstance(r, dict) else None
+check("清理失效商品返回清理条数", st == 200 and ok((st, r)) and isinstance(removed, int) and removed >= 1,
+      str(r)[:160])
+st, r = call("GET", "/api/cart", token=TOKEN)
+check("清理后购物车不再有该失效行",
+      all(x["skuId"] != pick_sku["id"] for x in (r.get("data") or [])), str(r)[:120])
+mysql_exec(f"update pms_sku set status=1 where id={pick_sku['id']}")
+
 def overview():
     st_, r_ = call("GET", "/api/admin/dashboard", token=ADMIN_TOKEN)
     return st_, ((r_.get("data") or {}) if isinstance(r_, dict) else {})

@@ -19,6 +19,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -146,15 +147,62 @@ class CartServiceTest {
     }
 
     @Test
-    void listDropsOfflineSkuAndRefreshesTtl() {
+    void listKeepsOfflineSkuAsInvalid() {
+        Map<Object, Object> entries = new HashMap<>();
+        entries.put("11", "2");
+        when(hashOps.entries(KEY)).thenReturn(entries);
+        when(skuMapper.selectBatchIds(any())).thenReturn(List.of(sku(11L, 0)));
+
+        List<Map<String, Object>> lines = service.list(USER_ID);
+
+        assertEquals(1, lines.size());
+        assertEquals(true, lines.get(0).get("invalid"));
+        assertEquals("商品已下架", lines.get(0).get("invalidReason"));
+        assertEquals(2, lines.get(0).get("quantity"));
+        verify(hashOps, never()).delete(any(), any());
+        verify(redisTemplate).expire(KEY, TTL);
+    }
+
+    @Test
+    void listMarksMissingSkuAsInvalid() {
         Map<Object, Object> entries = new HashMap<>();
         entries.put("11", "1");
         when(hashOps.entries(KEY)).thenReturn(entries);
-        when(skuMapper.selectById(11L)).thenReturn(sku(11L, 0));
+        when(skuMapper.selectBatchIds(any())).thenReturn(List.of());
 
-        assertTrue(service.list(USER_ID).isEmpty());
+        List<Map<String, Object>> lines = service.list(USER_ID);
+
+        assertEquals(1, lines.size());
+        assertEquals(true, lines.get(0).get("invalid"));
+        assertEquals("商品已不存在", lines.get(0).get("invalidReason"));
+        assertEquals(BigDecimal.ZERO, lines.get(0).get("price"));
+    }
+
+    @Test
+    void clearInvalidRemovesOnlyOfflineSku() {
+        Map<Object, Object> entries = new HashMap<>();
+        entries.put("11", "1");
+        entries.put("12", "3");
+        when(hashOps.entries(KEY)).thenReturn(entries);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, 0));
+        when(skuMapper.selectById(12L)).thenReturn(sku(12L, 1));
+
+        assertEquals(1, service.clearInvalid(USER_ID));
 
         verify(hashOps).delete(KEY, "11");
         verify(redisTemplate).expire(KEY, TTL);
+    }
+
+    @Test
+    void clearInvalidNoopWhenAllValid() {
+        Map<Object, Object> entries = new HashMap<>();
+        entries.put("12", "1");
+        when(hashOps.entries(KEY)).thenReturn(entries);
+        when(skuMapper.selectById(12L)).thenReturn(sku(12L, 1));
+
+        assertEquals(0, service.clearInvalid(USER_ID));
+
+        verify(hashOps, never()).delete(any(), any());
+        verify(redisTemplate, never()).expire(KEY, TTL);
     }
 }

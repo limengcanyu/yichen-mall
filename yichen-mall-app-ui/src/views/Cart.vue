@@ -4,8 +4,10 @@ import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { formatPrice } from '../utils/money'
 import { type ShortageLine, shortText, shortagesOf } from '../utils/stock'
+import { api } from '../api'
 import {
-  cartLines,
+  invalidLines,
+  validLines,
   selectedLines,
   selectedTotal,
   isAllSelected,
@@ -29,6 +31,13 @@ async function remove(skuId: number) {
   showToast('已移除')
 }
 
+async function clearInvalid() {
+  await showConfirmDialog({ message: `清理 ${invalidLines.value.length} 件失效商品？` })
+  const removed: any = await api.delete('/cart/invalid')
+  await loadCart()
+  showToast(`已清理 ${Number(removed || 0)} 件`)
+}
+
 function checkout() {
   if (!selectedLines.value.length) return showToast('请先选择商品')
   const short = shortagesOf(selectedLines.value)
@@ -42,13 +51,13 @@ const clamped = ref<ShortageLine[]>([])
 
 onMounted(async () => {
   await loadCart()
-  clamped.value = shortagesOf(cartLines.value)
+  clamped.value = shortagesOf(validLines.value)
 })
 </script>
 
 <template>
   <div class="page cart">
-    <van-nav-bar title="购物车" :right-text="cartLines.length ? '管理' : ''" />
+    <van-nav-bar title="购物车" />
     <div v-if="clamped.length" class="stock-note">
       <van-icon name="warning-o" />
       <div class="stock-note-body">
@@ -58,8 +67,8 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div v-if="cartLines.length" class="cart-list">
-      <div v-for="line in cartLines" :key="line.skuId" class="cart-item">
+    <div v-if="validLines.length" class="cart-list">
+      <div v-for="line in validLines" :key="line.skuId" class="cart-item">
         <van-checkbox
           :model-value="line.selected"
           checked-color="#4f46e5"
@@ -96,7 +105,9 @@ onMounted(async () => {
     </div>
     <div v-else class="empty-tip">
       <van-icon name="cart-o" size="46" color="#d8dbe6" />
-      <div style="margin-top: 12px">购物车还是空的</div>
+      <div style="margin-top: 12px">
+        {{ invalidLines.length ? '购物车暂无有效商品' : '购物车还是空的' }}
+      </div>
       <van-button
         type="primary"
         round
@@ -107,7 +118,31 @@ onMounted(async () => {
       >
     </div>
 
-    <div v-if="cartLines.length" class="checkout-bar">
+    <div v-if="invalidLines.length" class="invalid-block">
+      <div class="invalid-head">
+        <span>失效商品 {{ invalidLines.length }} 件</span>
+        <span class="invalid-clear" @click="clearInvalid">清理失效商品</span>
+      </div>
+      <div v-for="line in invalidLines" :key="line.skuId" class="invalid-item">
+        <div class="invalid-tag">失效</div>
+        <div class="invalid-cover">
+          <img
+            v-if="line.mainImage && !failedIds.has(line.skuId)"
+            :src="line.mainImage"
+            :alt="line.skuName || ''"
+            @error="failedIds.add(line.skuId)"
+          />
+          <div v-else class="goods-img">{{ (line.spuName || line.skuName || '?').slice(0, 1) }}</div>
+        </div>
+        <div class="invalid-info">
+          <div class="invalid-name">{{ line.spuName || line.skuName || `SKU #${line.skuId}` }}</div>
+          <div class="invalid-reason">{{ line.invalidReason || '商品已失效' }}</div>
+        </div>
+        <van-icon name="delete-o" class="delete" @click="remove(line.skuId)" />
+      </div>
+    </div>
+
+    <div v-if="validLines.length" class="checkout-bar">
       <van-checkbox :model-value="isAllSelected" checked-color="#4f46e5" @click="toggleSelectAll">
         全选
       </van-checkbox>
@@ -186,6 +221,71 @@ onMounted(async () => {
   color: #b9bdca;
   font-size: 18px;
   flex-shrink: 0;
+}
+.invalid-block {
+  margin: 0 12px 80px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.invalid-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #6b7280;
+  padding-bottom: 8px;
+}
+.invalid-clear {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand);
+}
+.invalid-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px dashed #eef0f5;
+  opacity: 0.75;
+}
+.invalid-tag {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #f3f4f6;
+  color: #9ca3af;
+  font-size: 10px;
+}
+.invalid-cover {
+  width: 54px;
+  height: 54px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  filter: grayscale(1);
+}
+.invalid-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.invalid-info {
+  flex: 1;
+  min-width: 0;
+}
+.invalid-name {
+  font-size: 13px;
+  color: #6b7280;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.invalid-reason {
+  margin-top: 3px;
+  font-size: 11px;
+  color: #9ca3af;
 }
 .checkout-bar {
   position: absolute;

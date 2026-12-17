@@ -95,11 +95,14 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | / | 购物车列表（含 SKU 名称/价格快照、库存、小计），失效 SKU 自动清理 |
+| GET | / | 购物车列表（含 SKU 名称/价格快照、库存、小计）；已下架/已删除的 SKU **不自动删除**，带 `invalid=true` 与 `invalidReason`（商品已下架 / 商品已不存在）返回 |
 | POST | /items | 加购 `{skuId, quantity}`（同一 SKU 数量累加） |
 | PUT | /items | 修改数量 `{skuId, quantity}`（1~999） |
 | DELETE | /items/{skuId} | 移除单个购物项 |
+| DELETE | /invalid | 清理失效商品：删掉全部已下架/已删除的 SKU，返回清理条数（有效商品不受影响） |
 | DELETE | /clear | 清空购物车 |
+
+失效商品只展示不参与结算：H5 购物车单列「失效商品」区，可逐行移除或一键清理；角标、合计、结算数量与全选只统计有效行。
 
 存储：Redis Hash，key `yichen:cart:{userId}`。
 
