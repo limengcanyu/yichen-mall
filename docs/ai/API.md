@@ -51,7 +51,7 @@ curl -X POST http://localhost:8081/api/auth/login \
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | PUT | /{id}/stock | 调整可用库存：`{mode: "SET"\|"DELTA", value}`。SET 覆盖为绝对值（≥0），DELTA 为增减量（结果不得为负）；只动 `stock`，不动 `locked_stock`；返回 `{id, stock, lockedStock}`。每次调整写一条 ADJUST 库存流水 |
-| GET | /api/admin/stock-logs | 库存流水分页：`skuId`、`orderNo` 可选筛选，`pageNo`/`pageSize`（默认 20，上限 100），按 `id` 倒序。每项含 `changeType`（1 锁定/2 支付扣减/3 取消回补/4 盘点调整）、`changeQty`、`lockedQty`、`stockAfter`、`lockedStockAfter`、`orderNo`、`operator`、`remark` |
+| GET | /api/admin/stock-logs | 库存流水分页：`skuId`、`orderNo`、`changeType` 可选筛选（可组合），`pageNo`/`pageSize`（默认 20，上限 100），按 `id` 倒序。每项含 `changeType`（1 锁定/2 支付扣减/3 取消回补/4 盘点调整）、`changeQty`、`lockedQty`、`stockAfter`、`lockedStockAfter`、`orderNo`、`operator`、`remark` |
 
 ## 文件上传（/api/admin/files，仅 ADMIN）
 

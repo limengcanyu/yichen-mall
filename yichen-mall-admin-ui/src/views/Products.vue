@@ -211,6 +211,7 @@
             <template v-else>
               <span class="sku-stock-text">可用 {{ sku.stock }}</span>
               <el-button link type="primary" size="small" @click="openStock(sku)">调库存</el-button>
+              <el-button link size="small" @click="openStockLogs(sku.id)">流水</el-button>
             </template>
           </div>
           <div class="sku-ops">
@@ -284,9 +285,10 @@
           </el-table-column>
           <el-table-column prop="stock" label="可用库存" width="100" />
           <el-table-column prop="lockedStock" label="锁定库存" width="100" />
-          <el-table-column label="操作" width="90" align="right">
+          <el-table-column label="操作" width="150" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openStock(row)">调库存</el-button>
+              <el-button link @click="openStockLogs(row.id)">流水</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -329,6 +331,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   Plus,
   Delete,
@@ -343,6 +346,7 @@ import {
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
 
+const router = useRouter()
 const records = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -516,6 +520,10 @@ const stockVisible = ref(false)
 const stockSaving = ref(false)
 const stockTarget = ref<any>(null)
 const stockForm = reactive({ mode: 'DELTA', value: 10 })
+
+function openStockLogs(skuId: number) {
+  router.push({ path: '/stock-logs', query: { skuId: String(skuId) } })
+}
 
 function openStock(sku: any) {
   stockTarget.value = sku

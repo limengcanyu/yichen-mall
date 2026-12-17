@@ -49,6 +49,7 @@
 - 库存可追溯 + 商品销量：新增 Flyway `V3__stock_log_and_sold_count.sql`（`pms_stock_log` 表 + `pms_spu.sold_count`）；`StockLogService.record` 在下单锁定、支付扣减、取消/超时回补、后台调库存四处写流水（含变更量与变更后余量快照，写失败只 warn 不阻断主流程）；`GET /api/admin/stock-logs` 按 SKU/订单号倒序分页；支付确认时按 SPU 聚合 `incrementSoldCount`，商品列表与详情返回 `soldCount`，H5 商品卡片/详情与管理端商品表展示「已售/销量」。新增 `StockLogServiceTest`（3）、`SpuServiceTest` 补 2 项销量断言、`PaymentConfirmTest` 补销量聚合与流水断言；`mall_e2e.py` 补 4 条断言（32 → 36）。
 
 
+- 管理端新增「库存流水」页面（`/stock-logs`）：SKU ID / 订单号 / 变更类型三个筛选 + 分页表格（类型彩色标签、可用与锁定变更带正负号与红绿配色、变更后余量快照、订单号、操作人、备注）；商品页编辑抽屉与详情弹窗的 SKU 行新增「流水」入口，带 `skuId` 直接跳转并自动筛选。`GET /api/admin/stock-logs` 补可选 `changeType` 参数（避免类型筛选只作用于当前页）；新增 `src/utils/stockLogType.ts`、`src/utils/number.ts` 与各 2~3 条 vitest（管理端 13 → 18），后端 `StockLogServiceTest` 补分页映射与分页参数归一化断言（235 → 236）。
 
 ### Changed
 

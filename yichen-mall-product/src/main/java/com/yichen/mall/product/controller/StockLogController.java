@@ -28,14 +28,16 @@ public class StockLogController {
     }
 
     @Operation(summary = "库存流水分页",
-            description = "按 id 倒序；skuId 与 orderNo 可单独或组合筛选。每项含变更类型、变更量、"
-                    + "变更后余量快照（stockAfter/lockedStockAfter）、订单号与操作人")
+            description = "按 id 倒序；skuId、orderNo、changeType 可单独或组合筛选。每项含变更类型、"
+                    + "变更量、变更后余量快照（stockAfter/lockedStockAfter）、订单号与操作人")
     @GetMapping
     public R<PageResult<Map<String, Object>>> page(
             @Parameter(description = "SKU ID，精确匹配") @RequestParam(required = false) Long skuId,
             @Parameter(description = "订单号，精确匹配") @RequestParam(required = false) String orderNo,
+            @Parameter(description = "变更类型：1 锁定 / 2 支付扣减 / 3 取消回补 / 4 盘点调整")
+            @RequestParam(required = false) Integer changeType,
             @RequestParam(defaultValue = "1") long pageNo,
             @RequestParam(defaultValue = "20") long pageSize) {
-        return R.ok(stockLogService.page(skuId, orderNo, pageNo, pageSize));
+        return R.ok(stockLogService.page(skuId, orderNo, changeType, pageNo, pageSize));
     }
 }

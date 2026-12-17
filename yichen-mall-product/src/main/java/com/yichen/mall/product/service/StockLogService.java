@@ -75,11 +75,13 @@ public class StockLogService {
         }
     }
 
-    /** 管理端分页查询：可按 SKU 或订单号过滤，按 id 倒序。 */
-    public PageResult<Map<String, Object>> page(Long skuId, String orderNo, long pageNo, long pageSize) {
+    /** 管理端分页查询：可按 SKU、订单号或变更类型过滤，按 id 倒序。 */
+    public PageResult<Map<String, Object>> page(Long skuId, String orderNo, Integer changeType,
+                                                long pageNo, long pageSize) {
         LambdaQueryWrapper<StockLog> wrapper = new LambdaQueryWrapper<StockLog>()
                 .eq(skuId != null, StockLog::getSkuId, skuId)
                 .eq(orderNo != null && !orderNo.isBlank(), StockLog::getOrderNo, orderNo)
+                .eq(changeType != null, StockLog::getChangeType, changeType)
                 .orderByDesc(StockLog::getId);
         Page<StockLog> page = stockLogMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);

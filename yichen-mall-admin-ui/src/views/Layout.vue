@@ -125,6 +125,7 @@ import {
   SwitchButton,
   Lock,
   House,
+  Tickets,
 } from '@element-plus/icons-vue'
 import { api, currentUsername, logout } from '../api'
 
@@ -138,6 +139,7 @@ const menus = [
   { path: '/categories', title: '分类管理', icon: FolderOpened },
   { path: '/products', title: '商品管理', icon: Goods },
   { path: '/orders', title: '订单管理', icon: List },
+  { path: '/stock-logs', title: '库存流水', icon: Tickets },
   { path: '/comments', title: '评价管理', icon: ChatDotRound },
 ]
 
