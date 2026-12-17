@@ -19,6 +19,9 @@ public class MockPaymentProperties {
     /** HMAC 密钥，生产/多实例部署必须通过环境变量覆盖 */
     private String signSecret = "yichen-dev-mock-secret";
 
+    /** 回调时间戳容忍窗口（秒），超出即视为过期报文 */
+    private long notifyToleranceSeconds = 300;
+
     public boolean isVerifySign() {
         return verifySign;
     }
@@ -33,5 +36,13 @@ public class MockPaymentProperties {
 
     public void setSignSecret(String signSecret) {
         this.signSecret = signSecret;
+    }
+
+    public long getNotifyToleranceSeconds() {
+        return notifyToleranceSeconds;
+    }
+
+    public void setNotifyToleranceSeconds(long notifyToleranceSeconds) {
+        this.notifyToleranceSeconds = notifyToleranceSeconds;
     }
 }

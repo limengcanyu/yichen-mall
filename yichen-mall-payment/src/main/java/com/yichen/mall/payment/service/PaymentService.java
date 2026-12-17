@@ -3,6 +3,7 @@ package com.yichen.mall.payment.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.payment.channel.PaymentChannel;
+import com.yichen.mall.payment.channel.PaymentNotify;
 import com.yichen.mall.payment.entity.PayRecord;
 import com.yichen.mall.payment.enums.PayChannelType;
 import com.yichen.mall.payment.enums.PayRecordStatus;
@@ -16,6 +17,7 @@ import com.yichen.mall.trade.mapper.OrderMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -42,15 +44,17 @@ public class PaymentService {
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final SkuMapper skuMapper;
+    private final NotifyReplayGuard replayGuard;
     private final Map<String, PaymentChannel> channels;
 
     public PaymentService(PayRecordMapper payRecordMapper, OrderMapper orderMapper,
                           OrderItemMapper orderItemMapper, SkuMapper skuMapper,
-                          List<PaymentChannel> channelList) {
+                          NotifyReplayGuard replayGuard, List<PaymentChannel> channelList) {
         this.payRecordMapper = payRecordMapper;
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.skuMapper = skuMapper;
+        this.replayGuard = replayGuard;
         this.channels = channelList.stream()
                 .collect(Collectors.toMap(PaymentChannel::getType, Function.identity()));
     }
@@ -115,13 +119,26 @@ public class PaymentService {
         if (channel == null) {
             throw new BizException("不支持的支付渠道：" + channelCode);
         }
-        String payNo = channel.parseNotify(callbackBody);
-        PayRecord record = payRecordMapper.selectForUpdate(payNo);
+        PaymentNotify notify = channel.parseNotifyDetail(callbackBody);
+        PayRecord record = payRecordMapper.selectForUpdate(notify.payNo());
         if (record == null) {
             throw new BizException("支付单不存在");
         }
         if (!channelType.getCode().equals(record.getChannel())) {
             throw new BizException("支付渠道与支付单不一致");
+        }
+        // 金额一致性：渠道回报金额必须与本地支付单一致，不一致绝不驱动订单状态
+        BigDecimal notifyAmount = notify.amount();
+        if (notifyAmount != null && record.getAmount() != null
+                && record.getAmount().compareTo(notifyAmount) != 0) {
+            throw new BizException("回调金额与支付单不一致");
+        }
+        // 已成功支付单：保留渠道重试语义，直接回 success（幂等）
+        if (PayRecordStatus.of(record.getStatus()) == PayRecordStatus.SUCCESS) {
+            return "success";
+        }
+        if (!replayGuard.firstSeen(channelType.getCode(), notify.nonce())) {
+            throw new BizException("重复的支付回调");
         }
         doConfirm(record, callbackBody);
         return "success";

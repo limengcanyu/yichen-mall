@@ -32,7 +32,7 @@ Swagger 由 springdoc 在运行时从 Controller 自动生成，与速查表内�
 - **角色隔离**：`ADMIN` / `MEMBER` / `GUEST` 三类令牌；游客可调用购物车、订单、支付接口，但不能访问 `/api/admin/**`（返回 403）。
 - **订单状态机**：`待支付(0) → 已支付(1) → 已发货(2) → 已完成(3)`；待支付可被用户取消或 30 分钟超时自动关闭为 `已取消(4)`。
 - **库存三段式**：下单 `stock -= n, locked_stock += n`；支付 `locked_stock -= n`；取消 / 超时回补。
-- **支付安全**：用户主动确认校验支付单归属，渠道回调无登录态但必须验签；MOCK 渠道 HMAC 签名的 `sign` 与 `payParams.notifySign` 对应，密钥可用 `MOCK_PAY_SIGN_SECRET` 覆盖。
+- **支付安全**：用户主动确认校验支付单归属，渠道回调无登录态但必须验签；MOCK 渠道签名覆盖 `payNo|amount|timestamp|nonce`，完整报文在 `payParams.notifyParams` / `notifyBody`，密钥可用 `MOCK_PAY_SIGN_SECRET` 覆盖；服务端还会校验金额一致、时间戳不超 5 分钟、`nonce` 不重复（Redis 去重）。
 - **支付幂等**：确认时对支付单 `SELECT ... FOR UPDATE`，重复回调不会重复落账或重复扣减库存。
 - **错误码**：`0` 成功，`400` 参数错误，`401` 未登录，`500` 系统繁忙，`1000` 通用业务错误。
 

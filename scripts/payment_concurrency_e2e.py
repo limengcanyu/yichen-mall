@@ -23,6 +23,8 @@
     python3 scripts/payment_concurrency_e2e.py
 """
 
+import hashlib
+import hmac
 import json
 import os
 import random
@@ -31,6 +33,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 BASE = os.environ.get("YICHEN_API", "http://localhost:8081")
@@ -145,6 +148,27 @@ check("未签名回调被拒绝", r.get("code") not in (0, None), r)
 _, d = call("GET", f"/api/payments/{pay_no}", None, token)
 check("安全攻击后支付单仍待支付(0)", d.get("data", {}).get("status") == 0, d)
 
+# ---- 回调金额校验：金额与支付单不一致（签名按篡改后的金额重算）必须被拒 ----
+MOCK_SECRET = os.environ.get("YICHEN_MOCK_SIGN_SECRET", "yichen-dev-mock-secret")
+
+
+def mock_sign(pay_no_value, amount_text, ts, nonce):
+    canonical = f"{pay_no_value}|{amount_text}|{ts}|{nonce}"
+    return hmac.new(MOCK_SECRET.encode(), canonical.encode(), hashlib.sha256).hexdigest()
+
+
+def signed_notify(pay_no_value, amount_text):
+    ts = int(time.time())
+    nonce = uuid.uuid4().hex[:16]
+    return {"payNo": pay_no_value, "amount": amount_text, "timestamp": ts,
+            "nonce": nonce, "sign": mock_sign(pay_no_value, amount_text, ts, nonce)}
+
+
+_, r = call("POST", "/api/payments/notify/mock", signed_notify(pay_no, "0.01"))
+check("金额与支付单不一致的回调被拒", r.get("code") not in (0, None) and "金额" in str(r.get("msg", "")), r)
+_, d = call("GET", f"/api/payments/{pay_no}", None, token)
+check("金额篡改后支付单仍未支付", d.get("data", {}).get("status") == 0, d)
+
 # 下单后：stock 应 -1，locked_stock 应 +1
 stock_after_order = sku_stock(sku_id, spu_id)
 locked_after_order = db_locked_stock(sku_id)
@@ -200,6 +224,25 @@ check("事后重复确认仍幂等成功", r.get("code") == 0, r)
 locked_after_repeat = db_locked_stock(sku_id)
 check("重复确认不再扣减 locked_stock", locked_after_repeat == locked_after_confirm,
       f"确认后={locked_after_confirm}, 重复后={locked_after_repeat}")
+
+# ---- 合法签名回调驱动支付成功（走 notify 路径而非 /confirm）----
+call("POST", "/api/cart/items", {"skuId": sku_id, "quantity": 1}, token)
+_, r = call("POST", "/api/orders", {"skuIds": [sku_id]}, token)
+notify_order = r["data"]["orderId"]
+_, r = call("POST", "/api/payments", {"orderId": notify_order, "channel": "mock"}, token)
+notify_pay_no = r["data"]["payNo"]
+notify_body = r["data"]["payParams"]["notifyBody"]
+
+req = urllib.request.Request(BASE + "/api/payments/notify/mock", method="POST",
+                             data=notify_body.encode())
+req.add_header("Content-Type", "application/json")
+with urllib.request.urlopen(req, timeout=30) as resp:
+    notify_text = resp.read().decode().strip()
+check("合法签名回调返回 success", notify_text == "success", notify_text)
+_, d = call("GET", f"/api/payments/{notify_pay_no}", None, token)
+check("回调后支付单为成功(1)", d.get("data", {}).get("status") == 1, d)
+_, d = call("GET", f"/api/orders/{notify_order}", None, token)
+check("回调后订单为已支付(1)", d.get("data", {}).get("status") == 1, d)
 
 passed = sum(results)
 total = len(results)

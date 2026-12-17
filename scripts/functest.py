@@ -215,10 +215,12 @@ def main():
           and pay_record_status(PAY_NO) == "1", f"r={str(r)[:150]} db={pay_record_status(PAY_NO)}")
     st, r = call("POST", f"/api/payments/{PAY_NO}/confirm", auth=True)
     check("M3-6 幂等确认(重复确认仍成功)", r["code"] == 0 and r["data"]["status"] == 1, str(r)[:150])
+    # 回调报文由 payParams.notifyBody 直接给出（金额/时间戳/随机串已签名），原样回放即可
+    notify_body = json.loads(json.dumps(r["data"]["payParams"]["notifyBody"]))
     req = urllib.request.Request(BASE + "/api/payments/notify/mock", method="POST")
     req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, json.dumps({"payNo": PAY_NO}).encode(), timeout=10) as resp:
-        check("M3-7 webhook 回调入口放行鉴权", resp.read().decode().strip() == "success")
+    with urllib.request.urlopen(req, notify_body.encode(), timeout=10) as resp:
+        check("M3-7 webhook 回调验签通过(幂等返回 success)", resp.read().decode().strip() == "success")
 
     call("POST", "/api/cart/items", {"skuId": SKU_B, "quantity": 1}, auth=True)
     _, O4 = [None, call("POST", "/api/orders", {"skuIds": [SKU_B]}, auth=True)[1]["data"]["orderId"]]

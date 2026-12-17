@@ -27,4 +27,14 @@ public interface PaymentChannel {
      * 返回支付单号；校验失败抛 {@link com.yichen.mall.common.exception.BizException}。
      */
     String parseNotify(String callbackBody);
+
+    /**
+     * 解析回调详情（支付单号 + 金额 + 时间戳 + 随机串）。
+     *
+     * <p>默认实现只取支付单号，供未接入的渠道/旧报文使用；
+     * 能拿到金额与随机串的渠道应覆盖本方法，服务层据此做金额一致性与防重放校验。
+     */
+    default PaymentNotify parseNotifyDetail(String callbackBody) {
+        return new PaymentNotify(parseNotify(callbackBody), null, null, null);
+    }
 }

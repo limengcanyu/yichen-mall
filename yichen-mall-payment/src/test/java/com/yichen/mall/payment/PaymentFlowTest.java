@@ -5,6 +5,7 @@ import com.yichen.mall.payment.channel.PaymentChannel;
 import com.yichen.mall.payment.entity.PayRecord;
 import com.yichen.mall.payment.enums.PayRecordStatus;
 import com.yichen.mall.payment.mapper.PayRecordMapper;
+import com.yichen.mall.payment.service.NotifyReplayGuard;
 import com.yichen.mall.payment.service.PaymentService;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.trade.entity.Order;
@@ -47,7 +48,8 @@ class PaymentFlowTest {
         payRecordMapper = mock(PayRecordMapper.class);
         orderMapper = mock(OrderMapper.class);
         service = new PaymentService(payRecordMapper, orderMapper,
-                mock(OrderItemMapper.class), mock(SkuMapper.class), List.of(new MockChannel()));
+                mock(OrderItemMapper.class), mock(SkuMapper.class),
+                new NotifyReplayGuard(null), List.of(new MockChannel()));
     }
 
     @Test

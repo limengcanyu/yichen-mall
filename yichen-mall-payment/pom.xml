@@ -22,6 +22,12 @@
             <groupId>com.yichen</groupId>
             <artifactId>yichen-mall-trade</artifactId>
         </dependency>
+        <!-- 回调防重放用 StringRedisTemplate；starter 由 app 模块引入，这里只需编译期可见 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+            <scope>provided</scope>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

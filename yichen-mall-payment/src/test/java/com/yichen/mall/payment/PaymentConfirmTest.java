@@ -3,10 +3,12 @@ package com.yichen.mall.payment;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.payment.channel.MockPaymentChannel;
 import com.yichen.mall.payment.channel.PaymentChannel;
+import com.yichen.mall.payment.channel.PaymentNotify;
 import com.yichen.mall.payment.config.MockPaymentProperties;
 import com.yichen.mall.payment.entity.PayRecord;
 import com.yichen.mall.payment.enums.PayRecordStatus;
 import com.yichen.mall.payment.mapper.PayRecordMapper;
+import com.yichen.mall.payment.service.NotifyReplayGuard;
 import com.yichen.mall.payment.service.PaymentService;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.trade.entity.Order;
@@ -23,6 +25,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -61,7 +64,8 @@ class PaymentConfirmTest {
         MockPaymentProperties properties = new MockPaymentProperties();
         properties.setVerifySign(false);
         List<PaymentChannel> channels = List.of(new MockPaymentChannel(properties), new StubAlipayChannel());
-        service = new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper, channels);
+        service = new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper,
+                new NotifyReplayGuard(null), channels);
     }
 
     /** 仅用于验证「回调渠道与支付单渠道不一致」分支，不实现真实支付。 */
@@ -230,5 +234,83 @@ class PaymentConfirmTest {
                 eq(OrderStatus.PAID.getCode()), any(), isNull());
         verify(payRecordMapper).updateById(argThat((PayRecord p) ->
                 p.getStatus() == PayRecordStatus.SUCCESS.getCode()));
+    }
+
+    /** 可构造任意回调载荷的渠道桩，用于测金额一致性与去重分支。 */
+    private static class StubNotifyChannel implements PaymentChannel {
+        private final String type;
+        private final PaymentNotify payload;
+
+        StubNotifyChannel(String type, PaymentNotify payload) {
+            this.type = type;
+            this.payload = payload;
+        }
+
+        @Override
+        public String getType() {
+            return type;
+        }
+
+        @Override
+        public Map<String, Object> prepay(PayRecord payRecord) {
+            return Map.of();
+        }
+
+        @Override
+        public String parseNotify(String callbackBody) {
+            return payload.payNo();
+        }
+
+        @Override
+        public PaymentNotify parseNotifyDetail(String callbackBody) {
+            return payload;
+        }
+    }
+
+    private PaymentService serviceWith(PaymentChannel channel, NotifyReplayGuard guard) {
+        return new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper,
+                guard, List.of(channel));
+    }
+
+    @Test
+    void notifyAmountMismatchIsRejected() {
+        PaymentService svc = serviceWith(new StubNotifyChannel("mock",
+                new PaymentNotify(PAY_NO, new BigDecimal("0.01"), 1L, "nonce-1")),
+                new NotifyReplayGuard(null));
+        when(payRecordMapper.selectForUpdate(PAY_NO))
+                .thenReturn(record(PayRecordStatus.PENDING.getCode()));
+
+        BizException e = assertThrows(BizException.class, () -> svc.handleNotify("mock", "{}"));
+
+        assertTrue(e.getMessage().contains("金额"));
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+        verify(payRecordMapper, never()).updateById(any(PayRecord.class));
+    }
+
+    @Test
+    void notifyWithReplayedNonceIsRejected() {
+        NotifyReplayGuard guard = mock(NotifyReplayGuard.class);
+        when(guard.firstSeen("mock", "nonce-1")).thenReturn(false);
+        PaymentService svc = serviceWith(new StubNotifyChannel("mock",
+                new PaymentNotify(PAY_NO, new BigDecimal("10.00"), 1L, "nonce-1")), guard);
+        when(payRecordMapper.selectForUpdate(PAY_NO))
+                .thenReturn(record(PayRecordStatus.PENDING.getCode()));
+
+        BizException e = assertThrows(BizException.class, () -> svc.handleNotify("mock", "{}"));
+
+        assertTrue(e.getMessage().contains("重复"));
+        verify(orderMapper, never()).selectById(any());
+    }
+
+    @Test
+    void notifyForAlreadyPaidRecordReturnsSuccessIdempotently() {
+        when(payRecordMapper.selectForUpdate(PAY_NO))
+                .thenReturn(record(PayRecordStatus.SUCCESS.getCode()));
+
+        String result = service.handleNotify("mock", "{\"payNo\":\"" + PAY_NO + "\"}");
+
+        assertEquals("success", result);
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+        verify(payRecordMapper, never()).updateById(any(PayRecord.class));
     }
 }

@@ -89,7 +89,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 - **渠道策略**：`PaymentChannel` 接口（prepay/parseNotify），按 channel 字段路由到 Spring Bean（mock/wechat/alipay），新增渠道不改主流程
 - **确认幂等**：已成功支付单重复确认直接返回成功，不重复扣库存；订单已取消/超时 → 支付单落「已关闭」并拒绝
 - **支付成功驱动**：`PaymentService.doConfirm` 先以条件更新抢占订单状态（待支付 → 已支付），失败则关闭支付单；成功后 `locked_stock` 转正式扣减，扣减失败抛非业务异常回滚整个事务
-- **webhook**：`POST /api/payments/notify/{channel}` 拦截器放行，验签逻辑在渠道实现内
+- **webhook**：`POST /api/payments/notify/{channel}` 拦截器放行，验签在渠道实现内（MOCK 签名覆盖 `payNo|amount|timestamp|nonce`），服务层再做金额一致、时间戳 300 秒窗口与 `nonce` 去重（`NotifyReplayGuard`，Redis SETNX）
 
 ## 部署拓扑（M4）
 
