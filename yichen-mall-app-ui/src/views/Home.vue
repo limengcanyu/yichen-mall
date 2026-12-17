@@ -37,7 +37,8 @@ async function loadData() {
   try {
     const [cats, list, bannerList]: any = await Promise.all([
       api.get('/mall/categories'),
-      api.get('/mall/spus', { params: { pageNo: 1, pageSize: 20 } }),
+      // 首页推荐位按销量倒序（已付款件数口径），比「最新上架」更像真商城
+      api.get('/mall/spus', { params: { pageNo: 1, pageSize: 20, sort: 'sales' } }),
       // 运营位是锦上添花：单独兜住异常，别拖累分类和商品
       api.get('/mall/banners').catch(() => []),
     ])
@@ -125,7 +126,7 @@ onMounted(loadData)
     </div>
 
     <div class="section-title">
-      为你推荐
+      热销推荐
       <span class="section-more" @click="search">查看全部 ›</span>
     </div>
     <div v-if="goods.length" class="goods-grid">

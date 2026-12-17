@@ -173,10 +173,23 @@ public class SpuService {
      * 手机/平板等子分类下的全部商品，而不是空列表。
      */
     public PageResult<Map<String, Object>> mallPage(long pageNo, long pageSize, Long categoryId, String keyword) {
+        return mallPage(pageNo, pageSize, categoryId, keyword, null);
+    }
+
+    /**
+     * 买家前台商品分页，支持排序：默认按上新（id 倒序）；{@code sort=sales} 按销量倒序
+     * （销量口径为已付款件数，取消/超时不回退），用于首页「热销推荐」。
+     */
+    public PageResult<Map<String, Object>> mallPage(long pageNo, long pageSize, Long categoryId,
+                                                    String keyword, String sort) {
         LambdaQueryWrapper<Spu> wrapper = new LambdaQueryWrapper<Spu>()
                 .eq(Spu::getStatus, 1)
-                .like(keyword != null && !keyword.isBlank(), Spu::getName, keyword)
-                .orderByDesc(Spu::getId);
+                .like(keyword != null && !keyword.isBlank(), Spu::getName, keyword);
+        if ("sales".equalsIgnoreCase(sort)) {
+            wrapper.orderByDesc(Spu::getSoldCount).orderByDesc(Spu::getId);
+        } else {
+            wrapper.orderByDesc(Spu::getId);
+        }
         if (categoryId != null) {
             wrapper.in(Spu::getCategoryId, categoryAndDescendantIds(categoryId));
         }

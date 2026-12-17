@@ -50,6 +50,15 @@ INSERT INTO pms_spu (id, category_id, name, sub_title, main_image, status, tenan
   (140, 141, '山野 云南小粒咖啡豆', '中深烘焙 · 现磨风味', '/goods/coffee.svg', 1, 0),
   (141, 142, '蜜语 新疆灰枣', '皮薄肉厚 · 自然晾晒', '/goods/dates.svg', 1, 0);
 
+-- 演示销量（口径同 sold_count：已付款件数；只为让「热销推荐」排序看得出来）
+UPDATE pms_spu
+SET sold_count = CASE id
+    WHEN 100 THEN 328 WHEN 140 THEN 196 WHEN 103 THEN 152 WHEN 121 THEN 118
+    WHEN 102 THEN 96 WHEN 131 THEN 74 WHEN 111 THEN 63 WHEN 101 THEN 51
+    WHEN 141 THEN 44 WHEN 120 THEN 32 WHEN 130 THEN 27 WHEN 110 THEN 19
+    ELSE 0 END
+WHERE id BETWEEN 100 AND 199;
+
 -- ---------- 5. 演示商品 SKU ----------
 INSERT INTO pms_sku (id, spu_id, name, price, stock, locked_stock, status, tenant_id) VALUES
   (1000, 100, '曜石黑 8GB+256GB', 3999.00, 120, 0, 1, 0),

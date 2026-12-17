@@ -337,6 +337,14 @@ st, r = call("GET", "/api/admin/banners", token=ADMIN_TOKEN)
 check("删除后管理端列表也不再出现",
       ok((st, r)) and all(b.get("id") != banner_id for b in (r.get("data") or [])), str(r)[:160])
 
+# 15. 首页热销推荐：sort=sales 按销量倒序
+st, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=5&sort=sales")
+hot = (r.get("data") or {}).get("records") or []
+hot_sold = [int(x.get("soldCount") or 0) for x in hot]
+check("热销排序按销量倒序且首条为演示爆款",
+      st == 200 and len(hot) == 5 and hot_sold == sorted(hot_sold, reverse=True)
+      and hot_sold[0] >= 300, str(hot_sold))
+
 def overview():
     st_, r_ = call("GET", "/api/admin/dashboard", token=ADMIN_TOKEN)
     return st_, ((r_.get("data") or {}) if isinstance(r_, dict) else {})

@@ -1,9 +1,19 @@
 # 版本说明
 
-- [v0.2.1 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.1.md)（2026-12-13 · 当前）
+- [v0.3.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.3.0.md)（2026-12-17 · 当前）
+- [v0.2.1 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.1.md)（2026-12-13）
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.3.0 · M9 体验与运营增强收口
+
+发布日期：2026-12-17 · Tag：`v0.3.0`
+
+- **首页运营位可配置**：新表 `sys_banner`（V4）+ `GET /api/mall/banners` + `/api/admin/banners` 增删改查；管理端新增「首页运营位」页（效果预览、上下架、跳转商品/分类、`subDir=banner` 上传），H5 轮播改读接口、接口空则回退默认三条。
+- **运营页面补齐**：库存流水后台页面 `/stock-logs`（SKU/订单号/类型筛选 + 余量快照）；购物车失效商品区（下架不再静默丢弃、可一键清理）；结算页与购物车下单前库存预校验。
+- **首页热销推荐**：`GET /api/mall/spus` 支持 `sort=sales`，首页商品区改按销量倒序，演示数据补齐销量值。
+- **兼容性**：Flyway 自动建表，老库无需清库；无破坏性 API 变更；`/api/ping` 返回 v0.3.0。
 
 ## v0.2.1 · 补丁版：收口体检修复与文档补齐
 
