@@ -1,10 +1,21 @@
 # 版本说明
 
-- [v0.3.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.3.0.md)（2026-12-17 · 当前）
+- [v0.4.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.4.0.md)（2026-12-18 · 当前）
+- [v0.3.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.3.0.md)（2026-12-17）
 - [v0.2.1 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.1.md)（2026-12-13）
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.4.0 · 售后闭环 + 工程效率
+
+发布日期：2026-12-18 · Tag：`v0.4.0`
+
+- **售后整单退款（M11）**：新表 `oms_refund`（V6）+ 订单状态 `5 退款中` / `6 已退款`；买家 H5 新增「售后」页签、退款申请弹窗（6 条原因 + 补充说明）、退款信息卡与撤销；管理端新增「退款审核」页（分桶 / 订单号过滤 / 详情抽屉 / 同意二次确认 / 拒绝必填理由），订单页与工作台补退款状态；同意退款自动回补库存并写 `pms_stock_log(change_type=5)`，销量不回退。
+- **性能与容量基线（M10-1）**：隔离压测环境 + k6 四场景，分类树 1415 QPS / 详情 1819 QPS / 下单 122 单每秒；热销列表补 V5 复合索引后 QPS +67%、P95 −39%。
+- **依赖与工具链（M10-2）**：MyBatis-Plus 3.5.19、jjwt 0.13、Spotless 3.12、Vite 8、vitest 5、ESLint 10、vue-tsc 3、Actions v7 系列；Spring Boot 4 / springdoc 3 / vue-router 5 / checkstyle 14 / minio 9 留档不升。
+- **管理端包体瘦身（M10-3）**：Element Plus 按需引入，首屏 JS 1,092.83 → 251.17 kB、CSS 366.07 → 52.78 kB。
+- **兼容性**：Flyway 自动建表，老库无需清库；无破坏性 API 变更；`/api/ping` 返回 v0.4.0。验证：272 单测 + 58 前端单测 + 5 套 e2e（178 项）全绿。
 
 ## v0.3.0 · M9 体验与运营增强收口
 

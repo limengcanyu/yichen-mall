@@ -37,7 +37,7 @@
 | M10-1 性能与容量基线 | 隔离压测环境（`docker-compose.perf.yml` + `scripts/load/`）、k6 四场景基线、慢 SQL 与 EXPLAIN 复核、`V5` 热销列表索引（QPS +67%、P95 −39%）；详见 `docs/性能基线_2026-12-18.md` | ✅ 完成（61ad924） |
 | M10-2 依赖与工具链升级 | MyBatis-Plus 3.5.19 / jjwt 0.13 / Spotless 3.12、Vite 8 / vitest 5 / ESLint 10 / vue-tsc 3、Actions v7 系列；Spring Boot 4、springdoc 3、vue-router 5、checkstyle 14、minio 9 不升留档；详见 `docs/设计_M10-2_依赖升级专项.md` | ✅ 完成（1255123） |
 | M10-3 管理端包体瘦身 | Element Plus 按需引入（`unplugin-vue-components`）+ `el-config-provider` 下发 locale；首屏 JS 1,092.83 → 251.17 kB、CSS 366.07 → 52.78 kB，告警消失；详见 `docs/设计_M10-3_管理端包体瘦身.md` | ✅ 完成（de139ad） |
-| M11 售后与退款最小闭环 | 只做整单退款（金额取订单实付）：`oms_refund` + 接口、订单状态 5 退款中 / 6 已退款、退款渠道网关（trade 声明接口、payment 实现）、同意退款回补库存并写流水 `change_type=5`；买家 H5 申请/撤销/退款信息卡，管理端退款审核页（分桶 + 详情抽屉 + 同意/拒绝）、订单页与工作台补退款状态；`scripts/refund_e2e.py` 40 项并入 CI；详见 `docs/设计_M11-售后与退款最小闭环.md` | ✅ 完成（6fa44cc / 7549d9a / 24ae001） |
+| M11 售后与退款最小闭环 | 只做整单退款（金额取订单实付）：`oms_refund` + 接口、订单状态 5 退款中 / 6 已退款、退款渠道网关（trade 声明接口、payment 实现）、同意退款回补库存并写流水 `change_type=5`；买家 H5 申请/撤销/退款信息卡，管理端退款审核页（分桶 + 详情抽屉 + 同意/拒绝）、订单页与工作台补退款状态；`scripts/refund_e2e.py` 40 项并入 CI；详见 `docs/设计_M11-售后与退款最小闭环.md` | ✅ 完成（6fa44cc / 7549d9a / 24ae001 / 5b5aa0f）；v0.4.0 发布 |
 
 ### 暂缓事项（当前不排期）
 
