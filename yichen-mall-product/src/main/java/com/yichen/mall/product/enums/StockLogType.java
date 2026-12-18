@@ -15,7 +15,10 @@ public enum StockLogType {
     RELEASE(3, "取消回补"),
 
     /** 管理端人工调整可用库存 */
-    ADJUST(4, "人工调整");
+    ADJUST(4, "人工调整"),
+
+    /** 退款回补：退款成功，可用 +n（锁定库存在支付时已释放） */
+    REFUND(5, "退款回补");
 
     private final int code;
     private final String label;

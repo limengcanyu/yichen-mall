@@ -4,6 +4,8 @@ import com.yichen.mall.common.exception.BizException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -34,5 +36,45 @@ class OrderStatusTest {
     void terminalStatesCannotTransit() {
         assertThrows(BizException.class, () -> OrderStatus.CANCELLED.checkTransitTo(OrderStatus.UNPAID));
         assertThrows(BizException.class, () -> OrderStatus.COMPLETED.checkTransitTo(OrderStatus.SHIPPED));
+    }
+
+    @Test
+    void paidStatesCanApplyRefund() {
+        assertDoesNotThrow(() -> OrderStatus.PAID.checkTransitTo(OrderStatus.REFUNDING));
+        assertDoesNotThrow(() -> OrderStatus.SHIPPED.checkTransitTo(OrderStatus.REFUNDING));
+        assertDoesNotThrow(() -> OrderStatus.COMPLETED.checkTransitTo(OrderStatus.REFUNDING));
+    }
+
+    @Test
+    void unpaidCannotApplyRefund() {
+        assertThrows(BizException.class, () -> OrderStatus.UNPAID.checkTransitTo(OrderStatus.REFUNDING));
+        assertThrows(BizException.class, () -> OrderStatus.CANCELLED.checkTransitTo(OrderStatus.REFUNDING));
+    }
+
+    @Test
+    void refundingCanRefundOrRollback() {
+        assertDoesNotThrow(() -> OrderStatus.REFUNDING.checkTransitTo(OrderStatus.REFUNDED));
+        assertDoesNotThrow(() -> OrderStatus.REFUNDING.checkTransitTo(OrderStatus.PAID));
+        assertDoesNotThrow(() -> OrderStatus.REFUNDING.checkTransitTo(OrderStatus.SHIPPED));
+        assertDoesNotThrow(() -> OrderStatus.REFUNDING.checkTransitTo(OrderStatus.COMPLETED));
+        assertThrows(BizException.class, () -> OrderStatus.REFUNDING.checkTransitTo(OrderStatus.UNPAID));
+        assertThrows(BizException.class, () -> OrderStatus.REFUNDING.checkTransitTo(OrderStatus.CANCELLED));
+    }
+
+    @Test
+    void refundedIsTerminal() {
+        assertThrows(BizException.class, () -> OrderStatus.REFUNDED.checkTransitTo(OrderStatus.REFUNDING));
+        assertThrows(BizException.class, () -> OrderStatus.REFUNDED.checkTransitTo(OrderStatus.CANCELLED));
+    }
+
+    @Test
+    void refundableOnlyForPaidStates() {
+        assertTrue(OrderStatus.PAID.refundable());
+        assertTrue(OrderStatus.SHIPPED.refundable());
+        assertTrue(OrderStatus.COMPLETED.refundable());
+        assertFalse(OrderStatus.UNPAID.refundable());
+        assertFalse(OrderStatus.CANCELLED.refundable());
+        assertFalse(OrderStatus.REFUNDING.refundable());
+        assertFalse(OrderStatus.REFUNDED.refundable());
     }
 }

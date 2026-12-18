@@ -1,7 +1,9 @@
 package com.yichen.mall.payment.channel;
 
+import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.payment.entity.PayRecord;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 /**
@@ -36,5 +38,16 @@ public interface PaymentChannel {
      */
     default PaymentNotify parseNotifyDetail(String callbackBody) {
         return new PaymentNotify(parseNotify(callbackBody), null, null, null);
+    }
+
+    /**
+     * 发起退款：把已收的钱退回去，返回渠道退款单号。
+     *
+     * <p>默认实现直接拒绝——未接入真实退款的渠道必须显式实现，
+     * 绝不允许「以为退了其实没退」。渠道实现应按 refundNo（由调用方以支付单号派生）
+     * 保证幂等，同一笔退款重复调用不产生二次资金流。
+     */
+    default String refund(String payNo, BigDecimal amount) {
+        throw new BizException("该渠道暂不支持退款：" + getType());
     }
 }

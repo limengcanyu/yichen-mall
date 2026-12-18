@@ -122,6 +122,9 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
 | PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
 | PUT | /{id}/confirm | 确认收货：已发货→已完成 |
+| POST | /{id}/refund | 申请整单退款 `{reason, description?}`，金额取订单实付；可申请状态 1/2/3 |
+| GET | /{id}/refund | 查该订单最近一条退款单（未申请过时 data 为 null） |
+| PUT | /api/refunds/{id}/cancel | 撤销待审核退款，订单回退到申请前状态 |
 
 订单号格式为 `Y` + 17 位毫秒时间 + 5 位序号（共 23 位）；唯一键碰撞时服务端自动换号重试最多 3 次。
 
@@ -135,6 +138,16 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | GET | /{id} | 订单详情，不校验买家归属 |
 | PUT | /{id}/cancel | 管理端取消待支付订单，回补库存 |
 | PUT | /{id}/ship | 发货：已支付→已发货 |
+
+## 管理端退款审核（/api/admin/refunds，仅 ADMIN）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | /?status=&orderNo=&pageNo=&pageSize= | 退款单分页，按 id 倒序；status 0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 |
+| POST | /{id}/approve | 同意：抢退款单状态 → 渠道退款 → 回补库存（流水 `change_type=5`）→ 订单转已退款(6) |
+| POST | /{id}/reject | 拒绝 `{rejectReason}`，订单回退到申请前状态，不退款不回补库存 |
+
+同意退款的顺序是「先抢状态、再调渠道」：渠道失败时整笔事务回滚，退款单保持待审核可重试；渠道退款号按退款单号幂等，重复调用不产生二次资金流。
 
 ## 管理端概览（/api/admin/dashboard）
 
@@ -223,17 +236,23 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 ```
 待支付(0) → 已支付(1) → 已发货(2) → 已完成(3)
 待支付(0) → 已取消(4)（用户取消 / 超时自动关闭，默认 30 分钟轮询）
+已支付(1) / 已发货(2) / 已完成(3) → 退款中(5)（买家申请整单退款）
+退款中(5) → 已退款(6)（商家同意，退款到账）
+退款中(5) → 申请前状态（商家拒绝 / 买家撤销，目标取自退款单 order_status_before）
 ```
+
+「退款中 → 申请前状态」是唯一的回退流转，回退目标不接受外部传入，只认退款单里记录的 `order_status_before`。
 
 所有流转接口以条件更新落库（`WHERE status = 原状态`）。若扫描到状态后、落库前已被其它请求改变（如支付成功与超时关单并发），接口返回业务错误「订单状态已变更，请刷新后重试」，且不会重复回补库存。
 
 ## 库存模型（pms_sku）
 
 - `stock`：可用库存；`locked_stock`：锁定库存
-- 每次库存变动都落一条 `pms_stock_log`（`change_type` 1 锁定 / 2 支付扣减 / 3 取消回补 / 4 盘点调整），记变更量与变更后余量快照；流水写失败只 warn，不阻断库存主流程
+- 每次库存变动都落一条 `pms_stock_log`（`change_type` 1 锁定 / 2 支付扣减 / 3 取消回补 / 4 盘点调整 / 5 退款回补），记变更量与变更后余量快照；流水写失败只 warn，不阻断库存主流程
 - `pms_spu.sold_count`：销量口径是**已付款件数**（支付确认时按 SPU 聚合累加），取消与超时不回退；商品列表与详情直接返回 `soldCount`
 - 下单：`stock -= n, locked_stock += n`（原子条件更新，可用不足则失败）
 - 支付：`locked_stock -= n`；取消/超时：`stock += n, locked_stock -= n`
+- 退款成功：`stock += n`（锁定库存在支付时已释放，不动 `locked_stock`），销量不回退
 
 > M4 将新增：Docker Compose 一键部署、前端联调、生产配置外置。
 > M2 之前实现的认证/分类/商品接口见 Git 历史（本文件随里程碑滚动更新，保留最近两个里程碑的完整清单）。

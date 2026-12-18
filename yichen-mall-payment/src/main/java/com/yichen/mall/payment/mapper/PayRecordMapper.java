@@ -19,4 +19,9 @@ public interface PayRecordMapper extends BaseMapper<PayRecord> {
      */
     @Select("SELECT * FROM oms_pay_record WHERE pay_no = #{payNo} AND deleted = 0 FOR UPDATE")
     PayRecord selectForUpdate(@Param("payNo") String payNo);
+
+    /** 订单最近一笔支付成功的记录：退款时据此确定「钱是从哪个渠道进来的」。 */
+    @Select("SELECT * FROM oms_pay_record WHERE order_id = #{orderId} AND status = 1 AND deleted = 0 "
+            + "ORDER BY id DESC LIMIT 1")
+    PayRecord selectSuccessByOrderId(@Param("orderId") Long orderId);
 }

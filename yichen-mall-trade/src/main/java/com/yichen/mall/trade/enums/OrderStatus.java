@@ -7,6 +7,9 @@ import com.yichen.mall.common.exception.BizException;
  * 待支付 → 已支付 / 已取消（用户取消、超时关闭）
  * 已支付 → 已发货
  * 已发货 → 已完成（确认收货）
+ * 已支付 / 已发货 / 已完成 → 退款中（买家申请退款）
+ * 退款中 → 已退款（商家同意并退款到账）
+ * 退款中 → 申请前状态（商家拒绝、买家撤销，回退目标由退款单的 order_status_before 决定）
  */
 public enum OrderStatus {
 
@@ -19,7 +22,11 @@ public enum OrderStatus {
     /** 已完成 */
     COMPLETED(3),
     /** 已取消 */
-    CANCELLED(4);
+    CANCELLED(4),
+    /** 退款中（有退款单待审核） */
+    REFUNDING(5),
+    /** 已退款 */
+    REFUNDED(6);
 
     private final int code;
 
@@ -42,16 +49,28 @@ public enum OrderStatus {
 
     /**
      * 校验状态流转是否合法，非法流转抛业务异常。
+     *
+     * <p>退款失败（拒绝/撤销）需要从「退款中」回到申请前的状态，
+     * 这是项目里唯一的回退流转；调用方必须传入退款单记录的 orderStatusBefore，
+     * 不允许回退到任意状态。
      */
     public void checkTransitTo(OrderStatus target) {
         boolean allowed = switch (this) {
             case UNPAID -> target == PAID || target == CANCELLED;
-            case PAID -> target == SHIPPED;
-            case SHIPPED -> target == COMPLETED;
+            case PAID -> target == SHIPPED || target == REFUNDING;
+            case SHIPPED -> target == COMPLETED || target == REFUNDING;
+            case COMPLETED -> target == REFUNDING;
+            case REFUNDING -> target == REFUNDED || target == PAID
+                    || target == SHIPPED || target == COMPLETED;
             default -> false;
         };
         if (!allowed) {
             throw new BizException("订单状态不允许从 " + this + " 变更为 " + target);
         }
+    }
+
+    /** 该状态是否允许买家发起退款申请。 */
+    public boolean refundable() {
+        return this == PAID || this == SHIPPED || this == COMPLETED;
     }
 }

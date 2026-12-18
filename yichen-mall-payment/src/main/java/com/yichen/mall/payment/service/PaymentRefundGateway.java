@@ -1,0 +1,50 @@
+package com.yichen.mall.payment.service;
+
+import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.payment.channel.PaymentChannel;
+import com.yichen.mall.payment.entity.PayRecord;
+import com.yichen.mall.payment.mapper.PayRecordMapper;
+import com.yichen.mall.trade.service.RefundGateway;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * 退款网关实现：把交易域的「退钱」请求转成支付渠道调用。
+ *
+ * <p>交易域（yichen-mall-trade）只声明 {@link RefundGateway}，实现在支付域，
+ * 这样模块依赖方向仍是 payment → trade，不会成环。
+ */
+@Service
+public class PaymentRefundGateway implements RefundGateway {
+
+    private final PayRecordMapper payRecordMapper;
+    private final Map<String, PaymentChannel> channels;
+
+    public PaymentRefundGateway(PayRecordMapper payRecordMapper, List<PaymentChannel> channelList) {
+        this.payRecordMapper = payRecordMapper;
+        this.channels = channelList.stream()
+                .collect(Collectors.toMap(PaymentChannel::getType, Function.identity()));
+    }
+
+    @Override
+    public RefundResult refund(Long orderId, String refundNo, BigDecimal amount) {
+        PayRecord record = payRecordMapper.selectSuccessByOrderId(orderId);
+        if (record == null) {
+            throw new BizException("该订单没有支付成功的记录，无法退款");
+        }
+        PaymentChannel channel = channels.get(record.getChannel());
+        if (channel == null) {
+            throw new BizException("不支持的支付渠道：" + record.getChannel());
+        }
+        if (record.getAmount() != null && record.getAmount().compareTo(amount) != 0) {
+            throw new BizException("退款金额与支付金额不一致");
+        }
+        String channelRefundNo = channel.refund(record.getPayNo(), amount);
+        return new RefundResult(record.getChannel(), channelRefundNo);
+    }
+}

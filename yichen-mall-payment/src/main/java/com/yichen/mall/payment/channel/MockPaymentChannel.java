@@ -45,6 +45,23 @@ public class MockPaymentChannel implements PaymentChannel {
         return "mock";
     }
 
+    /**
+     * 模拟退款：一步成功，返回可追溯的渠道退款号。
+     *
+     * <p>号码由支付单号派生，同一支付单重复退款拿到同一个号，
+     * 与真实渠道按退款单号幂等的语义保持一致。
+     */
+    @Override
+    public String refund(String payNo, BigDecimal amount) {
+        if (payNo == null || payNo.isBlank()) {
+            throw new BizException("退款缺少支付单号");
+        }
+        if (amount == null || amount.signum() <= 0) {
+            throw new BizException("退款金额必须大于 0");
+        }
+        return "MRF" + payNo;
+    }
+
     @Override
     public Map<String, Object> prepay(PayRecord payRecord) {
         long timestamp = Instant.now().getEpochSecond();
