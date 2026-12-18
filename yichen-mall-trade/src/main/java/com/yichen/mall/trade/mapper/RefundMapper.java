@@ -63,4 +63,51 @@ public interface RefundMapper extends BaseMapper<Refund> {
     int updateChannelInfo(@Param("id") Long id,
                           @Param("channel") String channel,
                           @Param("channelRefundNo") String channelRefundNo);
+
+    /** 该订单是否已有进行中的售后单（待审核 / 待买家退货 / 待商家收货）。 */
+    @Select("SELECT * FROM oms_refund WHERE order_id = #{orderId} AND deleted = 0 "
+            + "AND status IN (0, 4, 5) ORDER BY id DESC LIMIT 1")
+    Refund selectInProgressByOrderId(@Param("orderId") Long orderId);
+
+    /** 订单的全部售后记录（倒序），买家售后页签用。 */
+    @Select("SELECT * FROM oms_refund WHERE order_id = #{orderId} AND deleted = 0 ORDER BY id DESC")
+    java.util.List<Refund> listByOrderId(@Param("orderId") Long orderId);
+
+    /**
+     * 退货退款审核通过：0 待审核 → 4 待买家退货。不退款、不回补库存，
+     * 只记录审核时间与审核人。
+     */
+    @Update("UPDATE oms_refund SET status = 4, audit_time = #{auditTime}, operator = #{operator} "
+            + "WHERE id = #{id} AND status = 0 AND deleted = 0")
+    int transitToWaitReturn(@Param("id") Long id,
+                            @Param("operator") String operator,
+                            @Param("auditTime") LocalDateTime auditTime);
+
+    /** 买家填写退货物流：4 待买家退货 → 5 待商家收货。 */
+    @Update("UPDATE oms_refund SET status = 5, return_company = #{company}, "
+            + "return_tracking_no = #{trackingNo}, return_time = #{returnTime} "
+            + "WHERE id = #{id} AND status = 4 AND deleted = 0")
+    int transitToWaitReceive(@Param("id") Long id,
+                             @Param("company") String company,
+                             @Param("trackingNo") String trackingNo,
+                             @Param("returnTime") LocalDateTime returnTime);
+
+    /** 商家确认收货：5 待商家收货 → 1 已退款，记录收货人与到账时间。 */
+    @Update("UPDATE oms_refund SET status = 1, receive_time = #{receiveTime}, "
+            + "receive_operator = #{operator}, refund_time = #{refundTime} "
+            + "WHERE id = #{id} AND status = 5 AND deleted = 0")
+    int transitToRefundedAfterReceive(@Param("id") Long id,
+                                      @Param("operator") String operator,
+                                      @Param("receiveTime") LocalDateTime receiveTime,
+                                      @Param("refundTime") LocalDateTime refundTime);
+
+    /**
+     * 买家撤销：待审核（0）与待买家退货（4）可撤；待商家收货（5）货已在路上，
+     * 由商家流程处理，不允许买家直接撤销。
+     */
+    @Update("UPDATE oms_refund SET status = 3, operator = #{operator} "
+            + "WHERE id = #{id} AND status = #{fromStatus} AND deleted = 0")
+    int transitCancel(@Param("id") Long id,
+                      @Param("fromStatus") int fromStatus,
+                      @Param("operator") String operator);
 }

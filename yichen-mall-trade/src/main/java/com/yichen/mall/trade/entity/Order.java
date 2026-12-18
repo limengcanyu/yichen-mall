@@ -25,6 +25,9 @@ public class Order {
 
     private BigDecimal payAmount;
 
+    /** 已占用退款金额（含进行中售后单；拒绝/撤销时释放） */
+    private BigDecimal refundedAmount;
+
     /** 收货人快照（下单时写入，后续地址修改不影响历史订单） */
     private String receiverName;
 
@@ -176,5 +179,13 @@ public class Order {
 
     public void setDeleted(Integer deleted) {
         this.deleted = deleted;
+    }
+
+    public BigDecimal getRefundedAmount() {
+        return refundedAmount;
+    }
+
+    public void setRefundedAmount(BigDecimal refundedAmount) {
+        this.refundedAmount = refundedAmount;
     }
 }

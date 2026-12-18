@@ -20,11 +20,11 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 /**
- * 管理端退款审核接口。
+ * 管理端售后审核接口。
  */
 @RestController
 @RequestMapping("/api/admin/refunds")
-@Tag(name = "管理端-退款审核", description = "退款单列表、同意退款、拒绝退款（仅 ADMIN）")
+@Tag(name = "管理端-退款审核", description = "售后单列表与详情、同意/拒绝、确认收货（仅 ADMIN）")
 public class AdminRefundController {
 
     private final RefundService refundService;
@@ -34,33 +34,55 @@ public class AdminRefundController {
     }
 
     @GetMapping
-    @Operation(summary = "退款单列表",
-            description = "按 id 倒序分页；status 取 0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销，"
-                    + "orderNo 支持模糊匹配。")
+    @Operation(summary = "售后单列表",
+            description = "按 id 倒序分页；status 取 0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 / "
+                    + "4 待买家退货 / 5 待商家收货；type 取 1 仅退款 / 2 退货退款；orderNo 支持模糊匹配。")
     public R<PageResult<Map<String, Object>>> page(
-            @Parameter(description = "退款单状态，空为全部", example = "0")
+            @Parameter(description = "售后单状态，空为全部", example = "0")
             @RequestParam(required = false) Integer status,
+            @Parameter(description = "售后类型 1 仅退款 / 2 退货退款，空为全部", example = "1")
+            @RequestParam(required = false) Integer type,
             @Parameter(description = "订单号（模糊）") @RequestParam(required = false) String orderNo,
             @RequestParam(defaultValue = "1") long pageNo,
             @RequestParam(defaultValue = "10") long pageSize) {
-        return R.ok(refundService.adminPage(status, orderNo, pageNo, pageSize));
+        return R.ok(refundService.adminPage(status, type, orderNo, pageNo, pageSize));
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "售后单详情",
+            description = "单头 + 明细（商品名、单价、数量、小计）+ 退货物流（公司、运单号、寄回与收货时间）。")
+    public R<Map<String, Object>> detail(
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
+        return R.ok(refundService.adminDetail(id));
     }
 
     @PostMapping("/{id}/approve")
-    @Operation(summary = "同意退款",
-            description = "渠道退款 → 回补 SKU 可用库存（写库存流水 REFUND）→ 订单转「已退款」(6)。"
-                    + "退款渠道失败时整笔回滚，退款单保持待审核可重试；商品销量不回退。")
+    @Operation(summary = "同意售后",
+            description = "仅退款：渠道退款 → 按明细回补库存（写库存流水 REFUND）→ 全部退完则订单转「已退款」(6)。"
+                    + "退货退款：只转「待买家退货」(4)，不退款不回补，等买家寄回后确认收货再退。"
+                    + "渠道失败整笔回滚，售后单可重试；商品销量不回退。")
     public R<Void> approve(
-            @Parameter(description = "退款单 ID", example = "1") @PathVariable Long id) {
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
         refundService.approve(id, operator());
         return R.ok();
     }
 
+    @PostMapping("/{id}/receive")
+    @Operation(summary = "确认收货并退款",
+            description = "仅「待商家收货」(5) 可操作：渠道退款 → 按明细回补库存 → 全部退完则订单转「已退款」(6)。"
+                    + "验收不符请走拒绝，并填写理由。")
+    public R<Void> receive(
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
+        refundService.receive(id, operator());
+        return R.ok();
+    }
+
     @PostMapping("/{id}/reject")
-    @Operation(summary = "拒绝退款",
-            description = "必须填写拒绝理由；拒绝后订单回退到申请前状态，不退款、不回补库存。")
+    @Operation(summary = "拒绝售后",
+            description = "待审核（审核拒绝）与待商家收货（验货不符）可拒绝，必须填写理由；"
+                    + "拒绝后释放订单退款额度，整单售后会让订单回退到申请前状态。")
     public R<Void> reject(
-            @Parameter(description = "退款单 ID", example = "1") @PathVariable Long id,
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id,
             @Valid @RequestBody RefundRejectRequest request) {
         refundService.reject(id, request, operator());
         return R.ok();

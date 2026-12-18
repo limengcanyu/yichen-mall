@@ -46,6 +46,17 @@ class OrderStatusTest {
     }
 
     @Test
+    void paidStatesCanBeRefundedDirectly() {
+        // 分次售后把剩余明细退完时，订单可能从未进过「退款中」
+        assertDoesNotThrow(() -> OrderStatus.PAID.checkTransitTo(OrderStatus.REFUNDED));
+        assertDoesNotThrow(() -> OrderStatus.SHIPPED.checkTransitTo(OrderStatus.REFUNDED));
+        assertDoesNotThrow(() -> OrderStatus.COMPLETED.checkTransitTo(OrderStatus.REFUNDED));
+        assertThrows(BizException.class, () -> OrderStatus.UNPAID.checkTransitTo(OrderStatus.REFUNDED));
+        assertThrows(BizException.class,
+                () -> OrderStatus.CANCELLED.checkTransitTo(OrderStatus.REFUNDED));
+    }
+
+    @Test
     void unpaidCannotApplyRefund() {
         assertThrows(BizException.class, () -> OrderStatus.UNPAID.checkTransitTo(OrderStatus.REFUNDING));
         assertThrows(BizException.class, () -> OrderStatus.CANCELLED.checkTransitTo(OrderStatus.REFUNDING));

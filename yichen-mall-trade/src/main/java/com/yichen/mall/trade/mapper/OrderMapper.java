@@ -58,4 +58,19 @@ public interface OrderMapper extends BaseMapper<Order> {
     @Select("SELECT DATE(created_at) AS day_key, COUNT(*) AS day_count FROM oms_order "
             + "WHERE deleted = 0 AND created_at >= #{since} GROUP BY DATE(created_at)")
     List<Map<String, Object>> countDailySince(@Param("since") LocalDateTime since);
+
+    /**
+     * 占用退款额度：申请售后时累加 refunded_amount，超过实付金额直接 0 行。
+     *
+     * <p>用条件更新而不是「先读余额再判断」，是为了让并发的两次申请串行化：
+     * 后到的那次看到的是已累加的值，不会再退第二遍。
+     */
+    @Update("UPDATE oms_order SET refunded_amount = refunded_amount + #{amount} "
+            + "WHERE id = #{orderId} AND deleted = 0 AND refunded_amount + #{amount} <= pay_amount")
+    int reserveRefundAmount(@Param("orderId") Long orderId, @Param("amount") BigDecimal amount);
+
+    /** 释放退款额度：拒绝/撤销时把申请占用的金额退回，GREATEST 兜底不出现负数。 */
+    @Update("UPDATE oms_order SET refunded_amount = GREATEST(refunded_amount - #{amount}, 0) "
+            + "WHERE id = #{orderId} AND deleted = 0")
+    int releaseRefundAmount(@Param("orderId") Long orderId, @Param("amount") BigDecimal amount);
 }

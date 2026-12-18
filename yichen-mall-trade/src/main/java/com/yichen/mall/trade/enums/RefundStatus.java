@@ -5,9 +5,12 @@ import com.yichen.mall.common.exception.BizException;
 /**
  * 退款单状态机。
  *
- * <p>合法流转只有三条：待审核 → 已退款（同意）、待审核 → 已拒绝、待审核 → 已撤销（买家）。
- * 已退款/已拒绝/已撤销都是终态，任何「再改一次」的请求都应被条件更新挡住，
- * 避免重复退款。
+ * <p>仅退款：待审核 → 已退款（同意）、待审核 → 已拒绝、待审核 → 已撤销（买家）。
+ * <p>退货退款：待审核 → 待买家退货（审核通过）→ 待商家收货（买家填单）→ 已退款（商家收货确认），
+ * 待买家退货可撤销，待商家收货可由商家按「验货不符」拒绝。
+ * <p>已退款/已拒绝/已撤销是终态，任何「再改一次」的请求都应被条件更新挡住，避免重复退款。
+ *
+ * <p>码值只追加不重排：0~3 自 v0.4 已上线，库里已有数据。
  */
 public enum RefundStatus {
 
@@ -18,7 +21,11 @@ public enum RefundStatus {
     /** 已拒绝 */
     REJECTED(2, "已拒绝"),
     /** 已撤销 */
-    CANCELLED(3, "已撤销");
+    CANCELLED(3, "已撤销"),
+    /** 待买家退货（退货退款审核通过，等买家寄回并填单号） */
+    WAIT_RETURN(4, "待买家退货"),
+    /** 待商家收货（买家已填退货物流，等商家验货确认） */
+    WAIT_RECEIVE(5, "待商家收货");
 
     private final int code;
     private final String label;
@@ -45,8 +52,18 @@ public enum RefundStatus {
         throw new BizException("非法退款单状态：" + code);
     }
 
-    /** 是否可执行审核/撤销（只有待审核可动）。 */
+    /** 是否可执行审核（只有待审核可动）。 */
     public boolean pending() {
         return this == PENDING;
+    }
+
+    /** 是否还在流程中（会占用订单的售后额度，禁止同一订单再发起新售后）。 */
+    public boolean inProgress() {
+        return this == PENDING || this == WAIT_RETURN || this == WAIT_RECEIVE;
+    }
+
+    /** 是否已退款（计入「已退数量」，用于判断明细还能退几件）。 */
+    public boolean refunded() {
+        return this == REFUNDED;
     }
 }

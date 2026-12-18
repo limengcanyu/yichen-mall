@@ -8,15 +8,20 @@ import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.service.StockLogService;
+import com.yichen.mall.trade.dto.AfterSaleApplyRequest;
 import com.yichen.mall.trade.dto.RefundApplyRequest;
+import com.yichen.mall.trade.dto.RefundItemRequest;
 import com.yichen.mall.trade.dto.RefundRejectRequest;
+import com.yichen.mall.trade.dto.RefundReturnRequest;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderItem;
 import com.yichen.mall.trade.entity.Refund;
+import com.yichen.mall.trade.entity.RefundItem;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.enums.RefundStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.mapper.RefundItemMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
@@ -26,46 +31,59 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 /**
- * 售后退款服务：整单退款的最小闭环。
+ * 售后服务：单品退款（仅退款 / 退货退款）与整单退款快捷入口。
  *
- * <p>三条不变量：
+ * <p>四条不变量：
  * <ol>
- *   <li>退款金额恒等于订单实付金额，服务端取值，不接受前端传入；</li>
- *   <li>订单与退款单的状态流转一律走带 fromStatus 的条件更新，0 行即失败回滚；</li>
- *   <li>同意退款时先抢退款单状态再调渠道：渠道失败抛异常回滚，绝不留下「钱退了但单据没变」。</li>
+ *   <li>金额由服务端算：整单退款取订单实付，单品退款取「成交单价 × 申请数量」，不接受前端传金额；</li>
+ *   <li>额度靠条件累加占用：{@code refunded_amount + amount <= pay_amount}，拒绝/撤销时释放，
+ *       并发申请不会退同一笔钱；</li>
+ *   <li>状态流转一律走带 fromStatus 的条件更新，0 行即失败回滚；</li>
+ *   <li>同意退款先抢状态再调渠道：渠道失败整笔回滚，售后单仍可重试。</li>
  * </ol>
  *
- * <p>回补库存只加可用库存（锁定库存在支付时已释放），并写一条 {@link StockLogType#REFUND} 流水；
- * 商品销量 {@code sold_count} 不回退，与取消/超时保持同一口径。
+ * <p>订单状态只由「整单是否退完」驱动：部分退款不动订单状态，
+ * 全部明细退完才从当前状态转「已退款」，避免退一件把整单卡在「退款中」。
  */
 @Service
 public class RefundService {
+
+    /** 仅退款：不退货，审核通过即退款。 */
+    public static final int TYPE_ONLY_REFUND = 1;
+    /** 退货退款：买家寄回、商家确认收货后退款。 */
+    public static final int TYPE_RETURN_REFUND = 2;
 
     private static final long DEFAULT_TENANT_ID = 0L;
     private static final long DEFAULT_PAGE_SIZE = 10L;
     private static final int REFUND_NO_MAX_RETRY = 3;
     private static final int REFUND_NO_RANDOM_BOUND = 1000000;
+    private static final String STOCK_REMARK = "退款回补库存";
     private static final DateTimeFormatter REFUND_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final Random REFUND_NO_RANDOM = new Random();
 
     private final RefundMapper refundMapper;
+    private final RefundItemMapper refundItemMapper;
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final SkuMapper skuMapper;
     private final StockLogService stockLogService;
     private final ObjectProvider<RefundGateway> refundGatewayProvider;
 
-    public RefundService(RefundMapper refundMapper, OrderMapper orderMapper,
-                         OrderItemMapper orderItemMapper, SkuMapper skuMapper,
-                         StockLogService stockLogService,
+    public RefundService(RefundMapper refundMapper, RefundItemMapper refundItemMapper,
+                         OrderMapper orderMapper, OrderItemMapper orderItemMapper,
+                         SkuMapper skuMapper, StockLogService stockLogService,
                          ObjectProvider<RefundGateway> refundGatewayProvider) {
         this.refundMapper = refundMapper;
+        this.refundItemMapper = refundItemMapper;
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.skuMapper = skuMapper;
@@ -74,174 +92,394 @@ public class RefundService {
     }
 
     /**
-     * 买家申请整单退款：锁订单行 → 校验归属与状态 → 落退款单 → 订单转「退款中」。
+     * 整单退款快捷入口：内部转成「全部明细 + 仅退款」，金额取订单实付。
      *
-     * <p>先锁订单行是关键：同一订单并发的两次申请会在这里串行化，
-     * 后到的那次看到「已有待审核单」被拒，不会生成两张退款单。
+     * <p>保留该入口是为了 v0.4 的 H5 与 e2e 行为不变；新界面走 {@link #applyByItems}。
      */
     @Transactional
     public Map<String, Object> apply(Long userId, Long orderId, RefundApplyRequest request) {
-        Order order = orderMapper.selectByIdForUpdate(orderId);
+        Order order = lockOrder(userId, orderId);
+        List<Line> lines = new ArrayList<>();
+        for (OrderItem item : itemsOf(orderId)) {
+            lines.add(new Line(item, item.getQuantity()));
+        }
+        BigDecimal amount = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
+        return create(order, lines, TYPE_ONLY_REFUND, amount, request.getReason(),
+                request.getDescription(), userId);
+    }
+
+    /** 买家按明细申请售后。 */
+    @Transactional
+    public Map<String, Object> applyByItems(Long userId, Long orderId, AfterSaleApplyRequest request) {
+        Order order = lockOrder(userId, orderId);
+        OrderStatus current = OrderStatus.of(order.getStatus());
+        int type = request.getType() == null ? TYPE_ONLY_REFUND : request.getType();
+        if (type != TYPE_ONLY_REFUND && type != TYPE_RETURN_REFUND) {
+            throw new BizException("售后类型不正确");
+        }
+        if (type == TYPE_RETURN_REFUND && current == OrderStatus.PAID) {
+            throw new BizException("未发货订单只能申请仅退款");
+        }
+
+        Map<Long, OrderItem> itemById = new LinkedHashMap<>();
+        for (OrderItem item : itemsOf(orderId)) {
+            itemById.put(item.getId(), item);
+        }
+        Set<Long> seen = new LinkedHashSet<>();
+        List<Line> lines = new ArrayList<>();
+        BigDecimal amount = BigDecimal.ZERO;
+        for (RefundItemRequest row : request.getItems()) {
+            OrderItem item = itemById.get(row.getOrderItemId());
+            if (item == null) {
+                throw new BizException("所选商品不属于该订单，请刷新后重试");
+            }
+            if (!seen.add(item.getId())) {
+                throw new BizException("同一商品请合并为一行申请");
+            }
+            int refunded = refundItemMapper.sumRefundedQuantity(item.getId());
+            int remain = item.getQuantity() - refunded;
+            if (remain <= 0) {
+                throw new BizException("「" + item.getSkuName() + "」已全部退款");
+            }
+            if (row.getQuantity() > remain) {
+                throw new BizException("「" + item.getSkuName() + "」最多可退 " + remain + " 件");
+            }
+            Line line = new Line(item, row.getQuantity());
+            lines.add(line);
+            amount = amount.add(line.amount());
+        }
+        return create(order, lines, type, amount, request.getReason(), request.getDescription(), userId);
+    }
+
+    /** 买家查订单的全部售后记录（含明细），按 id 倒序。 */
+    public List<Map<String, Object>> listByOrder(Long userId, Long orderId) {
+        Order order = orderMapper.selectById(orderId);
         if (order == null || !order.getUserId().equals(userId)) {
             throw new BizException("订单不存在");
         }
-        OrderStatus current = OrderStatus.of(order.getStatus());
-        if (current == OrderStatus.REFUNDING) {
-            throw new BizException("该订单已有待审核的退款申请");
-        }
-        if (!current.refundable()) {
-            throw new BizException("当前订单状态不支持退款");
-        }
-        if (refundMapper.selectPendingByOrderId(orderId) != null) {
-            throw new BizException("该订单已有待审核的退款申请");
-        }
-
-        Refund refund = new Refund();
-        refund.setTenantId(DEFAULT_TENANT_ID);
-        refund.setOrderId(order.getId());
-        refund.setOrderNo(order.getOrderNo());
-        refund.setUserId(userId);
-        refund.setAmount(order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount());
-        refund.setReason(request.getReason());
-        refund.setDescription(trimToNull(request.getDescription()));
-        refund.setStatus(RefundStatus.PENDING.getCode());
-        refund.setOrderStatusBefore(current.getCode());
-        refund.setApplyTime(LocalDateTime.now());
-        insertRefund(refund);
-
-        int updated = orderMapper.transitStatus(order.getId(), current.getCode(),
-                OrderStatus.REFUNDING.getCode(), null, null);
-        if (updated == 0) {
-            throw new BizException("订单状态已变更，请刷新后重试");
-        }
-        return toMap(refund);
+        return refundMapper.listByOrderId(orderId).stream()
+                .map(refund -> toMap(refund, true)).toList();
     }
 
-    /** 买家查订单退款单：最近一条，没有则返回 null。 */
+    /** 买家查订单最近一条退款单：兼容 v0.4 的单条查询。 */
     public Map<String, Object> detailByOrder(Long userId, Long orderId) {
         Order order = orderMapper.selectById(orderId);
         if (order == null || !order.getUserId().equals(userId)) {
             throw new BizException("订单不存在");
         }
         Refund refund = refundMapper.selectLatestByOrderId(orderId);
-        return refund == null ? null : toMap(refund);
+        return refund == null ? null : toMap(refund, true);
     }
 
-    /** 买家撤销待审核退款：退款单 → 已撤销，订单回退到申请前状态。 */
+    /** 买家撤销：待审核、待买家退货可撤；待商家收货说明货已寄出，需商家处理。 */
     @Transactional
     public void cancel(Long userId, Long refundId) {
-        Refund refund = requirePendingRefund(refundId);
+        Refund refund = requireRefund(refundId);
         if (!refund.getUserId().equals(userId)) {
             throw new BizException("退款单不存在");
         }
-        changeStatus(refund, RefundStatus.CANCELLED, null, "user:" + userId, null, null);
-        rollbackOrder(refund);
+        RefundStatus status = RefundStatus.of(refund.getStatus());
+        if (status == RefundStatus.WAIT_RECEIVE) {
+            throw new BizException("退货已寄出，无法撤销，请联系商家");
+        }
+        if (!status.pending() && status != RefundStatus.WAIT_RETURN) {
+            throw new BizException("售后单已处理，请刷新后重试");
+        }
+        if (refundMapper.transitCancel(refundId, status.getCode(), "user:" + userId) == 0) {
+            throw new BizException("售后单状态已变更，请刷新后重试");
+        }
+        releaseQuota(refund);
+        rollbackOrderIfRefunding(refund);
     }
 
-    /** 管理端分页：可按状态与订单号过滤，按 id 倒序。 */
-    public PageResult<Map<String, Object>> adminPage(Integer status, String orderNo,
+    /** 买家填写退货物流：待买家退货 → 待商家收货。 */
+    @Transactional
+    public void returnShip(Long userId, Long refundId, RefundReturnRequest request) {
+        Refund refund = requireRefund(refundId);
+        if (!refund.getUserId().equals(userId)) {
+            throw new BizException("退款单不存在");
+        }
+        if (RefundStatus.of(refund.getStatus()) != RefundStatus.WAIT_RETURN) {
+            throw new BizException("当前售后单不在待退货状态");
+        }
+        int updated = refundMapper.transitToWaitReceive(refundId, trimToNull(request.getCompany()),
+                trimToNull(request.getTrackingNo()), LocalDateTime.now());
+        if (updated == 0) {
+            throw new BizException("退货物流已提交或状态已变更，请刷新后重试");
+        }
+    }
+
+    /** 管理端分页：可按状态、类型与订单号过滤，按 id 倒序。 */
+    public PageResult<Map<String, Object>> adminPage(Integer status, Integer type, String orderNo,
                                                      long pageNo, long pageSize) {
         LambdaQueryWrapper<Refund> wrapper = new LambdaQueryWrapper<Refund>()
                 .eq(status != null, Refund::getStatus, status)
+                .eq(type != null, Refund::getRefundType, type)
                 .like(orderNo != null && !orderNo.isBlank(), Refund::getOrderNo, orderNo)
                 .orderByDesc(Refund::getId);
         Page<Refund> page = refundMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)),
                 wrapper);
-        List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap).toList();
+        List<Map<String, Object>> records = page.getRecords().stream()
+                .map(refund -> toMap(refund, false)).toList();
         return PageResult.of(page.getTotal(), records);
     }
 
+    /** 管理端售后详情：单头 + 明细 + 退货物流。 */
+    public Map<String, Object> adminDetail(Long refundId) {
+        return toMap(requireRefund(refundId), true);
+    }
+
     /**
-     * 同意退款：抢退款单状态 → 调渠道退款 → 回补库存 → 订单转「已退款」。
+     * 同意售后。
      *
-     * <p>顺序刻意是「先抢状态、再调渠道」：渠道失败时异常把整笔事务回滚，
-     * 退款单仍是待审核，可以重试；反过来「先退款再改状态」一旦状态更新失败就退不回来了。
-     * 真实渠道按 refundNo 幂等，重复退款由渠道侧兜底。
+     * <p>仅退款：抢「0 → 1」→ 调渠道 → 回写凭证 → 回补库存 → 订单判定。
+     * 退货退款：只把「0 → 4 待买家退货」，不调渠道、不回补库存——货还没回来。
      */
     @Transactional
     public void approve(Long refundId, String operator) {
-        Refund refund = requirePendingRefund(refundId);
-        Order order = orderMapper.selectById(refund.getOrderId());
-        if (order == null) {
-            throw new BizException("订单不存在");
+        Refund refund = requireInProgress(refundId);
+        if (RefundStatus.of(refund.getStatus()) != RefundStatus.PENDING) {
+            throw new BizException("当前售后单不可审核，请刷新后重试");
         }
-        if (OrderStatus.of(order.getStatus()) != OrderStatus.REFUNDING) {
-            throw new BizException("订单状态已变更，请刷新后重试");
+        LocalDateTime now = LocalDateTime.now();
+        if (refundTypeOf(refund) == TYPE_RETURN_REFUND) {
+            if (refundMapper.transitToWaitReturn(refundId, operator, now) == 0) {
+                throw new BizException("售后单状态已变更，请刷新后重试");
+            }
+            return;
         }
-        if (!changeStatus(refund, RefundStatus.REFUNDED, null, operator,
-                LocalDateTime.now(), LocalDateTime.now())) {
-            throw new BizException("退款单状态已变更，请刷新后重试");
+        if (refundMapper.transitStatus(refundId, RefundStatus.PENDING.getCode(),
+                RefundStatus.REFUNDED.getCode(), null, operator, now, now, null, null) == 0) {
+            throw new BizException("售后单状态已变更，请刷新后重试");
         }
+        settle(refund, operator);
+    }
+
+    /** 管理端确认收货：待商家收货 → 已退款，退款 + 回补库存一并完成。 */
+    @Transactional
+    public void receive(Long refundId, String operator) {
+        Refund refund = requireRefund(refundId);
+        if (RefundStatus.of(refund.getStatus()) != RefundStatus.WAIT_RECEIVE) {
+            throw new BizException("当前售后单不在待收货状态");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (refundMapper.transitToRefundedAfterReceive(refundId, operator, now, now) == 0) {
+            throw new BizException("售后单状态已变更，请刷新后重试");
+        }
+        settle(refund, operator);
+    }
+
+    /** 拒绝：待审核是「审核拒绝」，待商家收货是「验货不符」，都要写理由。 */
+    @Transactional
+    public void reject(Long refundId, RefundRejectRequest request, String operator) {
+        Refund refund = requireInProgress(refundId);
+        int from = refund.getStatus();
+        if (from != RefundStatus.PENDING.getCode() && from != RefundStatus.WAIT_RECEIVE.getCode()) {
+            throw new BizException("当前售后单不可拒绝，请刷新后重试");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (refundMapper.transitStatus(refundId, from, RefundStatus.REJECTED.getCode(),
+                request.getRejectReason(), operator, now, null, null, null) == 0) {
+            throw new BizException("售后单状态已变更，请刷新后重试");
+        }
+        releaseQuota(refund);
+        rollbackOrderIfRefunding(refund);
+    }
+
+    /**
+     * 创建售后单：锁订单行后由调用方传入校验过的明细与金额。
+     *
+     * <p>先抢额度再插单，额度失败直接抛错——并发两个请求同时通过状态检查时，
+     * 只有一个能把 refunded_amount 加上去。
+     */
+    private Map<String, Object> create(Order order, List<Line> lines, int type, BigDecimal amount,
+                                       String reason, String description, Long userId) {
+        OrderStatus current = OrderStatus.of(order.getStatus());
+        if (current == OrderStatus.REFUNDING) {
+            throw new BizException("该订单已有进行中的售后单");
+        }
+        if (!current.refundable()) {
+            throw new BizException("当前订单状态不支持退款");
+        }
+        if (refundMapper.selectInProgressByOrderId(order.getId()) != null) {
+            throw new BizException("该订单已有进行中的售后单，请先处理");
+        }
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BizException("退款金额不正确，请刷新后重试");
+        }
+        BigDecimal payAmount = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
+        BigDecimal refunded = order.getRefundedAmount() == null
+                ? BigDecimal.ZERO : order.getRefundedAmount();
+        if (amount.compareTo(payAmount.subtract(refunded)) > 0) {
+            throw new BizException("超出可退金额，请刷新后重试");
+        }
+        if (orderMapper.reserveRefundAmount(order.getId(), amount) == 0) {
+            throw new BizException("超出可退金额，请刷新后重试");
+        }
+
+        int totalQuantity = 0;
+        for (Line line : lines) {
+            totalQuantity += line.quantity();
+        }
+        Refund refund = new Refund();
+        refund.setTenantId(DEFAULT_TENANT_ID);
+        refund.setOrderId(order.getId());
+        refund.setOrderNo(order.getOrderNo());
+        refund.setUserId(userId);
+        refund.setRefundType(type);
+        refund.setItemCount(lines.size());
+        refund.setQuantityTotal(totalQuantity);
+        refund.setAmount(amount);
+        refund.setReason(reason);
+        refund.setDescription(trimToNull(description));
+        refund.setStatus(RefundStatus.PENDING.getCode());
+        refund.setOrderStatusBefore(current.getCode());
+        refund.setApplyTime(LocalDateTime.now());
+        insertRefund(refund);
+        for (Line line : lines) {
+            insertItem(refund.getId(), line);
+        }
+
+        if (coversWholeOrder(order, lines)) {
+            int updated = orderMapper.transitStatus(order.getId(), current.getCode(),
+                    OrderStatus.REFUNDING.getCode(), null, null);
+            if (updated == 0) {
+                throw new BizException("订单状态已变更，请刷新后重试");
+            }
+        }
+        return toMap(refund, true);
+    }
+
+    /** 本次申请是否覆盖订单剩余的全部数量（决定订单是否进「退款中」）。 */
+    private boolean coversWholeOrder(Order order, List<Line> lines) {
+        List<OrderItem> orderItems = itemsOf(order.getId());
+        if (orderItems.isEmpty()) {
+            return true;
+        }
+        int remainTotal = 0;
+        for (OrderItem item : orderItems) {
+            remainTotal += item.getQuantity() - refundItemMapper.sumRefundedQuantity(item.getId());
+        }
+        int requested = 0;
+        for (Line line : lines) {
+            requested += line.quantity();
+        }
+        return remainTotal > 0 && requested >= remainTotal;
+    }
+
+    /** 退款执行：调渠道 → 回写凭证 → 回补库存 → 订单判定。调用方必须先抢到状态。 */
+    private void settle(Refund refund, String operator) {
         RefundGateway gateway = refundGatewayProvider.getIfAvailable();
         if (gateway == null) {
             throw new BizException("退款渠道未就绪");
         }
-        RefundGateway.RefundResult result = gateway.refund(order.getId(), refund.getRefundNo(),
-                refund.getAmount());
-        refundMapper.updateChannelInfo(refundId, result.channel(), result.refundNo());
-        replenish(order, operator);
-        int orderUpdated = orderMapper.transitStatus(order.getId(), OrderStatus.REFUNDING.getCode(),
-                OrderStatus.REFUNDED.getCode(), null, null);
-        if (orderUpdated == 0) {
+        RefundGateway.RefundResult result = gateway.refund(refund.getOrderId(),
+                refund.getRefundNo(), refund.getAmount());
+        refundMapper.updateChannelInfo(refund.getId(), result.channel(), result.refundNo());
+        replenish(refund, operator);
+        finishOrderIfFullyRefunded(refund.getOrderId());
+    }
+
+    /**
+     * 回补可用库存：按退款明细的数量加，只加 stock 不碰 locked_stock。
+     *
+     * <p>v0.4 的存量退款单没有明细行，回退为「整单全部明细全量回补」，保证老单据可重试。
+     */
+    private void replenish(Refund refund, String operator) {
+        List<RefundItem> lines = refundItemMapper.selectByRefundId(refund.getId());
+        if (lines.isEmpty()) {
+            for (OrderItem item : itemsOf(refund.getOrderId())) {
+                replenishOne(item.getSkuId(), item.getQuantity(), refund.getOrderNo(), operator);
+            }
+            return;
+        }
+        for (RefundItem line : lines) {
+            replenishOne(line.getSkuId(), line.getQuantity(), refund.getOrderNo(), operator);
+        }
+    }
+
+    private void replenishOne(Long skuId, int quantity, String orderNo, String operator) {
+        if (skuMapper.adjustStock(skuId, quantity) > 0) {
+            stockLogService.record(skuId, StockLogType.REFUND, quantity, 0, orderNo, operator,
+                    STOCK_REMARK);
+        }
+    }
+
+    /** 全部明细都退完时把订单推到「已退款」；部分退款不动订单状态。 */
+    private void finishOrderIfFullyRefunded(Long orderId) {
+        Order order = orderMapper.selectById(orderId);
+        if (order == null) {
+            return;
+        }
+        BigDecimal pay = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
+        BigDecimal refunded = order.getRefundedAmount() == null
+                ? BigDecimal.ZERO : order.getRefundedAmount();
+        if (refunded.compareTo(pay) < 0) {
+            return;
+        }
+        OrderStatus current = OrderStatus.of(order.getStatus());
+        if (current == OrderStatus.REFUNDED) {
+            return;
+        }
+        current.checkTransitTo(OrderStatus.REFUNDED);
+        if (orderMapper.transitStatus(orderId, current.getCode(),
+                OrderStatus.REFUNDED.getCode(), null, null) == 0) {
             throw new BizException("订单状态已变更，请刷新后重试");
         }
     }
 
-    /** 拒绝退款：填写理由，退款单 → 已拒绝，订单回退到申请前状态。 */
-    @Transactional
-    public void reject(Long refundId, RefundRejectRequest request, String operator) {
-        Refund refund = requirePendingRefund(refundId);
-        if (!changeStatus(refund, RefundStatus.REJECTED, request.getRejectReason(), operator,
-                LocalDateTime.now(), null)) {
-            throw new BizException("退款单状态已变更，请刷新后重试");
-        }
-        rollbackOrder(refund);
+    private void releaseQuota(Refund refund) {
+        orderMapper.releaseRefundAmount(refund.getOrderId(), refund.getAmount());
     }
 
-    private Refund requirePendingRefund(Long refundId) {
+    /** 只有整单售后会占用订单的「退款中」状态；部分售后不动订单，这里自然跳过。 */
+    private void rollbackOrderIfRefunding(Refund refund) {
+        Order order = orderMapper.selectById(refund.getOrderId());
+        if (order == null || OrderStatus.of(order.getStatus()) != OrderStatus.REFUNDING) {
+            return;
+        }
+        OrderStatus before = OrderStatus.of(refund.getOrderStatusBefore());
+        if (orderMapper.transitStatus(refund.getOrderId(), OrderStatus.REFUNDING.getCode(),
+                before.getCode(), null, null) == 0) {
+            throw new BizException("订单状态已变更，请刷新后重试");
+        }
+    }
+
+    private Order lockOrder(Long userId, Long orderId) {
+        Order order = orderMapper.selectByIdForUpdate(orderId);
+        if (order == null || !order.getUserId().equals(userId)) {
+            throw new BizException("订单不存在");
+        }
+        return order;
+    }
+
+    private List<OrderItem> itemsOf(Long orderId) {
+        return orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
+                .eq(OrderItem::getOrderId, orderId));
+    }
+
+    private Refund requireRefund(Long refundId) {
         Refund refund = refundMapper.selectById(refundId);
         if (refund == null) {
             throw new BizException("退款单不存在");
         }
-        if (!RefundStatus.of(refund.getStatus()).pending()) {
-            throw new BizException("退款单已处理，请刷新后重试");
+        return refund;
+    }
+
+    private Refund requireInProgress(Long refundId) {
+        Refund refund = requireRefund(refundId);
+        if (!RefundStatus.of(refund.getStatus()).inProgress()) {
+            throw new BizException("售后单已处理，请刷新后重试");
         }
         return refund;
     }
 
-    /** 条件更新退款单状态，返回是否抢到流转权。 */
-    private boolean changeStatus(Refund refund, RefundStatus target, String rejectReason,
-                                 String operator, LocalDateTime auditTime, LocalDateTime refundTime) {
-        return refundMapper.transitStatus(refund.getId(), RefundStatus.PENDING.getCode(),
-                target.getCode(), rejectReason, operator, auditTime, refundTime, null, null) > 0;
+    private int refundTypeOf(Refund refund) {
+        return refund.getRefundType() == null ? TYPE_ONLY_REFUND : refund.getRefundType();
     }
 
-    /** 拒绝/撤销后把订单退回申请前的状态；回退失败说明订单被别处改过，抛异常整体回滚。 */
-    private void rollbackOrder(Refund refund) {
-        OrderStatus before = OrderStatus.of(refund.getOrderStatusBefore());
-        int updated = orderMapper.transitStatus(refund.getOrderId(), OrderStatus.REFUNDING.getCode(),
-                before.getCode(), null, null);
-        if (updated == 0) {
-            throw new BizException("订单状态已变更，请刷新后重试");
-        }
-    }
-
-    /** 退款成功回补可用库存：只加 stock，锁定库存在支付时已释放。 */
-    private void replenish(Order order, String operator) {
-        List<OrderItem> items = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
-                .eq(OrderItem::getOrderId, order.getId()));
-        for (OrderItem item : items) {
-            if (skuMapper.adjustStock(item.getSkuId(), item.getQuantity()) > 0) {
-                stockLogService.record(item.getSkuId(), StockLogType.REFUND, item.getQuantity(),
-                        0, order.getOrderNo(), operator, "退款回补库存");
-            }
-        }
-    }
-
-    /**
-     * 插入退款单，单号碰撞时换号重试（与订单号同款处理）。
-     */
+    /** 插入退款单，单号碰撞时换号重试（与订单号同款处理）。 */
     private void insertRefund(Refund refund) {
         for (int attempt = 1; attempt <= REFUND_NO_MAX_RETRY; attempt++) {
             refund.setRefundNo("RF" + LocalDateTime.now().format(REFUND_NO_FMT)
@@ -258,6 +496,20 @@ public class RefundService {
         }
     }
 
+    private void insertItem(Long refundId, Line line) {
+        RefundItem item = new RefundItem();
+        item.setTenantId(DEFAULT_TENANT_ID);
+        item.setRefundId(refundId);
+        item.setOrderItemId(line.item().getId());
+        item.setSkuId(line.item().getSkuId());
+        item.setSpuId(line.item().getSpuId());
+        item.setSkuName(line.item().getSkuName());
+        item.setSkuPrice(line.item().getSkuPrice());
+        item.setQuantity(line.quantity());
+        item.setAmount(line.amount());
+        refundItemMapper.insert(item);
+    }
+
     private String trimToNull(String value) {
         if (value == null) {
             return null;
@@ -266,14 +518,19 @@ public class RefundService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    private Map<String, Object> toMap(Refund refund) {
+    private Map<String, Object> toMap(Refund refund, boolean withItems) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("id", refund.getId());
         map.put("refundNo", refund.getRefundNo());
         map.put("orderId", refund.getOrderId());
         map.put("orderNo", refund.getOrderNo());
         map.put("userId", refund.getUserId());
+        int type = refundTypeOf(refund);
+        map.put("type", type);
+        map.put("typeLabel", type == TYPE_RETURN_REFUND ? "退货退款" : "仅退款");
         map.put("amount", refund.getAmount());
+        map.put("itemCount", refund.getItemCount() == null ? 0 : refund.getItemCount());
+        map.put("quantityTotal", refund.getQuantityTotal() == null ? 0 : refund.getQuantityTotal());
         map.put("reason", refund.getReason());
         map.put("description", refund.getDescription());
         map.put("status", refund.getStatus());
@@ -282,10 +539,42 @@ public class RefundService {
         map.put("rejectReason", refund.getRejectReason());
         map.put("channel", refund.getChannel());
         map.put("channelRefundNo", refund.getChannelRefundNo());
+        map.put("returnCompany", refund.getReturnCompany());
+        map.put("returnTrackingNo", refund.getReturnTrackingNo());
+        map.put("returnTime", refund.getReturnTime());
+        map.put("receiveTime", refund.getReceiveTime());
+        map.put("receiveOperator", refund.getReceiveOperator());
         map.put("applyTime", refund.getApplyTime());
         map.put("auditTime", refund.getAuditTime());
         map.put("refundTime", refund.getRefundTime());
         map.put("operator", refund.getOperator());
+        if (withItems) {
+            map.put("items", itemMaps(refund.getId()));
+        }
         return map;
+    }
+
+    private List<Map<String, Object>> itemMaps(Long refundId) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (RefundItem item : refundItemMapper.selectByRefundId(refundId)) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("orderItemId", item.getOrderItemId());
+            row.put("skuId", item.getSkuId());
+            row.put("skuName", item.getSkuName());
+            row.put("skuPrice", item.getSkuPrice());
+            row.put("quantity", item.getQuantity());
+            row.put("amount", item.getAmount());
+            items.add(row);
+        }
+        return items;
+    }
+
+    /** 一行售后明细：订单明细 + 本次退款数量。 */
+    private record Line(OrderItem item, int quantity) {
+
+        BigDecimal amount() {
+            BigDecimal price = item.getSkuPrice() == null ? BigDecimal.ZERO : item.getSkuPrice();
+            return price.multiply(BigDecimal.valueOf(quantity));
+        }
     }
 }

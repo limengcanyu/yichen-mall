@@ -1,21 +1,26 @@
 package com.yichen.mall.trade.service;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.service.StockLogService;
+import com.yichen.mall.trade.dto.AfterSaleApplyRequest;
 import com.yichen.mall.trade.dto.RefundApplyRequest;
+import com.yichen.mall.trade.dto.RefundItemRequest;
 import com.yichen.mall.trade.dto.RefundRejectRequest;
+import com.yichen.mall.trade.dto.RefundReturnRequest;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderItem;
 import com.yichen.mall.trade.entity.Refund;
+import com.yichen.mall.trade.entity.RefundItem;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.enums.RefundStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.mapper.RefundItemMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -23,6 +28,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -38,14 +44,15 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 退款服务单测：覆盖申请、幂等防重、审核退款、拒绝/撤销回退与库存回补。
+ * 售后服务单测：整单/单品申请、退货退款中间态、审核退款、拒绝/撤销回退与库存回补。
  *
- * <p>重点锁定三条不变量：金额只能取订单实付、状态流转必须带 fromStatus 条件、
- * 只有真正抢到流转权的那次才回补库存。
+ * <p>重点锁定四条不变量：金额只能由服务端算、额度靠条件累加占用与释放、
+ * 状态流转必须带 fromStatus 条件、只有真正抢到流转权的那次才回补库存。
  */
 class RefundServiceTest {
 
@@ -55,6 +62,7 @@ class RefundServiceTest {
     private static final String ORDER_NO = "OM202612180001";
 
     private RefundMapper refundMapper;
+    private RefundItemMapper refundItemMapper;
     private OrderMapper orderMapper;
     private OrderItemMapper orderItemMapper;
     private SkuMapper skuMapper;
@@ -67,6 +75,7 @@ class RefundServiceTest {
     @SuppressWarnings("unchecked")
     void setUp() {
         refundMapper = mock(RefundMapper.class);
+        refundItemMapper = mock(RefundItemMapper.class);
         orderMapper = mock(OrderMapper.class);
         orderItemMapper = mock(OrderItemMapper.class);
         skuMapper = mock(SkuMapper.class);
@@ -79,44 +88,20 @@ class RefundServiceTest {
             saved.setId(REFUND_ID);
             return 1;
         });
-        service = new RefundService(refundMapper, orderMapper, orderItemMapper, skuMapper,
-                stockLogService, gatewayProvider);
+        when(refundItemMapper.insert(any(RefundItem.class))).thenReturn(1);
+        service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
+                skuMapper, stockLogService, gatewayProvider);
     }
 
-    private Order order(int status) {
-        Order order = new Order();
-        order.setId(ORDER_ID);
-        order.setOrderNo(ORDER_NO);
-        order.setUserId(USER_ID);
-        order.setStatus(status);
-        order.setPayAmount(new BigDecimal("99.00"));
-        return order;
-    }
-
-    private Refund refund(int status, int statusBefore) {
-        Refund refund = new Refund();
-        refund.setId(REFUND_ID);
-        refund.setRefundNo("RF20261218000001");
-        refund.setOrderId(ORDER_ID);
-        refund.setOrderNo(ORDER_NO);
-        refund.setUserId(USER_ID);
-        refund.setAmount(new BigDecimal("99.00"));
-        refund.setStatus(status);
-        refund.setOrderStatusBefore(statusBefore);
-        refund.setReason("不想要了");
-        return refund;
-    }
-
-    private RefundApplyRequest applyRequest() {
-        RefundApplyRequest request = new RefundApplyRequest();
-        request.setReason("不想要了");
-        request.setDescription("下单时手滑");
-        return request;
-    }
+    // ---------- 申请 ----------
 
     @Test
-    void applyTakesAmountFromOrderAndMovesOrderToRefunding() {
-        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order(OrderStatus.PAID.getCode()));
+    void applyWholeOrderTakesPayAmountAndMovesOrderToRefunding() {
+        Order order = order(OrderStatus.PAID.getCode());
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(
+                item(11L, "30.00", 2), item(12L, "39.00", 1)));
+        when(orderMapper.reserveRefundAmount(ORDER_ID, new BigDecimal("99.00"))).thenReturn(1);
         when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
                 eq(OrderStatus.REFUNDING.getCode()), isNull(), isNull())).thenReturn(1);
 
@@ -126,9 +111,134 @@ class RefundServiceTest {
         assertEquals(new BigDecimal("99.00"), result.get("amount"));
         assertEquals(RefundStatus.PENDING.getCode(), result.get("status"));
         assertEquals(OrderStatus.PAID.getCode(), result.get("orderStatusBefore"));
+        assertEquals("仅退款", result.get("typeLabel"));
+        assertEquals(2, result.get("itemCount"));
+        assertEquals(3, result.get("quantityTotal"));
         ArgumentCaptor<Refund> captor = ArgumentCaptor.forClass(Refund.class);
         verify(refundMapper).insert(captor.capture());
         assertTrue(captor.getValue().getRefundNo().startsWith("RF"));
+        verify(refundItemMapper, times(2)).insert(any(RefundItem.class));
+    }
+
+    @Test
+    void applyWholeOrderRejectsWhenPartiallyRefundedAlready() {
+        Order order = order(OrderStatus.PAID.getCode());
+        order.setRefundedAmount(new BigDecimal("30.00"));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(12L, "39.00", 1)));
+
+        assertThrows(BizException.class, () -> service.apply(USER_ID, ORDER_ID, applyRequest()));
+        verify(orderMapper, never()).reserveRefundAmount(anyLong(), any());
+    }
+
+    @Test
+    void applyByItemsPartialKeepsOrderStatus() {
+        Order order = order(OrderStatus.SHIPPED.getCode());
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(
+                item(11L, "30.00", 2), item(12L, "39.00", 1)));
+        when(orderMapper.reserveRefundAmount(ORDER_ID, new BigDecimal("30.00"))).thenReturn(1);
+
+        Map<String, Object> result = service.applyByItems(USER_ID, ORDER_ID,
+                itemRequest(1, 11L, 1));
+
+        assertEquals(new BigDecimal("30.00"), result.get("amount"));
+        assertEquals(1, result.get("itemCount"));
+        assertEquals(1, result.get("quantityTotal"));
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    void applyByItemsCoversAllRemainingMovesOrderToRefunding() {
+        Order order = order(OrderStatus.COMPLETED.getCode());
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 1)));
+        when(orderMapper.reserveRefundAmount(anyLong(), any())).thenReturn(1);
+        when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.COMPLETED.getCode()),
+                eq(OrderStatus.REFUNDING.getCode()), isNull(), isNull())).thenReturn(1);
+
+        service.applyByItems(USER_ID, ORDER_ID, itemRequest(1, 11L, 1));
+
+        verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.COMPLETED.getCode(),
+                OrderStatus.REFUNDING.getCode(), null, null);
+    }
+
+    @Test
+    void applyByItemsRejectsReturnTypeForUnshippedOrder() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.PAID.getCode()));
+
+        assertThrows(BizException.class, () -> service.applyByItems(USER_ID, ORDER_ID,
+                itemRequest(2, 11L, 1)));
+        verify(refundMapper, never()).insert(any(Refund.class));
+    }
+
+    @Test
+    void applyByItemsRejectsQuantityOverRemaining() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
+        when(refundItemMapper.sumRefundedQuantity(11L)).thenReturn(1);
+
+        BizException ex = assertThrows(BizException.class, () -> service.applyByItems(USER_ID,
+                ORDER_ID, itemRequest(1, 11L, 2)));
+        assertTrue(ex.getMessage().contains("最多可退 1 件"));
+    }
+
+    @Test
+    void applyByItemsRejectsFullyRefundedLine() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 1)));
+        when(refundItemMapper.sumRefundedQuantity(11L)).thenReturn(1);
+
+        assertThrows(BizException.class, () -> service.applyByItems(USER_ID, ORDER_ID,
+                itemRequest(1, 11L, 1)));
+    }
+
+    @Test
+    void applyByItemsRejectsForeignOrderItem() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 1)));
+
+        assertThrows(BizException.class, () -> service.applyByItems(USER_ID, ORDER_ID,
+                itemRequest(1, 99L, 1)));
+    }
+
+    @Test
+    void applyByItemsRejectsDuplicateLines() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 3)));
+        AfterSaleApplyRequest request = itemRequest(1, 11L, 1);
+        request.getItems().add(row(11L, 2));
+
+        assertThrows(BizException.class, () -> service.applyByItems(USER_ID, ORDER_ID, request));
+    }
+
+    @Test
+    void applyByItemsRejectsWhenAmountExceedsQuota() {
+        Order order = order(OrderStatus.SHIPPED.getCode());
+        order.setRefundedAmount(new BigDecimal("80.00"));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 1)));
+
+        assertThrows(BizException.class, () -> service.applyByItems(USER_ID, ORDER_ID,
+                itemRequest(1, 11L, 1)));
+        verify(orderMapper, never()).reserveRefundAmount(anyLong(), any());
+    }
+
+    @Test
+    void applyRejectsWhenInProgressRefundExists() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.PAID.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 1)));
+        when(refundMapper.selectInProgressByOrderId(ORDER_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RETURN.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+
+        assertThrows(BizException.class, () -> service.apply(USER_ID, ORDER_ID, applyRequest()));
+        verify(refundMapper, never()).insert(any(Refund.class));
     }
 
     @Test
@@ -143,26 +253,24 @@ class RefundServiceTest {
 
     @Test
     void applyRejectsUnpaidAndCancelled() {
-        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order(OrderStatus.UNPAID.getCode()));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.UNPAID.getCode()));
         assertThrows(BizException.class, () -> service.apply(USER_ID, ORDER_ID, applyRequest()));
     }
 
     @Test
-    void applyRejectsWhenPendingRefundExists() {
+    void applyRejectsWhenOrderAlreadyRefunding() {
         when(orderMapper.selectByIdForUpdate(ORDER_ID))
                 .thenReturn(order(OrderStatus.REFUNDING.getCode()));
-        assertThrows(BizException.class, () -> service.apply(USER_ID, ORDER_ID, applyRequest()));
-
-        when(orderMapper.selectByIdForUpdate(ORDER_ID))
-                .thenReturn(order(OrderStatus.PAID.getCode()));
-        when(refundMapper.selectPendingByOrderId(ORDER_ID))
-                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode()));
         assertThrows(BizException.class, () -> service.apply(USER_ID, ORDER_ID, applyRequest()));
     }
 
     @Test
     void applyFailsWhenOrderStatusChangedConcurrently() {
-        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order(OrderStatus.PAID.getCode()));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.PAID.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "99.00", 1)));
+        when(orderMapper.reserveRefundAmount(anyLong(), any())).thenReturn(1);
         when(orderMapper.transitStatus(anyLong(), anyInt(), anyInt(), any(), any())).thenReturn(0);
 
         assertThrows(BizException.class, () -> service.apply(USER_ID, ORDER_ID, applyRequest()));
@@ -170,7 +278,10 @@ class RefundServiceTest {
 
     @Test
     void applyRetriesOnRefundNoCollision() {
-        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order(OrderStatus.PAID.getCode()));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.PAID.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "99.00", 1)));
+        when(orderMapper.reserveRefundAmount(anyLong(), any())).thenReturn(1);
         when(orderMapper.transitStatus(anyLong(), anyInt(), anyInt(), any(), any())).thenReturn(1);
         when(refundMapper.insert(any(Refund.class)))
                 .thenThrow(new DuplicateKeyException("uk_refund_no"))
@@ -182,22 +293,27 @@ class RefundServiceTest {
 
         service.apply(USER_ID, ORDER_ID, applyRequest());
 
-        verify(refundMapper, org.mockito.Mockito.times(2)).insert(any(Refund.class));
+        verify(refundMapper, times(2)).insert(any(Refund.class));
     }
 
+    // ---------- 同意 / 收货 ----------
+
     @Test
-    void approveClaimsStatusThenRefundsAndReplenishes() {
+    void approveOnlyRefundSettlesAndCompletesOrder() {
         when(refundMapper.selectById(REFUND_ID))
-                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode()));
-        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.REFUNDING.getCode()));
+                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode(), 1));
         when(refundMapper.transitStatus(eq(REFUND_ID), eq(RefundStatus.PENDING.getCode()),
                 eq(RefundStatus.REFUNDED.getCode()), isNull(), eq("admin"),
                 any(), any(), isNull(), isNull())).thenReturn(1);
         when(gateway.refund(ORDER_ID, "RF20261218000001", new BigDecimal("99.00")))
                 .thenReturn(new RefundGateway.RefundResult("mock", "MRFP20261218001"));
-        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, 2), item(12L, 1)));
+        when(refundItemMapper.selectByRefundId(REFUND_ID)).thenReturn(List.of(
+                refundItem(11L, "30.00", 2), refundItem(12L, "39.00", 1)));
         when(skuMapper.adjustStock(anyLong(), anyInt())).thenReturn(1);
-        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.REFUNDING.getCode(),
+        Order settled = order(OrderStatus.PAID.getCode());
+        settled.setRefundedAmount(new BigDecimal("99.00"));
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(settled);
+        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.PAID.getCode(),
                 OrderStatus.REFUNDED.getCode(), null, null)).thenReturn(1);
 
         service.approve(REFUND_ID, "admin");
@@ -207,15 +323,28 @@ class RefundServiceTest {
                 eq(ORDER_NO), eq("admin"), eq("退款回补库存"));
         verify(stockLogService).record(eq(12L), eq(StockLogType.REFUND), eq(1), eq(0),
                 eq(ORDER_NO), eq("admin"), eq("退款回补库存"));
-        verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.REFUNDING.getCode(),
+        verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.PAID.getCode(),
                 OrderStatus.REFUNDED.getCode(), null, null);
+    }
+
+    @Test
+    void approveReturnRefundOnlyWaitsForReturn() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+        when(refundMapper.transitToWaitReturn(eq(REFUND_ID), eq("admin"), any())).thenReturn(1);
+
+        service.approve(REFUND_ID, "admin");
+
+        verify(gateway, never()).refund(anyLong(), anyString(), any());
+        verify(skuMapper, never()).adjustStock(anyLong(), anyInt());
+        verify(refundMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any(),
+                any(), any(), any(), any());
     }
 
     @Test
     void approveFailsWithoutClaimingStatus() {
         when(refundMapper.selectById(REFUND_ID))
-                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode()));
-        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.REFUNDING.getCode()));
+                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode(), 1));
         when(refundMapper.transitStatus(anyLong(), anyInt(), anyInt(), any(), any(), any(), any(),
                 any(), any())).thenReturn(0);
 
@@ -225,30 +354,27 @@ class RefundServiceTest {
     }
 
     @Test
-    void approveRejectsWhenRefundAlreadyHandled() {
+    void approveRejectsHandledRefund() {
         when(refundMapper.selectById(REFUND_ID))
-                .thenReturn(refund(RefundStatus.REFUNDED.getCode(), OrderStatus.PAID.getCode()));
+                .thenReturn(refund(RefundStatus.REFUNDED.getCode(), OrderStatus.PAID.getCode(), 1));
 
         assertThrows(BizException.class, () -> service.approve(REFUND_ID, "admin"));
         verify(gateway, never()).refund(anyLong(), anyString(), any());
     }
 
     @Test
-    void approveRejectsWhenOrderLeftRefunding() {
+    void approveRejectsWaitReceiveRefund() {
         when(refundMapper.selectById(REFUND_ID))
-                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode()));
-        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.PAID.getCode()));
+                .thenReturn(refund(RefundStatus.WAIT_RECEIVE.getCode(), OrderStatus.SHIPPED.getCode(), 2));
 
         assertThrows(BizException.class, () -> service.approve(REFUND_ID, "admin"));
-        verify(gateway, never()).refund(anyLong(), anyString(), any());
     }
 
     @Test
     void approveFailsWhenGatewayMissing() {
         when(gatewayProvider.getIfAvailable()).thenReturn(null);
         when(refundMapper.selectById(REFUND_ID))
-                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode()));
-        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.REFUNDING.getCode()));
+                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode(), 1));
         when(refundMapper.transitStatus(anyLong(), anyInt(), anyInt(), any(), any(), any(), any(),
                 any(), any())).thenReturn(1);
 
@@ -256,71 +382,184 @@ class RefundServiceTest {
     }
 
     @Test
-    void rejectRollsOrderBackToStatusBeforeApply() {
+    void receiveSettlesPartialRefundWithoutTouchingOrderStatus() {
+        Refund refund = refund(RefundStatus.WAIT_RECEIVE.getCode(), OrderStatus.SHIPPED.getCode(), 2);
+        refund.setAmount(new BigDecimal("30.00"));
+        when(refundMapper.selectById(REFUND_ID)).thenReturn(refund);
+        when(refundMapper.transitToRefundedAfterReceive(eq(REFUND_ID), eq("admin"), any(), any()))
+                .thenReturn(1);
+        when(gateway.refund(ORDER_ID, "RF20261218000001", new BigDecimal("30.00")))
+                .thenReturn(new RefundGateway.RefundResult("mock", "MRFP20261218002"));
+        when(refundItemMapper.selectByRefundId(REFUND_ID)).thenReturn(List.of(
+                refundItem(11L, "30.00", 1)));
+        when(skuMapper.adjustStock(11L, 1)).thenReturn(1);
+        Order settled = order(OrderStatus.SHIPPED.getCode());
+        settled.setRefundedAmount(new BigDecimal("30.00"));
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(settled);
+
+        service.receive(REFUND_ID, "admin");
+
+        verify(refundMapper).updateChannelInfo(REFUND_ID, "mock", "MRFP20261218002");
+        verify(stockLogService).record(eq(11L), eq(StockLogType.REFUND), eq(1), eq(0),
+                eq(ORDER_NO), eq("admin"), eq("退款回补库存"));
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    void receiveRejectsWhenNotWaitReceive() {
         when(refundMapper.selectById(REFUND_ID))
-                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.SHIPPED.getCode()));
-        when(refundMapper.transitStatus(eq(REFUND_ID), eq(RefundStatus.PENDING.getCode()),
-                eq(RefundStatus.REJECTED.getCode()), eq("已拆封"), eq("admin"),
-                any(), isNull(), isNull(), isNull())).thenReturn(1);
+                .thenReturn(refund(RefundStatus.WAIT_RETURN.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+
+        assertThrows(BizException.class, () -> service.receive(REFUND_ID, "admin"));
+        verify(gateway, never()).refund(anyLong(), anyString(), any());
+    }
+
+    // ---------- 退货物流 ----------
+
+    @Test
+    void returnShipMovesToWaitReceive() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RETURN.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+        when(refundMapper.transitToWaitReceive(eq(REFUND_ID), eq("顺丰速运"), eq("SF123"), any()))
+                .thenReturn(1);
+
+        service.returnShip(USER_ID, REFUND_ID, returnRequest());
+
+        verify(refundMapper).transitToWaitReceive(eq(REFUND_ID), eq("顺丰速运"), eq("SF123"), any());
+    }
+
+    @Test
+    void returnShipRejectsWrongStatus() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+
+        assertThrows(BizException.class,
+                () -> service.returnShip(USER_ID, REFUND_ID, returnRequest()));
+    }
+
+    @Test
+    void returnShipRejectsForeignRefund() {
+        Refund other = refund(RefundStatus.WAIT_RETURN.getCode(), OrderStatus.SHIPPED.getCode(), 2);
+        other.setUserId(USER_ID + 1);
+        when(refundMapper.selectById(REFUND_ID)).thenReturn(other);
+
+        assertThrows(BizException.class,
+                () -> service.returnShip(USER_ID, REFUND_ID, returnRequest()));
+    }
+
+    // ---------- 撤销 / 拒绝 ----------
+
+    @Test
+    void cancelPendingReleasesQuotaAndRollsOrderBack() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+        when(refundMapper.transitCancel(REFUND_ID, RefundStatus.PENDING.getCode(),
+                "user:" + USER_ID)).thenReturn(1);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.REFUNDING.getCode()));
         when(orderMapper.transitStatus(ORDER_ID, OrderStatus.REFUNDING.getCode(),
                 OrderStatus.SHIPPED.getCode(), null, null)).thenReturn(1);
 
-        RefundRejectRequest request = new RefundRejectRequest();
-        request.setRejectReason("已拆封");
-        service.reject(REFUND_ID, request, "admin");
+        service.cancel(USER_ID, REFUND_ID);
 
+        verify(orderMapper).releaseRefundAmount(ORDER_ID, new BigDecimal("99.00"));
         verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.REFUNDING.getCode(),
                 OrderStatus.SHIPPED.getCode(), null, null);
+    }
+
+    @Test
+    void cancelWaitReturnReleasesQuotaWithoutOrderRollback() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RETURN.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+        when(refundMapper.transitCancel(REFUND_ID, RefundStatus.WAIT_RETURN.getCode(),
+                "user:" + USER_ID)).thenReturn(1);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.SHIPPED.getCode()));
+
+        service.cancel(USER_ID, REFUND_ID);
+
+        verify(orderMapper).releaseRefundAmount(ORDER_ID, new BigDecimal("99.00"));
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    void cancelRejectsWaitReceive() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RECEIVE.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+
+        assertThrows(BizException.class, () -> service.cancel(USER_ID, REFUND_ID));
+        verify(orderMapper, never()).releaseRefundAmount(anyLong(), any());
+    }
+
+    @Test
+    void cancelRejectsForeignRefund() {
+        Refund other = refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode(), 1);
+        other.setUserId(USER_ID + 1);
+        when(refundMapper.selectById(REFUND_ID)).thenReturn(other);
+
+        assertThrows(BizException.class, () -> service.cancel(USER_ID, REFUND_ID));
+    }
+
+    @Test
+    void cancelRejectsTerminalRefund() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.REJECTED.getCode(), OrderStatus.PAID.getCode(), 1));
+
+        assertThrows(BizException.class, () -> service.cancel(USER_ID, REFUND_ID));
+    }
+
+    @Test
+    void rejectPendingReleasesQuotaAndRollsOrderBack() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+        when(refundMapper.transitStatus(eq(REFUND_ID), eq(RefundStatus.PENDING.getCode()),
+                eq(RefundStatus.REJECTED.getCode()), eq("已拆封"), eq("admin"),
+                any(), isNull(), isNull(), isNull())).thenReturn(1);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.REFUNDING.getCode()));
+        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.REFUNDING.getCode(),
+                OrderStatus.SHIPPED.getCode(), null, null)).thenReturn(1);
+
+        service.reject(REFUND_ID, rejectRequest(), "admin");
+
+        verify(orderMapper).releaseRefundAmount(ORDER_ID, new BigDecimal("99.00"));
         verify(skuMapper, never()).adjustStock(anyLong(), anyInt());
+    }
+
+    @Test
+    void rejectWaitReceiveByInspectionDoesNotReplenish() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RECEIVE.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+        when(refundMapper.transitStatus(eq(REFUND_ID), eq(RefundStatus.WAIT_RECEIVE.getCode()),
+                eq(RefundStatus.REJECTED.getCode()), eq("已拆封"), eq("admin"),
+                any(), isNull(), isNull(), isNull())).thenReturn(1);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.SHIPPED.getCode()));
+
+        service.reject(REFUND_ID, rejectRequest(), "admin");
+
+        verify(orderMapper).releaseRefundAmount(ORDER_ID, new BigDecimal("99.00"));
+        verify(skuMapper, never()).adjustStock(anyLong(), anyInt());
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    void rejectRejectsWaitReturn() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RETURN.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+
+        assertThrows(BizException.class, () -> service.reject(REFUND_ID, rejectRequest(), "admin"));
     }
 
     @Test
     void rejectFailsWhenOrderRollbackLost() {
         when(refundMapper.selectById(REFUND_ID))
-                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode()));
+                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode(), 1));
         when(refundMapper.transitStatus(anyLong(), anyInt(), anyInt(), any(), any(), any(), any(),
                 any(), any())).thenReturn(1);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.REFUNDING.getCode()));
         when(orderMapper.transitStatus(anyLong(), anyInt(), anyInt(), any(), any())).thenReturn(0);
 
-        RefundRejectRequest request = new RefundRejectRequest();
-        request.setRejectReason("已拆封");
-        assertThrows(BizException.class, () -> service.reject(REFUND_ID, request, "admin"));
+        assertThrows(BizException.class, () -> service.reject(REFUND_ID, rejectRequest(), "admin"));
     }
 
-    @Test
-    void cancelByBuyerRollsBackOrder() {
-        when(refundMapper.selectById(REFUND_ID))
-                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.COMPLETED.getCode()));
-        when(refundMapper.transitStatus(eq(REFUND_ID), eq(RefundStatus.PENDING.getCode()),
-                eq(RefundStatus.CANCELLED.getCode()), isNull(), eq("user:" + USER_ID),
-                isNull(), isNull(), isNull(), isNull())).thenReturn(1);
-        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.REFUNDING.getCode(),
-                OrderStatus.COMPLETED.getCode(), null, null)).thenReturn(1);
-
-        service.cancel(USER_ID, REFUND_ID);
-
-        verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.REFUNDING.getCode(),
-                OrderStatus.COMPLETED.getCode(), null, null);
-    }
-
-    @Test
-    void cancelRejectsForeignRefund() {
-        Refund other = refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode());
-        other.setUserId(USER_ID + 1);
-        when(refundMapper.selectById(REFUND_ID)).thenReturn(other);
-
-        assertThrows(BizException.class, () -> service.cancel(USER_ID, REFUND_ID));
-        verify(refundMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any(),
-                any(), any(), any(), any());
-    }
-
-    @Test
-    void cancelRejectsNonPendingRefund() {
-        when(refundMapper.selectById(REFUND_ID))
-                .thenReturn(refund(RefundStatus.REJECTED.getCode(), OrderStatus.PAID.getCode()));
-
-        assertThrows(BizException.class, () -> service.cancel(USER_ID, REFUND_ID));
-    }
+    // ---------- 查询 ----------
 
     @Test
     void detailReturnsNullWhenNoRefund() {
@@ -337,22 +576,138 @@ class RefundServiceTest {
     }
 
     @Test
+    void listByOrderIncludesItems() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        Refund refund = refund(RefundStatus.WAIT_RECEIVE.getCode(), OrderStatus.SHIPPED.getCode(), 2);
+        when(refundMapper.listByOrderId(ORDER_ID)).thenReturn(List.of(refund));
+        when(refundItemMapper.selectByRefundId(REFUND_ID))
+                .thenReturn(List.of(refundItem(11L, "30.00", 2)));
+
+        List<Map<String, Object>> list = service.listByOrder(USER_ID, ORDER_ID);
+
+        assertEquals(1, list.size());
+        assertEquals("待商家收货", list.get(0).get("statusLabel"));
+        assertEquals("退货退款", list.get(0).get("typeLabel"));
+        assertEquals(1, ((List<?>) list.get(0).get("items")).size());
+    }
+
+    @Test
     void adminPageMapsStatusLabel() {
         Page<Refund> page = new Page<>(1, 10);
-        page.setRecords(List.of(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode())));
+        page.setRecords(List.of(refund(RefundStatus.WAIT_RETURN.getCode(),
+                OrderStatus.SHIPPED.getCode(), 2)));
         page.setTotal(1);
         when(refundMapper.selectPage(any(), any())).thenReturn(page);
 
-        PageResult<Map<String, Object>> result = service.adminPage(0, null, 1, 10);
+        PageResult<Map<String, Object>> result = service.adminPage(4, 2, null, 1, 10);
 
         assertEquals(1L, result.getTotal());
-        assertEquals("待审核", result.getRecords().get(0).get("statusLabel"));
+        assertEquals("待买家退货", result.getRecords().get(0).get("statusLabel"));
+        assertEquals("退货退款", result.getRecords().get(0).get("typeLabel"));
     }
 
-    private OrderItem item(Long skuId, int quantity) {
+    @Test
+    void adminDetailIncludesItemsAndLogistics() {
+        Refund refund = refund(RefundStatus.WAIT_RECEIVE.getCode(), OrderStatus.SHIPPED.getCode(), 2);
+        refund.setReturnCompany("顺丰速运");
+        refund.setReturnTrackingNo("SF123");
+        when(refundMapper.selectById(REFUND_ID)).thenReturn(refund);
+        when(refundItemMapper.selectByRefundId(REFUND_ID))
+                .thenReturn(List.of(refundItem(11L, "30.00", 1)));
+
+        Map<String, Object> detail = service.adminDetail(REFUND_ID);
+
+        assertEquals("顺丰速运", detail.get("returnCompany"));
+        assertEquals(1, ((List<?>) detail.get("items")).size());
+    }
+
+    // ---------- fixtures ----------
+
+    private Order order(int status) {
+        Order order = new Order();
+        order.setId(ORDER_ID);
+        order.setOrderNo(ORDER_NO);
+        order.setUserId(USER_ID);
+        order.setStatus(status);
+        order.setPayAmount(new BigDecimal("99.00"));
+        order.setRefundedAmount(BigDecimal.ZERO);
+        return order;
+    }
+
+    private OrderItem item(Long id, String price, int quantity) {
         OrderItem item = new OrderItem();
-        item.setSkuId(skuId);
+        item.setId(id);
+        item.setOrderId(ORDER_ID);
+        item.setSkuId(id);
+        item.setSpuId(id + 1000);
+        item.setSkuName("商品" + id);
+        item.setSkuPrice(new BigDecimal(price));
         item.setQuantity(quantity);
+        item.setTotalAmount(new BigDecimal(price).multiply(BigDecimal.valueOf(quantity)));
         return item;
+    }
+
+    private RefundItem refundItem(Long skuId, String price, int quantity) {
+        RefundItem item = new RefundItem();
+        item.setRefundId(REFUND_ID);
+        item.setOrderItemId(skuId);
+        item.setSkuId(skuId);
+        item.setSkuName("商品" + skuId);
+        item.setSkuPrice(new BigDecimal(price));
+        item.setQuantity(quantity);
+        item.setAmount(new BigDecimal(price).multiply(BigDecimal.valueOf(quantity)));
+        return item;
+    }
+
+    private Refund refund(int status, int statusBefore, int type) {
+        Refund refund = new Refund();
+        refund.setId(REFUND_ID);
+        refund.setRefundNo("RF20261218000001");
+        refund.setOrderId(ORDER_ID);
+        refund.setOrderNo(ORDER_NO);
+        refund.setUserId(USER_ID);
+        refund.setAmount(new BigDecimal("99.00"));
+        refund.setRefundType(type);
+        refund.setItemCount(1);
+        refund.setQuantityTotal(1);
+        refund.setStatus(status);
+        refund.setOrderStatusBefore(statusBefore);
+        refund.setReason("不想要了");
+        return refund;
+    }
+
+    private RefundApplyRequest applyRequest() {
+        RefundApplyRequest request = new RefundApplyRequest();
+        request.setReason("不想要了");
+        request.setDescription("下单时手滑");
+        return request;
+    }
+
+    private AfterSaleApplyRequest itemRequest(int type, Long orderItemId, int quantity) {
+        AfterSaleApplyRequest request = new AfterSaleApplyRequest();
+        request.setType(type);
+        request.setReason("尺寸不合适");
+        request.setItems(new ArrayList<>(List.of(row(orderItemId, quantity))));
+        return request;
+    }
+
+    private RefundItemRequest row(Long orderItemId, int quantity) {
+        RefundItemRequest row = new RefundItemRequest();
+        row.setOrderItemId(orderItemId);
+        row.setQuantity(quantity);
+        return row;
+    }
+
+    private RefundRejectRequest rejectRequest() {
+        RefundRejectRequest request = new RefundRejectRequest();
+        request.setRejectReason("已拆封");
+        return request;
+    }
+
+    private RefundReturnRequest returnRequest() {
+        RefundReturnRequest request = new RefundReturnRequest();
+        request.setCompany("顺丰速运");
+        request.setTrackingNo("SF123");
+        return request;
     }
 }

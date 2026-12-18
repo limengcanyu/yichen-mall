@@ -30,7 +30,7 @@ public class Refund {
     /** 申请人 userId（游客为负数） */
     private Long userId;
 
-    /** 退款金额，等于订单实付金额 */
+    /** 本次售后金额：明细单价×数量求和；整单退款时等于订单实付金额 */
     private BigDecimal amount;
 
     /** 退款原因 */
@@ -39,7 +39,7 @@ public class Refund {
     /** 补充说明 */
     private String description;
 
-    /** 0待审核 1已退款 2已拒绝 3已撤销 */
+    /** 0待审核 1已退款 2已拒绝 3已撤销 4待买家退货 5待商家收货 */
     private Integer status;
 
     /** 申请时订单状态，拒绝/撤销回退用 */
@@ -60,6 +60,31 @@ public class Refund {
 
     /** 审核人 */
     private String operator;
+
+
+    /** 1仅退款 2退货退款 */
+    private Integer refundType;
+
+    /** 明细行数 */
+    private Integer itemCount;
+
+    /** 退款件数（数量合计） */
+    private Integer quantityTotal;
+
+    /** 退货物流公司 */
+    private String returnCompany;
+
+    /** 退货运单号 */
+    private String returnTrackingNo;
+
+    /** 买家填写退货物流时间 */
+    private LocalDateTime returnTime;
+
+    /** 商家确认收货时间 */
+    private LocalDateTime receiveTime;
+
+    /** 收货确认人 */
+    private String receiveOperator;
 
     private Long tenantId;
 
@@ -236,5 +261,69 @@ public class Refund {
 
     public void setDeleted(Integer deleted) {
         this.deleted = deleted;
+    }
+
+    public Integer getRefundType() {
+        return refundType;
+    }
+
+    public void setRefundType(Integer refundType) {
+        this.refundType = refundType;
+    }
+
+    public Integer getItemCount() {
+        return itemCount;
+    }
+
+    public void setItemCount(Integer itemCount) {
+        this.itemCount = itemCount;
+    }
+
+    public Integer getQuantityTotal() {
+        return quantityTotal;
+    }
+
+    public void setQuantityTotal(Integer quantityTotal) {
+        this.quantityTotal = quantityTotal;
+    }
+
+    public String getReturnCompany() {
+        return returnCompany;
+    }
+
+    public void setReturnCompany(String returnCompany) {
+        this.returnCompany = returnCompany;
+    }
+
+    public String getReturnTrackingNo() {
+        return returnTrackingNo;
+    }
+
+    public void setReturnTrackingNo(String returnTrackingNo) {
+        this.returnTrackingNo = returnTrackingNo;
+    }
+
+    public LocalDateTime getReturnTime() {
+        return returnTime;
+    }
+
+    public void setReturnTime(LocalDateTime returnTime) {
+        this.returnTime = returnTime;
+    }
+
+    public LocalDateTime getReceiveTime() {
+        return receiveTime;
+    }
+
+    public void setReceiveTime(LocalDateTime receiveTime) {
+        this.receiveTime = receiveTime;
+    }
+
+    public String getReceiveOperator() {
+        return receiveOperator;
+    }
+
+    public void setReceiveOperator(String receiveOperator) {
+        this.receiveOperator = receiveOperator;
     }
 }

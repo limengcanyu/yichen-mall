@@ -7,8 +7,9 @@ import com.yichen.mall.common.exception.BizException;
  * 待支付 → 已支付 / 已取消（用户取消、超时关闭）
  * 已支付 → 已发货
  * 已发货 → 已完成（确认收货）
- * 已支付 / 已发货 / 已完成 → 退款中（买家申请退款）
+ * 已支付 / 已发货 / 已完成 → 退款中（整单售后申请，部分售后不改订单状态）
  * 退款中 → 已退款（商家同意并退款到账）
+ * 已支付 / 已发货 / 已完成 → 已退款（分次售后把剩余明细退完，中途未进过 5）
  * 退款中 → 申请前状态（商家拒绝、买家撤销，回退目标由退款单的 order_status_before 决定）
  */
 public enum OrderStatus {
@@ -57,9 +58,9 @@ public enum OrderStatus {
     public void checkTransitTo(OrderStatus target) {
         boolean allowed = switch (this) {
             case UNPAID -> target == PAID || target == CANCELLED;
-            case PAID -> target == SHIPPED || target == REFUNDING;
-            case SHIPPED -> target == COMPLETED || target == REFUNDING;
-            case COMPLETED -> target == REFUNDING;
+            case PAID -> target == SHIPPED || target == REFUNDING || target == REFUNDED;
+            case SHIPPED -> target == COMPLETED || target == REFUNDING || target == REFUNDED;
+            case COMPLETED -> target == REFUNDING || target == REFUNDED;
             case REFUNDING -> target == REFUNDED || target == PAID
                     || target == SHIPPED || target == COMPLETED;
             default -> false;
