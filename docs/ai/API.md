@@ -117,14 +117,17 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 |------|------|------|
 | POST | / | 购物车结算下单 `{skuIds:[], remark?}` → 锁定库存 → 待支付订单，并移除已购购物项 |
 
-| GET | /?pageNo=&pageSize=&status= | 我的订单分页 |
+| GET | /?pageNo=&pageSize=&status=&afterSale= | 我的订单分页；`afterSale=1` 只看有售后单的订单（买家 H5「售后」页签），列表行带 `afterSaleCount/afterSaleQuantity/afterSaleInProgress/afterSaleStatus` |
 | GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照） |
 | PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
 | PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
 | PUT | /{id}/confirm | 确认收货：已发货→已完成 |
-| POST | /{id}/refund | 申请整单退款 `{reason, description?}`，金额取订单实付；可申请状态 1/2/3 |
-| GET | /{id}/refund | 查该订单最近一条退款单（未申请过时 data 为 null） |
-| PUT | /api/refunds/{id}/cancel | 撤销待审核退款，订单回退到申请前状态 |
+| POST | /{id}/refunds | 申请售后（单品/多品）`{type:1\|2, items:[{orderItemId,quantity}], reason, description?}`；`type=1` 仅退款、`2` 退货退款（仅已发货/已完成可选）；金额由服务端按「SKU 单价 × 件数」重算 |
+| POST | /{id}/refund | 整单退款快捷入口 `{reason, description?}`，等价 type=1 且覆盖全部剩余件数；金额取剩余实付 |
+| GET | /{id}/refunds | 该订单的全部售后单（按 id 倒序，含明细与退货物流） |
+| GET | /{id}/refund | 该订单最近一条售后单（未申请过时 data 为 null） |
+| PUT | /api/refunds/{id}/cancel | 撤销：仅 `0 待审核` 与 `4 待买家退货` 可撤销，订单退回申请前状态并释放额度 |
+| PUT | /api/refunds/{id}/return | 买家填退货物流 `{company, trackingNo}`：`4 待买家退货 → 5 待商家收货`，一次性提交 |
 
 订单号格式为 `Y` + 17 位毫秒时间 + 5 位序号（共 23 位）；唯一键碰撞时服务端自动换号重试最多 3 次。
 
@@ -134,20 +137,22 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | /?pageNo=&pageSize=&status=&orderNo= | 全量订单分页，含游客订单；status 0~6，orderNo 模糊匹配（管理端从退款单跳订单详情用） |
+| GET | /?pageNo=&pageSize=&status=&orderNo= | 全量订单分页，含游客订单；status 0~6，orderNo 模糊匹配；列表行带 `afterSaleCount/afterSaleQuantity/afterSaleInProgress/afterSaleStatus`（管理端「售后 N 件」标签与售后页跳转用） |
 | GET | /{id} | 订单详情，不校验买家归属 |
 | PUT | /{id}/cancel | 管理端取消待支付订单，回补库存 |
 | PUT | /{id}/ship | 发货：已支付→已发货 |
 
-## 管理端退款审核（/api/admin/refunds，仅 ADMIN）
+## 管理端售后（/api/admin/refunds，仅 ADMIN）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | /?status=&orderNo=&pageNo=&pageSize= | 退款单分页，按 id 倒序；status 0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 |
-| POST | /{id}/approve | 同意：抢退款单状态 → 渠道退款 → 回补库存（流水 `change_type=5`）→ 订单转已退款(6) |
-| POST | /{id}/reject | 拒绝 `{rejectReason}`，订单回退到申请前状态，不退款不回补库存 |
+| GET | /?status=&type=&orderNo=&pageNo=&pageSize= | 售后单分页，按 id 倒序；status `0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 / 4 待买家退货 / 5 待商家收货`，type `1 仅退款 / 2 退货退款` |
+| GET | /{id} | 售后单详情：单据 + 明细行 + 退货物流（公司/单号/寄出时间）+ 收货人/收货时间 + 申请前订单状态 |
+| POST | /{id}/approve | 仅退款：抢状态 → 渠道退款 → 按明细回补库存（流水 `change_type=5`）→ 订单按额度判定；退货退款：只转 `4 待买家退货`，不退款、不回补库存 |
+| POST | /{id}/receive | 确认收货：`5 → 1`，此时才调渠道退款、按明细回补库存并判定订单终态 |
+| POST | /{id}/reject | 拒绝 `{rejectReason}`（必填）：待审核是「审核拒绝」，待收货是「验货不符」；都会释放额度、订单退回申请前状态，不退款不回补库存 |
 
-同意退款的顺序是「先抢状态、再调渠道」：渠道失败时整笔事务回滚，退款单保持待审核可重试；渠道退款号按退款单号幂等，重复调用不产生二次资金流。
+退款执行顺序是「先抢状态、再调渠道」：渠道失败时整笔事务回滚，退款单保持原状态可重试；渠道退款号按退款单号幂等，重复调用不产生二次资金流。售后单状态：`0 待审核 → 1 已退款 / 2 已拒绝 / 3 已撤销`，退货退款额外走 `0 → 4 → 5 → 1`。
 
 ## 管理端概览（/api/admin/dashboard）
 
@@ -236,12 +241,14 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 ```
 待支付(0) → 已支付(1) → 已发货(2) → 已完成(3)
 待支付(0) → 已取消(4)（用户取消 / 超时自动关闭，默认 30 分钟轮询）
-已支付(1) / 已发货(2) / 已完成(3) → 退款中(5)（买家申请整单退款）
-退款中(5) → 已退款(6)（商家同意，退款到账）
+已支付(1) / 已发货(2) / 已完成(3) → 退款中(5)（售后申请覆盖订单剩余全部件数时）
+退款中(5) → 已退款(6)（仅退款同意；或退货退款确认收货后退款到账）
 退款中(5) → 申请前状态（商家拒绝 / 买家撤销，目标取自退款单 order_status_before）
 ```
 
 「退款中 → 申请前状态」是唯一的回退流转，回退目标不接受外部传入，只认退款单里记录的 `order_status_before`。
+
+售后 v2 起，**部分退款不再改订单状态**：只退一件时订单保持原状态，仅当本次申请覆盖订单剩余全部件数（或额度累加已等于实付）才进 `5 退款中`；额度用 `oms_order.refunded_amount` 条件累加占用，拒绝/撤销时释放。同一订单同时只允许一张进行中售后单（状态 0/4/5）。
 
 所有流转接口以条件更新落库（`WHERE status = 原状态`）。若扫描到状态后、落库前已被其它请求改变（如支付成功与超时关单并发），接口返回业务错误「订单状态已变更，请刷新后重试」，且不会重复回补库存。
 
@@ -252,7 +259,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - `pms_spu.sold_count`：销量口径是**已付款件数**（支付确认时按 SPU 聚合累加），取消与超时不回退；商品列表与详情直接返回 `soldCount`
 - 下单：`stock -= n, locked_stock += n`（原子条件更新，可用不足则失败）
 - 支付：`locked_stock -= n`；取消/超时：`stock += n, locked_stock -= n`
-- 退款成功：`stock += n`（锁定库存在支付时已释放，不动 `locked_stock`），销量不回退
+- 退款成功：`stock += n`（锁定库存在支付时已释放，不动 `locked_stock`），销量不回退；`n` 取该售后单明细的件数合计（v0.4 无明细的老单据回退为整单全量回补）
 
 > M4 将新增：Docker Compose 一键部署、前端联调、生产配置外置。
 > M2 之前实现的认证/分类/商品接口见 Git 历史（本文件随里程碑滚动更新，保留最近两个里程碑的完整清单）。

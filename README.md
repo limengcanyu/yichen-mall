@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-272%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-298%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-JaCoCo-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
@@ -40,11 +40,11 @@
 - **游客免注册购物**：浏览器即身份（稳定 clientId → 隔离 userId），令牌失效自动续期，无需注册即可完成下单支付
 - **会员体系**：手机号注册/登录（BCrypt + JWT），登录/注册时自动把游客购物车与历史订单归并到会员名下，购物车和订单不再因换设备而丢失；收货地址簿（增删改查 + 默认地址唯一）；订单保存收货信息快照
 - **管理后台**：Vue 3 + Element Plus，品牌化界面 + 数据看板工作台，分类/商品/订单/评价/退款开箱管理，库存流水可追溯（按 SKU 或订单号查每次锁定、扣减、回补、盘点、退款回补），首页运营位可视化维护（文案/配图/点击去向/排序/上下架）
-- **售后整单退款**：买家在已支付/已发货/已完成订单发起整单退款（原因 + 说明），订单转「退款中」可撤销；运营在退款审核页同意（原路退回、自动回补库存）或拒绝（必填理由、订单回退申请前状态）；退款单与库存流水全程留痕，商品销量不回退
+- **售后退款 v2**：按订单明细分件申请「仅退款 / 退货退款」，金额由服务端按单价×件数重算；部分退款不改订单状态，退完全部件数才转「退款中」，额度用 `refunded_amount` 条件占用与释放；退货退款走「待买家退货 → 待商家收货」，运营验货确认收货后才原路退款并按明细回补库存；买家 H5 多售后卡与物流填写，管理端「售后与退款」页含 6 概览卡、7 状态页签与明细抽屉，退款单与库存流水全程留痕，商品销量不回退
 - **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP，≤5MB，已移除 SVG），存储抽象层支持 **S3 兼容对象存储**（默认 RustFS，自动建桶+公共读；可切 MinIO/OSS/COS）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **多租户就绪**：业务表统一 `tenant_id`，MyBatis-Plus 租户插件自动隔离（默认租户 0，多租户只需接入租户上下文）
-- **三重 CI 保障**：272 项后端单测 + 58 项前端单测（vitest）+ 5 套端到端回归（178 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
+- **三重 CI 保障**：298 项后端单测 + 75 项前端单测（vitest）+ 6 套端到端回归（243 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
 - **可观测性**：Actuator 暴露 `health` / `info` / `metrics`（独立管理端口 8091，不对公网发布），构建版本随 jar 自动写入
 - **性能基线可复现**：`scripts/load/run.sh` 一条命令起隔离压测环境（独立库 + 独立容器，不碰演示数据），k6 压分类树/热销列表/详情/下单四场景，并自动导出慢 SQL 与 EXPLAIN（见 [性能基线](docs/性能基线_2026-12-18.md)）
 
@@ -186,7 +186,8 @@ OpenAPI JSON 在 http://localhost:8081/v3/api-docs 。接口按「管理端 / �
 - [x] 商品图片上传与管理
 - [x] M9 体验与运营：库存流水页 / 下单前库存预校验 / 购物车失效区 / 首页运营位 / 热销推荐（v0.3.0）
 - [x] M10 性能与容量基线：隔离压测环境 + k6 四场景 + 慢查询复核 + 索引优化（V5）
-- [x] M11 售后与退款最小闭环：整单退款申请/撤销、运营审核、库存回补与流水、五套 e2e 回归
+- [x] M11 售后与退款最小闭环：整单退款申请/撤销、运营审核、库存回补与流水
+- [x] M12 售后 v2：单品/多品退款、退货物流与确认收货、额度与库存流水、六套 e2e 回归
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质/密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 

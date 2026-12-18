@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+"""售后 v2 回归：单品退款 + 退货物流（接口层，模拟买家 H5 与运营后台的真实调用）。
+
+覆盖：
+  申请校验 —— 未发货只能仅退款、数量为 0 / 超出可退件数被拒、跨订单明细被拒、
+              同一订单同时只允许一张进行中售后单
+  部分退款 —— 只退一件不动订单状态、金额=单价×件数、额度累加、回补 1 件并写库存流水；
+              退完剩余件数（覆盖整单）订单才进「退款中」，同意后到「已退款」
+  退货退款 —— 同意只转「待买家退货」不退款、买家填物流转「待商家收货」、
+              待收货不可撤销、确认收货才退款+回补库存；验货不符拒绝释放额度并回退订单
+  数据侧   —— oms_order.refunded_amount 累加/释放、pms_stock_log(change_type=5) 数量正确
+
+前置：
+    ./scripts/dev.sh start                     # 后端 8081 与 MySQL/Redis 就绪
+    export YICHEN_ADMIN_PASSWORD=...           # 初始管理员密码（不写入仓库）
+可选：
+    export YICHEN_API=http://localhost:8081
+    export YICHEN_MYSQL_CONTAINER=yichen-mall-mysql-1（查库校验用，缺 docker 时自动跳过）
+"""
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from decimal import Decimal
+
+BASE = os.environ.get("YICHEN_API", "http://localhost:8081")
+ADMIN_USER = os.environ.get("YICHEN_ADMIN_USER", "admin")
+ADMIN_PASSWORD = os.environ.get("YICHEN_ADMIN_PASSWORD")
+MYSQL_CONTAINER = os.environ.get("YICHEN_MYSQL_CONTAINER", "yichen-mall-mysql-1")
+if not ADMIN_PASSWORD:
+    sys.exit("请设置环境变量 YICHEN_ADMIN_PASSWORD（初始管理员密码）")
+
+results = []
+
+
+def D(v):
+    return Decimal(str(v))
+
+
+def call(method, path, body=None, token=None):
+    req = urllib.request.Request(BASE + path, method=method)
+    req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    data = json.dumps(body).encode() if body is not None else None
+    try:
+        with urllib.request.urlopen(req, data, timeout=30) as r:
+            raw = r.read()
+            try:
+                return r.status, json.loads(raw)
+            except Exception:
+                return r.status, {"raw": raw.decode()[:200]}
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, {"raw": raw.decode()[:200]}
+
+
+def check(name, cond, extra=""):
+    results.append(bool(cond))
+    print(f"[{'PASS' if cond else 'FAIL'}] {name}" + ("" if cond else f"  << {extra}"))
+
+
+def data_of(pair):
+    return (pair[1] or {}).get("data") or {}
+
+
+def code_of(pair):
+    return (pair[1] or {}).get("code")
+
+
+def db_query(sql):
+    """直连容器 MySQL 查一行；docker 不可用时返回 None。"""
+    try:
+        out = subprocess.run(
+            ["docker", "exec", MYSQL_CONTAINER, "mysql", "-uroot", "-D", "yichen_mall", "-N", "-e", sql],
+            capture_output=True, text=True, timeout=20,
+        )
+    except (FileNotFoundError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    return out.stdout.strip()
+
+
+def pick_skus(count):
+    """挑有货的 SKU：回归多次跑会把前面的商品买空，不能固定取第一条。"""
+    _, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=30")
+    picked = []
+    for spu in r["data"]["records"]:
+        _, d = call("GET", f"/api/mall/spus/{spu['id']}")
+        for sku in d.get("data", {}).get("skus", []):
+            if sku.get("stock", 0) >= 6:
+                picked.append((spu["id"], sku))
+                break
+        if len(picked) >= count:
+            return picked
+    raise RuntimeError("演示商品库存不足，请先 ./scripts/dev.sh demo")
+
+
+def new_guest():
+    client_id = f"refundv2-{int(time.time())}-{random.randint(1000, 9999)}"
+    _, r = call("POST", "/api/mall/guest", {"clientId": client_id})
+    return r["data"]["token"]
+
+
+def paid_order(token, lines):
+    """按 [(sku, qty)] 下单并支付，返回 (orderId, payAmount)。"""
+    for sku, qty in lines:
+        call("POST", "/api/cart/items", {"skuId": sku["id"], "quantity": qty}, token)
+    _, r = call("POST", "/api/orders", {"skuIds": sorted({s["id"] for s, _ in lines})}, token)
+    order_id, pay_amount = r["data"]["orderId"], r["data"]["payAmount"]
+    call("PUT", f"/api/orders/{order_id}/pay", token=token)
+    return order_id, pay_amount
+
+
+def order_detail(token, order_id):
+    return data_of(call("GET", f"/api/orders/{order_id}", token=token))
+
+
+def item_id_of(token, order_id, sku_id):
+    for item in order_detail(token, order_id)["items"]:
+        if item["skuId"] == sku_id:
+            return item["id"]
+    raise RuntimeError(f"订单 {order_id} 找不到 SKU {sku_id}")
+
+
+def stock_of(spu_id, sku_id):
+    for sku in data_of(call("GET", f"/api/mall/spus/{spu_id}")).get("skus", []):
+        if sku["id"] == sku_id:
+            return sku["stock"]
+    raise RuntimeError(f"SKU {sku_id} 不在商品 {spu_id} 中")
+
+
+def refunded_amount_of(order_no):
+    v = db_query(f"SELECT refunded_amount FROM oms_order WHERE order_no='{order_no}';")
+    return None if v is None else Decimal(v or "0")
+
+
+def stock_log_sum(order_no):
+    v = db_query(
+        f"SELECT COALESCE(SUM(change_qty),0) FROM pms_stock_log "
+        f"WHERE order_no='{order_no}' AND change_type=5;")
+    return None if v is None else int(v)
+
+
+print("=" * 60)
+print("易宸商城 · 售后 v2（单品退款 + 退货物流）回归")
+print("=" * 60)
+
+st, r = call("POST", "/api/auth/login", {"username": ADMIN_USER, "password": ADMIN_PASSWORD})
+ADMIN = data_of((st, r)).get("accessToken")
+check("管理员登录成功", code_of((st, r)) == 0 and bool(ADMIN), str(r)[:140])
+
+GUEST = new_guest()
+OTHER = new_guest()
+check("游客令牌签发", bool(GUEST) and bool(OTHER))
+
+(SKU1_SPU, SKU1), (SKU2_SPU, SKU2) = pick_skus(2)
+P1, P2 = D(SKU1["price"]), D(SKU2["price"])
+# 下单会先扣可用库存，基准必须取在下单之前
+stock1_start, stock2_start = stock_of(SKU1_SPU, SKU1["id"]), stock_of(SKU2_SPU, SKU2["id"])
+
+# ---------- A. 部分仅退款：只退一件不动订单 ----------
+ORDER_A, PAY_A = paid_order(GUEST, [(SKU1, 2), (SKU2, 1)])
+PAY_A = D(PAY_A)
+ITEM_A1 = item_id_of(GUEST, ORDER_A, SKU1["id"])
+ITEM_A2 = item_id_of(GUEST, ORDER_A, SKU2["id"])
+check("订单 A 已支付(1)", order_detail(GUEST, ORDER_A)["status"] == 1)
+
+st, r = call("POST", f"/api/orders/{ORDER_A}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_A1, "quantity": 0}], "reason": "数量为零"}, GUEST)
+check("退款件数为 0 被拒", code_of((st, r)) not in (0, None), str(r)[:140])
+st, r = call("POST", f"/api/orders/{ORDER_A}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_A1, "quantity": 3}], "reason": "超量"}, GUEST)
+check("超出可退件数被拒", code_of((st, r)) not in (0, None), str(r)[:140])
+st, r = call("POST", f"/api/orders/{ORDER_A}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_A2, "quantity": 1}], "reason": "别的单"}, OTHER)
+check("他人不能对我的订单申请售后", code_of((st, r)) not in (0, None), str(r)[:140])
+
+st, r = call("POST", f"/api/orders/{ORDER_A}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_A1, "quantity": 1}],
+              "reason": "多买了一件", "description": "只退一件"}, GUEST)
+RA1 = data_of((st, r))
+check("部分退款申请成功", code_of((st, r)) == 0, str(r)[:160])
+check("金额=单价×件数", D(RA1.get("amount")) == P1,
+      f"{RA1.get('amount')} vs {P1}")
+check("单据件数/种数正确", RA1.get("quantityTotal") == 1 and RA1.get("itemCount") == 1, str(RA1)[:160])
+check("类型为仅退款(1)", RA1.get("type") == 1 and RA1.get("status") == 0, str(RA1)[:160])
+check("部分退款不动订单状态", order_detail(GUEST, ORDER_A)["status"] == 1,
+      order_detail(GUEST, ORDER_A)["status"])
+
+st, r = call("POST", f"/api/orders/{ORDER_A}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_A2, "quantity": 1}], "reason": "再来一张"}, GUEST)
+check("同订单进行中只允许一张售后单", code_of((st, r)) not in (0, None), str(r)[:140])
+
+st, r = call("POST", f"/api/admin/refunds/{RA1['id']}/approve", token=ADMIN)
+check("同意部分仅退款", code_of((st, r)) == 0, str(r)[:140])
+check("退款后订单仍为已支付(1)", order_detail(GUEST, ORDER_A)["status"] == 1)
+check("库存回补 1 件（SKU1）", stock_of(SKU1_SPU, SKU1["id"]) == stock1_start - 1,
+      f"{stock_of(SKU1_SPU, SKU1['id'])} vs {stock1_start - 1}")
+check("SKU2 库存未动", stock_of(SKU2_SPU, SKU2["id"]) == stock2_start - 1)
+if refunded_amount_of(order_detail(GUEST, ORDER_A)["orderNo"]) is not None:
+    check("订单已退金额=首笔金额",
+          refunded_amount_of(order_detail(GUEST, ORDER_A)["orderNo"]) == P1,
+          str(refunded_amount_of(order_detail(GUEST, ORDER_A)["orderNo"])))
+if stock_log_sum(order_detail(GUEST, ORDER_A)["orderNo"]) is not None:
+    check("库存流水 REFUND 累计 1 件", stock_log_sum(order_detail(GUEST, ORDER_A)["orderNo"]) == 1,
+          str(stock_log_sum(order_detail(GUEST, ORDER_A)["orderNo"])))
+
+# 跨订单明细：用未支付订单，测完取消，避免干扰后面的库存断言
+call("POST", "/api/cart/items", {"skuId": SKU2["id"], "quantity": 1}, GUEST)
+_, r = call("POST", "/api/orders", {"skuIds": [SKU2["id"]]}, GUEST)
+ORDER_X = r["data"]["orderId"]
+ITEM_X = item_id_of(GUEST, ORDER_X, SKU2["id"])
+st, r = call("POST", f"/api/orders/{ORDER_A}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_X, "quantity": 1}], "reason": "跨单明细"}, GUEST)
+check("跨订单明细被拒", code_of((st, r)) not in (0, None), str(r)[:140])
+call("PUT", f"/api/orders/{ORDER_X}/cancel", token=GUEST)
+
+# ---------- B. 覆盖剩余数量 → 拒绝释放额度 → 再退完成整单 ----------
+st, r = call("POST", f"/api/orders/{ORDER_A}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_A1, "quantity": 1},
+                                   {"orderItemId": ITEM_A2, "quantity": 1}],
+              "reason": "剩下的都退"}, GUEST)
+RA2 = data_of((st, r))
+check("覆盖剩余数量申请成功", code_of((st, r)) == 0, str(r)[:160])
+check("覆盖整单时金额=剩余实付", D(RA2.get("amount")) == PAY_A - P1,
+      f"{RA2.get('amount')} vs {PAY_A - P1}")
+check("覆盖整单后订单转退款中(5)", order_detail(GUEST, ORDER_A)["status"] == 5,
+      order_detail(GUEST, ORDER_A)["status"])
+
+st, r = call("POST", f"/api/admin/refunds/{RA2['id']}/reject", {"rejectReason": "拆封影响二次销售"}, ADMIN)
+check("拒绝覆盖整单申请", code_of((st, r)) == 0, str(r)[:140])
+check("拒绝后订单回到已支付(1)", order_detail(GUEST, ORDER_A)["status"] == 1)
+if refunded_amount_of(order_detail(GUEST, ORDER_A)["orderNo"]) is not None:
+    check("拒绝后额度释放回首笔", refunded_amount_of(order_detail(GUEST, ORDER_A)["orderNo"]) == P1,
+          str(refunded_amount_of(order_detail(GUEST, ORDER_A)["orderNo"])))
+check("拒绝后库存不变", stock_of(SKU1_SPU, SKU1["id"]) == stock1_start - 1)
+
+st, r = call("POST", f"/api/orders/{ORDER_A}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_A1, "quantity": 1},
+                                   {"orderItemId": ITEM_A2, "quantity": 1}],
+              "reason": "再退剩下两件"}, GUEST)
+RA3 = data_of((st, r))
+check("拒绝后可重新申请", code_of((st, r)) == 0, str(r)[:160])
+st, r = call("POST", f"/api/admin/refunds/{RA3['id']}/approve", token=ADMIN)
+check("同意剩余整单退款", code_of((st, r)) == 0, str(r)[:140])
+check("订单转已退款(6)", order_detail(GUEST, ORDER_A)["status"] == 6,
+      order_detail(GUEST, ORDER_A)["status"])
+check("SKU1 库存全部回补", stock_of(SKU1_SPU, SKU1["id"]) == stock1_start,
+      stock_of(SKU1_SPU, SKU1["id"]))
+check("SKU2 库存回补 1 件", stock_of(SKU2_SPU, SKU2["id"]) == stock2_start)
+if stock_log_sum(order_detail(GUEST, ORDER_A)["orderNo"]) is not None:
+    check("库存流水 REFUND 累计 3 件",
+          stock_log_sum(order_detail(GUEST, ORDER_A)["orderNo"]) == 3,
+          str(stock_log_sum(order_detail(GUEST, ORDER_A)["orderNo"])))
+st, r = call("POST", f"/api/orders/{ORDER_A}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_A1, "quantity": 1}], "reason": "还要退"}, GUEST)
+check("已退款订单不可再申请", code_of((st, r)) not in (0, None), str(r)[:140])
+
+# ---------- C. 退货退款：4 → 5 → 收货退款 ----------
+ORDER_B, PAY_B = paid_order(GUEST, [(SKU2, 1)])
+check("未发货订单拒绝退货退款",
+      code_of(call("POST", f"/api/orders/{ORDER_B}/refunds",
+                   {"type": 2, "items": [{"orderItemId": item_id_of(GUEST, ORDER_B, SKU2["id"]),
+                                          "quantity": 1}], "reason": "未发货就退货"}, GUEST)) != 0)
+call("PUT", f"/api/admin/orders/{ORDER_B}/ship", token=ADMIN)
+check("订单 B 已发货(2)", order_detail(GUEST, ORDER_B)["status"] == 2)
+ITEM_B = item_id_of(GUEST, ORDER_B, SKU2["id"])
+stock2_b = stock_of(SKU2_SPU, SKU2["id"])
+
+st, r = call("POST", f"/api/orders/{ORDER_B}/refunds",
+             {"type": 2, "items": [{"orderItemId": ITEM_B, "quantity": 1}],
+              "reason": "商品有瑕疵", "description": "外包装破损"}, GUEST)
+RB = data_of((st, r))
+check("退货退款申请成功", code_of((st, r)) == 0, str(r)[:160])
+check("退货退款覆盖整单即转退款中(5)", order_detail(GUEST, ORDER_B)["status"] == 5,
+      order_detail(GUEST, ORDER_B)["status"])
+st, r = call("POST", f"/api/admin/refunds/{RB['id']}/approve", token=ADMIN)
+check("同意退货退款", code_of((st, r)) == 0, str(r)[:140])
+_, r = call("GET", f"/api/orders/{ORDER_B}/refund", token=GUEST)
+check("同意后转待买家退货(4)", data_of((0, r)).get("status") == 4, str(r.get("data"))[:160])
+check("待退货阶段未退款到账", not data_of((0, r)).get("refundTime"))
+check("待退货阶段库存未回补", stock_of(SKU2_SPU, SKU2["id"]) == stock2_b)
+
+st, r = call("PUT", f"/api/refunds/{RB['id']}/cancel", token=GUEST)
+check("待买家退货可撤销", code_of((st, r)) == 0, str(r)[:140])
+check("撤销后订单回已发货(2)", order_detail(GUEST, ORDER_B)["status"] == 2)
+if refunded_amount_of(order_detail(GUEST, ORDER_B)["orderNo"]) is not None:
+    check("撤销后额度释放",
+          refunded_amount_of(order_detail(GUEST, ORDER_B)["orderNo"]) == Decimal("0"),
+          str(refunded_amount_of(order_detail(GUEST, ORDER_B)["orderNo"])))
+
+st, r = call("POST", f"/api/orders/{ORDER_B}/refunds",
+             {"type": 2, "items": [{"orderItemId": ITEM_B, "quantity": 1}],
+              "reason": "商品有瑕疵"}, GUEST)
+RB2 = data_of((st, r))
+call("POST", f"/api/admin/refunds/{RB2['id']}/approve", token=ADMIN)
+st, r = call("PUT", f"/api/refunds/{RB2['id']}/return",
+             {"company": "顺丰速运", "trackingNo": "SF" + str(int(time.time()))}, GUEST)
+check("买家填写退货物流", code_of((st, r)) == 0, str(r)[:140])
+_, r = call("GET", f"/api/orders/{ORDER_B}/refund", token=GUEST)
+check("转待商家收货(5)", data_of((0, r)).get("status") == 5, str(r.get("data"))[:160])
+check("物流信息已保存", data_of((0, r)).get("returnCompany") == "顺丰速运"
+      and str(data_of((0, r)).get("returnTrackingNo", "")).startswith("SF"), str(r.get("data"))[:200])
+st, r = call("PUT", f"/api/refunds/{RB2['id']}/cancel", token=GUEST)
+check("待收货不可撤销", code_of((st, r)) not in (0, None), str(r)[:140])
+st, r = call("PUT", f"/api/refunds/{RB2['id']}/return",
+             {"company": "中通快递", "trackingNo": "ZT0001"}, GUEST)
+check("物流不可重复提交", code_of((st, r)) not in (0, None), str(r)[:140])
+
+stock2_b2 = stock_of(SKU2_SPU, SKU2["id"])
+st, r = call("POST", f"/api/admin/refunds/{RB2['id']}/receive", token=ADMIN)
+check("确认收货后退款完成", code_of((st, r)) == 0, str(r)[:140])
+_, r = call("GET", f"/api/orders/{ORDER_B}/refund", token=GUEST)
+done_b = data_of((0, r))
+check("退款单已退款(1)且有到账时间", done_b.get("status") == 1 and bool(done_b.get("refundTime")),
+      str(done_b)[:180])
+check("收货人/收货时间留痕", done_b.get("receiveOperator") == ADMIN_USER
+      and bool(done_b.get("receiveTime")), str(done_b)[:180])
+check("确认收货后订单已退款(6)", order_detail(GUEST, ORDER_B)["status"] == 6,
+      order_detail(GUEST, ORDER_B)["status"])
+check("确认收货才回补库存", stock_of(SKU2_SPU, SKU2["id"]) == stock2_b2 + 1,
+      f"{stock_of(SKU2_SPU, SKU2['id'])} vs {stock2_b2 + 1}")
+
+# ---------- D. 验货不符拒绝：5 → 2，额度释放、不回补库存 ----------
+ORDER_C, _ = paid_order(GUEST, [(SKU1, 1)])
+call("PUT", f"/api/admin/orders/{ORDER_C}/ship", token=ADMIN)
+ITEM_C = item_id_of(GUEST, ORDER_C, SKU1["id"])
+st, r = call("POST", f"/api/orders/{ORDER_C}/refunds",
+             {"type": 2, "items": [{"orderItemId": ITEM_C, "quantity": 1}],
+              "reason": "不想要了"}, GUEST)
+RC = data_of((st, r))
+call("POST", f"/api/admin/refunds/{RC['id']}/approve", token=ADMIN)
+call("PUT", f"/api/refunds/{RC['id']}/return", {"company": "圆通速递", "trackingNo": "YT0002"}, GUEST)
+stock1_c = stock_of(SKU1_SPU, SKU1["id"])
+st, r = call("POST", f"/api/admin/refunds/{RC['id']}/reject", {"rejectReason": ""}, ADMIN)
+check("验货不符拒绝理由必填", code_of((st, r)) not in (0, None), str(r)[:140])
+st, r = call("POST", f"/api/admin/refunds/{RC['id']}/reject",
+             {"rejectReason": "退回商品与订单不符"}, ADMIN)
+check("验货不符拒绝成功", code_of((st, r)) == 0, str(r)[:140])
+_, r = call("GET", f"/api/orders/{ORDER_C}/refund", token=GUEST)
+check("拒绝后单据已拒绝(2)并带理由", data_of((0, r)).get("status") == 2
+      and "不符" in (data_of((0, r)).get("rejectReason") or ""), str(r.get("data"))[:200])
+check("拒绝后订单回已发货(2)", order_detail(GUEST, ORDER_C)["status"] == 2,
+      order_detail(GUEST, ORDER_C)["status"])
+check("验货拒绝不回补库存", stock_of(SKU1_SPU, SKU1["id"]) == stock1_c)
+if refunded_amount_of(order_detail(GUEST, ORDER_C)["orderNo"]) is not None:
+    check("验货拒绝释放额度",
+          refunded_amount_of(order_detail(GUEST, ORDER_C)["orderNo"]) == Decimal("0"),
+          str(refunded_amount_of(order_detail(GUEST, ORDER_C)["orderNo"])))
+
+# ---------- E. 列表与详情聚合 ----------
+_, r = call("GET", f"/api/orders?afterSale=1&pageNo=1&pageSize=50", token=GUEST)
+records = r.get("data", {}).get("records", [])
+check("买家售后页签返回的都是有售后的订单",
+      bool(records) and all(row.get("afterSaleCount", 0) > 0 for row in records),
+      str(len(records)))
+check("售后聚合字段齐全", all("afterSaleQuantity" in row and "afterSaleInProgress" in row
+                          for row in records), str(records[:1])[:200])
+
+_, r = call("GET", f"/api/admin/refunds?type=2&status=1&pageNo=1&pageSize=50", token=ADMIN)
+rows = r.get("data", {}).get("records", [])
+check("管理端按类型+状态筛选", all(row["type"] == 2 and row["status"] == 1 for row in rows),
+      str(len(rows)))
+check("筛选结果包含退货退款完成单", any(row["id"] == RB2["id"] for row in rows), str(len(rows)))
+
+_, r = call("GET", f"/api/admin/refunds/{RB2['id']}", token=ADMIN)
+detail = data_of((0, r))
+check("管理端详情带明细行", len(detail.get("items", [])) == 1
+      and detail["items"][0].get("quantity") == 1, str(detail)[:200])
+
+print("\n" + "=" * 60)
+passed = sum(1 for x in results if x)
+print(f"结果：{passed}/{len(results)} 通过")
+sys.exit(0 if passed == len(results) else 1)

@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- **售后 v2：单品退款 + 退货物流（M12）**
+  - 后端：`V7__after_sale_v2.sql` 新增 `oms_refund_item`，`oms_refund` 扩 `refund_type`/`return_company`/`return_tracking_no`/`return_time`/`receive_time`/`receive_operator`，
+    `oms_order` 新增 `refunded_amount`；售后状态码追加 `4 待买家退货` / `5 待商家收货`。
+    `POST /api/orders/{id}/refunds` 按明细选件申请（`type` 1 仅退款 / 2 退货退款），金额服务端按单价×件数重算；
+    额度过 `reserveRefundAmount` 条件累加、拒绝/撤销释放；部分退款不改订单状态，覆盖剩余全部件数才进「退款中」；
+    退货退款走 `0 → 4 → 5 → 1`，`PUT /api/refunds/{id}/return` 填物流，管理端新增 `POST /api/admin/refunds/{id}/receive` 确认收货后才退款并按明细回补库存。
+  - 买家 H5：订单详情支持多张售后卡、自定义紧凑时间线、按明细勾选与数量步进、仅退款/退货退款切换、退货物流弹层（快递公司 + 运单号）、待审核/待退货撤销；「售后」页签改按 `afterSale=1` 过滤并显示进行中标签。
+  - 管理端：`/refunds` 重写为「售后与退款」，6 概览卡 + 7 状态页签 + 类型筛选 + 订单号进入；表格加类型/件数/退货单号；详情抽屉拉全量（明细、退货物流、买家寄出、商家收货、收货人）；
+    新增确认收货（二次确认后原路退款 + 回补库存）与验货不符拒绝；订单页新增「售后 N 件」标签并可跳转按单过滤。
+  - 回归：新增 `scripts/refund_v2_e2e.py`（65 项，覆盖部分退款、额度释放、退货全流程、验货拒绝与库存流水），`scripts/ci-e2e.sh` 改为六套回归；
+    后端单测 272 → 298，管理端 vitest 28 项、H5 vitest 47 项。设计见 `docs/设计_M12-售后v2_单品退款与退货物流.md`。
+
 ## [0.4.0] - 2026-12-18
 
 ### Added
