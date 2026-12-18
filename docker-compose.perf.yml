@@ -1,0 +1,50 @@
+# 性能压测专用覆盖文件 —— 默认不参与日常编排
+#
+# 用途：给 M10-1「性能与容量基线」起一套**隔离**的压测环境，
+# 不碰演示库 yichen_mall、不影响 8081/8082/8083 上的演示与 e2e。
+#
+#   # 起（只用这两条命令，不需要手工 build）
+#   docker compose exec -T mysql mysql -uroot -e "CREATE DATABASE IF NOT EXISTS yichen_mall_perf"
+#   docker compose -f docker-compose.yml -f docker-compose.perf.yml --profile perf up -d perf-app
+#
+#   # 收（只删 perf-app，别用 `compose down`——那会连演示栈一起停）
+#   docker rm -f yichen-mall-perf-app-1
+#   docker exec yichen-mall-mysql-1 mysql -uroot -e "DROP DATABASE IF EXISTS yichen_mall_perf"
+#
+# 一致性：perf-app 复用主栈镜像 yichen-mall-app（由 ./scripts/dev.sh rebuild app 产出），
+# 因此代码与 schema 迁移（Flyway V1..Vn）跟演示环境完全同源，压测结论对演示环境有效。
+services:
+  perf-app:
+    profiles: ["perf"]
+    image: yichen-mall-app:latest
+    # 不是常驻服务：压测结束即删，不设 unless-stopped，避免忘了清理还占 8092
+    restart: "no"
+    ports:
+      - "127.0.0.1:8092:8081"
+    environment:
+      # 独立库：Flyway 首次启动自动建表并迁移到最新版本
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/yichen_mall_perf?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ""
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      # 独立 Redis DB：购物车与游客会话不落演示环境的 db 0
+      SPRING_DATA_REDIS_DATABASE: "5"
+      JWT_SECRET: yichen-perf-only-secret-change-me-1234567890abcdef
+      MOCK_PAY_VERIFY_SIGN: "true"
+      MOCK_PAY_SIGN_SECRET: yichen-perf-mock-secret
+      # 压测数据集不引用真实图片，本地存储即可，不依赖 s3 容器
+      STORAGE_TYPE: local
+      STORAGE_DIR: /app/uploads
+      TZ: Asia/Shanghai
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/api/ping || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 40s

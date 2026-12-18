@@ -31,3 +31,6 @@ docs-site/.vitepress/cache/
 
 # 上传文件（运行时产生，不进版本库）
 uploads/
+
+# 性能压测产物（scripts/load/run.sh 输出：数据集、k6 汇总、慢查询、采样）
+.perf-out/

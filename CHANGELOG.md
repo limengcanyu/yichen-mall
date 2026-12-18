@@ -5,7 +5,19 @@
 
 ## [Unreleased]
 
-（暂无）
+### Added
+
+- **性能与容量基线（M10-1）**：新增隔离压测环境 `docker-compose.perf.yml`（`perf` profile，独立库
+  `yichen_mall_perf` + Redis db 5 + 独立容器 `:8092`，不碰演示数据），`scripts/load/` 提供数据集生成、
+  k6 四场景脚本（分类树 / 热销列表 / 商品详情 / 下单链路）与一键编排 `run.sh`（起栈 → 灌数据 → 压测 →
+  慢 SQL 与 EXPLAIN → 收尾）。
+- 实测基线：分类树 1415 QPS / 详情 1819 QPS / 下单 122 单每秒；热销列表补索引后 QPS +67%、P95 −39%。
+  完整数据与口径见 `docs/性能基线_2026-12-18.md`，README 增设「性能表现」小节。
+
+### Changed
+
+- `V5__mall_read_index.sql`：`pms_spu` 新增复合索引 `(tenant_id, status, deleted, sold_count, id)`，
+  让 `sort=sales` 从「全表扫 + filesort」变为「反向索引扫描取前 20 行」，同时覆盖分页 `COUNT(*)`。
 
 ## [0.3.0] - 2026-12-17
 

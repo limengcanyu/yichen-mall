@@ -62,7 +62,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 |----|------|----------|
 | sys_user | 管理端用户 | username（uk + tenant_id）、password(BCrypt)、status、deleted |
 | pms_category | 商品分类 | parent_id（树）、sort、status |
-| pms_spu | 商品 SPU | category_id、name、sub_title、main_image、status(0 下架/1 上架)、sold_count（销量，已付款件数） |
+| pms_spu | 商品 SPU | category_id、name、sub_title、main_image、status(0 下架/1 上架)、sold_count（销量，已付款件数）；索引 `idx_category`、`idx_mall_sales(tenant_id,status,deleted,sold_count,id)`（V5，给买家列表/热销排序与分页 COUNT 用） |
 | pms_sku | 商品 SKU | spu_id、price(DECIMAL 10,2)、stock/locked_stock（可用/锁定）、attributes(JSON) |
 | oms_order | 订单主表 | order_no(uk)、user_id、total/pay_amount、status、pay/cancel_time |
 | oms_order_item | 订单明细 | order_id、sku_id、SKU 名称/价格下单快照、quantity |
