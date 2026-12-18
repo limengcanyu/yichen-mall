@@ -76,6 +76,21 @@
               </span>
             </template>
           </el-table-column>
+          <el-table-column label="售后" width="120">
+            <template #default="{ row }">
+              <el-tag
+                v-if="row.afterSaleQuantity > 0"
+                size="small"
+                :type="row.afterSaleInProgress ? 'warning' : 'info'"
+                effect="plain"
+                class="after-sale-tag"
+                @click="router.push({ path: '/refunds', query: { orderNo: row.orderNo } })"
+              >
+                售后 {{ row.afterSaleQuantity }} 件
+              </el-tag>
+              <span v-else class="muted">—</span>
+            </template>
+          </el-table-column>
           <el-table-column label="支付时间" min-width="165">
             <template #default="{ row }"
               ><span class="muted">{{ row.payTime || '—' }}</span></template
@@ -147,14 +162,12 @@
           <el-descriptions-item label="备注" :span="3">{{
             detail.remark || '无'
           }}</el-descriptions-item>
-          <el-descriptions-item
-            v-if="detail.status === 5 || detail.status === 6"
-            label="售后"
-            :span="3"
-          >
-            <router-link :to="{ path: '/refunds', query: { orderNo: detail.orderNo } }"
-              >查看该订单的退款单 →</router-link
-            >
+          <el-descriptions-item v-if="detail.afterSaleCount" label="售后" :span="3">
+            <router-link :to="{ path: '/refunds', query: { orderNo: detail.orderNo } }">
+              共 {{ detail.afterSaleCount }} 条售后单、{{ detail.afterSaleQuantity }} 件商品{{
+                detail.afterSaleInProgress ? '（处理中）' : ''
+              }}，查看详情 →
+            </router-link>
           </el-descriptions-item>
         </el-descriptions>
 
@@ -191,7 +204,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import {
   Refresh,
@@ -210,6 +223,7 @@ import { formatAmount } from '../utils/money'
 import { orderStatusDot, orderStatusText } from '../utils/orderStatus'
 
 const route = useRoute()
+const router = useRouter()
 const records = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)

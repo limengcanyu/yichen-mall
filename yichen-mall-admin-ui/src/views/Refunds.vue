@@ -2,8 +2,10 @@
   <div class="yc-fade">
     <div class="yc-page-head">
       <div>
-        <h1>退款审核</h1>
-        <p>整单退款：同意即原路退款并回补库存，拒绝需填理由并归还订单到申请前状态</p>
+        <h1>售后与退款</h1>
+        <p>
+          仅退款：同意即原路退款并回补库存；退货退款：同意后等买家寄回，确认收货才退款；拒绝需填理由
+        </p>
       </div>
       <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
     </div>
@@ -32,12 +34,24 @@
           <el-radio-group v-model="tabStatus" @change="onTabChange">
             <el-radio-button :value="-1">全部</el-radio-button>
             <el-radio-button :value="0">待审核</el-radio-button>
+            <el-radio-button :value="4">待退货</el-radio-button>
+            <el-radio-button :value="5">待收货</el-radio-button>
             <el-radio-button :value="1">已退款</el-radio-button>
             <el-radio-button :value="2">已拒绝</el-radio-button>
             <el-radio-button :value="3">已撤销</el-radio-button>
           </el-radio-group>
         </div>
         <div class="head-right">
+          <el-select
+            v-model="query.type"
+            placeholder="全部类型"
+            clearable
+            class="type-select"
+            @change="doSearch"
+          >
+            <el-option label="仅退款" :value="1" />
+            <el-option label="退货退款" :value="2" />
+          </el-select>
           <el-input
             v-model="query.orderNo"
             placeholder="按订单号过滤"
@@ -51,21 +65,40 @@
       </div>
 
       <div class="table-body">
-        <el-table v-loading="loading" :data="records" row-key="id">
-          <el-table-column label="退款单" min-width="200">
+        <el-table v-loading="loading" :data="records" row-key="id" empty-text="该状态下暂无售后单">
+          <el-table-column label="售后单" min-width="210">
             <template #default="{ row }">
               <div class="cell-stack">
                 <span class="yc-mono strong">{{ row.refundNo }}</span>
-                <small>订单 {{ row.orderNo }}</small>
+                <small>
+                  订单 {{ row.orderNo }}
+                  <el-tag
+                    size="small"
+                    :type="row.type === 2 ? 'warning' : 'info'"
+                    effect="plain"
+                    class="type-tag"
+                    >{{ refundTypeText(row.type) }}</el-tag
+                  >
+                </small>
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="退款金额" width="120">
+          <el-table-column label="商品" width="120">
+            <template #default="{ row }">
+              <div class="cell-stack">
+                <span>{{ row.itemCount || 0 }} 种 · {{ row.quantityTotal || 0 }} 件</span>
+                <small v-if="row.type === 2 && row.returnTrackingNo" class="yc-mono">{{
+                  row.returnTrackingNo
+                }}</small>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="售后金额" width="110">
             <template #default="{ row }"
               ><strong class="amount">¥{{ formatAmount(row.amount) }}</strong></template
             >
           </el-table-column>
-          <el-table-column label="原因" min-width="180">
+          <el-table-column label="原因" min-width="140">
             <template #default="{ row }">
               <div class="cell-stack">
                 <span>{{ row.reason }}</span>
@@ -82,35 +115,24 @@
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="申请时间" min-width="165">
+          <el-table-column label="申请时间" min-width="155">
             <template #default="{ row }"
               ><span class="muted">{{ dt(row.applyTime) }}</span></template
             >
           </el-table-column>
-          <el-table-column label="审核人" width="110">
+          <el-table-column label="操作" width="200" align="right">
             <template #default="{ row }">
-              <span class="operator">{{ row.operator || '—' }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="230" align="right">
-            <template #default="{ row }">
-              <el-button link type="primary" :icon="View" @click="openDetail(row)">详情</el-button>
+              <el-button link type="primary" @click="openDetail(row)">详情</el-button>
               <template v-if="canAuditRefund(row.status)">
-                <el-button link type="success" :icon="CircleCheck" @click="doApprove(row)"
-                  >同意</el-button
-                >
-                <el-button link type="danger" :icon="CircleClose" @click="doReject(row)"
-                  >拒绝</el-button
-                >
+                <el-button link type="success" @click="doApprove(row)">同意</el-button>
+                <el-button link type="danger" @click="doReject(row)">拒绝</el-button>
+              </template>
+              <template v-if="canReceiveRefund(row.status)">
+                <el-button link type="success" @click="doReceive(row)">确认收货</el-button>
               </template>
             </template>
           </el-table-column>
         </el-table>
-
-        <div v-if="!loading && records.length === 0" class="empty-state">
-          <el-icon><Tickets /></el-icon>
-          <p>该状态下暂无退款单</p>
-        </div>
 
         <div class="pager">
           <el-pagination
@@ -125,13 +147,18 @@
       </div>
     </div>
 
-    <!-- 退款单详情 -->
-    <el-drawer v-model="detailVisible" title="退款单详情" size="480px">
+    <!-- 售后单详情 -->
+    <el-drawer v-model="detailVisible" title="售后单详情" size="560px" append-to-body>
       <template v-if="detail">
         <div class="detail-head">
           <div>
             <span class="yc-mono strong">{{ detail.refundNo }}</span>
-            <p>订单 {{ detail.orderNo }}</p>
+            <p>
+              订单 {{ detail.orderNo }} ·
+              <el-tag size="small" :type="detail.type === 2 ? 'warning' : 'info'" effect="plain">{{
+                refundTypeText(detail.type)
+              }}</el-tag>
+            </p>
           </div>
           <span class="status-pill" :class="refundStatusDot(detail.status)">
             <i class="yc-dot" :class="refundStatusDot(detail.status)" />{{
@@ -139,12 +166,18 @@
             }}
           </span>
         </div>
-        <el-descriptions :column="1" border class="detail-desc">
-          <el-descriptions-item label="退款金额">
+
+        <el-descriptions :column="2" border class="detail-desc">
+          <el-descriptions-item label="售后金额">
             <strong class="amount">¥{{ formatAmount(detail.amount) }}</strong>
           </el-descriptions-item>
-          <el-descriptions-item label="退款原因">{{ detail.reason }}</el-descriptions-item>
-          <el-descriptions-item label="补充说明">
+          <el-descriptions-item label="商品件数">
+            {{ detail.itemCount || 0 }} 种 · {{ detail.quantityTotal || 0 }} 件
+          </el-descriptions-item>
+          <el-descriptions-item label="售后原因" :span="2">{{
+            detail.reason
+          }}</el-descriptions-item>
+          <el-descriptions-item label="补充说明" :span="2">
             {{ detail.description || '—' }}
           </el-descriptions-item>
           <el-descriptions-item label="申请前订单状态">
@@ -152,10 +185,8 @@
           </el-descriptions-item>
           <el-descriptions-item label="申请时间">{{ dt(detail.applyTime) }}</el-descriptions-item>
           <el-descriptions-item label="审核时间">{{ dt(detail.auditTime) }}</el-descriptions-item>
-          <el-descriptions-item label="到账时间">{{ dt(detail.refundTime) }}</el-descriptions-item>
-          <el-descriptions-item label="退款渠道">
-            {{ detail.channel || '—' }}
-          </el-descriptions-item>
+          <el-descriptions-item label="退款到账">{{ dt(detail.refundTime) }}</el-descriptions-item>
+          <el-descriptions-item label="退款渠道">{{ detail.channel || '—' }}</el-descriptions-item>
           <el-descriptions-item label="渠道退款号">
             <span class="yc-mono">{{ detail.channelRefundNo || '—' }}</span>
           </el-descriptions-item>
@@ -163,7 +194,36 @@
           <el-descriptions-item v-if="detail.rejectReason" label="拒绝理由">
             {{ detail.rejectReason }}
           </el-descriptions-item>
+          <template v-if="detail.type === 2">
+            <el-descriptions-item label="退货物流" :span="2">
+              {{ detail.returnCompany || '—' }}
+              <span class="yc-mono">{{ detail.returnTrackingNo || '' }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="买家寄出">{{
+              dt(detail.returnTime)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="商家收货">{{
+              dt(detail.receiveTime)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="收货人">{{
+              detail.receiveOperator || '—'
+            }}</el-descriptions-item>
+          </template>
         </el-descriptions>
+
+        <div class="section-title">售后明细</div>
+        <el-table :data="detail.items || []" size="small">
+          <el-table-column prop="skuName" label="商品规格" min-width="180" />
+          <el-table-column label="单价(¥)" width="100">
+            <template #default="{ row }">¥{{ formatAmount(row.skuPrice) }}</template>
+          </el-table-column>
+          <el-table-column prop="quantity" label="数量" width="70" />
+          <el-table-column label="小计(¥)" width="100">
+            <template #default="{ row }"
+              ><b>¥{{ formatAmount(row.amount) }}</b></template
+            >
+          </el-table-column>
+        </el-table>
 
         <div class="drawer-actions">
           <el-button
@@ -171,15 +231,22 @@
             type="success"
             :icon="CircleCheck"
             @click="doApprove(detail)"
-            >同意退款</el-button
+            >{{ isReturnRefund(detail.type) ? '同意退货' : '同意退款' }}</el-button
           >
           <el-button
-            v-if="canAuditRefund(detail.status)"
+            v-if="canReceiveRefund(detail.status)"
+            type="success"
+            :icon="Box"
+            @click="doReceive(detail)"
+            >确认收货并退款</el-button
+          >
+          <el-button
+            v-if="canRejectRefund(detail.status)"
             type="danger"
             plain
             :icon="CircleClose"
             @click="doReject(detail)"
-            >拒绝退款</el-button
+            >{{ canReceiveRefund(detail.status) ? '验货不符拒绝' : '拒绝售后' }}</el-button
           >
           <el-button
             v-if="detail.orderNo"
@@ -196,25 +263,36 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Refresh,
   Search,
-  View,
-  Tickets,
   CircleCheck,
   CircleClose,
   Wallet,
   Files,
   Checked,
+  Box,
+  Van,
 } from '@element-plus/icons-vue'
 import { api } from '../api'
 import { formatAmount } from '../utils/money'
 import { orderStatusText } from '../utils/orderStatus'
-import { canAuditRefund, refundStatusDot, refundStatusText } from '../utils/refundStatus'
+import {
+  canAuditRefund,
+  canReceiveRefund,
+  canRejectRefund,
+  isReturnRefund,
+  refundStatusDot,
+  refundStatusText,
+  refundTypeText,
+} from '../utils/refundStatus'
 
 const router = useRouter()
+const route = useRoute()
+/** 从订单页点「售后 N 件」跳过来时带上订单号，直接过滤。 */
+const initialOrderNo = String(route.query.orderNo || '')
 const records = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -222,7 +300,8 @@ const query = reactive({
   pageNo: 1,
   pageSize: 10,
   status: undefined as number | undefined,
-  orderNo: '',
+  type: undefined as number | undefined,
+  orderNo: initialOrderNo,
 })
 const tabStatus = ref(-1)
 const overview = ref<any[]>([])
@@ -263,18 +342,28 @@ async function load() {
         pageNo: query.pageNo,
         pageSize: query.pageSize,
         status: query.status,
+        type: query.type,
         orderNo: query.orderNo.trim() || undefined,
       },
     })
     records.value = data.records || []
     total.value = Number(data.total || 0)
 
-    const counts = await Promise.all([countOf(), countOf(0), countOf(1), countOf(2), countOf(3)])
+    const counts = await Promise.all([
+      countOf(),
+      countOf(0),
+      countOf(4),
+      countOf(5),
+      countOf(1),
+      countOf(2),
+    ])
     overview.value = [
-      { label: '全部退款', value: counts[0], color: '#4f46e5', icon: Files, status: undefined },
+      { label: '全部售后', value: counts[0], color: '#4f46e5', icon: Files, status: undefined },
       { label: '待审核', value: counts[1], color: '#f59e0b', icon: Wallet, status: 0 },
-      { label: '已退款', value: counts[2], color: '#10b981', icon: Checked, status: 1 },
-      { label: '已拒绝', value: counts[3], color: '#f43f5e', icon: CircleClose, status: 2 },
+      { label: '待买家退货', value: counts[2], color: '#f59e0b', icon: Van, status: 4 },
+      { label: '待商家收货', value: counts[3], color: '#0ea5e9', icon: Box, status: 5 },
+      { label: '已退款', value: counts[4], color: '#10b981', icon: Checked, status: 1 },
+      { label: '已拒绝', value: counts[5], color: '#f43f5e', icon: CircleClose, status: 2 },
     ]
   } finally {
     loading.value = false
@@ -287,39 +376,63 @@ function dt(v: unknown) {
   return String(v).replace('T', ' ')
 }
 
-function openDetail(row: any) {
-  detail.value = row
+async function openDetail(row: any) {
+  detail.value = await api.get(`/admin/refunds/${row.id}`)
   detailVisible.value = true
 }
 
 async function doApprove(row: any) {
+  const isReturn = isReturnRefund(row.type)
   await ElMessageBox.confirm(
-    `同意退款 ¥${formatAmount(row.amount)}？资金将原路退回，商品库存自动回补。`,
-    '同意退款',
-    { type: 'warning', confirmButtonText: '确认退款', cancelButtonText: '再想想' },
+    isReturn
+      ? `同意退货退款 ¥${formatAmount(row.amount)}？将转为「待买家退货」，买家寄回并填单号后等你收货确认才退款。`
+      : `同意退款 ¥${formatAmount(row.amount)}？资金将原路退回，商品库存自动回补。`,
+    isReturn ? '同意退货' : '同意退款',
+    { type: 'warning', confirmButtonText: '确认同意', cancelButtonText: '再想想' },
   )
   await api.post(`/admin/refunds/${row.id}/approve`)
-  ElMessage.success('退款已完成')
+  ElMessage.success(isReturn ? '已同意，等待买家寄回' : '退款已完成')
+  detailVisible.value = false
+  await load()
+}
+
+async function doReceive(row: any) {
+  await ElMessageBox.confirm(
+    `确认已收到退货并退款 ¥${formatAmount(row.amount)}？确认后立即退款并回补库存，不可撤销。`,
+    '确认收货',
+    { type: 'warning', confirmButtonText: '确认收货并退款', cancelButtonText: '再核对一下' },
+  )
+  await api.post(`/admin/refunds/${row.id}/receive`)
+  ElMessage.success('已确认收货，退款完成')
   detailVisible.value = false
   await load()
 }
 
 async function doReject(row: any) {
-  const { value } = await ElMessageBox.prompt('请填写拒绝理由，买家可在订单详情看到', '拒绝退款', {
-    type: 'warning',
-    confirmButtonText: '确认拒绝',
-    cancelButtonText: '取消',
-    inputType: 'textarea',
-    inputPlaceholder: '例如：商品已拆封使用，不符合退款条件',
-    inputValidator: (v: string) => {
-      const text = (v || '').trim()
-      if (!text) return '拒绝理由不能为空'
-      if (text.length > 200) return '拒绝理由不超过 200 字'
-      return true
+  const verifying = canReceiveRefund(row.status)
+  const { value } = await ElMessageBox.prompt(
+    verifying
+      ? '请填写验货不符的理由，买家可在订单详情看到'
+      : '请填写拒绝理由，买家可在订单详情看到',
+    verifying ? '验货不符，拒绝退款' : '拒绝售后',
+    {
+      type: 'warning',
+      confirmButtonText: '确认拒绝',
+      cancelButtonText: '取消',
+      inputType: 'textarea',
+      inputPlaceholder: verifying
+        ? '例如：退回商品有使用痕迹，与寄出时不符'
+        : '例如：商品已拆封使用，不符合退款条件',
+      inputValidator: (v: string) => {
+        const text = (v || '').trim()
+        if (!text) return '拒绝理由不能为空'
+        if (text.length > 200) return '拒绝理由不超过 200 字'
+        return true
+      },
     },
-  })
+  )
   await api.post(`/admin/refunds/${row.id}/reject`, { rejectReason: value.trim() })
-  ElMessage.success('已拒绝退款')
+  ElMessage.success('已拒绝售后')
   detailVisible.value = false
   await load()
 }
@@ -330,7 +443,7 @@ onMounted(load)
 <style scoped>
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 14px;
   margin-bottom: 18px;
 }
@@ -386,10 +499,13 @@ onMounted(load)
 .head-right {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+}
+.type-select {
+  width: 130px;
 }
 .order-search {
-  width: 220px;
+  width: 200px;
 }
 .head-note {
   font-size: 11px;
@@ -405,6 +521,9 @@ onMounted(load)
   gap: 3px;
 }
 .cell-stack small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
   color: #9ca3af;
 }
@@ -413,6 +532,9 @@ onMounted(load)
   -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.type-tag {
+  transform: scale(0.92);
 }
 .strong {
   font-weight: 650;
@@ -425,12 +547,6 @@ onMounted(load)
 .muted {
   color: #9ca3af;
   font-size: 12px;
-}
-.operator {
-  font-family: var(--yc-mono-font, ui-monospace, monospace);
-  font-size: 12px;
-  color: #6b7280;
-  white-space: nowrap;
 }
 .status-tabs {
   overflow-x: auto;
@@ -447,13 +563,22 @@ onMounted(load)
   margin-bottom: 16px;
 }
 .detail-head p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 4px 0 0;
   font-size: 12px;
   color: #9ca3af;
 }
 .detail-desc :deep(.el-descriptions__label) {
-  width: 120px;
+  width: 110px;
   color: #6b7280;
+}
+.section-title {
+  margin: 20px 0 10px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #374151;
 }
 .drawer-actions {
   display: flex;

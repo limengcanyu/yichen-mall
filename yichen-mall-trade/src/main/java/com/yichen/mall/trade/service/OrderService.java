@@ -323,6 +323,7 @@ public class OrderService {
         Map<String, Object> result = toMap(order);
         List<OrderItem> items = listItems(orderId);
         Map<Long, Spu> spuMap = loadSpus(items.stream().map(OrderItem::getSpuId).distinct().toList());
+        decorateAfterSale(List.of(result));
         result.put("items", items.stream().map(it -> {
             Map<String, Object> map = itemToMap(it);
             Spu spu = spuMap.get(it.getSpuId());

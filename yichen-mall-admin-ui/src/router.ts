@@ -33,7 +33,7 @@ const router = createRouter({
         {
           path: 'refunds',
           component: () => import('./views/Refunds.vue'),
-          meta: { title: '退款审核' },
+          meta: { title: '售后与退款' },
         },
         {
           path: 'banners',
