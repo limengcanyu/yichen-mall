@@ -1,20 +1,22 @@
 # 版本说明
 
-- 未发布 · M12 售后 v2（单品退款 + 退货物流），见下方说明
-- [v0.4.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.4.0.md)（2026-12-18 · 当前）
+- [v0.5.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.5.0.md)（2026-12-18 · 当前）
+- [v0.4.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.4.0.md)（2026-12-18）
 - [v0.3.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.3.0.md)（2026-12-17）
 - [v0.2.1 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.1.md)（2026-12-13）
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
 
-## 未发布 · M12 售后 v2
+## v0.5.0 · 售后 v2：单品退款 + 退货物流
+
+发布日期：2026-12-18 · Tag：`v0.5.0`
 
 - **单品退款**：`POST /api/orders/{id}/refunds` 按订单明细选件申请，`type` 1 仅退款 / 2 退货退款，金额服务端按「单价 × 件数」重算；新增 `oms_refund_item`（V7）与 `oms_order.refunded_amount` 额度字段。
 - **部分退款不改订单**：额度条件累加占用、拒绝/撤销释放；本次申请覆盖剩余全部件数才进「退款中」，全部退完才转「已退款」。
 - **退货物流**：退货退款同意后先转「待买家退货」，买家填快递公司与运单号转「待商家收货」，运营验货确认收货才原路退款并按明细回补库存；验货不符拒绝会释放额度并回退订单。
 - **前端**：买家 H5 多售后卡、明细勾选与数量步进、退货物流弹层；管理端「售后与退款」6 概览卡 + 7 状态页签 + 明细抽屉 + 确认收货；订单页新增「售后 N 件」标签。
-- **验证**：298 后端单测 + 75 前端单测 + 6 套 e2e（243 项）全绿。
+- **兼容性**：`V7` 加列迁移，老库无需清库；v0.4 的整单退款接口保留；`/api/ping` 返回 v0.5.0。验证：298 后端单测 + 75 前端单测 + 6 套 e2e（243 项）全绿。
 
 ## v0.4.0 · 售后闭环 + 工程效率
 
