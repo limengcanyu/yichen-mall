@@ -30,6 +30,9 @@ public interface RefundMapper extends BaseMapper<Refund> {
             + "ORDER BY id DESC LIMIT 1")
     Refund selectPendingByOrderId(@Param("orderId") Long orderId);
 
+    @Select("SELECT COUNT(*) FROM oms_refund WHERE status = #{status} AND deleted = 0")
+    long countByStatus(@Param("status") int status);
+
     @Select("SELECT * FROM oms_refund WHERE id = #{id} AND deleted = 0 FOR UPDATE")
     Refund selectByIdForUpdate(@Param("id") Long id);
 

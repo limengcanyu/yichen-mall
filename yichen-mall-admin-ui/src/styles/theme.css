@@ -208,6 +208,10 @@ body {
   background: #8b5cf6;
   box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.13);
 }
+.yc-dot.rose {
+  background: #f43f5e;
+  box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.13);
+}
 
 /* 商品/用户头像方块 */
 .yc-avatar {

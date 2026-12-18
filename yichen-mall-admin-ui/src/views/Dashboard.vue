@@ -151,6 +151,7 @@ const productTotal = ref(0)
 const categoryTotal = ref(0)
 const orderTotal = ref(0)
 const pendingShip = ref(0)
+const pendingRefund = ref(0)
 const salesAmount = ref(0)
 const statusCounts = ref<Record<string, number>>({})
 
@@ -182,7 +183,7 @@ function percent(count: number) {
 }
 
 const distribution = computed(() =>
-  [0, 1, 2, 3, 4].map(s => ({
+  [0, 1, 2, 3, 4, 5, 6].map(s => ({
     label: ORDER_STATUS_TEXT[s],
     count: Number(statusCounts.value[String(s)] || 0),
     dot: ORDER_STATUS_DOT[s],
@@ -201,6 +202,7 @@ async function load() {
     productTotal.value = Number(spus.total || 0)
     categoryTotal.value = countCategories(cats || [])
     pendingShip.value = Number(overview.pendingShip || 0)
+    pendingRefund.value = Number(overview.pendingRefund || 0)
     orderTotal.value = Number(overview.orderTotal || 0)
     statusCounts.value = overview.statusCounts || {}
     salesAmount.value = Number(overview.salesAmount || 0)
@@ -224,7 +226,7 @@ async function load() {
       {
         label: '待发货订单',
         value: pendingShip.value,
-        hint: '需尽快处理',
+        hint: pendingRefund.value > 0 ? `另有 ${pendingRefund.value} 单退款待审` : '需尽快处理',
         icon: Clock,
         color: '#8b5cf6',
       },

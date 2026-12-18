@@ -240,9 +240,11 @@ public class OrderService {
     }
 
     /** 管理端订单列表：全量，不按 userId 过滤，覆盖游客（负数）与会员订单。 */
-    public PageResult<Map<String, Object>> adminPage(long pageNo, long pageSize, Integer status) {
+    public PageResult<Map<String, Object>> adminPage(long pageNo, long pageSize, Integer status,
+                                                     String orderNo) {
         LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<Order>()
                 .eq(status != null, Order::getStatus, status)
+                .like(orderNo != null && !orderNo.isBlank(), Order::getOrderNo, orderNo)
                 .orderByDesc(Order::getId);
         Page<Order> page = orderMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);

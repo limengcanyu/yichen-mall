@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.service;
 
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.mapper.RefundMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -29,6 +30,9 @@ class DashboardServiceTest {
     @Mock
     private OrderMapper orderMapper;
 
+    @Mock
+    private RefundMapper refundMapper;
+
     @InjectMocks
     private DashboardService service;
 
@@ -38,14 +42,18 @@ class DashboardServiceTest {
         when(orderMapper.countGroupByStatus()).thenReturn(List.of(
                 row("status_val", 0, "order_count", 3L),
                 row("status_val", 1, "order_count", 2L),
-                row("status_val", 3, "order_count", 5L)));
+                row("status_val", 3, "order_count", 5L),
+                row("status_val", 5, "order_count", 1L),
+                row("status_val", 6, "order_count", 2L)));
         when(orderMapper.sumPaidAmount()).thenReturn(new BigDecimal("123.456"));
+        when(refundMapper.countByStatus(0)).thenReturn(1L);
         when(orderMapper.countDailySince(any())).thenReturn(List.of());
 
         Map<String, Object> result = service.overview();
 
-        assertEquals(10L, result.get("orderTotal"));
+        assertEquals(13L, result.get("orderTotal"));
         assertEquals(2L, result.get("pendingShip"));
+        assertEquals(1L, result.get("pendingRefund"));
         assertEquals(new BigDecimal("123.46"), result.get("salesAmount"));
         Map<String, Object> counts = (Map<String, Object>) result.get("statusCounts");
         assertEquals(3L, counts.get("0"));
@@ -53,6 +61,8 @@ class DashboardServiceTest {
         assertEquals(0L, counts.get("2"));
         assertEquals(5L, counts.get("3"));
         assertEquals(0L, counts.get("4"));
+        assertEquals(1L, counts.get("5"));
+        assertEquals(2L, counts.get("6"));
     }
 
     @Test

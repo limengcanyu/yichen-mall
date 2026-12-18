@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.service;
 
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.mapper.RefundMapper;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -15,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 管理端概览统计：订单总数、状态分布、累计交易额与近 7 天趋势。
+ * 管理端概览统计：订单总数、状态分布（含退款中/已退款）、待审退款数、累计交易额与近 7 天趋势。
  *
  * <p>全部走数据库聚合，不再依赖「拉最近 N 单在前端算」，订单量增长后指标仍然准确。
  */
@@ -30,11 +31,19 @@ public class DashboardService {
     private static final int STATUS_SHIPPED = 2;
     private static final int STATUS_COMPLETED = 3;
     private static final int STATUS_CANCELED = 4;
+    /** 退款中 */
+    private static final int STATUS_REFUNDING = 5;
+    /** 已退款 */
+    private static final int STATUS_REFUNDED = 6;
+    /** 退款单待审核 */
+    private static final int REFUND_PENDING = 0;
 
     private final OrderMapper orderMapper;
+    private final RefundMapper refundMapper;
 
-    public DashboardService(OrderMapper orderMapper) {
+    public DashboardService(OrderMapper orderMapper, RefundMapper refundMapper) {
         this.orderMapper = orderMapper;
+        this.refundMapper = refundMapper;
     }
 
     /** 概览数据，键顺序固定，便于前端直接使用。 */
@@ -54,11 +63,15 @@ public class DashboardService {
         statusCounts.put(String.valueOf(STATUS_SHIPPED), byStatus.getOrDefault(STATUS_SHIPPED, 0L));
         statusCounts.put(String.valueOf(STATUS_COMPLETED), byStatus.getOrDefault(STATUS_COMPLETED, 0L));
         statusCounts.put(String.valueOf(STATUS_CANCELED), byStatus.getOrDefault(STATUS_CANCELED, 0L));
+        statusCounts.put(String.valueOf(STATUS_REFUNDING), byStatus.getOrDefault(STATUS_REFUNDING, 0L));
+        statusCounts.put(String.valueOf(STATUS_REFUNDED), byStatus.getOrDefault(STATUS_REFUNDED, 0L));
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orderTotal", orderTotal);
         result.put("statusCounts", statusCounts);
         result.put("pendingShip", byStatus.getOrDefault(STATUS_PAID, 0L));
+        // 待审核退款单独给一个数：它不体现在订单状态上（订单此时是 5 退款中），但需要人工处理
+        result.put("pendingRefund", refundMapper.countByStatus(REFUND_PENDING));
 
         BigDecimal amount = orderMapper.sumPaidAmount();
         result.put("salesAmount", (amount == null ? BigDecimal.ZERO : amount).setScale(2, RoundingMode.HALF_UP));

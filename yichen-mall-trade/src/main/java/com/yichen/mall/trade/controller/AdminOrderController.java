@@ -30,8 +30,9 @@ public class AdminOrderController {
     public R<PageResult<Map<String, Object>>> page(
             @RequestParam(defaultValue = "1") long pageNo,
             @RequestParam(defaultValue = "10") long pageSize,
-            @RequestParam(required = false) Integer status) {
-        return R.ok(orderService.adminPage(pageNo, pageSize, status));
+            @RequestParam(required = false) Integer status,
+            @RequestParam(required = false) String orderNo) {
+        return R.ok(orderService.adminPage(pageNo, pageSize, status, orderNo));
     }
 
     /** 管理端订单详情：不校验买家归属。 */

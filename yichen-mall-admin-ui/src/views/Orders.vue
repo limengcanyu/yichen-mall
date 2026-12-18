@@ -36,9 +36,21 @@
             <el-radio-button :value="2">已发货</el-radio-button>
             <el-radio-button :value="3">已完成</el-radio-button>
             <el-radio-button :value="4">已取消</el-radio-button>
+            <el-radio-button :value="5">退款中</el-radio-button>
+            <el-radio-button :value="6">已退款</el-radio-button>
           </el-radio-group>
         </div>
-        <span class="head-note">共 {{ total }} 单</span>
+        <div class="head-right">
+          <el-input
+            v-model="query.orderNo"
+            placeholder="按订单号过滤"
+            clearable
+            :prefix-icon="Search"
+            class="order-search"
+            @keyup.enter="doSearch"
+          />
+          <span class="head-note">共 {{ total }} 单</span>
+        </div>
       </div>
       <div class="table-body">
         <el-table v-loading="loading" :data="records">
@@ -135,6 +147,15 @@
           <el-descriptions-item label="备注" :span="3">{{
             detail.remark || '无'
           }}</el-descriptions-item>
+          <el-descriptions-item
+            v-if="detail.status === 5 || detail.status === 6"
+            label="售后"
+            :span="3"
+          >
+            <router-link :to="{ path: '/refunds', query: { orderNo: detail.orderNo } }"
+              >查看该订单的退款单 →</router-link
+            >
+          </el-descriptions-item>
         </el-descriptions>
 
         <div class="section-title">履约进度</div>
@@ -170,6 +191,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import {
   Refresh,
@@ -178,17 +200,25 @@ import {
   CircleClose,
   Tickets,
   Files,
+  Search,
   Wallet,
   CircleCheck,
+  RefreshLeft,
 } from '@element-plus/icons-vue'
 import { api } from '../api'
 import { formatAmount } from '../utils/money'
 import { orderStatusDot, orderStatusText } from '../utils/orderStatus'
 
+const route = useRoute()
 const records = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
-const query = reactive({ pageNo: 1, pageSize: 10, status: undefined as number | undefined })
+const query = reactive({
+  pageNo: 1,
+  pageSize: 10,
+  status: undefined as number | undefined,
+  orderNo: '',
+})
 const tabStatus = ref(-1)
 const overview = ref<any[]>([])
 const detailVisible = ref(false)
@@ -212,13 +242,18 @@ async function load() {
   loading.value = true
   try {
     const data: any = await api.get('/admin/orders', {
-      params: { pageNo: query.pageNo, pageSize: query.pageSize, status: query.status },
+      params: {
+        pageNo: query.pageNo,
+        pageSize: query.pageSize,
+        status: query.status,
+        orderNo: query.orderNo.trim() || undefined,
+      },
     })
     records.value = data.records
     total.value = Number(data.total)
 
     const counts = await Promise.all(
-      [0, 1, 2, 3, 4].map(async s => {
+      [0, 1, 2, 3, 4, 5, 6].map(async s => {
         const res: any = await api.get('/admin/orders', {
           params: { pageNo: 1, pageSize: 1, status: s },
         })
@@ -236,6 +271,7 @@ async function load() {
       { label: '待支付', value: counts[0], color: '#f59e0b', icon: Wallet, status: 0 },
       { label: '待发货', value: counts[1], color: '#8b5cf6', icon: Van, status: 1 },
       { label: '已完成', value: counts[3], color: '#10b981', icon: CircleCheck, status: 3 },
+      { label: '退款中', value: counts[5], color: '#f43f5e', icon: RefreshLeft, status: 5 },
     ]
   } finally {
     loading.value = false
@@ -244,6 +280,15 @@ async function load() {
 
 function timeline(d: any) {
   const s = d.status
+  // 退款中/已退款：资金流程优先，不再展示发货与收货节点
+  if (s === 5 || s === 6) {
+    return [
+      { text: '订单创建', time: d.createdAt || '-', done: true },
+      { text: '买家完成支付', time: d.payTime || '-', done: true },
+      { text: '买家申请退款', time: '—', done: true },
+      { text: s === 6 ? '退款完成' : '等待商家审核', time: '—', done: s === 6 },
+    ]
+  }
   return [
     { text: '订单创建', time: d.createdAt || '-', done: true },
     { text: '买家完成支付', time: d.payTime || '-', done: s >= 1 && s !== 4 },
@@ -277,13 +322,23 @@ async function doCancel(row: any) {
   await load()
 }
 
-onMounted(load)
+function doSearch() {
+  query.pageNo = 1
+  load()
+}
+
+onMounted(() => {
+  // 从退款审核页「查看订单」带订单号跳进来时，直接按单号过滤
+  const orderNo = route.query.orderNo
+  if (typeof orderNo === 'string') query.orderNo = orderNo
+  load()
+})
 </script>
 
 <style scoped>
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 14px;
   margin-bottom: 18px;
 }
@@ -328,13 +383,22 @@ onMounted(load)
   font-size: 21px;
   font-weight: 700;
 }
+.order-search {
+  width: 220px;
+}
 .order-head {
   flex-wrap: wrap;
+  gap: 12px;
+}
+.head-right {
+  display: flex;
+  align-items: center;
   gap: 12px;
 }
 .head-note {
   font-size: 11px;
   color: #9ca3af;
+  white-space: nowrap;
 }
 .table-body {
   padding: 4px 20px 20px !important;

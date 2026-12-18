@@ -447,10 +447,24 @@ class OrderServiceTest {
         page.setTotal(1);
         when(orderMapper.selectPage(any(Page.class), any())).thenReturn(page);
 
-        var result = service.adminPage(1, 10, OrderStatus.PAID.getCode());
+        var result = service.adminPage(1, 10, OrderStatus.PAID.getCode(), null);
 
         assertEquals(1L, result.getTotal());
         assertEquals(OrderStatus.PAID.getCode(), result.getRecords().get(0).get("status"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void adminPageFiltersByOrderNoLike() {
+        Page<Order> page = new Page<>();
+        page.setRecords(List.of(order(ORDER_ID, OrderStatus.REFUNDED.getCode(), USER_ID)));
+        page.setTotal(1);
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        var result = service.adminPage(1, 10, OrderStatus.REFUNDED.getCode(), "Y2026");
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(OrderStatus.REFUNDED.getCode(), result.getRecords().get(0).get("status"));
     }
 
     @Test
