@@ -63,7 +63,7 @@
                     :key="i"
                     :src="img"
                     :preview-src-list="row.images"
-                    :initial-index="i"
+                    :initial-index="Number(i)"
                     fit="cover"
                     preview-teleported
                     class="thumb"

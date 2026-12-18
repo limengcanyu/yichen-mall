@@ -25,6 +25,14 @@
   checkstyle 14.x、minio 9.x，理由见 `docs/设计_M10-2_依赖升级专项.md`。
 - `V5__mall_read_index.sql`：`pms_spu` 新增复合索引 `(tenant_id, status, deleted, sold_count, id)`，
   让 `sort=sales` 从「全表扫 + filesort」变为「反向索引扫描取前 20 行」，同时覆盖分页 `COUNT(*)`。
+- **管理端包体瘦身（M10-3）**：Element Plus 从全量注册改为按需引入（`unplugin-vue-components` +
+  `ElementPlusResolver({ directives: true })`，模板里的 `<el-*>` 与 `v-loading` 自动注册并注入样式），
+  中文 locale 改由 `App.vue` 的 `<el-config-provider :locale="zhCn">` 下发，`ElMessage`/`ElMessageBox`
+  的样式在 `main.ts` 显式引入。首屏 `index` chunk 1,092.83 kB → 251.17 kB（gzip 355 → 92），
+  CSS 366.07 kB → 52.78 kB，构建 `>500 kB` 告警消失；改完 `components.d.ts` 带来真实组件类型，
+  暴露并修正 3 个文件 6 处模板类型问题（`Banners`/`Orders`/`Comments`）。
+  详见 `docs/设计_M10-3_管理端包体瘦身.md`。管理端 `package.json` 新增 devDeps
+  `unplugin-vue-components`、`src/components.d.ts` 入库。
 
 ## [0.3.0] - 2026-12-17
 

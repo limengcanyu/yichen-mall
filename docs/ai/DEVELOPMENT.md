@@ -46,6 +46,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 | 后端 | OpenAPI 注解 | `@Tag` / `@Operation` / `@Schema` | 新增或改接口时同步补；参考 `StockLogController`、`SkuStockRequest`；依赖由父 pom 以 `provided` 引入 |
 | 前端 | Prettier 3 | `npm run format` / pre-commit | 两个 UI 各自 `.prettierrc.json`（无分号、单引号、2 空格、100 列） |
 | 仓库 | husky + lint-staged | `git commit` 时 pre-commit 自动跑 | 根 `package.json` + `.husky/pre-commit` + `scripts/hooks/`，只处理暂存文件 |
+| 前端 | Element Plus 按需引入 | 写 `<el-*>` 标签或 `v-loading` 时无需 import（`unplugin-vue-components` + `ElementPlusResolver({ directives: true })` 自动注册并注入样式）；`src/components.d.ts` 自动生成、需入库 | 管理端 `vite.config.ts`；函数式 API（`ElMessage`/`ElMessageBox`）样式在 `src/main.ts` 显式引入；中文 locale 由 `App.vue` 的 `<el-config-provider :locale="zhCn">` 下发 |
 
 **新克隆后先 `npm install`（根目录）安装 husky 钩子**，否则 pre-commit 不生效。
 

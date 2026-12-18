@@ -58,19 +58,21 @@
           <el-table-column label="点击去向" min-width="160">
             <template #default="{ row }">
               <span class="link-pill" :class="row.linkType.toLowerCase()">{{
-                linkLabel(row)
+                linkLabel(row as BannerRow)
               }}</span>
             </template>
           </el-table-column>
           <el-table-column label="排序" width="90" align="center">
-            <template #default="{ row }"><span class="yc-mono">{{ row.sort }}</span></template>
+            <template #default="{ row }"
+              ><span class="yc-mono">{{ row.sort }}</span></template
+            >
           </el-table-column>
           <el-table-column label="状态" width="100" align="center">
             <template #default="{ row }">
               <el-switch
                 :model-value="row.status === 1"
                 :loading="togglingId === row.id"
-                @change="(val: boolean) => toggleStatus(row, val)"
+                @change="val => toggleStatus(row as BannerRow, val === true || val === 1)"
               />
             </template>
           </el-table-column>
@@ -81,8 +83,8 @@
           </el-table-column>
           <el-table-column label="操作" width="150" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-              <el-button link type="danger" @click="remove(row)">删除</el-button>
+              <el-button link type="primary" @click="openEdit(row as BannerRow)">编辑</el-button>
+              <el-button link type="danger" @click="remove(row as BannerRow)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -97,7 +99,12 @@
     >
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
         <el-form-item label="主标题" prop="title">
-          <el-input v-model="form.title" maxlength="50" show-word-limit placeholder="如：新品上架" />
+          <el-input
+            v-model="form.title"
+            maxlength="50"
+            show-word-limit
+            placeholder="如：新品上架"
+          />
         </el-form-item>
         <el-form-item label="副标题" prop="subtitle">
           <el-input
@@ -125,9 +132,7 @@
             <div class="image-tip">
               <span v-if="uploading">上传中…</span>
               <span v-else-if="form.imageUrl">
-                已上传，<el-button link type="primary" @click="form.imageUrl = ''"
-                  >移除</el-button
-                >
+                已上传，<el-button link type="primary" @click="form.imageUrl = ''">移除</el-button>
               </span>
               <span v-else>选填，建议 3:1；不上传则前台用渐变色</span>
             </div>
@@ -176,7 +181,9 @@
         </el-form-item>
         <el-form-item label="状态">
           <el-switch v-model="form.status" :active-value="1" :inactive-value="0" />
-          <span class="form-hint">{{ form.status === 1 ? '上架，前台可见' : '下架，前台不展示' }}</span>
+          <span class="form-hint">{{
+            form.status === 1 ? '上架，前台可见' : '下架，前台不展示'
+          }}</span>
         </el-form-item>
       </el-form>
       <template #footer>

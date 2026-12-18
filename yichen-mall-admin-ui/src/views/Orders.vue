@@ -201,8 +201,9 @@ function setFilter(status: number | undefined) {
   load()
 }
 
-function onTabChange(v: number) {
-  query.status = v === -1 ? undefined : v
+function onTabChange(v: string | number | boolean | undefined) {
+  const status = Number(v ?? -1)
+  query.status = status === -1 ? undefined : status
   query.pageNo = 1
   load()
 }

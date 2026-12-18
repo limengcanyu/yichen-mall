@@ -34,7 +34,9 @@
 | M7 会员体系 | 手机号注册登录、游客资产（Redis 购物车 + 负数 userId 订单）迁移到会员 ID、收货地址簿与下单快照、JWT 三角色（ADMIN/MEMBER/GUEST）隔离 | ✅ 完成 |
 | M8 评价与存储 | 商品评价（提交/审核/回复/评分汇总/星级分布）、买家图片上传、对象存储（RustFS 默认 S3 兼容，保留 local 回退）、文档站上线 GitHub Pages | ✅ 完成 |
 | M9 体验与运营增强 | 库存流水后台页面（`/stock-logs`）、下单前库存预校验、购物车失效商品区、首页运营位可配置（`sys_banner` + `/banners`）、首页热销推荐（`sort=sales`）；v0.3.0 发布 | ✅ 完成（10d4ef6 起，v0.3.0 收口） |
-| M10 性能与容量基线 | 隔离压测环境（`docker-compose.perf.yml` + `scripts/load/`）、k6 四场景基线、慢 SQL 与 EXPLAIN 复核、`V5` 热销列表索引（QPS +67%、P95 −39%）；详见 `docs/性能基线_2026-12-18.md` | ✅ 完成（v0.3.0 之后首个组件） |
+| M10-1 性能与容量基线 | 隔离压测环境（`docker-compose.perf.yml` + `scripts/load/`）、k6 四场景基线、慢 SQL 与 EXPLAIN 复核、`V5` 热销列表索引（QPS +67%、P95 −39%）；详见 `docs/性能基线_2026-12-18.md` | ✅ 完成（61ad924） |
+| M10-2 依赖与工具链升级 | MyBatis-Plus 3.5.19 / jjwt 0.13 / Spotless 3.12、Vite 8 / vitest 5 / ESLint 10 / vue-tsc 3、Actions v7 系列；Spring Boot 4、springdoc 3、vue-router 5、checkstyle 14、minio 9 不升留档；详见 `docs/设计_M10-2_依赖升级专项.md` | ✅ 完成（1255123） |
+| M10-3 管理端包体瘦身 | Element Plus 按需引入（`unplugin-vue-components`）+ `el-config-provider` 下发 locale；首屏 JS 1,092.83 → 251.17 kB、CSS 366.07 → 52.78 kB，告警消失；详见 `docs/设计_M10-3_管理端包体瘦身.md` | ✅ 完成 |
 
 ### 暂缓事项（当前不排期）
 
