@@ -84,6 +84,7 @@ Redis Hash，key 为 `yichen:cart:{userId}`，field 为 skuId，value 为数量�
 | pms_category / pms_spu / pms_sku | 分类、商品、规格库存 |
 | oms_order / oms_order_item | 订单、订单明细（SKU 名称/价格/收货信息下单快照） |
 | oms_pay_record | 支付单与回调记录 |
+| oms_refund | 整单退款单（待审核/已退款/已拒绝/已撤销，申请前订单状态、渠道退款号、审核人留痕） |
 | pms_comment | 商品评价（订单明细唯一、评分/图片/匿名、审核状态、商家回复） |
 
 表结构由 Flyway 管理，迁移脚本在 `yichen-mall-server/src/main/resources/db/migration/`（`V1__init_schema.sql` 为初始表结构）。表结构变更以新增 `V2__xxx.sql` 的方式追加，应用启动时自动执行，已有数据不受影响。

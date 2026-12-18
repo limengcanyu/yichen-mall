@@ -134,7 +134,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | /?pageNo=&pageSize=&status= | 全量订单分页，含游客订单 |
+| GET | /?pageNo=&pageSize=&status=&orderNo= | 全量订单分页，含游客订单；status 0~6，orderNo 模糊匹配（管理端从退款单跳订单详情用） |
 | GET | /{id} | 订单详情，不校验买家归属 |
 | PUT | /{id}/cancel | 管理端取消待支付订单，回补库存 |
 | PUT | /{id}/ship | 发货：已支付→已发货 |
@@ -153,7 +153,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | / | 返回 `orderTotal`、`statusCounts{0..4}`、`pendingShip`、`salesAmount`（status 1~3 实付合计）、`trend[{date,count}]`（近 7 天，含今天）；全部为数据库聚合，不受列表分页影响 |
+| GET | / | 返回 `orderTotal`、`statusCounts{0..6}`（含 5 退款中 / 6 已退款）、`pendingShip`（status 1）、`pendingRefund`（退款单待审核数）、`salesAmount`（status 1~3 实付合计）、`trend[{date,count}]`（近 7 天，含今天）；全部为数据库聚合，不受列表分页影响 |
 
 ## 支付（/api/payments，M3）
 

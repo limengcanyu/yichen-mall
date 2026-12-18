@@ -62,7 +62,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # 端到端回归：用 Docker Compose 起最小服务集，跑通商城/会员/评价/支付并发四条链路。
+  # 端到端回归：用 Docker Compose 起最小服务集，跑通商城/会员/评价/支付并发/售后退款五条链路。
   # 与 build job 并行、互不依赖；任一链路失败即 job 失败，失败时脚本会 dump 容器日志。
   e2e:
     name: E2E regression
