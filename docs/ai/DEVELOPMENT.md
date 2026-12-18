@@ -42,7 +42,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 |----|------|----------|------|
 | 后端 | Spotless | `mvn verify`（validate 阶段）自动 check；`mvn spotless:apply` 手动格式化 | root `pom.xml`，仅尾随空格 + 末尾换行（刻意不用 google-java-format，避免 JDK 25 兼容问题与大 diff） |
 | 后端 | Checkstyle | `mvn verify`（verify 阶段）自动 check | `config/checkstyle/checkstyle.xml`，命名/import/结构/空白，不强制 Javadoc 与行长度 |
-| 前端 | ESLint 9 + vue-tsc + vitest | `npm run lint`、`npm run test`、`npm run build`（含 `vue-tsc --noEmit`）/ pre-commit | 两个 UI 各自 `eslint.config.js`（flat config，vue + typescript-eslint）与 `vitest.config.ts`（node 环境，`src/**/*.spec.ts`）；CI 的 frontend job 会跑 lint、test 与 build |
+| 前端 | ESLint 10 + vue-tsc 3 + vitest 5（Vite 8） | `npm run lint`、`npm run test`、`npm run build`（含 `vue-tsc --noEmit`）/ pre-commit | 两个 UI 各自 `eslint.config.js`（flat config，vue + typescript-eslint）与 `vitest.config.ts`（node 环境，`src/**/*.spec.ts`）；CI 的 frontend job 会跑 lint、test 与 build |
 | 后端 | OpenAPI 注解 | `@Tag` / `@Operation` / `@Schema` | 新增或改接口时同步补；参考 `StockLogController`、`SkuStockRequest`；依赖由父 pom 以 `provided` 引入 |
 | 前端 | Prettier 3 | `npm run format` / pre-commit | 两个 UI 各自 `.prettierrc.json`（无分号、单引号、2 空格、100 列） |
 | 仓库 | husky + lint-staged | `git commit` 时 pre-commit 自动跑 | 根 `package.json` + `.husky/pre-commit` + `scripts/hooks/`，只处理暂存文件 |
@@ -67,7 +67,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 ## 测试规范
 
 - 单测用 spring-boot-starter-test + MockMvc（参考 `PingControllerTest`）；纯逻辑单测用 Mockito（参考 `CommentServiceTest`，注意 MP 的 LambdaQueryWrapper 需 `@BeforeAll` 用 `TableInfoHelper.initTableInfo` 初始化实体元数据）
-- `mvn verify` 共 239 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分三个并行 job：`build` 用 services 起 MySQL/Redis 后跑 `mvn verify`（建表由 Flyway 在测试上下文启动时完成），`E2E regression` 用 Docker Compose 起全栈跑四套回归，`frontend` 对 3 个前端工程做 npm ci + 生产依赖审计 + lint + vitest（文档站无 lint/test 跳过）+ build
+- `mvn verify` 共 247 个单测：其中两个 `@SpringBootTest`（`PingControllerTest`/`MallAccessTest`）**要连真实 MySQL/Redis**，跑之前先 `./scripts/dev.sh start`；其余为纯逻辑单测不依赖中间件。CI 分三个并行 job：`build` 用 services 起 MySQL/Redis 后跑 `mvn verify`（建表由 Flyway 在测试上下文启动时完成），`E2E regression` 用 Docker Compose 起全栈跑四套回归，`frontend` 对 3 个前端工程做 npm ci + 生产依赖审计 + lint + vitest（文档站无 lint/test 跳过）+ build
 - 可观测性：后端开启 Actuator，暴露 `/actuator/health`、`/actuator/info`（构建版本）、`/actuator/metrics`；集成测试里 `PingControllerTest` 会断言 health/info。demo 环境端点无鉴权，生产部署需限制访问
 - 新增业务表必须带 `tenant_id`：`TenantLineInnerInterceptor` 会给所有 SQL 追加 `tenant_id = ?`，漏列会在运行期报 unknown column；实体显式 setTenantId 时插件会自动跳过该列，不会重复
 - 游客 `clientId`、登录限流等安全单测不要打真实 Redis（用 Mockito mock `StringRedisTemplate`/`ValueOperations`），否则会污染本机 Redis 数据
@@ -76,7 +76,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 - 功能验收脚本（均需先 start）：
   - `scripts/functest.py`（40 项断言，M0~M3 全链路 + docker 实查库存对账）
   - `scripts/mall_e2e.py`（25 项，游客浏览→下单→支付）、`scripts/member_e2e.py`（24 项，会员注册→地址→下单）、`scripts/comment_e2e.py`（40 项，评价全链路）、`scripts/payment_concurrency_e2e.py`（18 项，并发支付幂等）
-  - **前端单测**：`npm run test`（vitest）只覆盖 `src/utils/*.ts` 里的纯逻辑（金额格式化、订单状态映射、JWT 过期判断），共 26 项；`*.spec.ts` 与被测文件放同一目录。页面里出现新的分支逻辑时，先抽成 utils 再补 spec，别在 `.vue` 里写断言
+  - **前端单测**：`npm run test`（vitest）只覆盖 `src/utils/*.ts` 里的纯逻辑（金额格式化、订单状态映射、JWT 过期判断），共 48 项（管理端 21 + H5 27）；`*.spec.ts` 与被测文件放同一目录。页面里出现新的分支逻辑时，先抽成 utils 再补 spec，别在 `.vue` 里写断言
   - **`scripts/ci-e2e.sh`**：CI 与本地共用的一键入口。以最小服务集（mysql/redis/s3/app，不构建前端镜像）启动，依次跑完四套 e2e，失败 dump 日志、复位演示数据并 `down -v` 清卷。GitHub Actions 的 `e2e` job 每次 push/PR 自动执行，与单测 `build` job 并行；改动交易/支付/会员/评价链路后务必确认该 job 通过
   用法：
   ```bash

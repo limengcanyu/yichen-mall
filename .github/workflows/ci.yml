@@ -36,10 +36,10 @@ jobs:
           --health-retries=10
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -55,7 +55,7 @@ jobs:
 
       - name: Upload coverage reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jacoco-coverage
           path: '**/target/site/jacoco/'
@@ -71,7 +71,7 @@ jobs:
     env:
       YICHEN_ADMIN_PASSWORD: yichen123
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Run e2e regression suite
         run: bash scripts/ci-e2e.sh
@@ -86,10 +86,10 @@ jobs:
       matrix:
         dir: [yichen-mall-admin-ui, yichen-mall-app-ui, docs-site]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Set up Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm

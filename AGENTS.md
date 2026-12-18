@@ -6,7 +6,7 @@
 
 易宸商城——单店 B2C 开源电商系统，模块化单体，预留多租户。口号「易宸商城 · 易用的电商底座」。Apache-2.0。仓库/目录名 `yichen-mall`，与 `yichen-erp`、`yichen-pay`、`yichen-mes` 保持家族命名；此名字用户已定，不要改回。
 
-- 技术栈：Java 17 / Spring Boot 3.5.x / MyBatis-Plus 3.5.12 / MySQL 8.4（yichen_mall）/ Redis 7；不用 Lombok；前端 Vue 3 + TS（管理后台 Element Plus、买家前台 H5 用 Vant 4）
+- 技术栈：Java 17 / Spring Boot 3.5.x / MyBatis-Plus 3.5.19 / MySQL 8.4（yichen_mall）/ Redis 7；不用 Lombok；前端 Vue 3 + TS（管理后台 Element Plus、买家前台 H5 用 Vant 4）
 - 应用端口 **8081**（8080 被另一项目占用）；**启停统一走 Docker Compose**（`./scripts/dev.sh start|stop|status|logs|demo|clean|reset`，无宿主机 java/vite 第二套流程）；MySQL 127.0.0.1:13306、Redis 127.0.0.1:16380、S3 9000/9001、管理后台 8082、H5 8083
 - 构建：`mvn -B clean verify` 共 247 单测（改 pom 后必须 clean；两个 `@SpringBootTest` 要连库，先 `./scripts/dev.sh start`，单测走 `test` profile 指向 13306/16380）；起服务：`./scripts/dev.sh start`，改代码后 `./scripts/dev.sh rebuild app`
 - e2e：`bash scripts/ci-e2e.sh` 一键跑商城/会员/评价/支付并发四套回归（自管启停与清卷，CI 的 `e2e` job 同款；跑完需重新 `dev.sh start` 才能继续开发）

@@ -16,6 +16,13 @@
 
 ### Changed
 
+- **依赖与工具链跟进（M10-2）**：MyBatis-Plus 3.5.12 → 3.5.19、jjwt 0.12.6 → 0.13.0、
+  maven-compiler-plugin 3.13 → 3.16、JaCoCo 0.8.13 → 0.8.16、Spotless 2.44 → 3.12；
+  两个前端同步升 Vite 6 → 8、vitest 3 → 5、ESLint 9 → 10、eslint-plugin-vue 9 → 10、
+  vue-tsc 2 → 3（`vue-eslint-parser` 显式声明 10.x）；GitHub Actions 升 checkout v7 /
+  setup-java v6 / upload-artifact v7 / setup-node v5 / pages 系列。
+  不升并留档：Spring Boot 4.x 与 springdoc 3.x（3.x 仅支持 Boot 4）、vue-router 5.x、
+  checkstyle 14.x、minio 9.x，理由见 `docs/设计_M10-2_依赖升级专项.md`。
 - `V5__mall_read_index.sql`：`pms_spu` 新增复合索引 `(tenant_id, status, deleted, sold_count, id)`，
   让 `sort=sales` 从「全表扫 + filesort」变为「反向索引扫描取前 20 行」，同时覆盖分页 `COUNT(*)`。
 
