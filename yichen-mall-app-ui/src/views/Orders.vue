@@ -4,28 +4,48 @@ import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api } from '../api'
 import { formatPrice } from '../utils/money'
-import { orderStatusMeta } from '../utils/orderStatus'
+import { canApplyRefund, orderStatusMeta } from '../utils/orderStatus'
 
 const router = useRouter()
 const active = ref(0)
 const orders = ref<any[]>([])
 const loading = ref(false)
 
-const tabs = [
+interface OrderTab {
+  name: string
+  status?: number
+  statuses?: number[]
+}
+
+const tabs: OrderTab[] = [
   { name: '全部', status: undefined },
   { name: '待支付', status: 0 },
   { name: '待发货', status: 1 },
   { name: '待收货', status: 2 },
   { name: '已完成', status: 3 },
+  // 售后页签同时含「退款中(5)」与「已退款(6)」：后端按单状态过滤，这里合并两次查询
+  { name: '售后', status: 5, statuses: [5, 6] },
 ]
 
 async function load() {
   loading.value = true
+  const tab = tabs[active.value]
   try {
-    const data: any = await api.get('/orders', {
-      params: { pageNo: 1, pageSize: 50, status: tabs[active.value].status },
-    })
-    orders.value = data?.records || []
+    if (tab.statuses) {
+      const pages: any[] = await Promise.all(
+        tab.statuses.map(status =>
+          api.get('/orders', { params: { pageNo: 1, pageSize: 50, status } }),
+        ),
+      )
+      orders.value = pages
+        .flatMap(page => page?.records || [])
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    } else {
+      const data: any = await api.get('/orders', {
+        params: { pageNo: 1, pageSize: 50, status: tab.status },
+      })
+      orders.value = data?.records || []
+    }
   } finally {
     loading.value = false
   }
@@ -120,6 +140,15 @@ onMounted(load)
             type="primary"
             @click.stop="router.push(`/comment/${o.id}`)"
             >评价</van-button
+          >
+          <van-button
+            v-if="canApplyRefund(o.status)"
+            size="small"
+            round
+            plain
+            type="default"
+            @click.stop="router.push(`/order/${o.id}?refund=1`)"
+            >申请退款</van-button
           >
           <van-button
             v-if="o.status === 4"

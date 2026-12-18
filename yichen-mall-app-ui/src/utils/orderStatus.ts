@@ -1,4 +1,4 @@
-/** 买家视角的订单状态文案（1 叫「待发货」、2 叫「待收货」）。 */
+/** 买家视角的订单状态文案（1 叫「待发货」、2 叫「待收货」；5/6 为退款流程状态）。 */
 export interface OrderStatusMeta {
   label: string
   color: string
@@ -11,6 +11,8 @@ export const ORDER_STATUS_META: Record<number, OrderStatusMeta> = {
   2: { label: '待收货', color: '#0ea5e9', tip: '商品已发出，请注意查收' },
   3: { label: '已完成', color: '#12b76a', tip: '交易完成，感谢购买' },
   4: { label: '已取消', color: '#9aa0b4', tip: '订单已取消' },
+  5: { label: '退款中', color: '#8b5cf6', tip: '退款申请已提交，等待商家审核' },
+  6: { label: '已退款', color: '#6b7280', tip: '退款已到账，商品库存已回补' },
 }
 
 export const UNKNOWN_ORDER_STATUS: OrderStatusMeta = { label: '未知', color: '#9aa0b4', tip: '' }
@@ -18,4 +20,11 @@ export const UNKNOWN_ORDER_STATUS: OrderStatusMeta = { label: '未知', color: '
 export function orderStatusMeta(status: number | null | undefined): OrderStatusMeta {
   if (status === null || status === undefined) return UNKNOWN_ORDER_STATUS
   return ORDER_STATUS_META[status] ?? UNKNOWN_ORDER_STATUS
+}
+
+/** 可申请整单退款的订单状态：待发货 / 待收货 / 已完成（与后端 refundable() 一致）。 */
+export const REFUNDABLE_ORDER_STATUSES = [1, 2, 3]
+
+export function canApplyRefund(status: number | null | undefined): boolean {
+  return status !== null && status !== undefined && REFUNDABLE_ORDER_STATUSES.includes(status)
 }

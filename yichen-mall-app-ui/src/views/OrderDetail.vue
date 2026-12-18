@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api, orderCommentState } from '../api'
 import { formatPrice } from '../utils/money'
-import { orderStatusMeta } from '../utils/orderStatus'
+import { canApplyRefund, orderStatusMeta } from '../utils/orderStatus'
+import { REFUND_REASONS, canCancelRefund, refundStatusMeta } from '../utils/refund'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,9 +14,15 @@ const failedIds = ref<Set<number>>(new Set())
 const commentStates = ref<any[]>([])
 
 const steps = ['提交订单', '支付成功', '商家发货', '确认收货']
+const refund = ref<any>(null)
+const refundVisible = ref(false)
+const refundReason = ref(REFUND_REASONS[0])
+const refundDesc = ref('')
+const submitting = ref(false)
 
 async function load() {
   order.value = await api.get(`/orders/${route.params.id}`)
+  refund.value = await api.get(`/orders/${route.params.id}/refund`)
   // 已完成订单额外查一次评价状态，用于把按钮切成「已评价」
   commentStates.value =
     order.value?.status === 3 ? await orderCommentState(route.params.id as string) : []
@@ -46,7 +53,40 @@ async function confirmReceive() {
   load()
 }
 
-onMounted(load)
+function openRefund() {
+  refundReason.value = REFUND_REASONS[0]
+  refundDesc.value = ''
+  refundVisible.value = true
+}
+
+async function submitRefund() {
+  if (submitting.value) return
+  submitting.value = true
+  try {
+    await api.post(`/orders/${route.params.id}/refund`, {
+      reason: refundReason.value,
+      description: refundDesc.value || undefined,
+    })
+    refundVisible.value = false
+    showToast('退款申请已提交')
+    await load()
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function cancelRefund() {
+  await showConfirmDialog({ message: '撤销后订单将回到申请前的状态，确定撤销？' })
+  await api.put(`/refunds/${refund.value.id}/cancel`)
+  showToast('已撤销退款申请')
+  await load()
+}
+
+onMounted(async () => {
+  await load()
+  // 从订单列表点「申请退款」带 ?refund=1 过来时直接弹表单
+  if (route.query.refund === '1' && canApplyRefund(order.value?.status)) openRefund()
+})
 </script>
 
 <template>
@@ -57,7 +97,7 @@ onMounted(load)
       <div class="status-tip">{{ orderStatusMeta(order.status).tip }}</div>
     </div>
 
-    <div v-if="order.status !== 4" class="steps-card">
+    <div v-if="order.status <= 3" class="steps-card">
       <van-steps :active="stepActive(order.status)" active-color="#4f46e5">
         <van-step v-for="s in steps" :key="s">{{ s }}</van-step>
       </van-steps>
@@ -90,6 +130,39 @@ onMounted(load)
       </div>
     </div>
 
+    <div v-if="refund" class="card">
+      <div class="card-title">退款信息</div>
+      <div class="kv">
+        <span>退款状态</span>
+        <span :style="{ color: refundStatusMeta(refund.status).color, fontWeight: 700 }">{{
+          refundStatusMeta(refund.status).label
+        }}</span>
+      </div>
+      <div class="kv">
+        <span>退款单号</span><span>{{ refund.refundNo }}</span>
+      </div>
+      <div class="kv">
+        <span>退款金额</span>
+        <span class="price">¥{{ formatPrice(refund.amount) }}</span>
+      </div>
+      <div class="kv">
+        <span>退款原因</span><span>{{ refund.reason }}</span>
+      </div>
+      <div v-if="refund.description" class="kv">
+        <span>补充说明</span><span>{{ refund.description }}</span>
+      </div>
+      <div class="kv">
+        <span>申请时间</span><span>{{ refund.applyTime?.replace('T', ' ') }}</span>
+      </div>
+      <div v-if="refund.refundTime" class="kv">
+        <span>到账时间</span><span>{{ refund.refundTime?.replace('T', ' ') }}</span>
+      </div>
+      <div v-if="refund.rejectReason" class="kv">
+        <span>拒绝理由</span><span>{{ refund.rejectReason }}</span>
+      </div>
+      <div class="refund-tip">{{ refundStatusMeta(refund.status).tip }}</div>
+    </div>
+
     <div class="card">
       <div class="card-title">订单信息</div>
       <div class="kv">
@@ -114,9 +187,10 @@ onMounted(load)
           >去支付</van-button
         >
       </template>
-      <van-button v-else-if="order.status === 2" round type="primary" @click="confirmReceive"
-        >确认收货</van-button
-      >
+      <template v-else-if="order.status === 2">
+        <van-button round plain type="default" @click="openRefund">申请退款</van-button>
+        <van-button round type="primary" @click="confirmReceive">确认收货</van-button>
+      </template>
       <template v-else-if="order.status === 3">
         <van-button
           round
@@ -126,12 +200,73 @@ onMounted(load)
           @click="router.push(`/comment/${order.id}`)"
           >{{ allCommented ? '已评价' : '评价商品' }}</van-button
         >
+        <van-button round plain type="default" @click="openRefund">申请退款</van-button>
         <van-button round type="primary" @click="router.push('/home')">继续逛逛</van-button>
+      </template>
+      <template v-else-if="order.status === 1">
+        <van-button round plain type="default" @click="router.push('/orders')">返回订单</van-button>
+        <van-button round type="primary" @click="openRefund">申请退款</van-button>
+      </template>
+      <template v-else-if="order.status === 5">
+        <van-button round plain type="default" @click="router.push('/orders')">返回订单</van-button>
+        <van-button
+          v-if="canCancelRefund(refund?.status)"
+          round
+          type="danger"
+          plain
+          @click="cancelRefund"
+          >撤销申请</van-button
+        >
       </template>
       <van-button v-else round plain type="default" @click="router.push('/home')"
         >继续逛逛</van-button
       >
     </div>
+
+    <van-popup
+      v-model:show="refundVisible"
+      position="bottom"
+      round
+      :style="{ padding: '18px 16px 24px' }"
+    >
+      <div class="refund-form-title">申请退款</div>
+      <div class="refund-form-sub">
+        整单退款 ¥{{ formatPrice(order.payAmount) }}，提交后等商家审核，通过即原路退回
+      </div>
+      <van-radio-group v-model="refundReason" class="refund-reasons">
+        <van-cell-group inset>
+          <van-cell
+            v-for="r in REFUND_REASONS"
+            :key="r"
+            :title="r"
+            clickable
+            @click="refundReason = r"
+          >
+            <template #right-icon>
+              <van-radio :name="r" />
+            </template>
+          </van-cell>
+        </van-cell-group>
+      </van-radio-group>
+      <van-field
+        v-model="refundDesc"
+        type="textarea"
+        rows="2"
+        maxlength="200"
+        show-word-limit
+        placeholder="补充说明（选填），例如商品问题、沟通结果"
+        style="margin-top: 12px; border-radius: 10px"
+      />
+      <van-button
+        type="primary"
+        block
+        round
+        :loading="submitting"
+        style="margin-top: 16px"
+        @click="submitRefund"
+        >提交申请</van-button
+      >
+    </van-popup>
   </div>
 </template>
 
@@ -226,5 +361,30 @@ onMounted(load)
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+}
+.action-bar :deep(.van-button--plain) {
+  background: #fff;
+}
+.refund-tip {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  background: #f6f7fb;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.refund-form-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #1b2033;
+}
+.refund-form-sub {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.refund-reasons {
+  display: block;
+  margin: 14px -16px 0;
 }
 </style>
