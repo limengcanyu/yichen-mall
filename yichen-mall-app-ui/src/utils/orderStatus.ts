@@ -11,7 +11,7 @@ export const ORDER_STATUS_META: Record<number, OrderStatusMeta> = {
   2: { label: '待收货', color: '#0ea5e9', tip: '商品已发出，请注意查收' },
   3: { label: '已完成', color: '#12b76a', tip: '交易完成，感谢购买' },
   4: { label: '已取消', color: '#9aa0b4', tip: '订单已取消' },
-  5: { label: '退款中', color: '#8b5cf6', tip: '退款申请已提交，等待商家审核' },
+  5: { label: '退款中', color: '#8b5cf6', tip: '整单退款处理中；部分退款不影响其余商品发货' },
   6: { label: '已退款', color: '#6b7280', tip: '退款已到账，商品库存已回补' },
 }
 

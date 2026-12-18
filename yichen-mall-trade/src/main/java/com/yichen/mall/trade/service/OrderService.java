@@ -14,9 +14,12 @@ import com.yichen.mall.product.service.StockLogService;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderItem;
+import com.yichen.mall.trade.entity.Refund;
 import com.yichen.mall.trade.enums.OrderStatus;
+import com.yichen.mall.trade.enums.RefundStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.mapper.RefundMapper;
 import com.yichen.mall.trade.support.OrderNoGenerator;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -54,16 +57,18 @@ public class OrderService {
     private final SpuMapper spuMapper;
     private final CartService cartService;
     private final StockLogService stockLogService;
+    private final RefundMapper refundMapper;
 
     public OrderService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                         SkuMapper skuMapper, SpuMapper spuMapper, CartService cartService,
-                        StockLogService stockLogService) {
+                        StockLogService stockLogService, RefundMapper refundMapper) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.skuMapper = skuMapper;
         this.spuMapper = spuMapper;
         this.cartService = cartService;
         this.stockLogService = stockLogService;
+        this.refundMapper = refundMapper;
     }
 
     /**
@@ -228,15 +233,59 @@ public class OrderService {
         return cancelled;
     }
 
-    public PageResult<Map<String, Object>> page(Long userId, long pageNo, long pageSize, Integer status) {
+    /**
+     * 买家订单分页。
+     *
+     * <p>{@code afterSale=true} 时只返回有售后记录（任意状态）的订单：部分退款不改订单状态，
+     * 光按 status=5/6 过滤会把「退了一件、订单仍是待发货」的订单漏掉。
+     */
+    public PageResult<Map<String, Object>> page(Long userId, long pageNo, long pageSize, Integer status,
+                                                boolean afterSale) {
         LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<Order>()
                 .eq(Order::getUserId, userId)
                 .eq(status != null, Order::getStatus, status)
                 .orderByDesc(Order::getId);
+        if (afterSale) {
+            List<Long> orderIds = refundMapper.listOrderIdsByUser(userId);
+            if (orderIds.isEmpty()) {
+                return PageResult.empty();
+            }
+            wrapper.in(Order::getId, orderIds);
+        }
         Page<Order> page = orderMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
-        List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap).toList();
+        List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap)
+                .collect(Collectors.toList());
+        decorateAfterSale(records);
         return PageResult.of(page.getTotal(), records);
+    }
+
+    /**
+     * 列表页补售后聚合字段（一次批量查，不做逐单 N+1）：
+     * {@code afterSaleInProgress} 是否有进行中售后、{@code afterSaleStatus} 最近一条售后状态、
+     * {@code afterSaleQuantity} 累计售后件数（管理端「售后 N 件」标签用）。
+     */
+    private void decorateAfterSale(List<Map<String, Object>> records) {
+        if (records.isEmpty()) {
+            return;
+        }
+        List<Long> orderIds = records.stream().map(row -> (Long) row.get("id")).toList();
+        Map<Long, List<Refund>> byOrder = refundMapper.listByOrderIds(orderIds).stream()
+                .collect(Collectors.groupingBy(Refund::getOrderId));
+        for (Map<String, Object> row : records) {
+            List<Refund> refunds = byOrder.getOrDefault((Long) row.get("id"), List.of());
+            boolean inProgress = refunds.stream()
+                    .anyMatch(refund -> RefundStatus.of(refund.getStatus()).inProgress());
+            int quantity = refunds.stream()
+                    .map(Refund::getQuantityTotal)
+                    .filter(Objects::nonNull)
+                    .mapToInt(Integer::intValue)
+                    .sum();
+            row.put("afterSaleInProgress", inProgress);
+            row.put("afterSaleStatus", refunds.isEmpty() ? null : refunds.get(0).getStatus());
+            row.put("afterSaleQuantity", quantity);
+            row.put("afterSaleCount", refunds.size());
+        }
     }
 
     /** 管理端订单列表：全量，不按 userId 过滤，覆盖游客（负数）与会员订单。 */
@@ -248,7 +297,9 @@ public class OrderService {
                 .orderByDesc(Order::getId);
         Page<Order> page = orderMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
-        List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap).toList();
+        List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap)
+                .collect(Collectors.toList());
+        decorateAfterSale(records);
         return PageResult.of(page.getTotal(), records);
     }
 

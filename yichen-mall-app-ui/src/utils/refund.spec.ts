@@ -2,17 +2,34 @@ import { describe, expect, it } from 'vitest'
 import {
   REFUND_REASONS,
   REFUND_STATUS_META,
+  REFUND_TYPE_ONLY,
+  REFUND_TYPE_RETURN,
+  REFUND_TYPES,
+  RETURN_COMPANIES,
   UNKNOWN_REFUND_STATUS,
   canCancelRefund,
+  canReturnShip,
+  defaultRefundSelection,
+  hasInProgressRefund,
+  refundSelectionAmount,
+  refundSelectionCount,
   refundStatusMeta,
+  refundTimeline,
+  refundTypeLabel,
+  refundableItems,
+  returnLogisticsValid,
+  selectionCoversOrder,
+  toRefundPayload,
 } from './refund'
 
 describe('refundStatusMeta', () => {
-  it('四种退款状态文案与后端一致', () => {
+  it('六种退款状态文案与后端一致', () => {
     expect(refundStatusMeta(0).label).toBe('待审核')
     expect(refundStatusMeta(1).label).toBe('已退款')
     expect(refundStatusMeta(2).label).toBe('已拒绝')
     expect(refundStatusMeta(3).label).toBe('已撤销')
+    expect(refundStatusMeta(4).label).toBe('待买家退货')
+    expect(refundStatusMeta(5).label).toBe('待商家收货')
   })
 
   it('每个状态都带配色与提示', () => {
@@ -29,8 +46,10 @@ describe('refundStatusMeta', () => {
 })
 
 describe('canCancelRefund', () => {
-  it('只有待审核可撤销', () => {
+  it('待审核与待买家退货可撤销，已寄回不可撤销', () => {
     expect(canCancelRefund(0)).toBe(true)
+    expect(canCancelRefund(4)).toBe(true)
+    expect(canCancelRefund(5)).toBe(false)
     expect(canCancelRefund(1)).toBe(false)
     expect(canCancelRefund(2)).toBe(false)
     expect(canCancelRefund(3)).toBe(false)
@@ -45,5 +64,127 @@ describe('REFUND_REASONS', () => {
       expect(reason.length).toBeGreaterThan(0)
       expect(reason.length).toBeLessThanOrEqual(100)
     }
+  })
+})
+
+describe('refundTypeLabel / REFUND_TYPES', () => {
+  it('两种类型码值与后端一致', () => {
+    expect(REFUND_TYPE_ONLY).toBe(1)
+    expect(REFUND_TYPE_RETURN).toBe(2)
+    expect(refundTypeLabel(1)).toBe('仅退款')
+    expect(refundTypeLabel(2)).toBe('退货退款')
+    expect(refundTypeLabel(null)).toBe('仅退款')
+    expect(REFUND_TYPES.map(t => t.value)).toEqual([1, 2])
+    for (const t of REFUND_TYPES) expect(t.desc.length).toBeGreaterThan(10)
+  })
+})
+
+describe('returnLogisticsValid / RETURN_COMPANIES', () => {
+  it('公司与运单号都必填，单号至少 4 位', () => {
+    expect(returnLogisticsValid('顺丰速运', 'SF12345678')).toBe(true)
+    expect(returnLogisticsValid('', 'SF12345678')).toBe(false)
+    expect(returnLogisticsValid('顺丰速运', '   ')).toBe(false)
+    expect(returnLogisticsValid('顺丰速运', 'SF1')).toBe(false)
+  })
+
+  it('快递公司不重复且含「其他」兜底', () => {
+    expect(new Set(RETURN_COMPANIES).size).toBe(RETURN_COMPANIES.length)
+    expect(RETURN_COMPANIES).toContain('其他')
+  })
+})
+
+describe('refundTimeline', () => {
+  it('仅退款三步，按状态推进', () => {
+    expect(refundTimeline({ type: 1, status: 0 }).steps.map(s => s.label)).toEqual([
+      '提交申请',
+      '商家审核',
+      '退款到账',
+    ])
+    expect(refundTimeline({ type: 1, status: 0 }).active).toBe(0)
+    expect(refundTimeline({ type: 1, status: 1 }).active).toBe(3)
+    expect(refundTimeline({ type: 1, status: 2 }).active).toBe(1)
+  })
+
+  it('退货退款五步，4/5 分别停在寄回与收货', () => {
+    const refund = {
+      type: 2,
+      status: 4,
+      applyTime: '2026-12-18T10:00:00',
+      auditTime: '2026-12-18T11:00:00',
+    }
+    const timeline = refundTimeline(refund)
+    expect(timeline.steps.map(s => s.label)).toEqual([
+      '提交申请',
+      '商家审核',
+      '买家寄回',
+      '商家收货',
+      '退款到账',
+    ])
+    expect(timeline.steps[1].time).toBe('2026-12-18T11:00:00')
+    expect(timeline.active).toBe(2)
+    expect(refundTimeline({ type: 2, status: 5 }).active).toBe(3)
+    expect(refundTimeline({ type: 2, status: 1 }).active).toBe(5)
+  })
+})
+
+const ORDER_ITEMS = [
+  { id: 1, skuName: 'A', skuPrice: 59.9, quantity: 3 },
+  { id: 2, skuName: 'B', skuPrice: 20, quantity: 1 },
+]
+
+describe('refundableItems', () => {
+  it('按已退款明细扣减可退数量，只统计 status=1', () => {
+    const refunds = [
+      { status: 1, items: [{ orderItemId: 1, quantity: 2 }] },
+      { status: 2, items: [{ orderItemId: 2, quantity: 1 }] },
+      { status: 0, items: [{ orderItemId: 2, quantity: 1 }] },
+    ]
+    const items = refundableItems(ORDER_ITEMS, refunds)
+    expect(items).toHaveLength(2)
+    expect(items[0]).toMatchObject({ id: 1, remain: 1, refundedQuantity: 2 })
+    expect(items[1]).toMatchObject({ id: 2, remain: 1, refundedQuantity: 0 })
+  })
+
+  it('全部退完后不再出现在可退列表', () => {
+    const refunds = [{ status: 1, items: [{ orderItemId: 2, quantity: 1 }] }]
+    expect(refundableItems(ORDER_ITEMS, refunds).map(i => i.id)).toEqual([1])
+  })
+})
+
+describe('勾选与金额', () => {
+  const items = refundableItems(ORDER_ITEMS, [])
+
+  it('默认全选且数量取上限', () => {
+    expect(defaultRefundSelection(items)).toEqual({ 1: 3, 2: 1 })
+  })
+
+  it('金额 = 单价 × 数量，保留两位', () => {
+    expect(refundSelectionAmount(items, { 1: 1, 2: 1 })).toBe(79.9)
+    expect(refundSelectionAmount(items, { 1: 3 })).toBe(179.7)
+    expect(refundSelectionCount({ 1: 3, 2: 0 })).toBe(3)
+  })
+
+  it('覆盖全部剩余数量才算整单', () => {
+    expect(selectionCoversOrder(items, { 1: 3, 2: 1 })).toBe(true)
+    expect(selectionCoversOrder(items, { 1: 2, 2: 1 })).toBe(false)
+    expect(selectionCoversOrder([], {})).toBe(false)
+  })
+
+  it('入参剔除数量为 0 的明细', () => {
+    expect(toRefundPayload({ 1: 0, 2: 2 })).toEqual([{ orderItemId: 2, quantity: 2 }])
+  })
+})
+
+describe('hasInProgressRefund / canReturnShip', () => {
+  it('0/4/5 视为进行中', () => {
+    expect(hasInProgressRefund([{ status: 1 }, { status: 4 }])).toBe(true)
+    expect(hasInProgressRefund([{ status: 1 }, { status: 2 }])).toBe(false)
+    expect(hasInProgressRefund([])).toBe(false)
+  })
+
+  it('只有 4 需要填退货物流', () => {
+    expect(canReturnShip(4)).toBe(true)
+    expect(canReturnShip(5)).toBe(false)
+    expect(canReturnShip(0)).toBe(false)
   })
 })

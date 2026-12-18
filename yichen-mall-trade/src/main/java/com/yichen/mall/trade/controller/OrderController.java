@@ -39,8 +39,9 @@ public class OrderController {
     public R<PageResult<Map<String, Object>>> page(
             @RequestParam(defaultValue = "1") long pageNo,
             @RequestParam(defaultValue = "10") long pageSize,
-            @RequestParam(required = false) Integer status) {
-        return R.ok(orderService.page(LoginContext.getUserId(), pageNo, pageSize, status));
+            @RequestParam(required = false) Integer status,
+            @RequestParam(defaultValue = "false") boolean afterSale) {
+        return R.ok(orderService.page(LoginContext.getUserId(), pageNo, pageSize, status, afterSale));
     }
 
     @GetMapping("/{id}")

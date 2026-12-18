@@ -5,6 +5,7 @@ import { showConfirmDialog, showToast } from 'vant'
 import { api } from '../api'
 import { formatPrice } from '../utils/money'
 import { canApplyRefund, orderStatusMeta } from '../utils/orderStatus'
+import { refundStatusMeta } from '../utils/refund'
 
 const router = useRouter()
 const active = ref(0)
@@ -14,7 +15,7 @@ const loading = ref(false)
 interface OrderTab {
   name: string
   status?: number
-  statuses?: number[]
+  afterSale?: boolean
 }
 
 const tabs: OrderTab[] = [
@@ -23,32 +24,33 @@ const tabs: OrderTab[] = [
   { name: '待发货', status: 1 },
   { name: '待收货', status: 2 },
   { name: '已完成', status: 3 },
-  // 售后页签同时含「退款中(5)」与「已退款(6)」：后端按单状态过滤，这里合并两次查询
-  { name: '售后', status: 5, statuses: [5, 6] },
+  // 售后页签按「有售后记录」过滤，不按订单状态：部分退款不改订单状态，仍在这张单上
+  { name: '售后', afterSale: true },
 ]
 
 async function load() {
   loading.value = true
   const tab = tabs[active.value]
   try {
-    if (tab.statuses) {
-      const pages: any[] = await Promise.all(
-        tab.statuses.map(status =>
-          api.get('/orders', { params: { pageNo: 1, pageSize: 50, status } }),
-        ),
-      )
-      orders.value = pages
-        .flatMap(page => page?.records || [])
-        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-    } else {
-      const data: any = await api.get('/orders', {
-        params: { pageNo: 1, pageSize: 50, status: tab.status },
-      })
-      orders.value = data?.records || []
-    }
+    const data: any = await api.get('/orders', {
+      params: {
+        pageNo: 1,
+        pageSize: 50,
+        status: tab.afterSale ? undefined : tab.status,
+        afterSale: tab.afterSale ? 1 : undefined,
+      },
+    })
+    orders.value = data?.records || []
   } finally {
     loading.value = false
   }
+}
+
+function statusMeta(o: any) {
+  // 售后页签展示最近一条售后单的状态，其他页签展示订单状态
+  return tabs[active.value].afterSale && o.afterSaleStatus != null
+    ? refundStatusMeta(o.afterSaleStatus)
+    : orderStatusMeta(o.status)
 }
 
 async function cancel(o: any) {
@@ -96,12 +98,13 @@ onMounted(load)
       >
         <div class="order-head">
           <span class="order-no">订单号 {{ o.orderNo }}</span>
-          <span class="order-status" :style="{ color: orderStatusMeta(o.status).color }">{{
-            orderStatusMeta(o.status).label
+          <span class="order-status" :style="{ color: statusMeta(o).color }">{{
+            statusMeta(o).label
           }}</span>
         </div>
         <div class="order-body">
           <div class="order-amount">
+            <span v-if="o.afterSaleInProgress" class="as-tag">售后中</span>
             <span class="price" style="font-size: 18px">¥{{ formatPrice(o.payAmount) }}</span>
           </div>
           <span class="muted" style="font-size: 12px">{{ o.createdAt?.replace('T', ' ') }}</span>
@@ -142,13 +145,13 @@ onMounted(load)
             >评价</van-button
           >
           <van-button
-            v-if="canApplyRefund(o.status)"
+            v-if="canApplyRefund(o.status) && !o.afterSaleInProgress"
             size="small"
             round
             plain
             type="default"
             @click.stop="router.push(`/order/${o.id}?refund=1`)"
-            >申请退款</van-button
+            >申请售后</van-button
           >
           <van-button
             v-if="o.status === 4"
@@ -189,6 +192,15 @@ onMounted(load)
 }
 .order-status {
   font-weight: 700;
+}
+.as-tag {
+  font-size: 11px;
+  color: #8b5cf6;
+  background: #f5f3ff;
+  border-radius: 6px;
+  padding: 2px 6px;
+  margin-right: 8px;
+  vertical-align: middle;
 }
 .order-body {
   display: flex;

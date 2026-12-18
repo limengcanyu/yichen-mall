@@ -3,11 +3,7 @@ import { splitCart } from './cart'
 
 describe('splitCart', () => {
   it('按 invalid 标记拆成两组，保持原顺序', () => {
-    const { valid, invalid } = splitCart([
-      { skuId: 1 },
-      { skuId: 2, invalid: true },
-      { skuId: 3 },
-    ])
+    const { valid, invalid } = splitCart([{ skuId: 1 }, { skuId: 2, invalid: true }, { skuId: 3 }])
     expect(valid.map(l => l.skuId)).toEqual([1, 3])
     expect(invalid.map(l => l.skuId)).toEqual([2])
   })

@@ -46,8 +46,14 @@ export function normalizeBanners(raw: unknown): BannerItem[] {
     items.push({
       id: typeof item.id === 'number' ? item.id : undefined,
       title,
-      subtitle: typeof item.subtitle === 'string' && item.subtitle.trim() ? item.subtitle.trim() : undefined,
-      imageUrl: typeof item.imageUrl === 'string' && item.imageUrl.trim() ? item.imageUrl.trim() : undefined,
+      subtitle:
+        typeof item.subtitle === 'string' && item.subtitle.trim()
+          ? item.subtitle.trim()
+          : undefined,
+      imageUrl:
+        typeof item.imageUrl === 'string' && item.imageUrl.trim()
+          ? item.imageUrl.trim()
+          : undefined,
       linkType,
       linkTarget: typeof item.linkTarget === 'number' ? item.linkTarget : undefined,
     })

@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  FALLBACK_BANNERS,
-  bannerBg,
-  bannerRoute,
-  normalizeBanners,
-} from './banner'
+import { FALLBACK_BANNERS, bannerBg, bannerRoute, normalizeBanners } from './banner'
 
 describe('normalizeBanners', () => {
   it('保留接口字段并去掉空白', () => {

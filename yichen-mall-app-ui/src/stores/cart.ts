@@ -34,9 +34,7 @@ export const selectedTotal = computed(() =>
   selectedLines.value.reduce((sum, l) => sum + Number(l.subtotal), 0),
 )
 export const isAllSelected = computed(
-  () =>
-    validLines.value.length > 0 &&
-    validLines.value.every(l => selected.value.has(l.skuId)),
+  () => validLines.value.length > 0 && validLines.value.every(l => selected.value.has(l.skuId)),
 )
 
 export async function loadCart(): Promise<void> {

@@ -9,9 +9,11 @@ import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderItem;
+import com.yichen.mall.trade.entity.Refund;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.mapper.RefundMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockito.InOrder;
 import org.junit.jupiter.api.Test;
@@ -57,6 +59,7 @@ class OrderServiceTest {
     private SkuMapper skuMapper;
     private SpuMapper spuMapper;
     private CartService cartService;
+    private RefundMapper refundMapper;
     private OrderService service;
 
     @BeforeEach
@@ -66,8 +69,9 @@ class OrderServiceTest {
         skuMapper = mock(SkuMapper.class);
         spuMapper = mock(SpuMapper.class);
         cartService = mock(CartService.class);
+        refundMapper = mock(RefundMapper.class);
         service = new OrderService(orderMapper, orderItemMapper, skuMapper, spuMapper, cartService,
-                mock(com.yichen.mall.product.service.StockLogService.class));
+                mock(com.yichen.mall.product.service.StockLogService.class), refundMapper);
     }
 
     private OrderCreateRequest request(Long... skuIds) {
@@ -167,12 +171,60 @@ class OrderServiceTest {
     void pageClampsPageNoAndPageSize() {
         when(orderMapper.selectPage(any(Page.class), any())).thenReturn(new Page<>());
 
-        service.page(USER_ID, -5, 100_000, null);
+        service.page(USER_ID, -5, 100_000, null, false);
 
         ArgumentCaptor<Page<Order>> captor = ArgumentCaptor.forClass(Page.class);
         verify(orderMapper).selectPage(captor.capture(), any());
         assertEquals(1L, captor.getValue().getCurrent());
         assertEquals(100L, captor.getValue().getSize());
+    }
+
+    @Test
+    void pageFiltersOrdersWithAfterSale() {
+        when(refundMapper.listOrderIdsByUser(USER_ID)).thenReturn(List.of(3L, 5L));
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(new Page<>());
+
+        service.page(USER_ID, 1, 10, null, true);
+
+        // 售后页签先查该用户有售后的订单 id，再把 id 集合拼进订单查询（SQL 形态由真实库冒烟兜底）
+        verify(refundMapper).listOrderIdsByUser(USER_ID);
+        verify(orderMapper).selectPage(any(Page.class), any());
+    }
+
+    @Test
+    void pageDecoratesAfterSaleSummary() {
+        Order order = new Order();
+        order.setId(ORDER_ID);
+        order.setUserId(USER_ID);
+        order.setStatus(1);
+        order.setOrderNo("Y1");
+        Page<Order> page = new Page<>();
+        page.setRecords(List.of(order));
+        page.setTotal(1);
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(page);
+        Refund refund = new Refund();
+        refund.setOrderId(ORDER_ID);
+        refund.setStatus(4);
+        refund.setQuantityTotal(2);
+        when(refundMapper.listByOrderIds(List.of(ORDER_ID))).thenReturn(List.of(refund));
+
+        Map<String, Object> row = service.page(USER_ID, 1, 10, null, false).getRecords().get(0);
+
+        assertEquals(Boolean.TRUE, row.get("afterSaleInProgress"));
+        assertEquals(4, row.get("afterSaleStatus"));
+        assertEquals(2, row.get("afterSaleQuantity"));
+        assertEquals(1, row.get("afterSaleCount"));
+    }
+
+    @Test
+    void pageSkipsQueryWhenNoAfterSaleOrder() {
+        when(refundMapper.listOrderIdsByUser(USER_ID)).thenReturn(List.of());
+
+        var result = service.page(USER_ID, 1, 10, null, true);
+
+        assertEquals(0L, result.getTotal());
+        assertTrue(result.getRecords().isEmpty());
+        verify(orderMapper, never()).selectPage(any(Page.class), any());
     }
 
     @Test

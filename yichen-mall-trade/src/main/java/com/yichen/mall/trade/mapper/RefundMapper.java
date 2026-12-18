@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 退款单 Mapper。
@@ -32,6 +33,16 @@ public interface RefundMapper extends BaseMapper<Refund> {
 
     @Select("SELECT COUNT(*) FROM oms_refund WHERE status = #{status} AND deleted = 0")
     long countByStatus(@Param("status") int status);
+
+    /** 批量取若干订单的售后单（倒序），供列表页聚合「售后中 / 售后 N 件」标签。 */
+    @Select("<script>SELECT * FROM oms_refund WHERE deleted = 0 AND order_id IN "
+            + "<foreach collection='orderIds' item='id' open='(' separator=',' close=')'>#{id}</foreach> "
+            + "ORDER BY id DESC</script>")
+    List<Refund> listByOrderIds(@Param("orderIds") List<Long> orderIds);
+
+    /** 买家有售后记录的订单 ID（去重），供订单列表「售后」页签过滤。 */
+    @Select("SELECT DISTINCT order_id FROM oms_refund WHERE user_id = #{userId} AND deleted = 0")
+    List<Long> listOrderIdsByUser(@Param("userId") Long userId);
 
     @Select("SELECT * FROM oms_refund WHERE id = #{id} AND deleted = 0 FOR UPDATE")
     Refund selectByIdForUpdate(@Param("id") Long id);

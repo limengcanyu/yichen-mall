@@ -132,7 +132,9 @@ onMounted(async () => {
             :alt="line.skuName || ''"
             @error="failedIds.add(line.skuId)"
           />
-          <div v-else class="goods-img">{{ (line.spuName || line.skuName || '?').slice(0, 1) }}</div>
+          <div v-else class="goods-img">
+            {{ (line.spuName || line.skuName || '?').slice(0, 1) }}
+          </div>
         </div>
         <div class="invalid-info">
           <div class="invalid-name">{{ line.spuName || line.skuName || `SKU #${line.skuId}` }}</div>
