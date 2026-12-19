@@ -4,9 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api, orderCommentState } from '../api'
 import { formatPrice } from '../utils/money'
-import { canApplyRefund, orderStatusMeta } from '../utils/orderStatus'
+import { orderStatusMeta } from '../utils/orderStatus'
 import {
   REFUND_REASONS,
+  afterSaleWindowNotice,
+  canApplyAfterSale,
   REFUND_TYPE_ONLY,
   REFUND_TYPES,
   RETURN_COMPANIES,
@@ -40,8 +42,10 @@ const refundBusy = computed(() => hasInProgressRefund(refunds.value))
 /** 剩余可退明细：数量已扣掉历史已退款的部分。 */
 const refundItems = computed(() => refundableItems(order.value?.items, refunds.value))
 const canApplyNow = computed(
-  () => canApplyRefund(order.value?.status) && refundItems.value.length > 0 && !refundBusy.value,
+  () => canApplyAfterSale(order.value) && refundItems.value.length > 0 && !refundBusy.value,
 )
+/** 已完成订单的售后期限提示：临近到期或已超期时用警示色。 */
+const afterSaleNotice = computed(() => afterSaleWindowNotice(order.value))
 
 const refundVisible = ref(false)
 const refundType = ref(REFUND_TYPE_ONLY)
@@ -243,6 +247,14 @@ onMounted(async () => {
       </div>
     </div>
 
+    <div
+      v-if="afterSaleNotice"
+      class="card after-sale-notice"
+      :class="{ warn: afterSaleNotice.warn }"
+    >
+      {{ afterSaleNotice.text }}
+    </div>
+
     <div v-for="r in refunds" :key="r.id" class="card refund-card">
       <div class="refund-head">
         <span class="card-title" style="margin: 0">售后信息</span>
@@ -341,6 +353,9 @@ onMounted(async () => {
       </div>
       <div v-if="order.payTime" class="kv">
         <span>支付时间</span><span>{{ timeText(order.payTime) }}</span>
+      </div>
+      <div v-if="order.finishTime" class="kv">
+        <span>确认收货</span><span>{{ timeText(order.finishTime) }}</span>
       </div>
       <div v-if="order.remark" class="kv">
         <span>备注</span><span>{{ order.remark }}</span>
@@ -737,6 +752,17 @@ onMounted(async () => {
   background: #f6f7fb;
   border-radius: 8px;
   padding: 8px 10px;
+}
+.after-sale-notice {
+  font-size: 12px;
+  color: #4f46e5;
+  background: #eef2ff;
+  border: 1px solid #dfe4ff;
+}
+.after-sale-notice.warn {
+  color: #b45309;
+  background: #fff7ed;
+  border-color: #fed7aa;
 }
 .refund-actions {
   display: flex;

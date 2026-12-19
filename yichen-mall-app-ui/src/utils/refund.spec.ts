@@ -7,6 +7,8 @@ import {
   REFUND_TYPES,
   RETURN_COMPANIES,
   UNKNOWN_REFUND_STATUS,
+  afterSaleWindowNotice,
+  canApplyAfterSale,
   canCancelRefund,
   canReturnShip,
   defaultRefundSelection,
@@ -186,5 +188,65 @@ describe('hasInProgressRefund / canReturnShip', () => {
     expect(canReturnShip(4)).toBe(true)
     expect(canReturnShip(5)).toBe(false)
     expect(canReturnShip(0)).toBe(false)
+  })
+})
+
+describe('afterSaleWindowNotice 售后期限提示', () => {
+  const completed = (extra: Record<string, unknown> = {}) => ({
+    status: 3,
+    afterSaleWindowDays: 15,
+    afterSaleDaysLeft: 10,
+    afterSaleExpired: false,
+    ...extra,
+  })
+
+  it('窗口内展示剩余天数', () => {
+    expect(afterSaleWindowNotice(completed())).toEqual({
+      text: '确认收货后 15 天内可申请售后，剩余 10 天',
+      warn: false,
+    })
+  })
+
+  it('剩余 3 天及以内用警示样式', () => {
+    expect(afterSaleWindowNotice(completed({ afterSaleDaysLeft: 3 }))?.warn).toBe(true)
+    expect(afterSaleWindowNotice(completed({ afterSaleDaysLeft: 2 }))?.text).toContain('剩余 2 天')
+  })
+
+  it('到期当天提示最后一天', () => {
+    const notice = afterSaleWindowNotice(completed({ afterSaleDaysLeft: 0 }))
+    expect(notice?.warn).toBe(true)
+    expect(notice?.text).toContain('最后一天')
+  })
+
+  it('已超期给出期限说明', () => {
+    const notice = afterSaleWindowNotice(
+      completed({ afterSaleDaysLeft: 0, afterSaleExpired: true }),
+    )
+    expect(notice?.warn).toBe(true)
+    expect(notice?.text).toContain('已超过售后期限')
+    expect(notice?.text).toContain('15 天')
+  })
+
+  it('已发货/已支付没有期限提示', () => {
+    expect(afterSaleWindowNotice(completed({ status: 2 }))).toBeNull()
+    expect(afterSaleWindowNotice(completed({ status: 1 }))).toBeNull()
+  })
+
+  it('后端未给天数时不打扰用户', () => {
+    expect(afterSaleWindowNotice(completed({ afterSaleDaysLeft: null }))).toBeNull()
+  })
+})
+
+describe('canApplyAfterSale 售后入口', () => {
+  it('已支付/已发货/已完成可申请', () => {
+    expect(canApplyAfterSale({ status: 1 })).toBe(true)
+    expect(canApplyAfterSale({ status: 2 })).toBe(true)
+    expect(canApplyAfterSale({ status: 3 })).toBe(true)
+  })
+
+  it('已超期、退款中、已取消不可申请', () => {
+    expect(canApplyAfterSale({ status: 3, afterSaleExpired: true })).toBe(false)
+    expect(canApplyAfterSale({ status: 5 })).toBe(false)
+    expect(canApplyAfterSale({ status: 4 })).toBe(false)
   })
 })

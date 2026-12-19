@@ -343,6 +343,7 @@ public class OrderService {
     private void decorateAfterSaleWindow(Map<String, Object> result, Order order) {
         LocalDateTime now = LocalDateTime.now();
         result.put("finishTime", order.getFinishTime());
+        result.put("afterSaleWindowDays", afterSaleWindow.getWindowDays());
         result.put("afterSaleDeadline", afterSaleWindow.deadline(order));
         result.put("afterSaleDaysLeft", afterSaleWindow.daysLeft(order, now));
         result.put("afterSaleExpired", afterSaleWindow.expired(order, now));

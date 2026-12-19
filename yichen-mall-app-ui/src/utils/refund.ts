@@ -214,3 +214,40 @@ export function toRefundPayload(selection: Record<number, number>) {
     .filter(([, quantity]) => quantity > 0)
     .map(([orderItemId, quantity]) => ({ orderItemId: Number(orderItemId), quantity }))
 }
+
+/* ---------------- 售后期限（M13） ---------------- */
+
+/** 剩余天数不超过该值时用警示色，提醒尽快申请。 */
+export const AFTER_SALE_WARN_DAYS = 3
+
+export interface AfterSaleNotice {
+  text: string
+  warn: boolean
+}
+
+/**
+ * 订单详情的售后期限提示：仅「已完成 + 后端给出剩余天数」时展示。
+ * 已发货未确认收货没有期限（在途），返回 null 不打扰用户。
+ */
+export function afterSaleWindowNotice(order: any): AfterSaleNotice | null {
+  if (!order || order.status !== 3) return null
+  const days = order.afterSaleDaysLeft
+  if (days === null || days === undefined) return null
+  const windowDays = Number(order.afterSaleWindowDays) > 0 ? Number(order.afterSaleWindowDays) : 15
+  if (order.afterSaleExpired) {
+    return { text: `已超过售后期限（确认收货后 ${windowDays} 天），如有疑问请联系客服`, warn: true }
+  }
+  if (Number(days) <= 0) {
+    return { text: '今天是售后申请的最后一天，请尽快提交', warn: true }
+  }
+  return {
+    text: `确认收货后 ${windowDays} 天内可申请售后，剩余 ${days} 天`,
+    warn: Number(days) <= AFTER_SALE_WARN_DAYS,
+  }
+}
+
+/** 售后入口是否可用：状态可退、未超期、无进行中售后单（剩余数量由页面再判断）。 */
+export function canApplyAfterSale(order: any): boolean {
+  if (!order || order.afterSaleExpired) return false
+  return order.status === 1 || order.status === 2 || order.status === 3
+}
