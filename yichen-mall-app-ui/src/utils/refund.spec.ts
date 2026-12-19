@@ -26,6 +26,8 @@ import {
   returnLogisticsValid,
   selectionCoversOrder,
   toRefundPayload,
+  exchangeTargetOptions,
+  exchangeTargetLabel,
 } from './refund'
 
 describe('refundStatusMeta', () => {
@@ -292,5 +294,57 @@ describe('canApplyAfterSale 售后入口', () => {
     expect(canApplyAfterSale({ status: 3, afterSaleExpired: true })).toBe(false)
     expect(canApplyAfterSale({ status: 5 })).toBe(false)
     expect(canApplyAfterSale({ status: 4 })).toBe(false)
+  })
+})
+
+describe('换规格 exchangeTargetOptions', () => {
+  const skus = [
+    { id: 1012, name: '白色 M', price: 89, stock: 10, status: 1 },
+    { id: 1013, name: '黑色 L', price: 89, stock: 0, status: 1 },
+    { id: 1014, name: '灰色 XL', price: 89, stock: 5, status: 0 },
+    { id: 1015, name: '加绒款', price: 109, stock: 8, status: 1 },
+  ]
+
+  it('只留同价、在售、非原规格，无货仍列出但不可选', () => {
+    const options = exchangeTargetOptions(skus, { skuId: 1012, skuPrice: 89 })
+    expect(options.map(o => o.skuId)).toEqual([1013])
+    expect(options[0].available).toBe(false)
+  })
+
+  it('价格按分对齐，浮点差异不算不同价', () => {
+    const options = exchangeTargetOptions(
+      [{ id: 2, name: '黑', price: 88.999999, stock: 3, status: 1 }],
+      { skuId: 1, skuPrice: 89 },
+    )
+    expect(options).toHaveLength(1)
+    expect(options[0].available).toBe(true)
+  })
+
+  it('缺省字段容错：无 status 视为在售、无列表返回空', () => {
+    expect(exchangeTargetOptions([{ id: 2, name: '黑', price: 89, stock: 1 }], {
+      skuId: 1,
+      skuPrice: 89,
+    })).toHaveLength(1)
+    expect(exchangeTargetOptions(null, { skuId: 1, skuPrice: 89 })).toEqual([])
+    expect(exchangeTargetOptions(skus, null)).toEqual([])
+  })
+
+  it('目标规格文案：未选回退到同款同规格', () => {
+    expect(exchangeTargetLabel(null)).toBe('同款同规格')
+    expect(exchangeTargetLabel({ skuId: 2, name: '黑色 L', price: 89, stock: 1, available: true }))
+      .toBe('黑色 L')
+  })
+})
+
+describe('toRefundPayload 带目标规格', () => {
+  it('换货时把 exchangeSkuId 塞进入参', () => {
+    expect(toRefundPayload({ 11: 1, 12: 2 }, { 11: 1013 })).toEqual([
+      { orderItemId: 11, quantity: 1, exchangeSkuId: 1013 },
+      { orderItemId: 12, quantity: 2 },
+    ])
+  })
+
+  it('不传目标规格时保持原样', () => {
+    expect(toRefundPayload({ 11: 1 })).toEqual([{ orderItemId: 11, quantity: 1 }])
   })
 })

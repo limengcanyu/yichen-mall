@@ -26,10 +26,13 @@ import {
   refundableItems,
   refundReasonsFor,
   refundTypeAllowed,
+  exchangeTargetLabel,
+  exchangeTargetOptions,
   returnLogisticsValid,
   selectionCoversOrder,
   toRefundPayload,
 } from '../utils/refund'
+import type { ExchangeTargetOption } from '../utils/refund'
 
 const route = useRoute()
 const router = useRouter()
@@ -71,6 +74,47 @@ const reasonOptions = computed(() => refundReasonsFor(refundType.value))
 const selectedAmount = computed(() => refundSelectionAmount(refundItems.value, selection.value))
 const selectedCount = computed(() => refundSelectionCount(selection.value))
 const coverAll = computed(() => selectionCoversOrder(refundItems.value, selection.value))
+
+/** 换规格：orderItemId -> 目标规格（没选就是原样换）。 */
+const exchangeTargets = ref<Record<number, ExchangeTargetOption>>({})
+const specVisible = ref(false)
+const specLoading = ref(false)
+const specItem = ref<any>(null)
+const specOptions = ref<ExchangeTargetOption[]>([])
+
+function targetLabel(item: any): string {
+  return exchangeTargetLabel(exchangeTargets.value[item.id])
+}
+
+/** 拉同 SPU 的规格列表，前端先按「同价 + 在售 + 非原规格」过滤，后端还会再校验一遍。 */
+async function openSpec(item: any) {
+  const orderItem = (order.value?.items || []).find((i: any) => i.id === item.id)
+  if (!orderItem?.spuId) {
+    showToast('该商品暂不支持选择规格')
+    return
+  }
+  specItem.value = item
+  specOptions.value = []
+  specVisible.value = true
+  specLoading.value = true
+  try {
+    const detail: any = await api.get(`/mall/spus/${orderItem.spuId}`)
+    specOptions.value = exchangeTargetOptions(detail?.skus, {
+      skuId: Number(orderItem.skuId),
+      skuPrice: Number(orderItem.skuPrice),
+    })
+  } finally {
+    specLoading.value = false
+  }
+}
+
+function chooseTarget(item: any, option: ExchangeTargetOption | null) {
+  const next = { ...exchangeTargets.value }
+  if (option) next[item.id] = option
+  else delete next[item.id]
+  exchangeTargets.value = next
+  specVisible.value = false
+}
 
 const returnVisible = ref(false)
 const returnTarget = ref<any>(null)
@@ -115,6 +159,7 @@ async function confirmReceive() {
 function openRefund() {
   refundType.value = REFUND_TYPE_ONLY
   selection.value = defaultRefundSelection(refundItems.value)
+  exchangeTargets.value = {}
   refundReason.value = REFUND_REASONS[0]
   refundDesc.value = ''
   refundVisible.value = true
@@ -137,9 +182,15 @@ async function submitRefund() {
   }
   submitting.value = true
   try {
+    const targets: Record<number, number> = {}
+    if (isExchange.value) {
+      for (const [id, target] of Object.entries(exchangeTargets.value)) {
+        targets[Number(id)] = target.skuId
+      }
+    }
     await api.post(`/orders/${route.params.id}/refunds`, {
       type: refundType.value,
-      items: toRefundPayload(selection.value),
+      items: toRefundPayload(selection.value, targets),
       reason: refundReason.value,
       description: refundDesc.value || undefined,
     })
@@ -298,7 +349,11 @@ onMounted(async () => {
 
       <div class="refund-items">
         <div v-for="it in r.items" :key="it.orderItemId" class="refund-item">
-          <span class="muted">{{ it.skuName }} × {{ it.quantity }}</span>
+          <span class="muted"
+            >{{ it.skuName
+            }}<template v-if="it.exchangeSkuName"> → {{ it.exchangeSkuName }}</template> ×
+            {{ it.quantity }}</span
+          >
           <span v-if="isExchangeRefund(r.type)" class="muted">换货</span>
           <span v-else class="price">¥{{ formatPrice(it.amount) }}</span>
         </div>
@@ -313,7 +368,7 @@ onMounted(async () => {
       </div>
       <div v-else class="kv">
         <span>换货</span>
-        <span>补发同款同数量，无退款</span>
+        <span>{{ r.exchangeSummary || '补发同款同数量，无退款' }}</span>
       </div>
       <div class="kv">
         <span>商品件数</span><span>{{ r.itemCount }} 种 · {{ r.quantityTotal }} 件</span>
@@ -465,7 +520,7 @@ onMounted(async () => {
       <div class="refund-form-sub">
         {{
           isExchange
-            ? '换货不收退款，商家收到退回商品后补发同款同数量'
+            ? '换货不收退款，商家收到退回商品后补发所选规格（同款同价）'
             : '金额按「成交单价 × 退款数量」自动计算，无需填写'
         }}
       </div>
@@ -500,6 +555,11 @@ onMounted(async () => {
             ¥{{ formatPrice(it.skuPrice) }} · 已退 {{ it.refundedQuantity }} / 共
             {{ it.quantity }} 件
           </div>
+          <div v-if="isExchange" class="pick-target" @click="openSpec(it)">
+            <span class="muted">换为</span>
+            <span class="target-name">{{ targetLabel(it) }}</span>
+            <van-icon name="arrow" size="12" />
+          </div>
         </div>
         <van-stepper
           :model-value="selection[it.id] || 1"
@@ -517,7 +577,7 @@ onMounted(async () => {
         >
       </div>
       <div v-if="isExchange" class="type-hint">
-        换货按同款同数量补发，申请期间订单状态与金额都不变
+        换货按所选规格同数量补发，申请期间订单状态与金额都不变
       </div>
       <div v-else-if="coverAll" class="type-hint">
         已覆盖订单全部剩余商品，提交后订单进入「退款中」，商家处理期间不可发货
@@ -558,6 +618,49 @@ onMounted(async () => {
         @click="submitRefund"
         >提交申请</van-button
       >
+    </van-popup>
+
+    <van-popup
+      v-model:show="specVisible"
+      position="bottom"
+      round
+      closeable
+      :style="{ padding: '18px 16px 24px', maxHeight: '80vh', overflowY: 'auto' }"
+    >
+      <div class="refund-form-title">选择换货规格</div>
+      <div class="refund-form-sub">
+        只列同款、同价、在售的规格；不同价格的规格请选择退货退款
+      </div>
+      <van-loading v-if="specLoading" style="padding: 24px 0" vertical>加载规格…</van-loading>
+      <template v-else>
+        <div
+          class="spec-option"
+          :class="{ active: specItem && !exchangeTargets[specItem.id] }"
+          @click="chooseTarget(specItem, null)"
+        >
+          <span>同款同规格（{{ specItem?.skuName }}）</span>
+          <van-icon v-if="specItem && !exchangeTargets[specItem.id]" name="success" />
+        </div>
+        <div
+          v-for="opt in specOptions"
+          :key="opt.skuId"
+          class="spec-option"
+          :class="{
+            disabled: !opt.available,
+            active: specItem && exchangeTargets[specItem.id]?.skuId === opt.skuId,
+          }"
+          @click="opt.available && chooseTarget(specItem, opt)"
+        >
+          <span
+            >{{ opt.name
+            }}<span v-if="!opt.available" class="muted">（暂时无货）</span></span
+          >
+          <span class="price">¥{{ formatPrice(opt.price) }}</span>
+        </div>
+        <div v-if="!specOptions.length" class="type-hint">
+          该商品暂无其他同价规格，可原样换同款同规格
+        </div>
+      </template>
     </van-popup>
 
     <van-popup
@@ -889,6 +992,38 @@ onMounted(async () => {
 .pick-meta {
   font-size: 11px;
   margin-top: 3px;
+}
+.pick-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.08);
+  font-size: 12px;
+  cursor: pointer;
+}
+.pick-target .target-name {
+  color: #8b5cf6;
+  font-weight: 600;
+}
+.spec-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.spec-option.active {
+  color: #8b5cf6;
+  font-weight: 600;
+}
+.spec-option.disabled {
+  color: var(--muted);
+  text-decoration: line-through;
+  cursor: not-allowed;
 }
 .amount-bar {
   display: flex;

@@ -12,7 +12,7 @@ export const REFUND_STATUS_META: Record<number, RefundStatusMeta> = {
   3: { label: '已撤销', color: '#9aa0b4', tip: '你已撤销本次退款申请' },
   4: { label: '待买家退货', color: '#f59e0b', tip: '商家已同意，请尽快寄回商品并填写物流单号' },
   5: { label: '待商家收货', color: '#0ea5e9', tip: '已寄出，商家收货验货后会自动退款' },
-  6: { label: '待商家补发', color: '#0ea5e9', tip: '商家已收到退回商品，正在补发同款同数量' },
+  6: { label: '待商家补发', color: '#0ea5e9', tip: '商家已收到退回商品，正在补发所选规格' },
   7: { label: '换货完成', color: '#12b76a', tip: '商家已补发，可在「补发物流」查看单号' },
 }
 
@@ -75,7 +75,7 @@ export const REFUND_TYPES: RefundTypeMeta[] = [
   {
     value: REFUND_TYPE_EXCHANGE,
     label: '换货',
-    desc: '已收到货但尺码/颜色不合适，寄回后商家补发同款同数量，不退钱',
+    desc: '已收到货但尺码/颜色不合适，寄回后商家补发所选规格（同款同价），不退钱',
   },
 ]
 
@@ -254,11 +254,59 @@ export function selectionCoversOrder(
   return items.every(item => (selection[item.id] || 0) >= item.remain)
 }
 
-/** 转成接口入参：只保留数量大于 0 的明细。 */
-export function toRefundPayload(selection: Record<number, number>) {
+/** 转成接口入参：只保留数量大于 0 的明细；换货时带上目标规格。 */
+export function toRefundPayload(
+  selection: Record<number, number>,
+  exchangeTargets: Record<number, number> = {},
+) {
   return Object.entries(selection)
     .filter(([, quantity]) => quantity > 0)
-    .map(([orderItemId, quantity]) => ({ orderItemId: Number(orderItemId), quantity }))
+    .map(([orderItemId, quantity]) => {
+      const row: Record<string, number> = { orderItemId: Number(orderItemId), quantity }
+      const exchangeSkuId = exchangeTargets[Number(orderItemId)]
+      if (exchangeSkuId) row.exchangeSkuId = exchangeSkuId
+      return row
+    })
+}
+
+/* ---------------- 换规格（M16）：同 SPU 同价的目标规格 ---------------- */
+
+export interface ExchangeTargetOption {
+  skuId: number
+  name: string
+  price: number
+  stock: number
+  available: boolean
+}
+
+/**
+ * 可换的目标规格：同 SPU、已上架、价格与成交价相同、不是原规格。
+ * 价格不同不列出来——差价补收/补退属于另一套能力，界面只留「退货退款」这条路。
+ * 库存为 0 仍列出但标不可选，让买家知道有这个规格、只是暂时没货。
+ */
+export function exchangeTargetOptions(
+  skus: any[] | null | undefined,
+  item: { skuId: number; skuPrice: number } | null | undefined,
+): ExchangeTargetOption[] {
+  if (!item) return []
+  return (skus || [])
+    .filter(s => s && Number(s.id) !== Number(item.skuId))
+    .filter(s => Number(s.status ?? 1) === 1)
+    .filter(s => Math.round((Number(s.price) || 0) * 100) === Math.round(item.skuPrice * 100))
+    .map(s => ({
+      skuId: Number(s.id),
+      name: s.name || '',
+      price: Number(s.price) || 0,
+      stock: Number(s.stock) || 0,
+      available: (Number(s.stock) || 0) > 0,
+    }))
+}
+
+/** 选中的目标规格文案：没选就是原样换。 */
+export function exchangeTargetLabel(
+  target: ExchangeTargetOption | null | undefined,
+): string {
+  return target ? target.name : '同款同规格'
 }
 
 /* ---------------- 售后期限（M13） ---------------- */
