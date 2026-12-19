@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **售后期限：确认收货后 15 天可申请（M13）**
+  - 数据：`V8` 给 `oms_order` 加 `finish_time`（确认收货时间）并回填历史已完成订单；确认收货改为 `confirmReceipt` 单条 UPDATE 原子写状态与时间。
+  - 规则：只有「已完成」订单受期限约束，截止时间 = `finish_time + N 天`（默认 15，含截止当天）；已支付/已发货在途不设限，`finish_time` 为空的历史数据放行；`yichen.mall.after-sale.window-days <= 0` 关闭限制。
+  - 接口：`GET /api/orders/{id}` 返回 `finishTime / afterSaleWindowDays / afterSaleDeadline / afterSaleDaysLeft / afterSaleExpired`；整单与按明细申请入口统一拦截超期，文案含配置天数。
+  - 前端：买家 H5 显示剩余天数（<=3 天警示），超期隐藏「申请售后」并说明原因；管理端订单详情补「确认收货」与履约节点时间。
+  - 回归：后端单测 298 → 314，H5 vitest 47 → 55；`scripts/refund_v2_e2e.py` 65 → 78 项。设计见 `docs/设计_M13-售后期限.md`。
+
 ## [0.5.0] - 2026-12-18
 
 ### Added

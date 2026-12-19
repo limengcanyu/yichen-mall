@@ -118,10 +118,10 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | POST | / | 购物车结算下单 `{skuIds:[], remark?}` → 锁定库存 → 待支付订单，并移除已购购物项 |
 
 | GET | /?pageNo=&pageSize=&status=&afterSale= | 我的订单分页；`afterSale=1` 只看有售后单的订单（买家 H5「售后」页签），列表行带 `afterSaleCount/afterSaleQuantity/afterSaleInProgress/afterSaleStatus` |
-| GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照） |
+| GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照）；另返回 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired` |
 | PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
 | PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
-| PUT | /{id}/confirm | 确认收货：已发货→已完成 |
+| PUT | /{id}/confirm | 确认收货：已发货→已完成，同一 UPDATE 写入 `finish_time`（售后期限锚点） |
 | POST | /{id}/refunds | 申请售后（单品/多品）`{type:1\|2, items:[{orderItemId,quantity}], reason, description?}`；`type=1` 仅退款、`2` 退货退款（仅已发货/已完成可选）；金额由服务端按「SKU 单价 × 件数」重算 |
 | POST | /{id}/refund | 整单退款快捷入口 `{reason, description?}`，等价 type=1 且覆盖全部剩余件数；金额取剩余实付 |
 | GET | /{id}/refunds | 该订单的全部售后单（按 id 倒序，含明细与退货物流） |
@@ -249,6 +249,8 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 「退款中 → 申请前状态」是唯一的回退流转，回退目标不接受外部传入，只认退款单里记录的 `order_status_before`。
 
 售后 v2 起，**部分退款不再改订单状态**：只退一件时订单保持原状态，仅当本次申请覆盖订单剩余全部件数（或额度累加已等于实付）才进 `5 退款中`；额度用 `oms_order.refunded_amount` 条件累加占用，拒绝/撤销时释放。同一订单同时只允许一张进行中售后单（状态 0/4/5）。
+
+售后期限（M13）：只有「已完成」订单受限，截止时间 = `finish_time + N 天`（默认 15，含截止当天）；已支付/已发货属于在途，不设限；`finish_time` 为空的历史数据放行。窗口天数由 `yichen.mall.after-sale.window-days`（环境变量 `AFTER_SALE_WINDOW_DAYS`）配置，`<=0` 表示不限制。超期申请（整单与按明细一致）返回业务错误「已超过售后期限（确认收货后 N 天），如有疑问请联系客服」，已提交的售后单不受影响。
 
 所有流转接口以条件更新落库（`WHERE status = 原状态`）。若扫描到状态后、落库前已被其它请求改变（如支付成功与超时关单并发），接口返回业务错误「订单状态已变更，请刷新后重试」，且不会重复回补库存。
 
