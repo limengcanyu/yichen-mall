@@ -3,6 +3,17 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.8.0] - 2026-12-19
+
+### Added
+
+- **换货：售后第三种类型（M15）**
+  - 数据：`V10` 给 `oms_refund` 加 `reship_company / reship_tracking_no / reship_time`，`refund_type` 语义扩为 `1 仅退款 / 2 退货退款 / 3 换货`；售后状态追加 `6 待商家补发 / 7 换货完成`。
+  - 规则：`type=3` 仅限「已发货 / 已完成」订单，金额服务端强制 0、不占 `refunded_amount`、不改订单状态；状态机 `0 → 4 → 5 → 6 → 7`，`0/5` 可拒、`0/4` 可撤；商家收货转 `6` 并按明细回补库存（`pms_stock_log` change_type=6），补发 `POST /api/admin/refunds/{id}/reship` 逐明细扣减库存（change_type=7）后转 `7`；可售后数量扣除「已退款 + 已换货完成」件数，进行中售后单状态扩到 `0/4/5/6`。
+  - 前端：买家 H5 类型三选一（换货隐藏金额、提示 0 元与同款同数量补发）、换货 6 节点时间线、完成态展示补发物流；管理端新增 `待补发` / `换货完成` 页签与「换货」筛选、详情补发物流、补发弹层（快递公司 + 运单号）。
+  - 修复：`V11` 把 `oms_refund / oms_refund_item / pms_stock_log / sys_banner` 统一到 `utf8mb4_unicode_ci`，修 MySQL 8.4 默认 `utf8mb4_0900_ai_ci` 与早期表混用导致的 `Illegal mix of collations`。
+  - 回归：后端单测 319 → 327，H5 58 → 62，管理端 28 → 29；`scripts/refund_v2_e2e.py` 86 → 109 项（新增 H 段换货）。设计见 `docs/设计_M15-换货.md`。
+
 ## [0.7.0] - 2026-12-19
 
 ### Added

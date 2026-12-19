@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.7.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.7.0.md)（2026-12-19 · 当前）
+- [v0.8.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.8.0.md)（2026-12-19 · 当前）
+- [v0.7.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.7.0.md)（2026-12-19）
 - [v0.6.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.6.0.md)（2026-12-19）
 - [v0.5.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.5.0.md)（2026-12-18）
 - [v0.4.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.4.0.md)（2026-12-18）
@@ -9,6 +10,18 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.8.0 · 换货：寄回 → 收货回补 → 补发扣减
+
+发布日期：2026-12-19 · Tag：`v0.8.0`
+
+- **第三种售后类型**：`type=3` 换货，仅「已发货 / 已完成」可申请；金额服务端强制 0，不占 `refunded_amount`，不把订单转「退款中」。
+- **状态机**：`0 待审核 → 4 待买家退货 → 5 待商家收货 → 6 待商家补发 → 7 换货完成`，`0/5` 可拒、`0/4` 可撤。
+- **库存两笔流水**：商家收货回补 `pms_stock_log(change_type=6)` 并转「待商家补发」；`POST /api/admin/refunds/{id}/reship` 逐明细扣减（`change_type=7`，任一 SKU 不足整单回滚）后完成，不退款、不写退款时间。
+- **名额口径**：可售后件数扣掉「已退款 + 已换货完成」，换出去的件不能再退再换；进行中售后单状态扩到 `0/4/5/6`。
+- **前端**：买家 H5 类型三选一、换货 0 元提示与六步时间线、完成态展示补发物流；管理端新增「待补发 / 换货完成」页签、「换货」筛选与补发弹层。
+- **顺手修的坑**：`V11` 把 `oms_refund / oms_refund_item / pms_stock_log / sys_banner` 统一到 `utf8mb4_unicode_ci`，修 MySQL 8.4 默认排序规则与早期表混用导致的 `Illegal mix of collations`。
+- **兼容性**：老库 Flyway 自动迁移到 V11；`type` 只新增可选值，无破坏性变更；`/api/ping` 返回 v0.8.0。验证：327 后端单测 + 91 前端单测 + 6 套 e2e（287 项）全绿。
 
 ## v0.7.0 · 自动确认收货：发货后 10 天
 

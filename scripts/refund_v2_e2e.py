@@ -11,6 +11,9 @@
   数据侧   —— oms_order.refunded_amount 累加/释放、pms_stock_log(change_type=5) 数量正确
   售后期限 —— 确认收货写 finish_time、窗口内可申请、超期拒绝（整单/按明细一致）、
               已发货在途不设限、历史已完成订单无空 finish_time
+  自动确认 —— 发货写 ship_time、满 10 天自动完成并写 finish_time、未满不提前
+  换货     —— 未发货拒绝、金额恒 0 且不占额度不改订单、收货回补（流水 6）、
+              补发扣减（流水 7）、补发物流落库、换货完成件数占用售后名额
 
 前置：
     ./scripts/dev.sh start                     # 后端 8081 与 MySQL/Redis 就绪
@@ -81,7 +84,8 @@ def db_query(sql):
     """直连容器 MySQL 查一行；docker 不可用时返回 None。"""
     try:
         out = subprocess.run(
-            ["docker", "exec", MYSQL_CONTAINER, "mysql", "-uroot", "-D", "yichen_mall", "-N", "-e", sql],
+            ["docker", "exec", MYSQL_CONTAINER, "mysql", "--default-character-set=utf8mb4",
+             "-uroot", "-D", "yichen_mall", "-N", "-e", sql],
             capture_output=True, text=True, timeout=20,
         )
     except (FileNotFoundError, subprocess.SubprocessError):
@@ -467,6 +471,100 @@ check("自动确认后不再返回 autoConfirmAt", d.get("autoConfirmAt") is Non
 check("自动确认后售后窗口按 15 天起算",
       d.get("finishTime") is not None and d.get("afterSaleWindowDays") == 15
       and d.get("afterSaleDaysLeft") == 15 and d.get("afterSaleExpired") is False, str(d)[:200])
+
+# ---------- H. 换货：寄回 → 收货回补 → 补发扣减 → 换货完成 ----------
+(E_SPU, E_SKU) = pick_skus(1)[0]
+
+
+def sku_stock_now():
+    v = db_query(f"SELECT stock FROM pms_sku WHERE id = {E_SKU['id']};")
+    return None if v is None else int(v)
+
+
+def exchange_log_count(order_no, change_type):
+    v = db_query(
+        f"SELECT COUNT(*) FROM pms_stock_log WHERE order_no='{order_no}' "
+        f"AND change_type={change_type};")
+    return None if v is None else int(v)
+
+
+# 未发货订单不能换货
+ORDER_E0, _ = paid_order(GUEST, [(E_SKU, 1)])
+d = order_detail(GUEST, ORDER_E0)
+st, r = call("POST", f"/api/orders/{ORDER_E0}/refunds",
+             {"type": 3, "items": [{"orderItemId": d["items"][0]["id"], "quantity": 1}],
+              "reason": "尺码不合适"}, GUEST)
+check("未发货订单拒绝换货", code_of((st, r)) not in (0, None) and "仅退款" in ((r or {}).get("msg") or ""),
+      str(r)[:160])
+
+ORDER_E, _ = paid_order(GUEST, [(E_SKU, 1)])
+call("PUT", f"/api/admin/orders/{ORDER_E}/ship", token=ADMIN)
+d = order_detail(GUEST, ORDER_E)
+ORDER_E_NO = d["orderNo"]
+ITEM_E = d["items"][0]["id"]
+stock_before = sku_stock_now()
+
+st, r = call("POST", f"/api/orders/{ORDER_E}/refunds",
+             {"type": 3, "amount": 999,
+              "items": [{"orderItemId": ITEM_E, "quantity": 1}],
+              "reason": "尺码不合适，想换大一码"}, GUEST)
+check("已发货可申请换货", code_of((st, r)) == 0, str(r)[:160])
+REFUND_E = (r.get("data") or {}).get("id")
+check("换货金额强制为 0", D((r.get("data") or {}).get("amount") or 0) == 0,
+      str((r.get("data") or {}).get("amount")))
+check("换货类型标签", (r.get("data") or {}).get("typeLabel") == "换货",
+      str((r.get("data") or {}).get("typeLabel")))
+check("换货不改订单状态", db_query(f"SELECT status FROM oms_order WHERE id = {ORDER_E}") == "2")
+check("换货不占用退款额度", refunded_amount_of(ORDER_E_NO) == 0,
+      str(refunded_amount_of(ORDER_E_NO)))
+
+st, r = call("POST", f"/api/orders/{ORDER_E}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_E, "quantity": 1}],
+              "reason": "不想要了"}, GUEST)
+check("换货进行中不能再申请售后", code_of((st, r)) not in (0, None), str(r)[:160])
+
+call("POST", f"/api/admin/refunds/{REFUND_E}/approve", token=ADMIN)
+check("同意换货转待买家退货", db_query(f"SELECT status FROM oms_refund WHERE id = {REFUND_E}") == "4")
+check("待退货阶段库存未回补", sku_stock_now() == stock_before, str(sku_stock_now()))
+
+call("PUT", f"/api/refunds/{REFUND_E}/return",
+     {"company": "顺丰速运", "trackingNo": "SFEX123456"}, token=GUEST)
+check("买家寄回转待商家收货", db_query(f"SELECT status FROM oms_refund WHERE id = {REFUND_E}") == "5")
+
+call("POST", f"/api/admin/refunds/{REFUND_E}/receive", token=ADMIN)
+check("确认收货转待商家补发", db_query(f"SELECT status FROM oms_refund WHERE id = {REFUND_E}") == "6")
+check("收货回补退回商品库存", sku_stock_now() == stock_before + 1, str(sku_stock_now()))
+check("写换货回补流水（change_type=6）", exchange_log_count(ORDER_E_NO, 6) == 1,
+      str(exchange_log_count(ORDER_E_NO, 6)))
+check("换货收货不写退款时间", db_query(f"SELECT COALESCE(refund_time,'') FROM oms_refund WHERE id = {REFUND_E}") == "")
+
+st, r = call("POST", f"/api/admin/refunds/{REFUND_E}/reship",
+             {"company": "京东物流", "trackingNo": "JD1"}, token=ADMIN)
+check("补发运单号过短被拒", code_of((st, r)) not in (0, None), str(r)[:160])
+
+st, r = call("POST", f"/api/admin/refunds/{REFUND_E}/reship",
+             {"company": "京东物流", "trackingNo": "JDEX987654321"}, token=ADMIN)
+check("补发成功", code_of((st, r)) == 0, str(r)[:160])
+check("换货完成状态", db_query(f"SELECT status FROM oms_refund WHERE id = {REFUND_E}") == "7")
+check("补发扣减换出库存", sku_stock_now() == stock_before, str(sku_stock_now()))
+check("写换货补发流水（change_type=7）", exchange_log_count(ORDER_E_NO, 7) == 1,
+      str(exchange_log_count(ORDER_E_NO, 7)))
+row = db_query(f"SELECT CONCAT(reship_company,'|',reship_tracking_no) FROM oms_refund WHERE id = {REFUND_E};")
+check("补发物流落库", row == "京东物流|JDEX987654321", str(row))
+check("换货不动订单状态", db_query(f"SELECT status FROM oms_order WHERE id = {ORDER_E}") == "2")
+
+d = order_detail(GUEST, ORDER_E)
+_, r = call("GET", f"/api/orders/{ORDER_E}/refunds", token=GUEST)
+row = ((r or {}).get("data") or [{}])[0]
+check("买家售后详情带补发物流",
+      row.get("reshipCompany") == "京东物流" and row.get("reshipTrackingNo") == "JDEX987654321"
+      and row.get("reshipTime") is not None, str(row)[:200])
+
+st, r = call("POST", f"/api/orders/{ORDER_E}/refunds",
+             {"type": 3, "items": [{"orderItemId": ITEM_E, "quantity": 1}],
+              "reason": "再换一次"}, GUEST)
+check("换货完成件数占用售后名额",
+      code_of((st, r)) not in (0, None) and "已全部售后" in ((r or {}).get("msg") or ""), str(r)[:160])
 
 print("\n" + "=" * 60)
 passed = sum(1 for x in results if x)

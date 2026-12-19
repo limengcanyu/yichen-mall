@@ -92,7 +92,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 
 - 分支：main + feature 分支
 - 提交信息：Conventional Commits（feat/fix/docs/chore/refactor/test），中文描述可接受
-- 版本：SemVer，当前 v0.7.0（已发布，git tag v0.7.0）
+- 版本：SemVer，当前 v0.8.0（已发布，git tag v0.8.0）
 
 ## 踩坑记录（重要）
 
@@ -102,9 +102,10 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 4. **Lombok 暂不引入**：JDK 25 兼容性考虑， getter/setter 手写
 5. **端口冲突**：本机 8080 被占用，用 8081；测试前先确认端口归属，响应结构不对时可能是别的服务在应答
 6. **JDK 25 运行**：编译目标 17 没问题，但引入新三方库（尤其字节码/注解处理类）前先确认 JDK 25 兼容
-7. **事务内抛异常会回滚之前的更新**：需要"先落中间状态再抛业务异常"时（如订单已取消 → 支付单落已关闭并拒绝），必须 `@Transactional(noRollbackFor = BizException.class)`，否则更新被回滚、状态丢失（M3 实测踩坑）
-8. **回归脚本**：改代码后按需运行 `functest.py` / `mall_e2e.py` / `member_e2e.py` / `comment_e2e.py`（需先 `./scripts/dev.sh start` 并 `export YICHEN_ADMIN_PASSWORD=...`）；想一次跑全四套用 `bash scripts/ci-e2e.sh`（自管启停与清卷，跑完要重新 `dev.sh start` 才能继续开发）
-9. **状态流转必须用条件更新**：先 `selectById` 再 `updateById` 会整行覆盖，支付与超时关单并发时互相覆盖状态、重复回补库存。订单状态一律走 `OrderMapper.transitStatus(orderId, fromStatus, toStatus, payTime, cancelTime)`，受影响行数为 0 即放弃并抛业务异常；库存回补只在抢到流转权后执行（M2 遗留问题，2026-12-15 修复）
+7. **MySQL 8.4 建表不写 COLLATE 会踩排序规则坑**：8.4 默认 `utf8mb4_0900_ai_ci`，而早期表显式写了 `utf8mb4_unicode_ci`，跨表按 `order_no` 关联直接报 `Illegal mix of collations`（应用内用参数比较不会报，只有 SQL 里做列对列比较才炸）。新建表统一 `DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`；`V11` 已把偏离的 4 张表收敛。另外用 `docker exec mysql -e` 手工查中文时记得加 `--default-character-set=utf8mb4`，否则看起来像乱码（其实数据是好的）。
+9. **事务内抛异常会回滚之前的更新**：需要"先落中间状态再抛业务异常"时（如订单已取消 → 支付单落已关闭并拒绝），必须 `@Transactional(noRollbackFor = BizException.class)`，否则更新被回滚、状态丢失（M3 实测踩坑）
+10. **回归脚本**：改代码后按需运行 `functest.py` / `mall_e2e.py` / `member_e2e.py` / `comment_e2e.py`（需先 `./scripts/dev.sh start` 并 `export YICHEN_ADMIN_PASSWORD=...`）；想一次跑全四套用 `bash scripts/ci-e2e.sh`（自管启停与清卷，跑完要重新 `dev.sh start` 才能继续开发）
+11. **状态流转必须用条件更新**：先 `selectById` 再 `updateById` 会整行覆盖，支付与超时关单并发时互相覆盖状态、重复回补库存。订单状态一律走 `OrderMapper.transitStatus(orderId, fromStatus, toStatus, payTime, cancelTime)`，受影响行数为 0 即放弃并抛业务异常；库存回补只在抢到流转权后执行（M2 遗留问题，2026-12-15 修复）
 
 ## AI 工具须知
 
