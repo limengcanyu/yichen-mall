@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.8.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.8.0.md)（2026-12-19 · 当前）
+- [v0.9.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.9.0.md)（2026-12-19 · 当前）
+- [v0.8.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.8.0.md)（2026-12-19）
 - [v0.7.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.7.0.md)（2026-12-19）
 - [v0.6.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.6.0.md)（2026-12-19）
 - [v0.5.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.5.0.md)（2026-12-18）
@@ -10,6 +11,17 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.9.0 · 换规格：同款同价换到目标 SKU
+
+发布日期：2026-12-19 · Tag：`v0.9.0`
+
+- **换规格**：`items[].exchangeSkuId` 仅在 `type=3` 生效，校验「同 SPU / 在售 / 非原 SKU / 目标现价 == 成交价」，异价提示改走退货退款；不传仍是原样换。
+- **数据**：`V12` 给 `oms_refund_item` 加 `exchange_sku_id / exchange_sku_name / exchange_sku_price`（可空，NULL = 原样换）；换货单返回 `exchangeSummary`（如「白色 M → 黑色 L」）。
+- **库存各归各位**：收货（5→6）回补**原 SKU**（流水 6），补发（6→7）扣减**目标 SKU**（流水 7），库存不足整单回滚并提示目标规格名。
+- **前端**：买家 H5 每条商品可「换为」同价规格（规格弹层只列在售同价项，无货划线），售后卡显示「原 → 新」；管理端列表带 `A → B` 摘要、详情明细加「换为」列、补发弹层提示「本次补发：…」。
+- **顺手修的坑**：管理端侧边栏版本号此前硬编码 `v0.6.0`，改为 `vite.config.ts` 从 `package.json` 注入。
+- **兼容性**：老库 Flyway 自动迁移到 V12；无破坏性 API 变更；`/api/ping` 返回 v0.9.0。验证：335 后端单测 + 100 前端单测 + 6 套 e2e（309 项）全绿。
 
 ## v0.8.0 · 换货：寄回 → 收货回补 → 补发扣减
 

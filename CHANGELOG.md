@@ -3,6 +3,17 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.9.0] - 2026-12-19
+
+### Added
+
+- **换规格换货：同款同价换到目标 SKU（M16）**
+  - 数据：`V12` 给 `oms_refund_item` 加 `exchange_sku_id / exchange_sku_name / exchange_sku_price`（可空，NULL = 原样换）；售后详情与列表返回三个字段，换货单额外返回 `exchangeSummary`。
+  - 规则：`items[].exchangeSkuId` 仅在 `type=3` 生效，校验「同 SPU / 在售 / 非原 SKU / 目标现价 == 订单成交价」，异价提示改走退货退款；申请时落目标 SKU 快照。库存仍是两笔流水，但收货回补**原 SKU**（change_type=6）、补发扣减**目标 SKU**（change_type=7），库存不足整单回滚。
+  - 前端：买家 H5 申请弹层每行加「换为」入口与规格弹层（只列同款同价在售规格，无货划线），售后卡显示「原 → 新」；管理端列表商品列带 `A → B` 摘要、详情明细加「换为」列、补发弹层提示「本次补发：…」，从列表进入补发时补拉详情。
+  - 修复：管理端侧边栏版本号此前硬编码 `v0.6.0`，改为 `vite.config.ts` 从 `package.json` 注入 `__APP_VERSION__`。
+  - 回归：后端单测 327 → 335，H5 62 → 68，管理端 29 → 32；`scripts/refund_v2_e2e.py` 109 → 131 项（新增 I 段换规格）。设计见 `docs/设计_M16-换规格换货.md`。
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

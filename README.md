@@ -6,12 +6,12 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-327%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-335%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-JaCoCo-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.8.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.8.0)
+[![Release](https://img.shields.io/badge/release-v0.9.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.9.0)
 
 单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
 
@@ -42,12 +42,13 @@
 - **管理后台**：Vue 3 + Element Plus，品牌化界面 + 数据看板工作台，分类/商品/订单/评价/退款开箱管理，库存流水可追溯（按 SKU 或订单号查每次锁定、扣减、回补、盘点、退款回补），首页运营位可视化维护（文案/配图/点击去向/排序/上下架）
 - **售后退款 v2**：按订单明细分件申请「仅退款 / 退货退款」，金额由服务端按单价×件数重算；部分退款不改订单状态，退完全部件数才转「退款中」，额度用 `refunded_amount` 条件占用与释放；退货退款走「待买家退货 → 待商家收货」，运营验货确认收货后才原路退款并按明细回补库存；买家 H5 多售后卡与物流填写，管理端「售后与退款」页含 6 概览卡、7 状态页签与明细抽屉，退款单与库存流水全程留痕，商品销量不回退
 - **售后期限**：确认收货时间落库（`oms_order.finish_time`），已完成订单在「确认收货 + 15 天」内可申请售后，超期后端拒绝且买家 H5 隐藏入口；已发货在途不设限，窗口天数可用 `AFTER_SALE_WINDOW_DAYS` 配置（<=0 不限制）
-- **换货**：售后第三种类型，买家寄回后商家收货回补库存、补发同款同数量再扣减库存（流水 6/7），全程不退款、不改订单状态；换货完成件数计入已售后数量，不能再退再换
+- **换货**：售后第三种类型，买家寄回后商家收货回补库存、补发再扣减库存（流水 6/7），全程不退款、不改订单状态；换货完成件数计入已售后数量，不能再退再换
+- **换规格**：同款同价可换尺码/颜色——申请时选目标 SKU，收货回补**原 SKU**、补发扣减**目标 SKU**，两笔流水各归各位；异价规格引导走退货退款
 - **自动确认收货**：发货时间 `ship_time` 落库，发货满 10 天仍未确认的订单由定时任务自动转「已完成」并写入确认收货时间，售后期限从自动确认起算；买家 H5 提示预计自动确认日期，管理端列表与详情展示发货/预计自动确认，窗口天数可用 `AUTO_CONFIRM_DAYS` 配置（<=0 关闭）
 - **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP，≤5MB，已移除 SVG），存储抽象层支持 **S3 兼容对象存储**（默认 RustFS，自动建桶+公共读；可切 MinIO/OSS/COS）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **多租户就绪**：业务表统一 `tenant_id`，MyBatis-Plus 租户插件自动隔离（默认租户 0，多租户只需接入租户上下文）
-- **三重 CI 保障**：327 项后端单测 + 91 项前端单测（vitest）+ 6 套端到端回归（287 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
+- **三重 CI 保障**：335 项后端单测 + 100 项前端单测（vitest）+ 6 套端到端回归（309 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
 - **可观测性**：Actuator 暴露 `health` / `info` / `metrics`（独立管理端口 8091，不对公网发布），构建版本随 jar 自动写入
 - **性能基线可复现**：`scripts/load/run.sh` 一条命令起隔离压测环境（独立库 + 独立容器，不碰演示数据），k6 压分类树/热销列表/详情/下单四场景，并自动导出慢 SQL 与 EXPLAIN（见 [性能基线](docs/性能基线_2026-12-18.md)）
 
@@ -194,6 +195,7 @@ OpenAPI JSON 在 http://localhost:8081/v3/api-docs 。接口按「管理端 / �
 - [x] M13 售后期限：确认收货时间、15 天申请窗口、超期拦截与前端展示
 - [x] M14 自动确认收货：发货时间落库、发货满 10 天自动完成与两端展示
 - [x] M15 换货：寄回 → 收货回补 → 补发扣减，金额恒 0、不改订单状态，两端闭环
+- [x] M16 换规格：同款同价换到目标 SKU，收货回补原 SKU、补发扣减目标 SKU，两端闭环
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质/密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 

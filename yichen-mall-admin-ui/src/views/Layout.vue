@@ -22,7 +22,9 @@
       </el-menu>
 
       <div class="aside-bottom">
-        <div v-if="!collapsed" class="version-chip"><span class="pulse" /> v0.6.0 · 开源版</div>
+        <div v-if="!collapsed" class="version-chip">
+          <span class="pulse" /> v{{ appVersion }} · 开源版
+        </div>
         <button
           class="collapse-btn"
           :title="collapsed ? '展开' : '收起'"
@@ -130,6 +132,8 @@ import {
   RefreshLeft,
 } from '@element-plus/icons-vue'
 import { api, currentUsername, logout } from '../api'
+
+const appVersion = __APP_VERSION__
 
 const route = useRoute()
 const router = useRouter()

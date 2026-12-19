@@ -14,6 +14,8 @@
   自动确认 —— 发货写 ship_time、满 10 天自动完成并写 finish_time、未满不提前
   换货     —— 未发货拒绝、金额恒 0 且不占额度不改订单、收货回补（流水 6）、
               补发扣减（流水 7）、补发物流落库、换货完成件数占用售后名额
+  换规格   —— 同款同价可换到目标 SKU、异价/跨商品/原规格/下架 四类拒绝、
+              非换货类型忽略目标 SKU、收货回补原 SKU、补发扣减目标 SKU、摘要正确
 
 前置：
     ./scripts/dev.sh start                     # 后端 8081 与 MySQL/Redis 就绪
@@ -565,6 +567,156 @@ st, r = call("POST", f"/api/orders/{ORDER_E}/refunds",
               "reason": "再换一次"}, GUEST)
 check("换货完成件数占用售后名额",
       code_of((st, r)) not in (0, None) and "已全部售后" in ((r or {}).get("msg") or ""), str(r)[:160])
+
+
+# ---------- I. 换规格：同 SPU 同价换到目标 SKU ----------
+
+
+def same_price_pair():
+    """找同款里两件同价、都有货的 SKU：换规格要「同 SPU + 同价」。"""
+    _, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=30")
+    for spu in r["data"]["records"]:
+        _, d = call("GET", f"/api/mall/spus/{spu['id']}")
+        skus = [s for s in d.get("data", {}).get("skus", []) if s.get("status", 1) == 1]
+        for i in range(len(skus)):
+            for j in range(len(skus)):
+                if i == j:
+                    continue
+                if (D(skus[i]["price"]) == D(skus[j]["price"])
+                        and skus[i].get("stock", 0) >= 3 and skus[j].get("stock", 0) >= 3):
+                    return spu["id"], skus[i], skus[j]
+    raise RuntimeError("演示商品里没有同款同价的两个规格，请先 ./scripts/dev.sh demo")
+
+
+def different_price_pair():
+    """找同款里两个价格不同、都有货的 SKU，用来验证异价被拒。"""
+    _, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=30")
+    for spu in r["data"]["records"]:
+        skus = [s for s in data_of(call("GET", f"/api/mall/spus/{spu['id']}")).get("skus", [])
+                if s.get("status", 1) == 1 and s.get("stock", 0) >= 2]
+        if len(skus) < 2:
+            continue
+        cheap = min(skus, key=lambda x: D(x["price"]))
+        dear = max(skus, key=lambda x: D(x["price"]))
+        if D(cheap["price"]) != D(dear["price"]):
+            return spu["id"], cheap, dear
+    return None
+
+
+def apply_exchange(order_id, item_id, target_id, type_=3):
+    row = {"orderItemId": item_id, "quantity": 1}
+    if target_id is not None:
+        row["exchangeSkuId"] = target_id
+    return call("POST", f"/api/orders/{order_id}/refunds",
+                {"type": type_, "items": [row], "reason": "尺码不合适，想换个规格"}, GUEST)
+
+
+I_SPU, I_SRC, I_TGT = same_price_pair()
+
+# 全流程：申请 → 审核 → 寄回 → 收货（回补原 SKU）→ 补发（扣目标 SKU）
+ORDER_I1, _ = paid_order(GUEST, [(I_SRC, 1)])
+call("PUT", f"/api/admin/orders/{ORDER_I1}/ship", token=ADMIN)
+d = order_detail(GUEST, ORDER_I1)
+ITEM_I1, ORDER_I1_NO = d["items"][0]["id"], d["orderNo"]
+
+st, r = apply_exchange(ORDER_I1, ITEM_I1, I_TGT["id"])
+check("同价同款可换到目标规格", code_of((st, r)) == 0, str(r)[:200])
+REFUND_I = (r.get("data") or {}).get("id")
+line = (((r.get("data") or {}).get("items")) or [{}])[0]
+check("明细落目标 SKU 快照",
+      line.get("exchangeSkuId") == I_TGT["id"] and line.get("exchangeSkuName") == I_TGT["name"]
+      and D(line.get("exchangeSkuPrice")) == D(I_TGT["price"]), str(line)[:200])
+check("明细保留原 SKU", line.get("skuId") == I_SRC["id"], str(line.get("skuId")))
+check("换规格金额仍为 0", D((r.get("data") or {}).get("amount") or 0) == 0)
+check("换规格不改订单状态", db_query(f"SELECT status FROM oms_order WHERE id = {ORDER_I1}") == "2")
+st, r = call("GET", f"/api/admin/refunds/{REFUND_I}", token=ADMIN)
+check("管理端详情带换规格摘要",
+      (r.get("data") or {}).get("exchangeSummary") == f"{I_SRC['name']} → {I_TGT['name']}",
+      str((r.get("data") or {}).get("exchangeSummary")))
+
+# 拒绝矩阵：同一张单可反复试（失败的申请不留售后单）
+ORDER_I2, _ = paid_order(GUEST, [(I_SRC, 1)])
+call("PUT", f"/api/admin/orders/{ORDER_I2}/ship", token=ADMIN)
+d = order_detail(GUEST, ORDER_I2)
+ITEM_I2 = d["items"][0]["id"]
+
+diff_pair = different_price_pair()
+if diff_pair:
+    D_SPU, D_CHEAP, D_DEAR = diff_pair
+    ORDER_I4, _ = paid_order(GUEST, [(D_CHEAP, 1)])
+    call("PUT", f"/api/admin/orders/{ORDER_I4}/ship", token=ADMIN)
+    ITEM_I4 = item_id_of(GUEST, ORDER_I4, D_CHEAP["id"])
+    st, r = apply_exchange(ORDER_I4, ITEM_I4, D_DEAR["id"])
+    check("异价规格被拒并引导退货退款",
+          code_of((st, r)) not in (0, None) and "价格不同" in ((r or {}).get("msg") or ""),
+          str(r)[:200])
+else:
+    print("[SKIP] 演示数据里没有同款异价规格")
+
+(X_SPU, X_SKU) = pick_skus(1)[0]
+if X_SPU != I_SPU:
+    st, r = apply_exchange(ORDER_I2, ITEM_I2, X_SKU["id"])
+    check("跨商品换货被拒",
+          code_of((st, r)) not in (0, None) and "同款商品" in ((r or {}).get("msg") or ""),
+          str(r)[:200])
+
+st, r = apply_exchange(ORDER_I2, ITEM_I2, I_SRC["id"])
+check("目标规格等于原规格被拒",
+      code_of((st, r)) not in (0, None) and "与原规格相同" in ((r or {}).get("msg") or ""),
+      str(r)[:200])
+
+if db_query(f"UPDATE pms_sku SET status = 0 WHERE id = {I_TGT['id']};") is not None:
+    st, r = apply_exchange(ORDER_I2, ITEM_I2, I_TGT["id"])
+    db_query(f"UPDATE pms_sku SET status = 1 WHERE id = {I_TGT['id']};")
+    check("下架规格被拒",
+          code_of((st, r)) not in (0, None) and "已下架" in ((r or {}).get("msg") or ""),
+          str(r)[:200])
+
+st, r = apply_exchange(ORDER_I2, ITEM_I2, I_TGT["id"], type_=1)
+check("仅退款忽略目标规格且申请成功", code_of((st, r)) == 0, str(r)[:200])
+check("仅退款明细不带目标规格",
+      (((r.get("data") or {}).get("items")) or [{}])[0].get("exchangeSkuId") is None)
+if (r.get("data") or {}).get("id"):
+    call("PUT", f"/api/refunds/{(r.get('data') or {}).get('id')}/cancel", token=GUEST)
+
+# 走完库存两笔流水；基线取在此刻——同款另外两张单的支付扣减都已发生
+src_before = stock_of(I_SPU, I_SRC["id"])
+tgt_before = stock_of(I_SPU, I_TGT["id"])
+call("POST", f"/api/admin/refunds/{REFUND_I}/approve", token=ADMIN)
+call("PUT", f"/api/refunds/{REFUND_I}/return",
+     {"company": "顺丰速运", "trackingNo": "SFEXI123456"}, token=GUEST)
+call("POST", f"/api/admin/refunds/{REFUND_I}/receive", token=ADMIN)
+check("换规格收货回补的是原 SKU", stock_of(I_SPU, I_SRC["id"]) == src_before + 1,
+      str(stock_of(I_SPU, I_SRC["id"])))
+check("换规格收货时目标 SKU 不变", stock_of(I_SPU, I_TGT["id"]) == tgt_before,
+      str(stock_of(I_SPU, I_TGT["id"])))
+log_src = db_query(
+    f"SELECT sku_id FROM pms_stock_log WHERE order_no='{ORDER_I1_NO}' AND change_type=6;")
+check("回补流水落在原 SKU", log_src == str(I_SRC["id"]), str(log_src))
+
+st, r = call("POST", f"/api/admin/refunds/{REFUND_I}/reship",
+             {"company": "京东物流", "trackingNo": "JDEXI987654"}, token=ADMIN)
+check("换规格补发成功", code_of((st, r)) == 0, str(r)[:200])
+check("补发扣减的是目标 SKU", stock_of(I_SPU, I_TGT["id"]) == tgt_before - 1,
+      str(stock_of(I_SPU, I_TGT["id"])))
+check("补发后原 SKU 仍是回补后的数量", stock_of(I_SPU, I_SRC["id"]) == src_before + 1,
+      str(stock_of(I_SPU, I_SRC["id"])))
+log_tgt = db_query(
+    f"SELECT sku_id FROM pms_stock_log WHERE order_no='{ORDER_I1_NO}' AND change_type=7;")
+check("补发流水落在目标 SKU", log_tgt == str(I_TGT["id"]), str(log_tgt))
+check("换规格后状态为换货完成", db_query(f"SELECT status FROM oms_refund WHERE id = {REFUND_I}") == "7")
+
+# 原样换兼容：不传目标规格
+ORDER_I3, _ = paid_order(GUEST, [(I_SRC, 1)])
+call("PUT", f"/api/admin/orders/{ORDER_I3}/ship", token=ADMIN)
+ITEM_I3 = order_detail(GUEST, ORDER_I3)["items"][0]["id"]
+st, r = apply_exchange(ORDER_I3, ITEM_I3, None)
+check("不传目标规格仍是原样换", code_of((st, r)) == 0
+      and (((r.get("data") or {}).get("items")) or [{}])[0].get("exchangeSkuId") is None,
+      str(r)[:200])
+check("原样换没有换规格摘要",
+      call("GET", f"/api/admin/refunds/{(r.get('data') or {}).get('id')}", token=ADMIN)[1]
+      .get("data", {}).get("exchangeSummary") is None)
 
 print("\n" + "=" * 60)
 passed = sum(1 for x in results if x)
