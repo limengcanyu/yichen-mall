@@ -9,6 +9,7 @@ import {
   REFUND_REASONS,
   afterSaleWindowNotice,
   canApplyAfterSale,
+  REFUND_TYPE_EXCHANGE,
   REFUND_TYPE_ONLY,
   REFUND_TYPES,
   RETURN_COMPANIES,
@@ -16,12 +17,15 @@ import {
   canReturnShip,
   defaultRefundSelection,
   hasInProgressRefund,
+  isExchangeRefund,
   refundSelectionAmount,
   refundSelectionCount,
   refundStatusMeta,
   refundTimeline,
   refundTypeLabel,
   refundableItems,
+  refundReasonsFor,
+  refundTypeAllowed,
   returnLogisticsValid,
   selectionCoversOrder,
   toRefundPayload,
@@ -58,8 +62,12 @@ const submitting = ref(false)
 
 const returnAllowed = computed(() => order.value?.status !== 1)
 const availableTypes = computed(() =>
-  REFUND_TYPES.filter(t => t.value !== 2 || returnAllowed.value),
+  REFUND_TYPES.filter(t => refundTypeAllowed(t.value, order.value?.status)),
 )
+/** 换货不退钱：表单里不展示金额条，改展示补发说明。 */
+const isExchange = computed(() => isExchangeRefund(refundType.value))
+/** 换货时去掉「缺货 / 迟迟未发货」这类未发货话术。 */
+const reasonOptions = computed(() => refundReasonsFor(refundType.value))
 const selectedAmount = computed(() => refundSelectionAmount(refundItems.value, selection.value))
 const selectedCount = computed(() => refundSelectionCount(selection.value))
 const coverAll = computed(() => selectionCoversOrder(refundItems.value, selection.value))
@@ -124,7 +132,7 @@ function setQuantity(item: { id: number; remain: number }, value: number) {
 async function submitRefund() {
   if (submitting.value) return
   if (selectedCount.value <= 0) {
-    showToast('请选择要退款的商品')
+    showToast('请选择要售后的商品')
     return
   }
   submitting.value = true
@@ -136,7 +144,13 @@ async function submitRefund() {
       description: refundDesc.value || undefined,
     })
     refundVisible.value = false
-    showToast(refundType.value === 2 ? '退货退款申请已提交' : '退款申请已提交')
+    const doneText =
+      refundType.value === REFUND_TYPE_EXCHANGE
+        ? '换货申请已提交'
+        : refundType.value === 2
+          ? '退货退款申请已提交'
+          : '退款申请已提交'
+    showToast(doneText)
     await load()
   } finally {
     submitting.value = false
@@ -285,16 +299,21 @@ onMounted(async () => {
       <div class="refund-items">
         <div v-for="it in r.items" :key="it.orderItemId" class="refund-item">
           <span class="muted">{{ it.skuName }} × {{ it.quantity }}</span>
-          <span class="price">¥{{ formatPrice(it.amount) }}</span>
+          <span v-if="isExchangeRefund(r.type)" class="muted">换货</span>
+          <span v-else class="price">¥{{ formatPrice(it.amount) }}</span>
         </div>
       </div>
 
       <div class="kv">
         <span>售后单号</span><span>{{ r.refundNo }}</span>
       </div>
-      <div class="kv">
+      <div v-if="!isExchangeRefund(r.type)" class="kv">
         <span>退款金额</span>
         <span class="price">¥{{ formatPrice(r.amount) }}</span>
+      </div>
+      <div v-else class="kv">
+        <span>换货</span>
+        <span>补发同款同数量，无退款</span>
       </div>
       <div class="kv">
         <span>商品件数</span><span>{{ r.itemCount }} 种 · {{ r.quantityTotal }} 件</span>
@@ -320,6 +339,13 @@ onMounted(async () => {
       </div>
       <div v-if="r.receiveTime" class="kv">
         <span>商家收货</span><span>{{ timeText(r.receiveTime) }}</span>
+      </div>
+      <div v-if="r.reshipCompany || r.reshipTrackingNo" class="kv">
+        <span>补发物流</span>
+        <span>{{ r.reshipCompany || '—' }} {{ r.reshipTrackingNo || '' }}</span>
+      </div>
+      <div v-if="r.reshipTime" class="kv">
+        <span>补发时间</span><span>{{ timeText(r.reshipTime) }}</span>
       </div>
       <div v-if="r.refundTime" class="kv">
         <span>到账时间</span><span>{{ timeText(r.refundTime) }}</span>
@@ -436,7 +462,13 @@ onMounted(async () => {
       :style="{ padding: '18px 16px 24px', maxHeight: '88vh', overflowY: 'auto' }"
     >
       <div class="refund-form-title">申请售后</div>
-      <div class="refund-form-sub">金额按「成交单价 × 退款数量」自动计算，无需填写</div>
+      <div class="refund-form-sub">
+        {{
+          isExchange
+            ? '换货不收退款，商家收到退回商品后补发同款同数量'
+            : '金额按「成交单价 × 退款数量」自动计算，无需填写'
+        }}
+      </div>
 
       <div class="section-label">售后类型</div>
       <van-radio-group v-model="refundType" class="type-group">
@@ -456,7 +488,7 @@ onMounted(async () => {
       </van-radio-group>
       <div v-if="!returnAllowed" class="type-hint">订单还未发货，只能申请仅退款</div>
 
-      <div class="section-label">退款商品</div>
+      <div class="section-label">售后商品</div>
       <div v-for="it in refundItems" :key="it.id" class="pick-item">
         <van-checkbox
           :model-value="(selection[it.id] || 0) > 0"
@@ -479,11 +511,15 @@ onMounted(async () => {
       </div>
       <div class="amount-bar">
         <span class="muted">共 {{ selectedCount }} 件</span>
-        <span
+        <span v-if="isExchange">本次换货 <b class="price">0 元</b></span>
+        <span v-else
           >本次退款 <b class="price">¥{{ formatPrice(selectedAmount) }}</b></span
         >
       </div>
-      <div v-if="coverAll" class="type-hint">
+      <div v-if="isExchange" class="type-hint">
+        换货按同款同数量补发，申请期间订单状态与金额都不变
+      </div>
+      <div v-else-if="coverAll" class="type-hint">
         已覆盖订单全部剩余商品，提交后订单进入「退款中」，商家处理期间不可发货
       </div>
 
@@ -491,7 +527,7 @@ onMounted(async () => {
       <van-radio-group v-model="refundReason" class="refund-reasons">
         <van-cell-group inset>
           <van-cell
-            v-for="reason in REFUND_REASONS"
+            v-for="reason in reasonOptions"
             :key="reason"
             :title="reason"
             clickable

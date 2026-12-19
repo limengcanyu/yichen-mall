@@ -4,7 +4,8 @@
       <div>
         <h1>售后与退款</h1>
         <p>
-          仅退款：同意即原路退款并回补库存；退货退款：同意后等买家寄回，确认收货才退款；拒绝需填理由
+          仅退款：同意即原路退款并回补库存；退货退款：同意后等买家寄回，确认收货才退款；
+          换货：同样寄回，收货后填补发物流，全程不退款
         </p>
       </div>
       <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
@@ -36,6 +37,8 @@
             <el-radio-button :value="0">待审核</el-radio-button>
             <el-radio-button :value="4">待退货</el-radio-button>
             <el-radio-button :value="5">待收货</el-radio-button>
+            <el-radio-button :value="6">待补发</el-radio-button>
+            <el-radio-button :value="7">换货完成</el-radio-button>
             <el-radio-button :value="1">已退款</el-radio-button>
             <el-radio-button :value="2">已拒绝</el-radio-button>
             <el-radio-button :value="3">已撤销</el-radio-button>
@@ -51,6 +54,7 @@
           >
             <el-option label="仅退款" :value="1" />
             <el-option label="退货退款" :value="2" />
+            <el-option label="换货" :value="3" />
           </el-select>
           <el-input
             v-model="query.orderNo"
@@ -74,7 +78,7 @@
                   订单 {{ row.orderNo }}
                   <el-tag
                     size="small"
-                    :type="row.type === 2 ? 'warning' : 'info'"
+                    :type="row.type === 1 ? 'info' : 'warning'"
                     effect="plain"
                     class="type-tag"
                     >{{ refundTypeText(row.type) }}</el-tag
@@ -87,16 +91,17 @@
             <template #default="{ row }">
               <div class="cell-stack">
                 <span>{{ row.itemCount || 0 }} 种 · {{ row.quantityTotal || 0 }} 件</span>
-                <small v-if="row.type === 2 && row.returnTrackingNo" class="yc-mono">{{
+                <small v-if="isReturnRefund(row.type) && row.returnTrackingNo" class="yc-mono">{{
                   row.returnTrackingNo
                 }}</small>
               </div>
             </template>
           </el-table-column>
           <el-table-column label="售后金额" width="110">
-            <template #default="{ row }"
-              ><strong class="amount">¥{{ formatAmount(row.amount) }}</strong></template
-            >
+            <template #default="{ row }">
+              <span v-if="isExchangeRefund(row.type)" class="muted">换货 · 0 元</span>
+              <strong v-else class="amount">¥{{ formatAmount(row.amount) }}</strong>
+            </template>
           </el-table-column>
           <el-table-column label="原因" min-width="140">
             <template #default="{ row }">
@@ -130,6 +135,9 @@
               <template v-if="canReceiveRefund(row.status)">
                 <el-button link type="success" @click="doReceive(row)">确认收货</el-button>
               </template>
+              <template v-if="canReshipRefund(row.status)">
+                <el-button link type="success" @click="openReship(row)">补发</el-button>
+              </template>
             </template>
           </el-table-column>
         </el-table>
@@ -155,9 +163,12 @@
             <span class="yc-mono strong">{{ detail.refundNo }}</span>
             <p>
               订单 {{ detail.orderNo }} ·
-              <el-tag size="small" :type="detail.type === 2 ? 'warning' : 'info'" effect="plain">{{
-                refundTypeText(detail.type)
-              }}</el-tag>
+              <el-tag
+                size="small"
+                :type="detail.type === 1 ? 'info' : 'warning'"
+                effect="plain"
+                >{{ refundTypeText(detail.type) }}</el-tag
+              >
             </p>
           </div>
           <span class="status-pill" :class="refundStatusDot(detail.status)">
@@ -169,7 +180,8 @@
 
         <el-descriptions :column="2" border class="detail-desc">
           <el-descriptions-item label="售后金额">
-            <strong class="amount">¥{{ formatAmount(detail.amount) }}</strong>
+            <span v-if="isExchangeRefund(detail.type)" class="muted">换货 · 无退款</span>
+            <strong v-else class="amount">¥{{ formatAmount(detail.amount) }}</strong>
           </el-descriptions-item>
           <el-descriptions-item label="商品件数">
             {{ detail.itemCount || 0 }} 种 · {{ detail.quantityTotal || 0 }} 件
@@ -185,16 +197,22 @@
           </el-descriptions-item>
           <el-descriptions-item label="申请时间">{{ dt(detail.applyTime) }}</el-descriptions-item>
           <el-descriptions-item label="审核时间">{{ dt(detail.auditTime) }}</el-descriptions-item>
-          <el-descriptions-item label="退款到账">{{ dt(detail.refundTime) }}</el-descriptions-item>
-          <el-descriptions-item label="退款渠道">{{ detail.channel || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="渠道退款号">
-            <span class="yc-mono">{{ detail.channelRefundNo || '—' }}</span>
-          </el-descriptions-item>
+          <template v-if="!isExchangeRefund(detail.type)">
+            <el-descriptions-item label="退款到账">{{
+              dt(detail.refundTime)
+            }}</el-descriptions-item>
+            <el-descriptions-item label="退款渠道">{{
+              detail.channel || '—'
+            }}</el-descriptions-item>
+            <el-descriptions-item label="渠道退款号">
+              <span class="yc-mono">{{ detail.channelRefundNo || '—' }}</span>
+            </el-descriptions-item>
+          </template>
           <el-descriptions-item label="审核人">{{ detail.operator || '—' }}</el-descriptions-item>
           <el-descriptions-item v-if="detail.rejectReason" label="拒绝理由">
             {{ detail.rejectReason }}
           </el-descriptions-item>
-          <template v-if="detail.type === 2">
+          <template v-if="isReturnRefund(detail.type)">
             <el-descriptions-item label="退货物流" :span="2">
               {{ detail.returnCompany || '—' }}
               <span class="yc-mono">{{ detail.returnTrackingNo || '' }}</span>
@@ -209,6 +227,15 @@
               detail.receiveOperator || '—'
             }}</el-descriptions-item>
           </template>
+          <template v-if="isExchangeRefund(detail.type)">
+            <el-descriptions-item label="补发物流" :span="2">
+              {{ detail.reshipCompany || '—' }}
+              <span class="yc-mono">{{ detail.reshipTrackingNo || '' }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="补发时间">{{
+              dt(detail.reshipTime)
+            }}</el-descriptions-item>
+          </template>
         </el-descriptions>
 
         <div class="section-title">售后明细</div>
@@ -219,9 +246,10 @@
           </el-table-column>
           <el-table-column prop="quantity" label="数量" width="70" />
           <el-table-column label="小计(¥)" width="100">
-            <template #default="{ row }"
-              ><b>¥{{ formatAmount(row.amount) }}</b></template
-            >
+            <template #default="{ row }">
+              <span v-if="isExchangeRefund(detail.type)" class="muted">换货</span>
+              <b v-else>¥{{ formatAmount(row.amount) }}</b>
+            </template>
           </el-table-column>
         </el-table>
 
@@ -231,14 +259,27 @@
             type="success"
             :icon="CircleCheck"
             @click="doApprove(detail)"
-            >{{ isReturnRefund(detail.type) ? '同意退货' : '同意退款' }}</el-button
+            >{{
+              isExchangeRefund(detail.type)
+                ? '同意换货'
+                : isReturnRefund(detail.type)
+                  ? '同意退货'
+                  : '同意退款'
+            }}</el-button
           >
           <el-button
             v-if="canReceiveRefund(detail.status)"
             type="success"
             :icon="Box"
             @click="doReceive(detail)"
-            >确认收货并退款</el-button
+            >{{ isExchangeRefund(detail.type) ? '确认收货并待补发' : '确认收货并退款' }}</el-button
+          >
+          <el-button
+            v-if="canReshipRefund(detail.status)"
+            type="success"
+            :icon="Van"
+            @click="openReship(detail)"
+            >填补发物流</el-button
           >
           <el-button
             v-if="canRejectRefund(detail.status)"
@@ -258,6 +299,29 @@
         </div>
       </template>
     </el-drawer>
+
+    <!-- 换货补发物流 -->
+    <el-dialog v-model="reshipVisible" title="填写换货补发物流" width="460px" append-to-body>
+      <p class="reship-hint">
+        确认已收到买家退回的商品后填写补发物流，提交即完成换货；库存按明细数量扣减。
+      </p>
+      <el-form label-width="86px">
+        <el-form-item label="快递公司">
+          <el-select v-model="reshipCompany" style="width: 100%">
+            <el-option v-for="c in RESHIP_COMPANIES" :key="c" :label="c" :value="c" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="运单号">
+          <el-input v-model="reshipTrackingNo" placeholder="至少 4 位，买家可在订单详情查看" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reshipVisible = false">取消</el-button>
+        <el-button type="success" :loading="reshipSubmitting" @click="doReship"
+          >确认补发</el-button
+        >
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -283,11 +347,16 @@ import {
   canAuditRefund,
   canReceiveRefund,
   canRejectRefund,
+  canReshipRefund,
+  isExchangeRefund,
   isReturnRefund,
   refundStatusDot,
   refundStatusText,
   refundTypeText,
 } from '../utils/refundStatus'
+
+/** 补发常用快递，和买家端退货物流保持同一套。 */
+const RESHIP_COMPANIES = ['顺丰速运', '京东物流', '中通快递', '圆通速递', '韵达快递', '申通快递', '极兔速递', '邮政 EMS', '其他']
 
 const router = useRouter()
 const route = useRoute()
@@ -307,6 +376,11 @@ const tabStatus = ref(-1)
 const overview = ref<any[]>([])
 const detailVisible = ref(false)
 const detail = ref<any>(null)
+const reshipVisible = ref(false)
+const reshipTarget = ref<any>(null)
+const reshipCompany = ref(RESHIP_COMPANIES[0])
+const reshipTrackingNo = ref('')
+const reshipSubmitting = ref(false)
 
 async function countOf(status?: number) {
   const res: any = await api.get('/admin/refunds', {
@@ -354,6 +428,7 @@ async function load() {
       countOf(0),
       countOf(4),
       countOf(5),
+      countOf(6),
       countOf(1),
       countOf(2),
     ])
@@ -362,8 +437,9 @@ async function load() {
       { label: '待审核', value: counts[1], color: '#f59e0b', icon: Wallet, status: 0 },
       { label: '待买家退货', value: counts[2], color: '#f59e0b', icon: Van, status: 4 },
       { label: '待商家收货', value: counts[3], color: '#0ea5e9', icon: Box, status: 5 },
-      { label: '已退款', value: counts[4], color: '#10b981', icon: Checked, status: 1 },
-      { label: '已拒绝', value: counts[5], color: '#f43f5e', icon: CircleClose, status: 2 },
+      { label: '待商家补发', value: counts[4], color: '#8b5cf6', icon: Van, status: 6 },
+      { label: '已退款', value: counts[5], color: '#10b981', icon: Checked, status: 1 },
+      { label: '已拒绝', value: counts[6], color: '#f43f5e', icon: CircleClose, status: 2 },
     ]
   } finally {
     loading.value = false
@@ -383,11 +459,14 @@ async function openDetail(row: any) {
 
 async function doApprove(row: any) {
   const isReturn = isReturnRefund(row.type)
+  const isExchange = isExchangeRefund(row.type)
   await ElMessageBox.confirm(
-    isReturn
-      ? `同意退货退款 ¥${formatAmount(row.amount)}？将转为「待买家退货」，买家寄回并填单号后等你收货确认才退款。`
-      : `同意退款 ¥${formatAmount(row.amount)}？资金将原路退回，商品库存自动回补。`,
-    isReturn ? '同意退货' : '同意退款',
+    isExchange
+      ? '同意换货？将转为「待买家退货」，买家寄回后你确认收货，再填补发物流即完成换货，全程不退款。'
+      : isReturn
+        ? `同意退货退款 ¥${formatAmount(row.amount)}？将转为「待买家退货」，买家寄回并填单号后等你收货确认才退款。`
+        : `同意退款 ¥${formatAmount(row.amount)}？资金将原路退回，商品库存自动回补。`,
+    isExchange ? '同意换货' : isReturn ? '同意退货' : '同意退款',
     { type: 'warning', confirmButtonText: '确认同意', cancelButtonText: '再想想' },
   )
   await api.post(`/admin/refunds/${row.id}/approve`)
@@ -397,15 +476,50 @@ async function doApprove(row: any) {
 }
 
 async function doReceive(row: any) {
+  const isExchange = isExchangeRefund(row.type)
   await ElMessageBox.confirm(
-    `确认已收到退货并退款 ¥${formatAmount(row.amount)}？确认后立即退款并回补库存，不可撤销。`,
+    isExchange
+      ? '确认已收到买家退回的商品？确认后转入「待商家补发」，库存按明细回补，随后请填写补发物流。'
+      : `确认已收到退货并退款 ¥${formatAmount(row.amount)}？确认后立即退款并回补库存，不可撤销。`,
     '确认收货',
-    { type: 'warning', confirmButtonText: '确认收货并退款', cancelButtonText: '再核对一下' },
+    {
+      type: 'warning',
+      confirmButtonText: isExchange ? '确认收货' : '确认收货并退款',
+      cancelButtonText: '再核对一下',
+    },
   )
   await api.post(`/admin/refunds/${row.id}/receive`)
-  ElMessage.success('已确认收货，退款完成')
+  ElMessage.success(isExchange ? '已确认收货，请填写补发物流' : '已确认收货，退款完成')
   detailVisible.value = false
   await load()
+}
+
+function openReship(row: any) {
+  reshipTarget.value = row
+  reshipCompany.value = RESHIP_COMPANIES[0]
+  reshipTrackingNo.value = ''
+  reshipVisible.value = true
+}
+
+async function doReship() {
+  if (reshipSubmitting.value) return
+  if (reshipTrackingNo.value.trim().length < 4) {
+    ElMessage.warning('请填写至少 4 位的运单号')
+    return
+  }
+  reshipSubmitting.value = true
+  try {
+    await api.post(`/admin/refunds/${reshipTarget.value.id}/reship`, {
+      company: reshipCompany.value,
+      trackingNo: reshipTrackingNo.value.trim(),
+    })
+    reshipVisible.value = false
+    detailVisible.value = false
+    ElMessage.success('补发完成，换货已结束')
+    await load()
+  } finally {
+    reshipSubmitting.value = false
+  }
 }
 
 async function doReject(row: any) {

@@ -4,7 +4,11 @@ import {
   REFUND_STATUS_META,
   REFUND_TYPE_ONLY,
   REFUND_TYPE_RETURN,
+  REFUND_TYPE_EXCHANGE,
   REFUND_TYPES,
+  isExchangeRefund,
+  refundReasonsFor,
+  refundTypeAllowed,
   RETURN_COMPANIES,
   UNKNOWN_REFUND_STATUS,
   afterSaleWindowNotice,
@@ -70,14 +74,36 @@ describe('REFUND_REASONS', () => {
 })
 
 describe('refundTypeLabel / REFUND_TYPES', () => {
-  it('两种类型码值与后端一致', () => {
+  it('三种类型码值与后端一致', () => {
     expect(REFUND_TYPE_ONLY).toBe(1)
     expect(REFUND_TYPE_RETURN).toBe(2)
+    expect(REFUND_TYPE_EXCHANGE).toBe(3)
     expect(refundTypeLabel(1)).toBe('仅退款')
     expect(refundTypeLabel(2)).toBe('退货退款')
+    expect(refundTypeLabel(3)).toBe('换货')
     expect(refundTypeLabel(null)).toBe('仅退款')
-    expect(REFUND_TYPES.map(t => t.value)).toEqual([1, 2])
+    expect(REFUND_TYPES.map(t => t.value)).toEqual([1, 2, 3])
     for (const t of REFUND_TYPES) expect(t.desc.length).toBeGreaterThan(10)
+    expect(isExchangeRefund(3)).toBe(true)
+    expect(isExchangeRefund(2)).toBe(false)
+  })
+
+  it('未发货只能仅退款，已发货/已完成三种都能选', () => {
+    expect(refundTypeAllowed(1, 1)).toBe(true)
+    expect(refundTypeAllowed(2, 1)).toBe(false)
+    expect(refundTypeAllowed(3, 1)).toBe(false)
+    for (const status of [2, 3]) {
+      for (const type of [1, 2, 3]) expect(refundTypeAllowed(type, status)).toBe(true)
+    }
+  })
+})
+
+describe('refundReasonsFor', () => {
+  it('换货去掉未发货话术，其余类型保留全部原因', () => {
+    expect(refundReasonsFor(3)).not.toContain('缺货 / 迟迟未发货')
+    expect(refundReasonsFor(3)).toHaveLength(REFUND_REASONS.length - 1)
+    expect(refundReasonsFor(1)).toEqual(REFUND_REASONS)
+    expect(refundReasonsFor(2)).toEqual(REFUND_REASONS)
   })
 })
 
@@ -127,6 +153,17 @@ describe('refundTimeline', () => {
     expect(refundTimeline({ type: 2, status: 5 }).active).toBe(3)
     expect(refundTimeline({ type: 2, status: 1 }).active).toBe(5)
   })
+
+  it('换货六步，末端是换货完成、无退款到账', () => {
+    const steps = refundTimeline({ type: 3, status: 6 }).steps.map(s => s.label)
+    expect(steps).toEqual(['提交申请', '商家审核', '买家寄回', '商家收货', '商家补发', '换货完成'])
+    expect(refundTimeline({ type: 3, status: 0 }).active).toBe(0)
+    expect(refundTimeline({ type: 3, status: 4 }).active).toBe(2)
+    expect(refundTimeline({ type: 3, status: 5 }).active).toBe(3)
+    expect(refundTimeline({ type: 3, status: 6 }).active).toBe(4)
+    expect(refundTimeline({ type: 3, status: 7 }).active).toBe(6)
+    expect(refundTimeline({ type: 3, status: 2 }).active).toBe(1)
+  })
 })
 
 const ORDER_ITEMS = [
@@ -150,6 +187,13 @@ describe('refundableItems', () => {
   it('全部退完后不再出现在可退列表', () => {
     const refunds = [{ status: 1, items: [{ orderItemId: 2, quantity: 1 }] }]
     expect(refundableItems(ORDER_ITEMS, refunds).map(i => i.id)).toEqual([1])
+  })
+
+  it('换货完成（type=3 status=7）同样占用名额，进行中的换货不占用', () => {
+    const done = [{ type: 3, status: 7, items: [{ orderItemId: 2, quantity: 1 }] }]
+    expect(refundableItems(ORDER_ITEMS, done).map(i => i.id)).toEqual([1])
+    const running = [{ type: 3, status: 6, items: [{ orderItemId: 2, quantity: 1 }] }]
+    expect(refundableItems(ORDER_ITEMS, running)[1].remain).toBe(1)
   })
 })
 

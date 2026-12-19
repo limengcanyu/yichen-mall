@@ -12,6 +12,8 @@ export const REFUND_STATUS_META: Record<number, RefundStatusMeta> = {
   3: { label: '已撤销', color: '#9aa0b4', tip: '你已撤销本次退款申请' },
   4: { label: '待买家退货', color: '#f59e0b', tip: '商家已同意，请尽快寄回商品并填写物流单号' },
   5: { label: '待商家收货', color: '#0ea5e9', tip: '已寄出，商家收货验货后会自动退款' },
+  6: { label: '待商家补发', color: '#0ea5e9', tip: '商家已收到退回商品，正在补发同款同数量' },
+  7: { label: '换货完成', color: '#12b76a', tip: '商家已补发，可在「补发物流」查看单号' },
 }
 
 export const UNKNOWN_REFUND_STATUS: RefundStatusMeta = { label: '未知', color: '#9aa0b4', tip: '' }
@@ -31,6 +33,16 @@ export const REFUND_REASONS = [
   '其他原因',
 ]
 
+/** 换货已经收到货，不该出现「缺货 / 迟迟未发货」这种未发货才有的话术。 */
+export const EXCHANGE_UNSUITABLE_REASON = '缺货 / 迟迟未发货'
+
+export function refundReasonsFor(type: number | null | undefined): string[] {
+  if (type === REFUND_TYPE_EXCHANGE) {
+    return REFUND_REASONS.filter(r => r !== EXCHANGE_UNSUITABLE_REASON)
+  }
+  return REFUND_REASONS
+}
+
 /** 待审核（0）与待买家退货（4）可以撤销；待商家收货（5）货已寄出，只能等商家处理。 */
 export function canCancelRefund(status: number | null | undefined): boolean {
   return status === 0 || status === 4
@@ -40,6 +52,7 @@ export function canCancelRefund(status: number | null | undefined): boolean {
 
 export const REFUND_TYPE_ONLY = 1
 export const REFUND_TYPE_RETURN = 2
+export const REFUND_TYPE_EXCHANGE = 3
 
 export interface RefundTypeMeta {
   value: number
@@ -47,7 +60,7 @@ export interface RefundTypeMeta {
   desc: string
 }
 
-/** 两种售后类型：未发货订单只允许仅退款，已发货/已完成两种都能选。 */
+/** 三种售后类型：未发货订单只允许仅退款，已发货/已完成三种都能选。 */
 export const REFUND_TYPES: RefundTypeMeta[] = [
   {
     value: REFUND_TYPE_ONLY,
@@ -59,10 +72,22 @@ export const REFUND_TYPES: RefundTypeMeta[] = [
     label: '退货退款',
     desc: '已收到货需要寄回，商家确认收货并验货后退款，退回运费按协商',
   },
+  {
+    value: REFUND_TYPE_EXCHANGE,
+    label: '换货',
+    desc: '已收到货但尺码/颜色不合适，寄回后商家补发同款同数量，不退钱',
+  },
 ]
 
 export function refundTypeLabel(type: number | null | undefined): string {
-  return type === REFUND_TYPE_RETURN ? '退货退款' : '仅退款'
+  if (type === REFUND_TYPE_RETURN) return '退货退款'
+  if (type === REFUND_TYPE_EXCHANGE) return '换货'
+  return '仅退款'
+}
+
+/** 换货没有退款金额，详情里不展示 ¥0.00 免得像「退了 0 元」。 */
+export function isExchangeRefund(type: number | null | undefined): boolean {
+  return type === REFUND_TYPE_EXCHANGE
 }
 
 /** 退货物流公司：常用快递 + 其他，自填单号，不对接快递查询。 */
@@ -86,8 +111,8 @@ export function returnLogisticsValid(
   return !!company && trackingNo.trim().length >= 4
 }
 
-/** 进行中的售后状态：待审核 / 待买家退货 / 待商家收货。 */
-export const IN_PROGRESS_REFUND_STATUSES = [0, 4, 5]
+/** 进行中的售后状态：待审核 / 待买家退货 / 待商家收货 / 待商家补发。 */
+export const IN_PROGRESS_REFUND_STATUSES = [0, 4, 5, 6]
 
 export function hasInProgressRefund(refunds: any[] | null | undefined): boolean {
   return (refunds || []).some(r => IN_PROGRESS_REFUND_STATUSES.includes(r?.status))
@@ -109,10 +134,29 @@ export interface RefundTimeline {
 }
 
 /**
- * 售后进度时间线：仅退款三步（提交/审核/到账），退货退款五步（多寄回与收货）。
+ * 售后进度时间线：仅退款三步（提交/审核/到账），退货退款五步（多寄回与收货），
+ * 换货六步（多寄回、收货、补发，末端是「换货完成」而不是退款到账）。
  * active 为已完成的步数，直接喂 van-steps。
  */
 export function refundTimeline(refund: any): RefundTimeline {
+  const status = refund?.status
+  if (refund?.type === REFUND_TYPE_EXCHANGE) {
+    const steps: RefundTimelineStep[] = [
+      { label: '提交申请', time: refund?.applyTime },
+      { label: '商家审核', time: refund?.auditTime },
+      { label: '买家寄回', time: refund?.returnTime },
+      { label: '商家收货', time: refund?.receiveTime },
+      { label: '商家补发', time: refund?.reshipTime },
+      { label: '换货完成' },
+    ]
+    if (status === 7) return { steps, active: steps.length }
+    if (status === 6) return { steps, active: 4 }
+    if (status === 5) return { steps, active: 3 }
+    if (status === 4) return { steps, active: 2 }
+    if (status === 2) return { steps, active: 1 }
+    return { steps, active: 0 }
+  }
+
   const isReturn = refund?.type === REFUND_TYPE_RETURN
   const steps: RefundTimelineStep[] = [
     { label: '提交申请', time: refund?.applyTime },
@@ -124,7 +168,6 @@ export function refundTimeline(refund: any): RefundTimeline {
   }
   steps.push({ label: '退款到账', time: refund?.refundTime })
 
-  const status = refund?.status
   if (status === 1) return { steps, active: steps.length }
   if (status === 4) return { steps, active: 2 }
   if (status === 5) return { steps, active: 3 }
@@ -142,7 +185,8 @@ export interface RefundableItem {
 }
 
 /**
- * 订单明细的剩余可退数量：已退款（status=1）的明细数量按 orderItemId 累加扣除。
+ * 订单明细的剩余可售后数量：已退款（status=1）与换货完成（type=3, status=7）
+ * 的明细数量按 orderItemId 累加扣除——换出去的件同样占掉售后名额。
  * 进行中的售后单不计入（后端同一时间只允许一张进行中售后单，前端会直接拦住再次申请）。
  */
 export function refundableItems(
@@ -151,7 +195,9 @@ export function refundableItems(
 ): RefundableItem[] {
   const refunded = new Map<number, number>()
   for (const refund of refunds || []) {
-    if (refund?.status !== 1) continue
+    const consumed =
+      refund?.status === 1 || (refund?.type === REFUND_TYPE_EXCHANGE && refund?.status === 7)
+    if (!consumed) continue
     for (const row of refund.items || []) {
       refunded.set(
         row.orderItemId,
@@ -244,6 +290,12 @@ export function afterSaleWindowNotice(order: any): AfterSaleNotice | null {
     text: `确认收货后 ${windowDays} 天内可申请售后，剩余 ${days} 天`,
     warn: Number(days) <= AFTER_SALE_WARN_DAYS,
   }
+}
+
+/** 售后类型是否可选：未发货（1）只能仅退款，已发货/已完成三种类型都能选。 */
+export function refundTypeAllowed(type: number, orderStatus: number | null | undefined): boolean {
+  if (type === REFUND_TYPE_ONLY) return true
+  return orderStatus === 2 || orderStatus === 3
 }
 
 /** 售后入口是否可用：状态可退、未超期、无进行中售后单（剩余数量由页面再判断）。 */
