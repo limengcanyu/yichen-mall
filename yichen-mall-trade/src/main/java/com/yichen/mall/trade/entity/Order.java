@@ -47,6 +47,9 @@ public class Order {
     /** 确认收货时间：售后期限的锚点，仅「已完成」订单有值 */
     private LocalDateTime finishTime;
 
+    /** 发货时间：自动确认收货的起算点，仅「已发货/已完成」订单有值 */
+    private LocalDateTime shipTime;
+
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -158,6 +161,14 @@ public class Order {
 
     public void setFinishTime(LocalDateTime finishTime) {
         this.finishTime = finishTime;
+    }
+
+    public LocalDateTime getShipTime() {
+        return shipTime;
+    }
+
+    public void setShipTime(LocalDateTime shipTime) {
+        this.shipTime = shipTime;
     }
 
     public Long getTenantId() {

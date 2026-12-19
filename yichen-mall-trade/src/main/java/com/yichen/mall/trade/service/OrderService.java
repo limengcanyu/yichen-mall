@@ -22,6 +22,7 @@ import com.yichen.mall.trade.mapper.OrderMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
 import com.yichen.mall.trade.support.AfterSaleWindow;
 import com.yichen.mall.trade.support.OrderNoGenerator;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,6 +52,8 @@ public class OrderService {
     private static final long DEFAULT_PAGE_SIZE = 10L;
     /** 超时关单每轮最多处理条数，避免积压时一个长事务锁太多行 */
     private static final int TIMEOUT_BATCH_SIZE = 200;
+    /** 自动确认每轮最多处理条数，与超时关单同策略 */
+    private static final int AUTO_CONFIRM_BATCH_SIZE = 200;
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -60,11 +63,14 @@ public class OrderService {
     private final StockLogService stockLogService;
     private final RefundMapper refundMapper;
     private final AfterSaleWindow afterSaleWindow;
+    /** 发货后自动确认收货天数：<=0 关闭自动确认 */
+    private final int autoConfirmDays;
 
     public OrderService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                         SkuMapper skuMapper, SpuMapper spuMapper, CartService cartService,
                         StockLogService stockLogService, RefundMapper refundMapper,
-                        AfterSaleWindow afterSaleWindow) {
+                        AfterSaleWindow afterSaleWindow,
+                        @Value("${yichen.mall.order.auto-confirm-days:10}") int autoConfirmDays) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.skuMapper = skuMapper;
@@ -73,6 +79,7 @@ public class OrderService {
         this.stockLogService = stockLogService;
         this.refundMapper = refundMapper;
         this.afterSaleWindow = afterSaleWindow;
+        this.autoConfirmDays = autoConfirmDays;
     }
 
     /**
@@ -202,10 +209,40 @@ public class OrderService {
         }
         OrderStatus current = OrderStatus.of(order.getStatus());
         current.checkTransitTo(OrderStatus.SHIPPED);
-        if (orderMapper.transitStatus(order.getId(), current.getCode(),
-                OrderStatus.SHIPPED.getCode(), null, null) == 0) {
+        if (orderMapper.shipOrder(order.getId(), current.getCode(),
+                OrderStatus.SHIPPED.getCode(), LocalDateTime.now()) == 0) {
             throw new BizException("订单状态已变更，请刷新后重试");
         }
+    }
+
+    /**
+     * 自动确认收货：已发货且发货满 {@code autoConfirmDays} 天仍未确认的订单批量转「已完成」。
+     *
+     * <p>与超时关单同一套路：不信任查询快照，以条件更新的受影响行数为准。
+     * 命中才写入 {@code finish_time}，与买家手动确认并发时只有一次生效，
+     * 售后期限也不会被重复计时。
+     *
+     * @param days 发货后多少天自动确认；{@code <=0} 表示关闭
+     * @return 实际自动确认的订单数
+     */
+    @Transactional
+    public int autoConfirmShippedOrders(int days) {
+        if (days <= 0) {
+            return 0;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime cutoff = now.minusDays(days);
+        List<Order> candidates = orderMapper.selectShippedBefore(
+                OrderStatus.SHIPPED.getCode(), cutoff, AUTO_CONFIRM_BATCH_SIZE);
+        int confirmed = 0;
+        for (Order order : candidates) {
+            int updated = orderMapper.autoConfirm(order.getId(), OrderStatus.SHIPPED.getCode(),
+                    OrderStatus.COMPLETED.getCode(), cutoff, now);
+            if (updated > 0) {
+                confirmed++;
+            }
+        }
+        return confirmed;
     }
 
     /**
@@ -329,6 +366,7 @@ public class OrderService {
         Map<Long, Spu> spuMap = loadSpus(items.stream().map(OrderItem::getSpuId).distinct().toList());
         decorateAfterSale(List.of(result));
         decorateAfterSaleWindow(result, order);
+        decorateAutoConfirm(result, order);
         result.put("items", items.stream().map(it -> {
             Map<String, Object> map = itemToMap(it);
             Spu spu = spuMap.get(it.getSpuId());
@@ -347,6 +385,18 @@ public class OrderService {
         result.put("afterSaleDeadline", afterSaleWindow.deadline(order));
         result.put("afterSaleDaysLeft", afterSaleWindow.daysLeft(order, now));
         result.put("afterSaleExpired", afterSaleWindow.expired(order, now));
+    }
+
+    /** 自动确认收货：配置天数与预计自动确认时刻；仅「已发货」且开启时给出时刻。 */
+    private void decorateAutoConfirm(Map<String, Object> result, Order order) {
+        result.put("autoConfirmDays", Math.max(autoConfirmDays, 0));
+        LocalDateTime autoConfirmAt = null;
+        if (autoConfirmDays > 0
+                && Objects.equals(order.getStatus(), OrderStatus.SHIPPED.getCode())
+                && order.getShipTime() != null) {
+            autoConfirmAt = order.getShipTime().plusDays(autoConfirmDays);
+        }
+        result.put("autoConfirmAt", autoConfirmAt);
     }
 
     private Map<Long, Spu> loadSpus(List<Long> spuIds) {
@@ -412,6 +462,7 @@ public class OrderService {
         map.put("payTime", order.getPayTime());
         map.put("cancelTime", order.getCancelTime());
         map.put("finishTime", order.getFinishTime());
+        map.put("shipTime", order.getShipTime());
         map.put("createdAt", order.getCreatedAt());
         return map;
     }

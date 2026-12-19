@@ -76,7 +76,7 @@ class OrderServiceTest {
         afterSaleWindow = new AfterSaleWindow(15);
         service = new OrderService(orderMapper, orderItemMapper, skuMapper, spuMapper, cartService,
                 mock(com.yichen.mall.product.service.StockLogService.class), refundMapper,
-                afterSaleWindow);
+                afterSaleWindow, 10);
     }
 
     private OrderCreateRequest request(Long... skuIds) {
@@ -372,13 +372,13 @@ class OrderServiceTest {
     void shipMovesPaidToShippedConditionally() {
         when(orderMapper.selectById(ORDER_ID))
                 .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
-        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.PAID.getCode(),
-                OrderStatus.SHIPPED.getCode(), null, null)).thenReturn(1);
+        when(orderMapper.shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
+                eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class))).thenReturn(1);
 
         service.ship(ORDER_ID);
 
-        verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.PAID.getCode(),
-                OrderStatus.SHIPPED.getCode(), null, null);
+        verify(orderMapper).shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
+                eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class));
     }
 
     @Test
@@ -388,7 +388,7 @@ class OrderServiceTest {
 
         assertThrows(BizException.class, () -> service.ship(ORDER_ID));
 
-        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+        verify(orderMapper, never()).shipOrder(anyLong(), anyInt(), anyInt(), any());
     }
 
     @Test
@@ -398,7 +398,7 @@ class OrderServiceTest {
         BizException ex = assertThrows(BizException.class, () -> service.ship(ORDER_ID));
 
         assertTrue(ex.getMessage().contains("订单不存在"));
-        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+        verify(orderMapper, never()).shipOrder(anyLong(), anyInt(), anyInt(), any());
     }
 
     @Test
@@ -616,5 +616,86 @@ class OrderServiceTest {
         inOrder.verify(skuMapper).lockStock(10L, 1);
         inOrder.verify(skuMapper).lockStock(20L, 1);
         inOrder.verify(skuMapper).lockStock(30L, 1);
+    }
+
+    @Test
+    void shipWritesShipTimeInSameUpdate() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        when(orderMapper.shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
+                eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class))).thenReturn(1);
+
+        service.ship(ORDER_ID);
+
+        ArgumentCaptor<LocalDateTime> captor = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(orderMapper).shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
+                eq(OrderStatus.SHIPPED.getCode()), captor.capture());
+        assertTrue(captor.getValue() != null, "发货必须同时写入 ship_time，自动确认才有锚点");
+    }
+
+    @Test
+    void autoConfirmIsDisabledWhenDaysNotPositive() {
+        assertEquals(0, service.autoConfirmShippedOrders(0));
+        assertEquals(0, service.autoConfirmShippedOrders(-3));
+
+        verify(orderMapper, never()).selectShippedBefore(anyInt(), any(), anyInt());
+    }
+
+    @Test
+    void autoConfirmOnlyCountsOrdersActuallyMoved() {
+        Order first = order(100L, OrderStatus.SHIPPED.getCode(), USER_ID);
+        first.setShipTime(LocalDateTime.now().minusDays(11));
+        Order second = order(101L, OrderStatus.SHIPPED.getCode(), USER_ID);
+        second.setShipTime(LocalDateTime.now().minusDays(20));
+        when(orderMapper.selectShippedBefore(eq(OrderStatus.SHIPPED.getCode()),
+                any(LocalDateTime.class), eq(200))).thenReturn(List.of(first, second));
+        when(orderMapper.autoConfirm(eq(100L), eq(OrderStatus.SHIPPED.getCode()),
+                eq(OrderStatus.COMPLETED.getCode()), any(LocalDateTime.class),
+                any(LocalDateTime.class))).thenReturn(1);
+        // 第二笔在扫描与更新之间被买家手动确认：条件更新 0 行，不能计入
+        when(orderMapper.autoConfirm(eq(101L), eq(OrderStatus.SHIPPED.getCode()),
+                eq(OrderStatus.COMPLETED.getCode()), any(LocalDateTime.class),
+                any(LocalDateTime.class))).thenReturn(0);
+
+        assertEquals(1, service.autoConfirmShippedOrders(10));
+
+        ArgumentCaptor<LocalDateTime> cutoff = ArgumentCaptor.forClass(LocalDateTime.class);
+        ArgumentCaptor<LocalDateTime> finish = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(orderMapper).autoConfirm(eq(100L), eq(OrderStatus.SHIPPED.getCode()),
+                eq(OrderStatus.COMPLETED.getCode()), cutoff.capture(), finish.capture());
+        assertTrue(cutoff.getValue().isBefore(LocalDateTime.now().minusDays(9)),
+                "截止时间应为 now 减 N 天，只扫描过期订单");
+        assertEquals(cutoff.getValue().plusDays(10).toLocalDate(),
+                finish.getValue().toLocalDate(), "自动确认与手动确认同口径，写当前时间");
+    }
+
+    @Test
+    void detailExposesAutoConfirmAtForShippedOrder() {
+        LocalDateTime shipTime = LocalDateTime.now().minusDays(3).withNano(0);
+        Order order = order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID);
+        order.setShipTime(shipTime);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of());
+
+        Map<String, Object> detail = service.detail(USER_ID, ORDER_ID);
+
+        assertEquals(shipTime, detail.get("shipTime"));
+        assertEquals(10, detail.get("autoConfirmDays"));
+        assertEquals(shipTime.plusDays(10), detail.get("autoConfirmAt"),
+                "预计自动确认时间 = 发货时间 + N 天");
+    }
+
+    @Test
+    void detailHasNoAutoConfirmAtWhenNotShipped() {
+        Order order = order(ORDER_ID, OrderStatus.COMPLETED.getCode(), USER_ID);
+        order.setShipTime(LocalDateTime.now().minusDays(30));
+        order.setFinishTime(LocalDateTime.now().minusDays(20));
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of());
+
+        Map<String, Object> detail = service.detail(USER_ID, ORDER_ID);
+
+        assertTrue(detail.get("autoConfirmAt") == null, "已完成订单不再提示自动确认");
+        assertEquals(10, detail.get("autoConfirmDays"));
     }
 }

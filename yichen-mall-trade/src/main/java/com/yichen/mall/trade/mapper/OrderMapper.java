@@ -59,6 +59,45 @@ public interface OrderMapper extends BaseMapper<Order> {
                        @Param("toStatus") int toStatus,
                        @Param("finishTime") LocalDateTime finishTime);
 
+    /**
+     * 发货：状态与发货时间在同一条 UPDATE 里落库。
+     *
+     * <p>发货时间是自动确认收货的起算点，拆成两步会留下没有 ship_time 的已发货订单，
+     * 自动确认只能退回 {@code updated_at} 兜底，判定就不准了。
+     *
+     * @return 受影响行数；0 表示状态已被其它事务改变，本次流转未生效
+     */
+    @Update("UPDATE oms_order SET status = #{toStatus}, ship_time = #{shipTime} "
+            + "WHERE id = #{orderId} AND status = #{fromStatus} AND deleted = 0")
+    int shipOrder(@Param("orderId") Long orderId,
+                  @Param("fromStatus") int fromStatus,
+                  @Param("toStatus") int toStatus,
+                  @Param("shipTime") LocalDateTime shipTime);
+
+    /**
+     * 自动确认收货：已发货且发货满 N 天的订单转「已完成」，并原子写入确认收货时间。
+     *
+     * <p>{@code ship_time} 为空的历史订单用 {@code updated_at} 兜底；条件全部落在 WHERE 里，
+     * 与买家手动确认并发时只有一次能命中 status=2，另一次影响 0 行。
+     *
+     * @return 受影响行数；0 表示已被手动确认/退款中/未到阈值，本次不生效
+     */
+    @Update("UPDATE oms_order SET status = #{toStatus}, finish_time = #{finishTime} "
+            + "WHERE id = #{orderId} AND status = #{fromStatus} AND deleted = 0 "
+            + "AND COALESCE(ship_time, updated_at) <= #{cutoff}")
+    int autoConfirm(@Param("orderId") Long orderId,
+                    @Param("fromStatus") int fromStatus,
+                    @Param("toStatus") int toStatus,
+                    @Param("cutoff") LocalDateTime cutoff,
+                    @Param("finishTime") LocalDateTime finishTime);
+
+    /** 已发货且发货满阈值的订单（自动确认任务的候选集）。 */
+    @Select("SELECT * FROM oms_order WHERE status = #{status} AND deleted = 0 "
+            + "AND COALESCE(ship_time, updated_at) <= #{cutoff} ORDER BY id ASC LIMIT #{limit}")
+    List<Order> selectShippedBefore(@Param("status") int status,
+                                    @Param("cutoff") LocalDateTime cutoff,
+                                    @Param("limit") int limit);
+
     /** 按状态聚合订单数，供管理端概览使用（全量，不受分页影响）。 */
     @Select("SELECT status AS status_val, COUNT(*) AS order_count FROM oms_order "
             + "WHERE deleted = 0 GROUP BY status")
