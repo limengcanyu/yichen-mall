@@ -9,6 +9,8 @@
   退货退款 —— 同意只转「待买家退货」不退款、买家填物流转「待商家收货」、
               待收货不可撤销、确认收货才退款+回补库存；验货不符拒绝释放额度并回退订单
   数据侧   —— oms_order.refunded_amount 累加/释放、pms_stock_log(change_type=5) 数量正确
+  售后期限 —— 确认收货写 finish_time、窗口内可申请、超期拒绝（整单/按明细一致）、
+              已发货在途不设限、历史已完成订单无空 finish_time
 
 前置：
     ./scripts/dev.sh start                     # 后端 8081 与 MySQL/Redis 就绪
@@ -376,6 +378,61 @@ _, r = call("GET", f"/api/admin/refunds/{RB2['id']}", token=ADMIN)
 detail = data_of((0, r))
 check("管理端详情带明细行", len(detail.get("items", [])) == 1
       and detail["items"][0].get("quantity") == 1, str(detail)[:200])
+
+# ---------- F. 售后期限：确认收货后 15 天 ----------
+(W_SPU, W_SKU) = pick_skus(1)[0]
+
+
+def confirmed_order(token):
+    oid, _ = paid_order(token, [(W_SKU, 1)])
+    call("PUT", f"/api/admin/orders/{oid}/ship", token=ADMIN)
+    call("PUT", f"/api/orders/{oid}/confirm", token=token)
+    return oid
+
+
+ORDER_W = confirmed_order(GUEST)
+d = order_detail(GUEST, ORDER_W)
+ITEM_W = d["items"][0]["id"]
+check("确认收货写入 finishTime", d.get("finishTime") is not None, str(d)[:160])
+check("已完成订单给出售后截止时间", d.get("afterSaleDeadline") is not None, str(d)[:160])
+check("窗口天数=15 且剩余 15 天",
+      d.get("afterSaleWindowDays") == 15 and d.get("afterSaleDaysLeft") == 15, str(d)[:160])
+check("未超期", d.get("afterSaleExpired") is False, str(d)[:160])
+
+st, r = call("POST", f"/api/orders/{ORDER_W}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_W, "quantity": 1}],
+              "reason": "不想要了"}, GUEST)
+check("窗口内可申请售后", code_of((st, r)) == 0, str(r)[:160])
+if code_of((st, r)) == 0:
+    check("撤销售后申请", code_of(call("PUT", f"/api/refunds/{r['data']['id']}/cancel", token=GUEST)) == 0)
+
+db_query(f"UPDATE oms_order SET finish_time = DATE_SUB(NOW(), INTERVAL 16 DAY) WHERE id = {ORDER_W};")
+d = order_detail(GUEST, ORDER_W)
+check("超期后详情标记 expired", d.get("afterSaleExpired") is True, str(d)[:160])
+check("超期后剩余天数为 0", d.get("afterSaleDaysLeft") == 0, str(d)[:160])
+st, r = call("POST", f"/api/orders/{ORDER_W}/refunds",
+             {"type": 1, "items": [{"orderItemId": ITEM_W, "quantity": 1}],
+              "reason": "不想要了"}, GUEST)
+msg = (r or {}).get("msg") or ""
+check("超期申请被拒且文案含期限",
+      code_of((st, r)) not in (0, None) and "已超过售后期限" in msg and "15" in msg, str(r)[:160])
+st, r = call("POST", f"/api/orders/{ORDER_W}/refund", {"reason": "不想要了"}, GUEST)
+check("整单快捷入口同样拦截超期", code_of((st, r)) not in (0, None), str(r)[:160])
+
+ORDER_SHIPPED, _ = paid_order(GUEST, [(W_SKU, 1)])
+call("PUT", f"/api/admin/orders/{ORDER_SHIPPED}/ship", token=ADMIN)
+d = order_detail(GUEST, ORDER_SHIPPED)
+check("已发货没有售后截止时间", d.get("afterSaleDeadline") is None, str(d)[:160])
+st, r = call("POST", f"/api/orders/{ORDER_SHIPPED}/refunds",
+             {"type": 2, "items": [{"orderItemId": d["items"][0]["id"], "quantity": 1}],
+              "reason": "商品与描述不符"}, GUEST)
+check("已发货在途不受期限限制", code_of((st, r)) == 0, str(r)[:160])
+if code_of((st, r)) == 0:
+    call("PUT", f"/api/refunds/{r['data']['id']}/cancel", token=GUEST)
+
+missing = db_query("SELECT COUNT(*) FROM oms_order WHERE status=3 AND finish_time IS NULL;")
+if missing is not None:
+    check("已完成订单都有确认收货时间", int(missing or 0) == 0, missing)
 
 print("\n" + "=" * 60)
 passed = sum(1 for x in results if x)

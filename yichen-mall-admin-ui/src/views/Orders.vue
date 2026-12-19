@@ -151,7 +151,7 @@
             orderStatusText(detail.status)
           }}</span>
         </div>
-        <el-descriptions :column="3" border class="detail-desc">
+        <el-descriptions :column="detail.finishTime ? 2 : 3" border class="detail-desc">
           <el-descriptions-item label="实付金额"
             ><strong>¥{{ formatAmount(detail.payAmount) }}</strong></el-descriptions-item
           >
@@ -159,6 +159,9 @@
             detail.status === 0 ? '待支付' : '模拟支付'
           }}</el-descriptions-item>
           <el-descriptions-item label="支付时间">{{ detail.payTime || '-' }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.finishTime" label="确认收货">{{
+            detail.finishTime
+          }}</el-descriptions-item>
           <el-descriptions-item label="备注" :span="3">{{
             detail.remark || '无'
           }}</el-descriptions-item>
@@ -307,7 +310,7 @@ function timeline(d: any) {
     { text: '订单创建', time: d.createdAt || '-', done: true },
     { text: '买家完成支付', time: d.payTime || '-', done: s >= 1 && s !== 4 },
     { text: '商家发货', time: s >= 2 && s !== 4 ? '—' : '-', done: s >= 2 && s !== 4 },
-    { text: '交易完成', time: s === 3 ? '—' : '-', done: s === 3 },
+    { text: '交易完成', time: s === 3 ? d.finishTime || '—' : '-', done: s === 3 },
   ]
 }
 
