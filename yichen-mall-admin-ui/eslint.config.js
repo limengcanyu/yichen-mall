@@ -31,7 +31,11 @@ export default tseslint.config(
   {
     languageOptions: {
       ecmaVersion: 'latest',
-      globals: globals.browser,
+      globals: {
+        ...globals.browser,
+        // 由 vite.config.ts 的 define 注入（见 src/env.d.ts）
+        __APP_VERSION__: 'readonly',
+      },
     },
     rules: {
       // 项目用 Home / Mine 等单文件组件名，关闭多词要求
