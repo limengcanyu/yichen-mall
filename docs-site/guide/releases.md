@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.6.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.6.0.md)（2026-12-19 · 当前）
+- [v0.7.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.7.0.md)（2026-12-19 · 当前）
+- [v0.6.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.6.0.md)（2026-12-19）
 - [v0.5.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.5.0.md)（2026-12-18）
 - [v0.4.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.4.0.md)（2026-12-18）
 - [v0.3.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.3.0.md)（2026-12-17）
@@ -8,6 +9,16 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.7.0 · 自动确认收货：发货后 10 天
+
+发布日期：2026-12-19 · Tag：`v0.7.0`
+
+- **发货时间落库**：`V9` 给 `oms_order` 加 `ship_time`，管理端发货改为 `shipOrder` 单条 UPDATE 原子写状态与时间；历史「已发货」订单按 `updated_at` 回填。
+- **自动确认**：`AutoConfirmTask` 复用 60s 轮询，`status=2` 且 `COALESCE(ship_time, updated_at) <= now-N 天` 的订单由 `autoConfirm` 条件更新转「已完成」并写 `finish_time`；默认 10 天，`yichen.mall.order.auto-confirm-days<=0` 关闭；与买家手动确认并发只有一次生效。
+- **接口**：订单详情新增 `shipTime / autoConfirmDays / autoConfirmAt`；自动确认与手动确认同口径，售后期限从自动确认时刻起算。
+- **前端**：买家 H5「待收货」提示预计自动确认日期并保留手动确认；管理端订单列表新增发货时间列，详情补发货时间/预计自动确认，履约进度显示真实发货时间。
+- **兼容性**：`V9` 加列迁移，老库无需清库；无破坏性 API 变更；`/api/ping` 返回 v0.7.0。验证：319 后端单测 + 83 前端单测 + 6 套 e2e（264 项）全绿。
 
 ## v0.6.0 · 售后期限：确认收货后 15 天
 

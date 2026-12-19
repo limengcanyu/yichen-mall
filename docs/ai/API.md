@@ -118,7 +118,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | POST | / | 购物车结算下单 `{skuIds:[], remark?}` → 锁定库存 → 待支付订单，并移除已购购物项 |
 
 | GET | /?pageNo=&pageSize=&status=&afterSale= | 我的订单分页；`afterSale=1` 只看有售后单的订单（买家 H5「售后」页签），列表行带 `afterSaleCount/afterSaleQuantity/afterSaleInProgress/afterSaleStatus` |
-| GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照）；另返回 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired` |
+| GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照）；另返回 `shipTime/autoConfirmDays/autoConfirmAt`（发货与自动确认）与 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired`（售后期限） |
 | PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
 | PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
 | PUT | /{id}/confirm | 确认收货：已发货→已完成，同一 UPDATE 写入 `finish_time`（售后期限锚点） |

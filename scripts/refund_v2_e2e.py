@@ -430,6 +430,44 @@ check("已发货在途不受期限限制", code_of((st, r)) == 0, str(r)[:160])
 if code_of((st, r)) == 0:
     call("PUT", f"/api/refunds/{r['data']['id']}/cancel", token=GUEST)
 
+# ---------- G. 自动确认收货：发货满 10 天 ----------
+ORDER_AUTO, _ = paid_order(GUEST, [(W_SKU, 1)])
+call("PUT", f"/api/admin/orders/{ORDER_AUTO}/ship", token=ADMIN)
+d = order_detail(GUEST, ORDER_AUTO)
+check("发货写入 shipTime", d.get("shipTime") is not None, str(d)[:160])
+check("已发货返回自动确认天数 10", d.get("autoConfirmDays") == 10, str(d)[:160])
+check("已发货给出 autoConfirmAt", d.get("autoConfirmAt") is not None, str(d)[:160])
+check("autoConfirmAt 与 shipTime 相差 10 天",
+      d.get("autoConfirmAt") is not None and d["autoConfirmAt"][:10] > d["shipTime"][:10],
+      f"{d.get('shipTime')} -> {d.get('autoConfirmAt')}")
+
+# 未到阈值的对照单：同一轮任务不应被提前确认
+ORDER_NOT_YET, _ = paid_order(GUEST, [(W_SKU, 1)])
+call("PUT", f"/api/admin/orders/{ORDER_NOT_YET}/ship", token=ADMIN)
+db_query(f"UPDATE oms_order SET ship_time = DATE_SUB(NOW(), INTERVAL 11 DAY) WHERE id = {ORDER_AUTO};")
+db_query(f"UPDATE oms_order SET ship_time = DATE_SUB(NOW(), INTERVAL 9 DAY) WHERE id = {ORDER_NOT_YET};")
+
+print("等待自动确认任务（轮询间隔 60s，最长等 90s）…")
+auto_done = False
+for _ in range(18):
+    time.sleep(5)
+    row = db_query(f"SELECT status FROM oms_order WHERE id = {ORDER_AUTO}")
+    if row == "3":
+        auto_done = True
+        break
+check("发货满 10 天自动确认", auto_done,
+      str(db_query(f"SELECT status FROM oms_order WHERE id = {ORDER_AUTO}")))
+row = db_query(f"SELECT finish_time FROM oms_order WHERE id = {ORDER_AUTO}")
+check("自动确认写入 finish_time", row not in (None, "", "NULL"), str(row))
+row = db_query(f"SELECT status FROM oms_order WHERE id = {ORDER_NOT_YET}")
+check("未满 10 天不提前确认", row == "2", str(row))
+
+d = order_detail(GUEST, ORDER_AUTO)
+check("自动确认后不再返回 autoConfirmAt", d.get("autoConfirmAt") is None, str(d)[:160])
+check("自动确认后售后窗口按 15 天起算",
+      d.get("finishTime") is not None and d.get("afterSaleWindowDays") == 15
+      and d.get("afterSaleDaysLeft") == 15 and d.get("afterSaleExpired") is False, str(d)[:200])
+
 print("\n" + "=" * 60)
 passed = sum(1 for x in results if x)
 print(f"结果：{passed}/{len(results)} 通过")

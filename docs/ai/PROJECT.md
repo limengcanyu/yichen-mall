@@ -41,6 +41,7 @@
 
 | M12 售后 v2：单品退款 + 退货物流 | 按订单明细选件申请（`type` 1 仅退款 / 2 退货退款），金额服务端按单价×件数重算；`oms_refund` 扩 type/退货物流/收货字段，新表 `oms_refund_item`，`oms_order.refunded_amount` 条件累加额度；部分退款不改订单状态，覆盖剩余全部件数才进 5 退款中；退货退款走 `0 → 4 待买家退货 → 5 待商家收货 → 1`，确认收货才退款并回补库存；买家 H5 多售后卡/类型与明细选择/退货物流弹层，管理端「售后与退款」6 概览卡 + 7 状态页签 + 明细抽屉 + 确认收货/验货不符；`scripts/refund_v2_e2e.py` 65 项并入 CI；详见 `docs/设计_M12-售后v2_单品退款与退货物流.md` | ✅ 完成（ab771ec / e28a0a4 / c087712 / 6f3d1aa） |
 | M13 售后期限：确认收货后 15 天 | `V8` 给 `oms_order` 加 `finish_time` 并回填历史已完成订单；确认收货原子写时间；只有已完成订单受期限约束，截止=确认收货+N 天（默认 15，含当天，`window-days<=0` 不限制），已发货在途不设限；整单/按明细申请统一拦截，详情返回 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired`；买家 H5 剩余天数与超期隐藏入口，管理端详情补确认收货；`refund_v2_e2e.py` 扩到 77 项 | ✅ 完成（M13-1~M13-3） |
+| M14 自动确认收货：发货后 10 天 | `V9` 给 `oms_order` 加 `ship_time` 并回填历史已发货订单；发货改 `shipOrder` 原子写状态+时间；`AutoConfirmTask` 复用轮询间隔，发货满 N 天（默认 10，`auto-confirm-days<=0` 关闭）仍未确认的订单经 `autoConfirm` 条件更新转「已完成」并写 `finish_time`，与手动确认并发只有一次生效；详情返回 `shipTime/autoConfirmDays/autoConfirmAt`；买家 H5 待收货提示预计自动确认，管理端列表/详情补发货时间与预计自动确认；`refund_v2_e2e.py` 扩到 86 项（等待一轮任务验证自动确认与未到阈值不提前确认） | ✅ 完成（M14-1~M14-4，v0.7.0） |
 ### 暂缓事项（当前不排期）
 
 1. 微信/支付宝真实渠道接入：需商户资质与密钥；当前仅 MOCK 支付闭环，渠道策略接口已预留。

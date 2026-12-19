@@ -3,6 +3,17 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.7.0] - 2026-12-19
+
+### Added
+
+- **自动确认收货：发货后 10 天（M14）**
+  - 数据：`V9` 给 `oms_order` 加 `ship_time`（发货时间）并回填历史「已发货」订单；发货改为 `shipOrder` 单条 UPDATE 原子写状态与时间。
+  - 规则：`AutoConfirmTask` 复用 `check-interval-ms` 轮询，发货满 N 天（默认 10，`yichen.mall.order.auto-confirm-days<=0` 关闭）仍未确认的订单由 `autoConfirm` 条件更新转「已完成」并写 `finish_time`；`ship_time` 为空用 `updated_at` 兜底；与手动确认并发只有一次命中，售后期限从自动确认时刻起算。
+  - 接口：订单详情新增 `shipTime / autoConfirmDays / autoConfirmAt`。
+  - 前端：买家 H5 待收货提示「预计 X 月 X 日自动确认收货」，保留手动确认；管理端订单列表新增发货时间列，详情补发货时间/预计自动确认，履约进度显示真实发货时间。
+  - 回归：后端单测 314 → 319，H5 vitest 55 → 58；`scripts/refund_v2_e2e.py` 77 → 86 项。设计见 `docs/设计_M14-自动确认收货.md`。
+
 ## [0.6.0] - 2026-12-19
 
 ### Added
