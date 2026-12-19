@@ -40,7 +40,7 @@
 | M11 售后与退款最小闭环 | 只做整单退款（金额取订单实付）：`oms_refund` + 接口、订单状态 5 退款中 / 6 已退款、退款渠道网关（trade 声明接口、payment 实现）、同意退款回补库存并写流水 `change_type=5`；买家 H5 申请/撤销/退款信息卡，管理端退款审核页（分桶 + 详情抽屉 + 同意/拒绝）、订单页与工作台补退款状态；`scripts/refund_e2e.py` 40 项并入 CI；详见 `docs/设计_M11-售后与退款最小闭环.md` | ✅ 完成（6fa44cc / 7549d9a / 24ae001 / 5b5aa0f）；v0.4.0 发布 |
 
 | M12 售后 v2：单品退款 + 退货物流 | 按订单明细选件申请（`type` 1 仅退款 / 2 退货退款），金额服务端按单价×件数重算；`oms_refund` 扩 type/退货物流/收货字段，新表 `oms_refund_item`，`oms_order.refunded_amount` 条件累加额度；部分退款不改订单状态，覆盖剩余全部件数才进 5 退款中；退货退款走 `0 → 4 待买家退货 → 5 待商家收货 → 1`，确认收货才退款并回补库存；买家 H5 多售后卡/类型与明细选择/退货物流弹层，管理端「售后与退款」6 概览卡 + 7 状态页签 + 明细抽屉 + 确认收货/验货不符；`scripts/refund_v2_e2e.py` 65 项并入 CI；详见 `docs/设计_M12-售后v2_单品退款与退货物流.md` | ✅ 完成（ab771ec / e28a0a4 / c087712 / 6f3d1aa） |
-| M13 售后期限：确认收货后 15 天 | `V8` 给 `oms_order` 加 `finish_time` 并回填历史已完成订单；确认收货原子写时间；只有已完成订单受期限约束，截止=确认收货+N 天（默认 15，含当天，`window-days<=0` 不限制），已发货在途不设限；整单/按明细申请统一拦截，详情返回 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired`；买家 H5 剩余天数与超期隐藏入口，管理端详情补确认收货；`refund_v2_e2e.py` 扩到 78 项 | ✅ 完成（M13-1~M13-3） |
+| M13 售后期限：确认收货后 15 天 | `V8` 给 `oms_order` 加 `finish_time` 并回填历史已完成订单；确认收货原子写时间；只有已完成订单受期限约束，截止=确认收货+N 天（默认 15，含当天，`window-days<=0` 不限制），已发货在途不设限；整单/按明细申请统一拦截，详情返回 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired`；买家 H5 剩余天数与超期隐藏入口，管理端详情补确认收货；`refund_v2_e2e.py` 扩到 77 项 | ✅ 完成（M13-1~M13-3） |
 ### 暂缓事项（当前不排期）
 
 1. 微信/支付宝真实渠道接入：需商户资质与密钥；当前仅 MOCK 支付闭环，渠道策略接口已预留。
