@@ -23,6 +23,7 @@ import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import com.yichen.mall.trade.mapper.RefundItemMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
+import com.yichen.mall.trade.support.AfterSaleWindow;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -77,11 +78,13 @@ public class RefundService {
     private final SkuMapper skuMapper;
     private final StockLogService stockLogService;
     private final ObjectProvider<RefundGateway> refundGatewayProvider;
+    private final AfterSaleWindow afterSaleWindow;
 
     public RefundService(RefundMapper refundMapper, RefundItemMapper refundItemMapper,
                          OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                          SkuMapper skuMapper, StockLogService stockLogService,
-                         ObjectProvider<RefundGateway> refundGatewayProvider) {
+                         ObjectProvider<RefundGateway> refundGatewayProvider,
+                         AfterSaleWindow afterSaleWindow) {
         this.refundMapper = refundMapper;
         this.refundItemMapper = refundItemMapper;
         this.orderMapper = orderMapper;
@@ -89,6 +92,7 @@ public class RefundService {
         this.skuMapper = skuMapper;
         this.stockLogService = stockLogService;
         this.refundGatewayProvider = refundGatewayProvider;
+        this.afterSaleWindow = afterSaleWindow;
     }
 
     /**
@@ -302,6 +306,8 @@ public class RefundService {
         if (!current.refundable()) {
             throw new BizException("当前订单状态不支持退款");
         }
+        // 期限只拦新申请：已完成订单超过「确认收货 + N 天」直接拒绝，已提交的售后单不受影响
+        afterSaleWindow.check(order);
         if (refundMapper.selectInProgressByOrderId(order.getId()) != null) {
             throw new BizException("该订单已有进行中的售后单，请先处理");
         }

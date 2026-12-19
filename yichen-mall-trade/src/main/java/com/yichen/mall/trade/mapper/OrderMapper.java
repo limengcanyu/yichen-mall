@@ -44,6 +44,21 @@ public interface OrderMapper extends BaseMapper<Order> {
                       @Param("payTime") LocalDateTime payTime,
                       @Param("cancelTime") LocalDateTime cancelTime);
 
+    /**
+     * 确认收货：状态与确认收货时间在同一条 UPDATE 里落库。
+     *
+     * <p>拆成「先流转再补时间」会在两步之间留下没有 finish_time 的已完成订单，
+     * 售后期限在那段时间里无法判定，因此必须原子写入。
+     *
+     * @return 受影响行数；0 表示状态已被其它事务改变，本次流转未生效
+     */
+    @Update("UPDATE oms_order SET status = #{toStatus}, finish_time = #{finishTime} "
+            + "WHERE id = #{orderId} AND status = #{fromStatus} AND deleted = 0")
+    int confirmReceipt(@Param("orderId") Long orderId,
+                       @Param("fromStatus") int fromStatus,
+                       @Param("toStatus") int toStatus,
+                       @Param("finishTime") LocalDateTime finishTime);
+
     /** 按状态聚合订单数，供管理端概览使用（全量，不受分页影响）。 */
     @Select("SELECT status AS status_val, COUNT(*) AS order_count FROM oms_order "
             + "WHERE deleted = 0 GROUP BY status")

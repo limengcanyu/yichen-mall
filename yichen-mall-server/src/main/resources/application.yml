@@ -50,6 +50,9 @@ yichen:
       # 待支付订单超时自动关闭阈值（分钟）与轮询间隔（毫秒）
       timeout-minutes: 30
       check-interval-ms: 60000
+    after-sale:
+      # 已完成订单的售后申请窗口：确认收货后 N 天内可申请；<=0 表示不限制
+      window-days: ${AFTER_SALE_WINDOW_DAYS:15}
     storage:
       # 文件存储：local=本地磁盘（默认，零依赖）；minio=S3 兼容对象存储（RustFS/MinIO/OSS/COS 通用）
       type: ${STORAGE_TYPE:local}

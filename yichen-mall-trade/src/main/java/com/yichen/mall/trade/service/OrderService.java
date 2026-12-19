@@ -20,6 +20,7 @@ import com.yichen.mall.trade.enums.RefundStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
+import com.yichen.mall.trade.support.AfterSaleWindow;
 import com.yichen.mall.trade.support.OrderNoGenerator;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -58,10 +59,12 @@ public class OrderService {
     private final CartService cartService;
     private final StockLogService stockLogService;
     private final RefundMapper refundMapper;
+    private final AfterSaleWindow afterSaleWindow;
 
     public OrderService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                         SkuMapper skuMapper, SpuMapper spuMapper, CartService cartService,
-                        StockLogService stockLogService, RefundMapper refundMapper) {
+                        StockLogService stockLogService, RefundMapper refundMapper,
+                        AfterSaleWindow afterSaleWindow) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.skuMapper = skuMapper;
@@ -69,6 +72,7 @@ public class OrderService {
         this.cartService = cartService;
         this.stockLogService = stockLogService;
         this.refundMapper = refundMapper;
+        this.afterSaleWindow = afterSaleWindow;
     }
 
     /**
@@ -182,8 +186,8 @@ public class OrderService {
         Order order = requireOwnedOrder(userId, orderId);
         OrderStatus current = OrderStatus.of(order.getStatus());
         current.checkTransitTo(OrderStatus.COMPLETED);
-        if (orderMapper.transitStatus(order.getId(), current.getCode(),
-                OrderStatus.COMPLETED.getCode(), null, null) == 0) {
+        if (orderMapper.confirmReceipt(order.getId(), current.getCode(),
+                OrderStatus.COMPLETED.getCode(), LocalDateTime.now()) == 0) {
             throw new BizException("订单状态已变更，请刷新后重试");
         }
     }
@@ -324,6 +328,7 @@ public class OrderService {
         List<OrderItem> items = listItems(orderId);
         Map<Long, Spu> spuMap = loadSpus(items.stream().map(OrderItem::getSpuId).distinct().toList());
         decorateAfterSale(List.of(result));
+        decorateAfterSaleWindow(result, order);
         result.put("items", items.stream().map(it -> {
             Map<String, Object> map = itemToMap(it);
             Spu spu = spuMap.get(it.getSpuId());
@@ -332,6 +337,15 @@ public class OrderService {
             return map;
         }).toList());
         return result;
+    }
+
+    /** 售后期限：截止时间、剩余天数与是否超期；无期限时三者为 null/false。 */
+    private void decorateAfterSaleWindow(Map<String, Object> result, Order order) {
+        LocalDateTime now = LocalDateTime.now();
+        result.put("finishTime", order.getFinishTime());
+        result.put("afterSaleDeadline", afterSaleWindow.deadline(order));
+        result.put("afterSaleDaysLeft", afterSaleWindow.daysLeft(order, now));
+        result.put("afterSaleExpired", afterSaleWindow.expired(order, now));
     }
 
     private Map<Long, Spu> loadSpus(List<Long> spuIds) {
@@ -396,6 +410,7 @@ public class OrderService {
         map.put("remark", order.getRemark());
         map.put("payTime", order.getPayTime());
         map.put("cancelTime", order.getCancelTime());
+        map.put("finishTime", order.getFinishTime());
         map.put("createdAt", order.getCreatedAt());
         return map;
     }

@@ -44,6 +44,9 @@ public class Order {
 
     private LocalDateTime cancelTime;
 
+    /** 确认收货时间：售后期限的锚点，仅「已完成」订单有值 */
+    private LocalDateTime finishTime;
+
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -147,6 +150,14 @@ public class Order {
 
     public void setCancelTime(LocalDateTime cancelTime) {
         this.cancelTime = cancelTime;
+    }
+
+    public LocalDateTime getFinishTime() {
+        return finishTime;
+    }
+
+    public void setFinishTime(LocalDateTime finishTime) {
+        this.finishTime = finishTime;
     }
 
     public Long getTenantId() {

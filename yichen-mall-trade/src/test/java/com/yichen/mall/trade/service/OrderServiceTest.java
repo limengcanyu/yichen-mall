@@ -14,6 +14,7 @@ import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
+import com.yichen.mall.trade.support.AfterSaleWindow;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockito.InOrder;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -60,6 +62,7 @@ class OrderServiceTest {
     private SpuMapper spuMapper;
     private CartService cartService;
     private RefundMapper refundMapper;
+    private AfterSaleWindow afterSaleWindow;
     private OrderService service;
 
     @BeforeEach
@@ -70,8 +73,10 @@ class OrderServiceTest {
         spuMapper = mock(SpuMapper.class);
         cartService = mock(CartService.class);
         refundMapper = mock(RefundMapper.class);
+        afterSaleWindow = new AfterSaleWindow(15);
         service = new OrderService(orderMapper, orderItemMapper, skuMapper, spuMapper, cartService,
-                mock(com.yichen.mall.product.service.StockLogService.class), refundMapper);
+                mock(com.yichen.mall.product.service.StockLogService.class), refundMapper,
+                afterSaleWindow);
     }
 
     private OrderCreateRequest request(Long... skuIds) {
@@ -400,13 +405,13 @@ class OrderServiceTest {
     void confirmReceptionMovesShippedToCompleted() {
         when(orderMapper.selectById(ORDER_ID))
                 .thenReturn(order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID));
-        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.SHIPPED.getCode(),
-                OrderStatus.COMPLETED.getCode(), null, null)).thenReturn(1);
+        when(orderMapper.confirmReceipt(eq(ORDER_ID), eq(OrderStatus.SHIPPED.getCode()),
+                eq(OrderStatus.COMPLETED.getCode()), any(LocalDateTime.class))).thenReturn(1);
 
         service.confirm(USER_ID, ORDER_ID);
 
-        verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.SHIPPED.getCode(),
-                OrderStatus.COMPLETED.getCode(), null, null);
+        verify(orderMapper).confirmReceipt(eq(ORDER_ID), eq(OrderStatus.SHIPPED.getCode()),
+                eq(OrderStatus.COMPLETED.getCode()), any(LocalDateTime.class));
     }
 
     @Test
@@ -523,12 +528,68 @@ class OrderServiceTest {
     void confirmReceptionFailsWhenStatusChangedConcurrently() {
         when(orderMapper.selectById(ORDER_ID))
                 .thenReturn(order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID));
-        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.SHIPPED.getCode(),
-                OrderStatus.COMPLETED.getCode(), null, null)).thenReturn(0);
+        when(orderMapper.confirmReceipt(eq(ORDER_ID), eq(OrderStatus.SHIPPED.getCode()),
+                eq(OrderStatus.COMPLETED.getCode()), any(LocalDateTime.class))).thenReturn(0);
 
         BizException ex = assertThrows(BizException.class, () -> service.confirm(USER_ID, ORDER_ID));
 
         assertTrue(ex.getMessage().contains("订单状态已变更"));
+    }
+
+    @Test
+    void confirmReceptionWritesFinishTimeInSameUpdate() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID));
+        when(orderMapper.confirmReceipt(eq(ORDER_ID), eq(OrderStatus.SHIPPED.getCode()),
+                eq(OrderStatus.COMPLETED.getCode()), any(LocalDateTime.class))).thenReturn(1);
+
+        service.confirm(USER_ID, ORDER_ID);
+
+        ArgumentCaptor<LocalDateTime> captor = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(orderMapper).confirmReceipt(eq(ORDER_ID), eq(OrderStatus.SHIPPED.getCode()),
+                eq(OrderStatus.COMPLETED.getCode()), captor.capture());
+        assertTrue(captor.getValue() != null, "确认收货必须同时写入 finish_time");
+    }
+
+    @Test
+    void detailExposesAfterSaleWindowForCompletedOrder() {
+        Order order = order(ORDER_ID, OrderStatus.COMPLETED.getCode(), USER_ID);
+        order.setFinishTime(LocalDateTime.now().minusDays(10));
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of());
+
+        Map<String, Object> detail = service.detail(USER_ID, ORDER_ID);
+
+        assertEquals(order.getFinishTime(), detail.get("finishTime"));
+        assertTrue(detail.get("afterSaleDeadline") != null);
+        assertEquals(5L, detail.get("afterSaleDaysLeft"));
+        assertEquals(false, detail.get("afterSaleExpired"));
+    }
+
+    @Test
+    void detailMarksExpiredCompletedOrder() {
+        Order order = order(ORDER_ID, OrderStatus.COMPLETED.getCode(), USER_ID);
+        order.setFinishTime(LocalDateTime.now().minusDays(16));
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of());
+
+        Map<String, Object> detail = service.detail(USER_ID, ORDER_ID);
+
+        assertEquals(true, detail.get("afterSaleExpired"));
+        assertEquals(0L, detail.get("afterSaleDaysLeft"));
+    }
+
+    @Test
+    void detailHasNoWindowForShippedOrder() {
+        Order order = order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of());
+
+        Map<String, Object> detail = service.detail(USER_ID, ORDER_ID);
+
+        assertEquals(null, detail.get("afterSaleDeadline"));
+        assertEquals(null, detail.get("afterSaleDaysLeft"));
+        assertEquals(false, detail.get("afterSaleExpired"));
     }
 
     @Test

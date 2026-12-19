@@ -21,6 +21,7 @@ import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import com.yichen.mall.trade.mapper.RefundItemMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
+import com.yichen.mall.trade.support.AfterSaleWindow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -28,6 +29,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -90,7 +92,7 @@ class RefundServiceTest {
         });
         when(refundItemMapper.insert(any(RefundItem.class))).thenReturn(1);
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
-                skuMapper, stockLogService, gatewayProvider);
+                skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(15));
     }
 
     // ---------- 申请 ----------
@@ -161,6 +163,67 @@ class RefundServiceTest {
 
         verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.COMPLETED.getCode(),
                 OrderStatus.REFUNDING.getCode(), null, null);
+    }
+
+    @Test
+    void completedOrderBeyondWindowIsRejectedOnApply() {
+        Order order = order(OrderStatus.COMPLETED.getCode());
+        order.setFinishTime(LocalDateTime.now().minusDays(16));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.apply(USER_ID, ORDER_ID, applyRequest()));
+
+        assertTrue(ex.getMessage().contains("已超过售后期限"));
+        assertTrue(ex.getMessage().contains("15"));
+        verify(refundMapper, never()).insert(any(Refund.class));
+        verify(orderMapper, never()).reserveRefundAmount(anyLong(), any());
+    }
+
+    @Test
+    void completedOrderBeyondWindowIsRejectedOnApplyByItems() {
+        Order order = order(OrderStatus.COMPLETED.getCode());
+        order.setFinishTime(LocalDateTime.now().minusDays(20));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 1)));
+
+        BizException ex = assertThrows(BizException.class, () -> service.applyByItems(USER_ID,
+                ORDER_ID, itemRequest(1, 11L, 1)));
+
+        assertTrue(ex.getMessage().contains("已超过售后期限"));
+    }
+
+    @Test
+    void completedOrderWithinWindowCanApply() {
+        Order order = order(OrderStatus.COMPLETED.getCode());
+        order.setFinishTime(LocalDateTime.now().minusDays(10));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 1)));
+        when(orderMapper.reserveRefundAmount(anyLong(), any())).thenReturn(1);
+        when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.COMPLETED.getCode()),
+                eq(OrderStatus.REFUNDING.getCode()), isNull(), isNull())).thenReturn(1);
+
+        Map<String, Object> result = service.apply(USER_ID, ORDER_ID, applyRequest());
+
+        assertEquals(RefundStatus.PENDING.getCode(), result.get("status"));
+        verify(refundMapper).insert(any(Refund.class));
+    }
+
+    @Test
+    void windowZeroDisablesAfterSaleLimit() {
+        service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
+                skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(0));
+        Order order = order(OrderStatus.COMPLETED.getCode());
+        order.setFinishTime(LocalDateTime.now().minusDays(365));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 1)));
+        when(orderMapper.reserveRefundAmount(anyLong(), any())).thenReturn(1);
+        when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.COMPLETED.getCode()),
+                eq(OrderStatus.REFUNDING.getCode()), isNull(), isNull())).thenReturn(1);
+
+        service.apply(USER_ID, ORDER_ID, applyRequest());
+
+        verify(refundMapper).insert(any(Refund.class));
     }
 
     @Test
