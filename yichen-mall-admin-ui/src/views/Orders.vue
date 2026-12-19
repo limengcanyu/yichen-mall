@@ -96,6 +96,11 @@
               ><span class="muted">{{ row.payTime || '—' }}</span></template
             >
           </el-table-column>
+          <el-table-column label="发货时间" min-width="165">
+            <template #default="{ row }"
+              ><span class="muted">{{ row.shipTime || '—' }}</span></template
+            >
+          </el-table-column>
           <el-table-column label="操作" width="180" align="right">
             <template #default="{ row }">
               <el-button link type="primary" :icon="View" @click="openDetail(row.id)"
@@ -151,7 +156,11 @@
             orderStatusText(detail.status)
           }}</span>
         </div>
-        <el-descriptions :column="detail.finishTime ? 2 : 3" border class="detail-desc">
+        <el-descriptions
+          :column="detail.finishTime || detail.shipTime ? 2 : 3"
+          border
+          class="detail-desc"
+        >
           <el-descriptions-item label="实付金额"
             ><strong>¥{{ formatAmount(detail.payAmount) }}</strong></el-descriptions-item
           >
@@ -159,6 +168,12 @@
             detail.status === 0 ? '待支付' : '模拟支付'
           }}</el-descriptions-item>
           <el-descriptions-item label="支付时间">{{ detail.payTime || '-' }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.shipTime" label="发货时间">{{
+            detail.shipTime
+          }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.autoConfirmAt" label="预计自动确认">
+            {{ detail.autoConfirmAt }}（发货后 {{ detail.autoConfirmDays }} 天）
+          </el-descriptions-item>
           <el-descriptions-item v-if="detail.finishTime" label="确认收货">{{
             detail.finishTime
           }}</el-descriptions-item>
@@ -309,7 +324,7 @@ function timeline(d: any) {
   return [
     { text: '订单创建', time: d.createdAt || '-', done: true },
     { text: '买家完成支付', time: d.payTime || '-', done: s >= 1 && s !== 4 },
-    { text: '商家发货', time: s >= 2 && s !== 4 ? '—' : '-', done: s >= 2 && s !== 4 },
+    { text: '商家发货', time: s >= 2 && s !== 4 ? d.shipTime || '—' : '-', done: s >= 2 && s !== 4 },
     { text: '交易完成', time: s === 3 ? d.finishTime || '—' : '-', done: s === 3 },
   ]
 }

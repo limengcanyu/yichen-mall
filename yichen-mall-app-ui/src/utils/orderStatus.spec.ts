@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ORDER_STATUS_META,
   UNKNOWN_ORDER_STATUS,
+  autoConfirmNotice,
   canApplyRefund,
   orderStatusMeta,
 } from './orderStatus'
@@ -46,5 +47,28 @@ describe('canApplyRefund', () => {
     expect(canApplyRefund(6)).toBe(false)
     expect(canApplyRefund(null)).toBe(false)
     expect(canApplyRefund(undefined)).toBe(false)
+  })
+})
+
+describe('autoConfirmNotice', () => {
+  const shipped = {
+    status: 2,
+    autoConfirmDays: 10,
+    autoConfirmAt: '2026-12-29T10:00:00',
+  }
+
+  it('待收货且有时间时给出预计日期与天数', () => {
+    expect(autoConfirmNotice(shipped)).toBe('预计 12-29 自动确认收货（发货后 10 天），收到货可提前确认')
+  })
+
+  it('非待收货状态不提示', () => {
+    expect(autoConfirmNotice({ ...shipped, status: 3 })).toBe('')
+    expect(autoConfirmNotice({ ...shipped, status: 1 })).toBe('')
+  })
+
+  it('缺少时间或时间非法时静默不提示', () => {
+    expect(autoConfirmNotice({ ...shipped, autoConfirmAt: null })).toBe('')
+    expect(autoConfirmNotice({ ...shipped, autoConfirmAt: 'bad' })).toBe('')
+    expect(autoConfirmNotice(null)).toBe('')
   })
 })

@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api, orderCommentState } from '../api'
 import { formatPrice } from '../utils/money'
-import { orderStatusMeta } from '../utils/orderStatus'
+import { autoConfirmNotice, orderStatusMeta } from '../utils/orderStatus'
 import {
   REFUND_REASONS,
   afterSaleWindowNotice,
@@ -46,6 +46,8 @@ const canApplyNow = computed(
 )
 /** 已完成订单的售后期限提示：临近到期或已超期时用警示色。 */
 const afterSaleNotice = computed(() => afterSaleWindowNotice(order.value))
+/** 待收货订单的自动确认提示：让买家知道不点确认也会在 N 天后自动完成。 */
+const autoConfirmTip = computed(() => autoConfirmNotice(order.value))
 
 const refundVisible = ref(false)
 const refundType = ref(REFUND_TYPE_ONLY)
@@ -214,6 +216,10 @@ onMounted(async () => {
       <div class="status-tip">{{ orderStatusMeta(order.status).tip }}</div>
     </div>
 
+    <div v-if="autoConfirmTip" class="card auto-confirm-notice">
+      {{ autoConfirmTip }}
+    </div>
+
     <div v-if="order.status <= 3" class="steps-card">
       <van-steps :active="stepActive(order.status)" active-color="#4f46e5">
         <van-step v-for="s in steps" :key="s">{{ s }}</van-step>
@@ -353,6 +359,9 @@ onMounted(async () => {
       </div>
       <div v-if="order.payTime" class="kv">
         <span>支付时间</span><span>{{ timeText(order.payTime) }}</span>
+      </div>
+      <div v-if="order.shipTime" class="kv">
+        <span>发货时间</span><span>{{ timeText(order.shipTime) }}</span>
       </div>
       <div v-if="order.finishTime" class="kv">
         <span>确认收货</span><span>{{ timeText(order.finishTime) }}</span>
@@ -752,6 +761,12 @@ onMounted(async () => {
   background: #f6f7fb;
   border-radius: 8px;
   padding: 8px 10px;
+}
+.auto-confirm-notice {
+  font-size: 12px;
+  color: #0369a1;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
 }
 .after-sale-notice {
   font-size: 12px;

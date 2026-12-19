@@ -28,3 +28,14 @@ export const REFUNDABLE_ORDER_STATUSES = [1, 2, 3]
 export function canApplyRefund(status: number | null | undefined): boolean {
   return status !== null && status !== undefined && REFUNDABLE_ORDER_STATUSES.includes(status)
 }
+
+/** 自动确认收货提示：仅「待收货(2)」且后端给出预计时间时展示。 */
+export function autoConfirmNotice(order: any): string {
+  if (!order || order.status !== 2 || !order.autoConfirmAt) return ''
+  const at = new Date(order.autoConfirmAt)
+  if (Number.isNaN(at.getTime())) return ''
+  const mm = String(at.getMonth() + 1).padStart(2, '0')
+  const dd = String(at.getDate()).padStart(2, '0')
+  const days = order.autoConfirmDays > 0 ? order.autoConfirmDays : 0
+  return `预计 ${mm}-${dd} 自动确认收货（发货后 ${days} 天），收到货可提前确认`
+}
