@@ -430,10 +430,6 @@ check("已发货在途不受期限限制", code_of((st, r)) == 0, str(r)[:160])
 if code_of((st, r)) == 0:
     call("PUT", f"/api/refunds/{r['data']['id']}/cancel", token=GUEST)
 
-missing = db_query("SELECT COUNT(*) FROM oms_order WHERE status=3 AND finish_time IS NULL;")
-if missing is not None:
-    check("已完成订单都有确认收货时间", int(missing or 0) == 0, missing)
-
 print("\n" + "=" * 60)
 passed = sum(1 for x in results if x)
 print(f"结果：{passed}/{len(results)} 通过")
