@@ -958,7 +958,7 @@ class RefundServiceTest {
     }
 
     @Test
-    void applyExchangeRejectsTargetSkuWithDifferentPrice() {
+    void applyExchangeRejectsExpensiveTargetSku() {
         when(orderMapper.selectByIdForUpdate(ORDER_ID))
                 .thenReturn(order(OrderStatus.SHIPPED.getCode()));
         when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
@@ -967,9 +967,110 @@ class RefundServiceTest {
         BizException ex = assertThrows(BizException.class,
                 () -> service.applyByItems(USER_ID, ORDER_ID, exchangeItemRequest(11L, 1, 21L)));
 
-        assertTrue(ex.getMessage().contains("价格不同"));
+        assertTrue(ex.getMessage().contains("暂不支持补差价"));
         assertTrue(ex.getMessage().contains("退货退款"));
         verify(refundMapper, never()).insert(any(Refund.class));
+    }
+
+    @Test
+    void applyExchangeToCheaperTargetStoresDiffAmount() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
+        when(skuMapper.selectById(21L)).thenReturn(sku(21L, 1011L, "商品11-小码", "25.00", 1));
+
+        Map<String, Object> result = service.applyByItems(USER_ID, ORDER_ID,
+                exchangeItemRequest(11L, 2, 21L));
+
+        ArgumentCaptor<Refund> captor = ArgumentCaptor.forClass(Refund.class);
+        verify(refundMapper).insert(captor.capture());
+        Refund saved = captor.getValue();
+        assertEquals(0, new BigDecimal("10.00").compareTo(saved.getDiffAmount()),
+                "(30 − 25) × 2 = 10 元差价");
+        assertNull(saved.getDiffRefundNo(), "申请阶段不动钱，凭证等补发时才落");
+        assertEquals(0, BigDecimal.ZERO.compareTo((BigDecimal) result.get("amount")),
+                "换货单头金额仍为 0");
+        assertEquals(0, new BigDecimal("10.00").compareTo((BigDecimal) result.get("diffAmount")));
+    }
+
+    @Test
+    void applyExchangeAtSamePriceHasNoDiff() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
+        when(skuMapper.selectById(21L)).thenReturn(sku(21L, 1011L, "商品11-大码", "30.00", 1));
+
+        Map<String, Object> result = service.applyByItems(USER_ID, ORDER_ID,
+                exchangeItemRequest(11L, 1, 21L));
+
+        ArgumentCaptor<Refund> captor = ArgumentCaptor.forClass(Refund.class);
+        verify(refundMapper).insert(captor.capture());
+        assertNull(captor.getValue().getDiffAmount());
+        assertNull(result.get("diffAmount"));
+    }
+
+    @Test
+    void applyExchangeSumsDiffAcrossLinesAndSkipsOriginalExchange() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any()))
+                .thenReturn(List.of(item(11L, "30.00", 1), item(12L, "50.00", 2)));
+        when(skuMapper.selectById(21L)).thenReturn(sku(21L, 1011L, "商品11-小码", "25.00", 1));
+
+        AfterSaleApplyRequest request = itemRequest(3, 11L, 1);
+        RefundItemRequest second = new RefundItemRequest();
+        second.setOrderItemId(12L);
+        second.setQuantity(2);
+        request.getItems().add(second);
+        request.getItems().get(0).setExchangeSkuId(21L);
+
+        Map<String, Object> result = service.applyByItems(USER_ID, ORDER_ID, request);
+
+        assertEquals(0, new BigDecimal("5.00").compareTo((BigDecimal) result.get("diffAmount")),
+                "只有换规格那行算差价，原样换的行不计");
+    }
+
+    @Test
+    void reshipExchangeRefundsDiffAfterDispatching() {
+        Refund pending = refund(RefundStatus.WAIT_RESHIP.getCode(),
+                OrderStatus.SHIPPED.getCode(), 3);
+        pending.setDiffAmount(new BigDecimal("10.00"));
+        when(refundMapper.selectById(REFUND_ID)).thenReturn(pending);
+        when(refundItemMapper.selectByRefundId(REFUND_ID)).thenReturn(List.of(
+                refundItem(11L, 1)));
+        when(skuMapper.adjustStock(11L, -1)).thenReturn(1);
+        when(refundMapper.transitToExchanged(eq(REFUND_ID), anyString(), anyString(),
+                any(LocalDateTime.class))).thenReturn(1);
+        when(gateway.refund(eq(ORDER_ID), eq("RF20261218000001D"), any(BigDecimal.class)))
+                .thenReturn(new RefundGateway.RefundResult("mock", "MRFD20261219001"));
+
+        service.reship(REFUND_ID, returnRequest(), "admin");
+
+        ArgumentCaptor<BigDecimal> amount = ArgumentCaptor.forClass(BigDecimal.class);
+        verify(gateway).refund(eq(ORDER_ID), eq("RF20261218000001D"), amount.capture());
+        assertEquals(0, new BigDecimal("10.00").compareTo(amount.getValue()));
+        verify(refundMapper).updateDiffRefund(eq(REFUND_ID), eq("MRFD20261219001"),
+                any(LocalDateTime.class));
+    }
+
+    @Test
+    void reshipExchangeSkipsDiffRefundWhenAlreadySettled() {
+        Refund pending = refund(RefundStatus.WAIT_RESHIP.getCode(),
+                OrderStatus.SHIPPED.getCode(), 3);
+        pending.setDiffAmount(new BigDecimal("10.00"));
+        pending.setDiffRefundNo("MRFD20261219001");
+        when(refundMapper.selectById(REFUND_ID)).thenReturn(pending);
+        when(refundItemMapper.selectByRefundId(REFUND_ID)).thenReturn(List.of(
+                refundItem(11L, 1)));
+        when(skuMapper.adjustStock(11L, -1)).thenReturn(1);
+        when(refundMapper.transitToExchanged(eq(REFUND_ID), anyString(), anyString(),
+                any(LocalDateTime.class))).thenReturn(1);
+
+        service.reship(REFUND_ID, returnRequest(), "admin");
+
+        verify(gateway, never()).refund(anyLong(), anyString(), any(BigDecimal.class));
+        verify(refundMapper, never()).updateDiffRefund(anyLong(), anyString(),
+                any(LocalDateTime.class));
     }
 
     @Test

@@ -31,6 +31,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -74,6 +75,7 @@ public class RefundService {
     private static final String STOCK_REMARK = "退款回补库存";
     private static final String EXCHANGE_RETURN_REMARK = "换货回补库存";
     private static final String EXCHANGE_SHIP_REMARK = "换货补发扣减";
+    private static final String DIFF_REFUND_NO_SUFFIX = "D";
     private static final DateTimeFormatter REFUND_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final Random REFUND_NO_RANDOM = new Random();
 
@@ -168,9 +170,8 @@ public class RefundService {
     /**
      * 把「订单明细 + 目标 SKU」组装成换货明细行，并校验目标 SKU 可换。
      *
-     * <p>四条硬性条件：同 SPU、已上架、不能是原 SKU、目标现价等于订单成交价。
-     * 价格不等价直接拒绝并引导走退货退款——差价补收/补退是独立能力（M17），
-     * 这里不做半成品资金链。
+     * <p>硬性条件：同 SPU、已上架、不能是原 SKU、目标现价不高于订单成交价。
+     * 更便宜 → 补发完成后退差价（M17）；更贵 → 拒绝并引导退货退款（补收是 M18）。
      */
     private Line exchangeLine(OrderItem item, int quantity, Long exchangeSkuId) {
         if (exchangeSkuId.equals(item.getSkuId())) {
@@ -188,8 +189,8 @@ public class RefundService {
         }
         BigDecimal targetPrice = target.getPrice() == null ? BigDecimal.ZERO : target.getPrice();
         BigDecimal dealPrice = item.getSkuPrice() == null ? BigDecimal.ZERO : item.getSkuPrice();
-        if (targetPrice.compareTo(dealPrice) != 0) {
-            throw new BizException("「" + target.getName() + "」与原规格价格不同，请选择退货退款");
+        if (targetPrice.compareTo(dealPrice) > 0) {
+            throw new BizException("「" + target.getName() + "」比原规格贵，暂不支持补差价，请选择退货退款");
         }
         return new Line(item, quantity, target.getId(), target.getName(), targetPrice);
     }
@@ -362,6 +363,36 @@ public class RefundService {
                 LocalDateTime.now()) == 0) {
             throw new BizException("售后单状态已变更，请刷新后重试");
         }
+        settleDiff(refund, operator);
+    }
+
+    /**
+     * 换规格退差价：补发完成后把差额原路退回。
+     *
+     * <p>退款单号派生 {@code {refundNo}D}，渠道按单号幂等；{@code diffRefundNo} 已存在时短路，
+     * 渠道失败直接抛异常让整单事务回滚（库存扣减与状态推进一并退回），可重试。
+     */
+    private void settleDiff(Refund refund, String operator) {
+        BigDecimal diff = refund.getDiffAmount();
+        if (diff == null || diff.signum() <= 0 || refund.getDiffRefundNo() != null) {
+            return;
+        }
+        RefundGateway gateway = refundGatewayProvider.getIfAvailable();
+        if (gateway == null) {
+            throw new BizException("退款渠道未就绪，无法退回差价");
+        }
+        RefundGateway.RefundResult result = gateway.refund(refund.getOrderId(),
+                refund.getRefundNo() + DIFF_REFUND_NO_SUFFIX, diff);
+        refundMapper.updateDiffRefund(refund.getId(), result.refundNo(), LocalDateTime.now());
+    }
+
+    /** 换规格退差价合计：逐行「(成交单价 − 目标现价) × 件数」，原样换的行不计。 */
+    private BigDecimal diffTotal(List<Line> lines) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (Line line : lines) {
+            total = total.add(line.diff());
+        }
+        return total;
     }
 
     /** 拒绝：待审核是「审核拒绝」，待商家收货是「验货不符」，都要写理由。 */
@@ -432,6 +463,13 @@ public class RefundService {
         refund.setItemCount(lines.size());
         refund.setQuantityTotal(totalQuantity);
         refund.setAmount(amount);
+        if (type == TYPE_EXCHANGE) {
+            // 换规格退差价：只对「换到更便宜 SKU」的行累计，原样换/同价为 0
+            BigDecimal diff = diffTotal(lines);
+            if (diff.signum() > 0) {
+                refund.setDiffAmount(diff.setScale(2, RoundingMode.HALF_UP));
+            }
+        }
         refund.setReason(reason);
         refund.setDescription(trimToNull(description));
         refund.setStatus(RefundStatus.PENDING.getCode());
@@ -669,6 +707,9 @@ public class RefundService {
         map.put("reshipCompany", refund.getReshipCompany());
         map.put("reshipTrackingNo", refund.getReshipTrackingNo());
         map.put("reshipTime", refund.getReshipTime());
+        map.put("diffAmount", refund.getDiffAmount());
+        map.put("diffRefundNo", refund.getDiffRefundNo());
+        map.put("diffRefundTime", refund.getDiffRefundTime());
         map.put("applyTime", refund.getApplyTime());
         map.put("auditTime", refund.getAuditTime());
         map.put("refundTime", refund.getRefundTime());
@@ -733,6 +774,15 @@ public class RefundService {
         BigDecimal amount() {
             BigDecimal price = item.getSkuPrice() == null ? BigDecimal.ZERO : item.getSkuPrice();
             return price.multiply(BigDecimal.valueOf(quantity));
+        }
+
+        /** 换规格退差价：成交单价 − 目标现价，乘件数；原样换（无目标价）为 0。 */
+        BigDecimal diff() {
+            if (exchangeSkuPrice == null) {
+                return BigDecimal.ZERO;
+            }
+            BigDecimal price = item.getSkuPrice() == null ? BigDecimal.ZERO : item.getSkuPrice();
+            return price.subtract(exchangeSkuPrice).multiply(BigDecimal.valueOf(quantity));
         }
     }
 }

@@ -135,6 +135,18 @@ public interface RefundMapper extends BaseMapper<Refund> {
                            @Param("reshipTime") LocalDateTime reshipTime);
 
     /**
+     * 回写换规格差价退款凭证：补发完成时调用一次。
+     *
+     * <p>不做状态条件——资金已在渠道侧受理，重复回写同值无副作用；
+     * 渠道按派生单号 {refundNo}D 幂等，服务层另用 diff_refund_no 非空做短路。
+     */
+    @Update("UPDATE oms_refund SET diff_refund_no = #{diffRefundNo}, "
+            + "diff_refund_time = #{diffRefundTime} WHERE id = #{id} AND deleted = 0")
+    int updateDiffRefund(@Param("id") Long id,
+                         @Param("diffRefundNo") String diffRefundNo,
+                         @Param("diffRefundTime") LocalDateTime diffRefundTime);
+
+    /**
      * 买家撤销：待审核（0）与待买家退货（4）可撤；待商家收货（5）货已在路上，
      * 由商家流程处理，不允许买家直接撤销。
      */
