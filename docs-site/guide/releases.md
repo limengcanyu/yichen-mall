@@ -1,12 +1,23 @@
 # 版本说明
 
-- [v0.5.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.5.0.md)（2026-12-18 · 当前）
+- [v0.6.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.6.0.md)（2026-12-19 · 当前）
+- [v0.5.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.5.0.md)（2026-12-18）
 - [v0.4.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.4.0.md)（2026-12-18）
 - [v0.3.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.3.0.md)（2026-12-17）
 - [v0.2.1 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.1.md)（2026-12-13）
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.6.0 · 售后期限：确认收货后 15 天
+
+发布日期：2026-12-19 · Tag：`v0.6.0`
+
+- **确认收货时间落库**：`V8` 给 `oms_order` 加 `finish_time`，确认收货用单条 UPDATE 原子写状态与时间；历史已完成订单按 `updated_at` 回填。
+- **期限规则**：只有已完成订单受限，截止 = 确认收货 + N 天（默认 15，含当天）；已支付/已发货在途不设限，`finish_time` 为空放行；`yichen.mall.after-sale.window-days <= 0` 关闭限制。
+- **接口**：订单详情新增 `finishTime / afterSaleWindowDays / afterSaleDeadline / afterSaleDaysLeft / afterSaleExpired`；整单与按明细申请入口统一拦截，超期文案含配置天数。
+- **前端**：买家 H5 显示剩余天数（≤3 天警示），超期隐藏「申请售后」并说明；管理端订单详情补「确认收货」与履约节点时间。
+- **兼容性**：`V8` 加列迁移，老库无需清库；无破坏性 API 变更；`/api/ping` 返回 v0.6.0。验证：314 后端单测 + 83 前端单测 + 6 套 e2e（255 项）全绿。
 
 ## v0.5.0 · 售后 v2：单品退款 + 退货物流
 

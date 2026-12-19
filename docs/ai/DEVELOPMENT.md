@@ -92,7 +92,7 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 
 - 分支：main + feature 分支
 - 提交信息：Conventional Commits（feat/fix/docs/chore/refactor/test），中文描述可接受
-- 版本：SemVer，当前 v0.5.0（已发布，git tag v0.5.0）
+- 版本：SemVer，当前 v0.6.0（已发布，git tag v0.6.0）
 
 ## 踩坑记录（重要）
 
