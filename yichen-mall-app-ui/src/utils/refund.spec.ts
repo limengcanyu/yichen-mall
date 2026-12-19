@@ -27,6 +27,8 @@ import {
   selectionCoversOrder,
   toRefundPayload,
   exchangeTargetOptions,
+  exchangeDiffLabel,
+  exchangeSelectionDiff,
   exchangeTargetLabel,
 } from './refund'
 
@@ -303,21 +305,31 @@ describe('换规格 exchangeTargetOptions', () => {
     { id: 1013, name: '黑色 L', price: 89, stock: 0, status: 1 },
     { id: 1014, name: '灰色 XL', price: 89, stock: 5, status: 0 },
     { id: 1015, name: '加绒款', price: 109, stock: 8, status: 1 },
+    { id: 1016, name: '清仓款', price: 79, stock: 2, status: 1 },
   ]
 
-  it('只留同价、在售、非原规格，无货仍列出但不可选', () => {
+  it('列出同款在售规格：便宜可选带差价、更贵禁用、无货不可选', () => {
     const options = exchangeTargetOptions(skus, { skuId: 1012, skuPrice: 89 })
-    expect(options.map(o => o.skuId)).toEqual([1013])
-    expect(options[0].available).toBe(false)
+    expect(options.map(o => o.skuId)).toEqual([1013, 1015, 1016])
+    const [samePrice, expensive, cheaper] = options
+    expect(samePrice.available).toBe(false)
+    expect(samePrice.diffAmount).toBe(0)
+    expect(expensive.available).toBe(false)
+    expect(expensive.expensive).toBe(true)
+    expect(expensive.diffAmount).toBe(-20)
+    expect(cheaper.available).toBe(true)
+    expect(cheaper.expensive).toBe(false)
+    expect(cheaper.diffAmount).toBe(10)
   })
 
-  it('价格按分对齐，浮点差异不算不同价', () => {
+  it('价格按分对齐，浮点差异不算更贵', () => {
     const options = exchangeTargetOptions(
       [{ id: 2, name: '黑', price: 88.999999, stock: 3, status: 1 }],
       { skuId: 1, skuPrice: 89 },
     )
     expect(options).toHaveLength(1)
     expect(options[0].available).toBe(true)
+    expect(options[0].diffAmount).toBe(0)
   })
 
   it('缺省字段容错：无 status 视为在售、无列表返回空', () => {
@@ -331,8 +343,28 @@ describe('换规格 exchangeTargetOptions', () => {
 
   it('目标规格文案：未选回退到同款同规格', () => {
     expect(exchangeTargetLabel(null)).toBe('同款同规格')
-    expect(exchangeTargetLabel({ skuId: 2, name: '黑色 L', price: 89, stock: 1, available: true }))
+    expect(exchangeTargetLabel({ skuId: 2, name: '黑色 L', price: 89, stock: 1, diffAmount: 0, available: true, expensive: false }))
       .toBe('黑色 L')
+  })
+
+  it('差价文案：退差价、同价、更贵三种口径', () => {
+    const base = { skuId: 2, name: '黑', price: 25, stock: 1, available: true, expensive: false }
+    expect(exchangeDiffLabel({ ...base, diffAmount: 5 })).toBe('退差价 ¥5.00')
+    expect(exchangeDiffLabel({ ...base, diffAmount: 0 })).toBe('同价')
+    expect(exchangeDiffLabel({ ...base, diffAmount: -8.5, available: false, expensive: true }))
+      .toBe('贵 ¥8.50')
+    expect(exchangeDiffLabel(null)).toBe('')
+  })
+
+  it('预计退差价按件数累加，原样换与更贵不计', () => {
+    const targets = {
+      1: { skuId: 21, name: '清仓', price: 79, stock: 5, diffAmount: 10, available: true, expensive: false },
+      2: { skuId: 22, name: '同价', price: 89, stock: 5, diffAmount: 0, available: true, expensive: false },
+      3: { skuId: 23, name: '加绒', price: 109, stock: 5, diffAmount: -20, available: false, expensive: true },
+    }
+    expect(exchangeSelectionDiff(targets, { 1: 2, 2: 1, 3: 1 })).toBe(20)
+    expect(exchangeSelectionDiff(targets, { 1: 0, 2: 3 })).toBe(0)
+    expect(exchangeSelectionDiff({}, { 1: 2 })).toBe(0)
   })
 })
 

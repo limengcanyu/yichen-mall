@@ -26,6 +26,8 @@ import {
   refundableItems,
   refundReasonsFor,
   refundTypeAllowed,
+  exchangeDiffLabel,
+  exchangeSelectionDiff,
   exchangeTargetLabel,
   exchangeTargetOptions,
   returnLogisticsValid,
@@ -82,8 +84,20 @@ const specLoading = ref(false)
 const specItem = ref<any>(null)
 const specOptions = ref<ExchangeTargetOption[]>([])
 
+/** 本次组合的预计退差价：只算选了「更便宜规格」的明细，提交前给买家看。 */
+const expectedDiff = computed(() =>
+  isExchange.value ? exchangeSelectionDiff(exchangeTargets.value, selection.value) : 0,
+)
+
 function targetLabel(item: any): string {
   return exchangeTargetLabel(exchangeTargets.value[item.id])
+}
+
+/** 已选目标规格的差价文案（未选或同价返回空串）。 */
+function targetDiffText(item: any): string {
+  const target = exchangeTargets.value[item.id]
+  if (!target || target.diffAmount <= 0) return ''
+  return exchangeDiffLabel(target)
 }
 
 /** 拉同 SPU 的规格列表，前端先按「同价 + 在售 + 非原规格」过滤，后端还会再校验一遍。 */
@@ -106,6 +120,20 @@ async function openSpec(item: any) {
   } finally {
     specLoading.value = false
   }
+}
+
+/** 规格项副文案：退差价 / 同价 / 贵多少 / 无货。 */
+function specHint(opt: ExchangeTargetOption): string {
+  if (!opt.available) {
+    return opt.expensive ? '更贵，暂不支持补差价' : '暂时无货'
+  }
+  return exchangeDiffLabel(opt)
+}
+
+/** 规格项副文案的颜色：差价用强调色，不可选灰掉。 */
+function specHintClass(opt: ExchangeTargetOption): string {
+  if (!opt.available) return 'muted'
+  return opt.diffAmount > 0 ? 'diff' : 'muted'
 }
 
 function chooseTarget(item: any, option: ExchangeTargetOption | null) {
@@ -370,6 +398,15 @@ onMounted(async () => {
         <span>换货</span>
         <span>{{ r.exchangeSummary || '补发同款同数量，无退款' }}</span>
       </div>
+      <div v-if="isExchangeRefund(r.type) && r.diffAmount" class="kv">
+        <span>退差价</span>
+        <span class="price">¥{{ formatPrice(r.diffAmount) }}</span>
+      </div>
+      <div v-if="isExchangeRefund(r.type) && r.diffAmount" class="kv">
+        <span>差价退款</span>
+        <span v-if="r.diffRefundNo">已原路退回 · {{ r.diffRefundNo }}</span>
+        <span v-else class="muted">补发完成后自动退回</span>
+      </div>
       <div class="kv">
         <span>商品件数</span><span>{{ r.itemCount }} 种 · {{ r.quantityTotal }} 件</span>
       </div>
@@ -520,7 +557,7 @@ onMounted(async () => {
       <div class="refund-form-sub">
         {{
           isExchange
-            ? '换货不收退款，商家收到退回商品后补发所选规格（同款同价）'
+            ? '换货不收退款，商家收到退回商品后补发所选规格，更便宜的规格退回差价'
             : '金额按「成交单价 × 退款数量」自动计算，无需填写'
         }}
       </div>
@@ -560,6 +597,7 @@ onMounted(async () => {
             <span class="target-name">{{ targetLabel(it) }}</span>
             <van-icon name="arrow" size="12" />
           </div>
+          <div v-if="targetDiffText(it)" class="pick-diff">{{ targetDiffText(it) }}</div>
         </div>
         <van-stepper
           :model-value="selection[it.id] || 1"
@@ -571,13 +609,21 @@ onMounted(async () => {
       </div>
       <div class="amount-bar">
         <span class="muted">共 {{ selectedCount }} 件</span>
-        <span v-if="isExchange">本次换货 <b class="price">0 元</b></span>
+        <span v-if="isExchange">
+          本次换货 <b class="price">0 元</b>
+          <template v-if="expectedDiff > 0">
+            ，预计退回差价 <b class="price">¥{{ formatPrice(expectedDiff) }}</b>
+          </template>
+        </span>
         <span v-else
           >本次退款 <b class="price">¥{{ formatPrice(selectedAmount) }}</b></span
         >
       </div>
       <div v-if="isExchange" class="type-hint">
         换货按所选规格同数量补发，申请期间订单状态与金额都不变
+        <template v-if="expectedDiff > 0">
+          ；所选规格更便宜，补发完成后差价 ¥{{ formatPrice(expectedDiff) }} 原路退回
+        </template>
       </div>
       <div v-else-if="coverAll" class="type-hint">
         已覆盖订单全部剩余商品，提交后订单进入「退款中」，商家处理期间不可发货
@@ -629,7 +675,7 @@ onMounted(async () => {
     >
       <div class="refund-form-title">选择换货规格</div>
       <div class="refund-form-sub">
-        只列同款、同价、在售的规格；不同价格的规格请选择退货退款
+        只列同款在售规格：更便宜的补发完成后退回差价，更贵的暂不支持补差价
       </div>
       <van-loading v-if="specLoading" style="padding: 24px 0" vertical>加载规格…</van-loading>
       <template v-else>
@@ -651,14 +697,14 @@ onMounted(async () => {
           }"
           @click="opt.available && chooseTarget(specItem, opt)"
         >
-          <span
-            >{{ opt.name
-            }}<span v-if="!opt.available" class="muted">（暂时无货）</span></span
-          >
+          <span class="spec-name">
+            {{ opt.name }}
+            <span class="spec-hint" :class="specHintClass(opt)">{{ specHint(opt) }}</span>
+          </span>
           <span class="price">¥{{ formatPrice(opt.price) }}</span>
         </div>
         <div v-if="!specOptions.length" class="type-hint">
-          该商品暂无其他同价规格，可原样换同款同规格
+          该商品暂无其他在售规格，可原样换同款同规格
         </div>
       </template>
     </van-popup>
@@ -1008,6 +1054,30 @@ onMounted(async () => {
   color: #8b5cf6;
   font-weight: 600;
 }
+.pick-target .target-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 140px;
+}
+.pick-diff {
+  margin-top: 4px;
+  color: #12b76a;
+  font-size: 11px;
+  font-weight: 600;
+}
+.spec-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.spec-hint {
+  font-size: 11px;
+  font-weight: 400;
+}
+.spec-hint.diff {
+  color: #12b76a;
+}
 .spec-option {
   display: flex;
   align-items: center;
@@ -1022,8 +1092,13 @@ onMounted(async () => {
 }
 .spec-option.disabled {
   color: var(--muted);
-  text-decoration: line-through;
   cursor: not-allowed;
+}
+.spec-option.disabled .spec-name {
+  text-decoration: line-through;
+}
+.spec-option.disabled .spec-hint {
+  text-decoration: none;
 }
 .amount-bar {
   display: flex;

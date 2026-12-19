@@ -1,3 +1,5 @@
+import { formatPrice } from './money'
+
 /** 退款单文案与申请原因（前端展示口径，状态码与后端 RefundStatus 一致）。 */
 export interface RefundStatusMeta {
   label: string
@@ -75,7 +77,7 @@ export const REFUND_TYPES: RefundTypeMeta[] = [
   {
     value: REFUND_TYPE_EXCHANGE,
     label: '换货',
-    desc: '已收到货但尺码/颜色不合适，寄回后商家补发所选规格（同款同价），不退钱',
+    desc: '已收到货但尺码/颜色不合适，寄回后补发所选规格；更便宜的规格退回差价',
   },
 ]
 
@@ -269,19 +271,26 @@ export function toRefundPayload(
     })
 }
 
-/* ---------------- 换规格（M16）：同 SPU 同价的目标规格 ---------------- */
+/* ---------------- 换规格（M16 同价，M17 退差价）：同 SPU 的目标规格 ---------------- */
 
 export interface ExchangeTargetOption {
   skuId: number
   name: string
   price: number
   stock: number
+  /** 成交价 − 目标现价：> 0 表示补发完成后退差价，< 0 表示更贵（暂不支持） */
+  diffAmount: number
+  /** 可选：在售、有货、且不比成交价贵 */
   available: boolean
+  /** 比成交价贵：仍列出但禁用，让买家知道有这款、只是暂不支持补差价 */
+  expensive: boolean
 }
 
 /**
- * 可换的目标规格：同 SPU、已上架、价格与成交价相同、不是原规格。
- * 价格不同不列出来——差价补收/补退属于另一套能力，界面只留「退货退款」这条路。
+ * 可换的目标规格：同 SPU、已上架、不是原规格。
+ *
+ * <p>比成交价便宜 → 可选，`diffAmount` 为可退差价（M17，补发完成后原路退回）；
+ * 同价 → 可选、差价为 0；更贵 → 列出但禁用（补收是 M18，界面引导退货退款）。
  * 库存为 0 仍列出但标不可选，让买家知道有这个规格、只是暂时没货。
  */
 export function exchangeTargetOptions(
@@ -289,17 +298,24 @@ export function exchangeTargetOptions(
   item: { skuId: number; skuPrice: number } | null | undefined,
 ): ExchangeTargetOption[] {
   if (!item) return []
+  const dealCents = Math.round((Number(item.skuPrice) || 0) * 100)
   return (skus || [])
     .filter(s => s && Number(s.id) !== Number(item.skuId))
     .filter(s => Number(s.status ?? 1) === 1)
-    .filter(s => Math.round((Number(s.price) || 0) * 100) === Math.round(item.skuPrice * 100))
-    .map(s => ({
-      skuId: Number(s.id),
-      name: s.name || '',
-      price: Number(s.price) || 0,
-      stock: Number(s.stock) || 0,
-      available: (Number(s.stock) || 0) > 0,
-    }))
+    .map(s => {
+      const price = Number(s.price) || 0
+      const stock = Number(s.stock) || 0
+      const diffCents = dealCents - Math.round(price * 100)
+      return {
+        skuId: Number(s.id),
+        name: s.name || '',
+        price,
+        stock,
+        diffAmount: diffCents / 100,
+        available: stock > 0 && diffCents >= 0,
+        expensive: diffCents < 0,
+      }
+    })
 }
 
 /** 选中的目标规格文案：没选就是原样换。 */
@@ -307,6 +323,30 @@ export function exchangeTargetLabel(
   target: ExchangeTargetOption | null | undefined,
 ): string {
   return target ? target.name : '同款同规格'
+}
+
+/** 规格旁的差价文案：同价「同价」、更便宜「退差价 ¥30」、更贵「贵 ¥10」。 */
+export function exchangeDiffLabel(target: ExchangeTargetOption | null | undefined): string {
+  if (!target || !target.diffAmount) return target ? '同价' : ''
+  if (target.diffAmount > 0) return `退差价 ¥${formatPrice(target.diffAmount)}`
+  return `贵 ¥${formatPrice(-target.diffAmount)}`
+}
+
+/**
+ * 勾选组合的预计退差价：只算选了目标规格的明细，差价 × 件数求和。
+ * 申请弹层用它在提交前把「换完能退多少」说清楚。
+ */
+export function exchangeSelectionDiff(
+  targets: Record<number, ExchangeTargetOption | undefined>,
+  selection: Record<number, number>,
+): number {
+  let cents = 0
+  for (const [id, target] of Object.entries(targets)) {
+    if (!target || target.diffAmount <= 0) continue
+    const quantity = Number(selection[Number(id)]) || 0
+    cents += Math.round(target.diffAmount * 100) * quantity
+  }
+  return cents / 100
 }
 
 /* ---------------- 售后期限（M13） ---------------- */
