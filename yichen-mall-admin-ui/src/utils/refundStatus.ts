@@ -73,3 +73,20 @@ export function canReshipRefund(status: number | null | undefined): boolean {
 export function isRefundInProgress(status: number | null | undefined): boolean {
   return status === 0 || status === 4 || status === 5 || status === 6
 }
+
+/** 换货目标规格：明细行没指定就是原样换（M15 老单据同样落到这里）。 */
+export function exchangeTargetText(item: {
+  exchangeSkuName?: string | null
+} | null | undefined): string {
+  return item?.exchangeSkuName || '—'
+}
+
+/**
+ * 补发清单：「黑色 L × 1、灰色 XL × 2」，多行换不同规格时一行写清。
+ * 全部原样换时返回提示语，避免商家以为漏了什么。
+ */
+export function reshipSummary(items: any[] | null | undefined): string {
+  const lines = (items || []).filter(it => it?.exchangeSkuName)
+  if (!lines.length) return '同款同规格（与退回商品一致）'
+  return lines.map(it => `${it.exchangeSkuName} × ${it.quantity}`).join('、')
+}

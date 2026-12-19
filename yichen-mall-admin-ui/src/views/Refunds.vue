@@ -91,6 +91,7 @@
             <template #default="{ row }">
               <div class="cell-stack">
                 <span>{{ row.itemCount || 0 }} 种 · {{ row.quantityTotal || 0 }} 件</span>
+                <small v-if="row.exchangeSummary" class="clamp">{{ row.exchangeSummary }}</small>
                 <small v-if="isReturnRefund(row.type) && row.returnTrackingNo" class="yc-mono">{{
                   row.returnTrackingNo
                 }}</small>
@@ -240,7 +241,14 @@
 
         <div class="section-title">售后明细</div>
         <el-table :data="detail.items || []" size="small">
-          <el-table-column prop="skuName" label="商品规格" min-width="180" />
+          <el-table-column prop="skuName" label="商品规格" min-width="160" />
+          <el-table-column
+            v-if="isExchangeRefund(detail.type)"
+            label="换为"
+            min-width="120"
+          >
+            <template #default="{ row }">{{ exchangeTargetText(row) }}</template>
+          </el-table-column>
           <el-table-column label="单价(¥)" width="100">
             <template #default="{ row }">¥{{ formatAmount(row.skuPrice) }}</template>
           </el-table-column>
@@ -303,7 +311,8 @@
     <!-- 换货补发物流 -->
     <el-dialog v-model="reshipVisible" title="填写换货补发物流" width="460px" append-to-body>
       <p class="reship-hint">
-        确认已收到买家退回的商品后填写补发物流，提交即完成换货；库存按明细数量扣减。
+        本次补发：<b>{{ reshipSummary(reshipTarget?.items) }}</b
+        >。确认已收到买家退回的商品后填写补发物流，提交即完成换货；库存按补发规格扣减。
       </p>
       <el-form label-width="86px">
         <el-form-item label="快递公司">
@@ -348,6 +357,8 @@ import {
   canReceiveRefund,
   canRejectRefund,
   canReshipRefund,
+  exchangeTargetText,
+  reshipSummary,
   isExchangeRefund,
   isReturnRefund,
   refundStatusDot,
@@ -494,11 +505,19 @@ async function doReceive(row: any) {
   await load()
 }
 
-function openReship(row: any) {
+async function openReship(row: any) {
   reshipTarget.value = row
   reshipCompany.value = RESHIP_COMPANIES[0]
   reshipTrackingNo.value = ''
   reshipVisible.value = true
+  // 列表行只有摘要：补拉一次详情，弹层里才列得出要补发的规格
+  if (!row.items) {
+    try {
+      reshipTarget.value = await api.get(`/admin/refunds/${row.id}`)
+    } catch {
+      // 拉不到就退回原行，至少不影响填物流
+    }
+  }
 }
 
 async function doReship() {

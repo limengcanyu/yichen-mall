@@ -13,6 +13,8 @@ import {
   refundStatusDot,
   refundStatusText,
   refundTypeText,
+  exchangeTargetText,
+  reshipSummary,
 } from './refundStatus'
 
 describe('refundStatusText / Dot', () => {
@@ -88,5 +90,28 @@ describe('售后动作可用性', () => {
     expect(isRefundInProgress(1)).toBe(false)
     expect(isRefundInProgress(7)).toBe(false)
     expect(isRefundInProgress(undefined)).toBe(false)
+  })
+})
+
+describe('换规格展示 exchangeTargetText / reshipSummary', () => {
+  it('明细没有目标规格时显示占位符', () => {
+    expect(exchangeTargetText({ exchangeSkuName: null })).toBe('—')
+    expect(exchangeTargetText(null)).toBe('—')
+    expect(exchangeTargetText({ exchangeSkuName: '黑色 L' })).toBe('黑色 L')
+  })
+
+  it('补发清单列出目标规格与件数，多行用顿号连接', () => {
+    expect(
+      reshipSummary([
+        { exchangeSkuName: '黑色 L', quantity: 1 },
+        { exchangeSkuName: '灰色 XL', quantity: 2 },
+      ]),
+    ).toBe('黑色 L × 1、灰色 XL × 2')
+  })
+
+  it('原样换时给「同款同规格」提示，而不是空串', () => {
+    expect(reshipSummary([{ quantity: 1 }])).toBe('同款同规格（与退回商品一致）')
+    expect(reshipSummary([])).toBe('同款同规格（与退回商品一致）')
+    expect(reshipSummary(null)).toBe('同款同规格（与退回商品一致）')
   })
 })
