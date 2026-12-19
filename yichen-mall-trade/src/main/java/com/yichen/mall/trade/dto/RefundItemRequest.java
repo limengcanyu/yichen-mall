@@ -23,6 +23,10 @@ public class RefundItemRequest {
     @Max(value = 999, message = "退款数量过大")
     private Integer quantity;
 
+    @Schema(description = "换货目标 SKU（仅换货生效）：须与订单明细同 SPU、已上架、价格相同；"
+            + "留空表示原样换同款同规格", example = "21")
+    private Long exchangeSkuId;
+
     public Long getOrderItemId() {
         return orderItemId;
     }
@@ -37,5 +41,13 @@ public class RefundItemRequest {
 
     public void setQuantity(Integer quantity) {
         this.quantity = quantity;
+    }
+
+    public Long getExchangeSkuId() {
+        return exchangeSkuId;
+    }
+
+    public void setExchangeSkuId(Long exchangeSkuId) {
+        this.exchangeSkuId = exchangeSkuId;
     }
 }

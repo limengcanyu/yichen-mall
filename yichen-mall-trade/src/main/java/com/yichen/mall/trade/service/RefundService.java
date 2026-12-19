@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.service.StockLogService;
@@ -154,10 +155,43 @@ public class RefundService {
                 throw new BizException("「" + item.getSkuName() + "」最多可售后 " + remain + " 件");
             }
             Line line = new Line(item, row.getQuantity());
+            // 换规格只对换货生效：其他类型即便传了目标 SKU 也忽略，避免改坏退款语义
+            if (type == TYPE_EXCHANGE && row.getExchangeSkuId() != null) {
+                line = exchangeLine(item, row.getQuantity(), row.getExchangeSkuId());
+            }
             lines.add(line);
             amount = amount.add(line.amount());
         }
         return create(order, lines, type, amount, request.getReason(), request.getDescription(), userId);
+    }
+
+    /**
+     * 把「订单明细 + 目标 SKU」组装成换货明细行，并校验目标 SKU 可换。
+     *
+     * <p>四条硬性条件：同 SPU、已上架、不能是原 SKU、目标现价等于订单成交价。
+     * 价格不等价直接拒绝并引导走退货退款——差价补收/补退是独立能力（M17），
+     * 这里不做半成品资金链。
+     */
+    private Line exchangeLine(OrderItem item, int quantity, Long exchangeSkuId) {
+        if (exchangeSkuId.equals(item.getSkuId())) {
+            throw new BizException("目标规格与原规格相同，无需选择（留空即原样换）");
+        }
+        Sku target = skuMapper.selectById(exchangeSkuId);
+        if (target == null) {
+            throw new BizException("所选换货规格不存在，请刷新后重试");
+        }
+        if (!item.getSpuId().equals(target.getSpuId())) {
+            throw new BizException("只能换同款商品的其他规格");
+        }
+        if (target.getStatus() == null || target.getStatus() != 1) {
+            throw new BizException("所选换货规格已下架，请换其他规格");
+        }
+        BigDecimal targetPrice = target.getPrice() == null ? BigDecimal.ZERO : target.getPrice();
+        BigDecimal dealPrice = item.getSkuPrice() == null ? BigDecimal.ZERO : item.getSkuPrice();
+        if (targetPrice.compareTo(dealPrice) != 0) {
+            throw new BizException("「" + target.getName() + "」与原规格价格不同，请选择退货退款");
+        }
+        return new Line(item, quantity, target.getId(), target.getName(), targetPrice);
     }
 
     /** 买家查订单的全部售后记录（含明细），按 id 倒序。 */
@@ -313,10 +347,14 @@ public class RefundService {
             throw new BizException("请填写补发快递公司与运单号（运单号至少 4 位）");
         }
         for (RefundItem line : refundItemMapper.selectByRefundId(refundId)) {
-            if (skuMapper.adjustStock(line.getSkuId(), -line.getQuantity()) == 0) {
-                throw new BizException("库存不足，无法补发「" + line.getSkuName() + "」");
+            Long targetSkuId = line.getExchangeSkuId() == null
+                    ? line.getSkuId() : line.getExchangeSkuId();
+            String targetName = line.getExchangeSkuName() == null
+                    ? line.getSkuName() : line.getExchangeSkuName();
+            if (skuMapper.adjustStock(targetSkuId, -line.getQuantity()) == 0) {
+                throw new BizException("库存不足，无法补发「" + targetName + "」");
             }
-            stockLogService.record(line.getSkuId(), StockLogType.EXCHANGE_SHIP,
+            stockLogService.record(targetSkuId, StockLogType.EXCHANGE_SHIP,
                     -line.getQuantity(), line.getQuantity(), refund.getOrderNo(), operator,
                     EXCHANGE_SHIP_REMARK);
         }
@@ -588,6 +626,9 @@ public class RefundService {
         item.setSkuPrice(line.item().getSkuPrice());
         item.setQuantity(line.quantity());
         item.setAmount(line.amount());
+        item.setExchangeSkuId(line.exchangeSkuId());
+        item.setExchangeSkuName(line.exchangeSkuName());
+        item.setExchangeSkuPrice(line.exchangeSkuPrice());
         refundItemMapper.insert(item);
     }
 
@@ -632,6 +673,9 @@ public class RefundService {
         map.put("auditTime", refund.getAuditTime());
         map.put("refundTime", refund.getRefundTime());
         map.put("operator", refund.getOperator());
+        if (type == TYPE_EXCHANGE) {
+            map.put("exchangeSummary", exchangeSummary(refund.getId()));
+        }
         if (withItems) {
             map.put("items", itemMaps(refund.getId()));
         }
@@ -655,13 +699,36 @@ public class RefundService {
             row.put("skuPrice", item.getSkuPrice());
             row.put("quantity", item.getQuantity());
             row.put("amount", item.getAmount());
+            row.put("exchangeSkuId", item.getExchangeSkuId());
+            row.put("exchangeSkuName", item.getExchangeSkuName());
+            row.put("exchangeSkuPrice", item.getExchangeSkuPrice());
             items.add(row);
         }
         return items;
     }
 
+    /**
+     * 换规格摘要：「500g 装 → 1kg 装」，多行用「、」连接；全部原样换时返回 null。
+     *
+     * <p>管理端列表拿不到明细，用一行文案让商家一眼看出要发什么规格。
+     */
+    private String exchangeSummary(Long refundId) {
+        Set<String> parts = new LinkedHashSet<>();
+        for (RefundItem item : refundItemMapper.selectByRefundId(refundId)) {
+            if (item.getExchangeSkuName() != null) {
+                parts.add(item.getSkuName() + " → " + item.getExchangeSkuName());
+            }
+        }
+        return parts.isEmpty() ? null : String.join("、", parts);
+    }
+
     /** 一行售后明细：订单明细 + 本次退款数量。 */
-    private record Line(OrderItem item, int quantity) {
+    private record Line(OrderItem item, int quantity, Long exchangeSkuId, String exchangeSkuName,
+                        BigDecimal exchangeSkuPrice) {
+
+        Line(OrderItem item, int quantity) {
+            this(item, quantity, null, null, null);
+        }
 
         BigDecimal amount() {
             BigDecimal price = item.getSkuPrice() == null ? BigDecimal.ZERO : item.getSkuPrice();

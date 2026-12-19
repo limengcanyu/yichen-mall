@@ -3,6 +3,7 @@ package com.yichen.mall.trade.service;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.service.StockLogService;
@@ -786,6 +787,23 @@ class RefundServiceTest {
         return request;
     }
 
+    private AfterSaleApplyRequest exchangeItemRequest(Long orderItemId, int quantity,
+                                                      Long exchangeSkuId) {
+        AfterSaleApplyRequest request = itemRequest(3, orderItemId, quantity);
+        request.getItems().get(0).setExchangeSkuId(exchangeSkuId);
+        return request;
+    }
+
+    private Sku sku(Long id, Long spuId, String name, String price, int status) {
+        Sku sku = new Sku();
+        sku.setId(id);
+        sku.setSpuId(spuId);
+        sku.setName(name);
+        sku.setPrice(new BigDecimal(price));
+        sku.setStatus(status);
+        return sku;
+    }
+
     // ---------- 换货 ----------
 
     @Test
@@ -913,5 +931,144 @@ class RefundServiceTest {
 
         assertTrue(ex.getMessage().contains("只有换货单需要补发"));
         verify(skuMapper, never()).adjustStock(anyLong(), anyInt());
+    }
+
+    // ---------- 换规格（M16） ----------
+
+    @Test
+    void applyExchangeWithTargetSkuStoresTargetSnapshot() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
+        when(skuMapper.selectById(21L)).thenReturn(sku(21L, 1011L, "商品11-大码", "30.00", 1));
+
+        Map<String, Object> result = service.applyByItems(USER_ID, ORDER_ID,
+                exchangeItemRequest(11L, 1, 21L));
+
+        assertEquals(3, result.get("type"));
+        ArgumentCaptor<RefundItem> captor = ArgumentCaptor.forClass(RefundItem.class);
+        verify(refundItemMapper).insert(captor.capture());
+        RefundItem saved = captor.getValue();
+        assertEquals(21L, saved.getExchangeSkuId());
+        assertEquals("商品11-大码", saved.getExchangeSkuName());
+        assertEquals(0, new BigDecimal("30.00").compareTo(saved.getExchangeSkuPrice()));
+        assertEquals(11L, saved.getSkuId(), "原 SKU 仍保留，收货按它回补库存");
+        assertEquals(0, BigDecimal.ZERO.compareTo((BigDecimal) result.get("amount")),
+                "换货单头金额恒为 0");
+    }
+
+    @Test
+    void applyExchangeRejectsTargetSkuWithDifferentPrice() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
+        when(skuMapper.selectById(21L)).thenReturn(sku(21L, 1011L, "商品11-大码", "35.00", 1));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.applyByItems(USER_ID, ORDER_ID, exchangeItemRequest(11L, 1, 21L)));
+
+        assertTrue(ex.getMessage().contains("价格不同"));
+        assertTrue(ex.getMessage().contains("退货退款"));
+        verify(refundMapper, never()).insert(any(Refund.class));
+    }
+
+    @Test
+    void applyExchangeRejectsCrossSpuTarget() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
+        when(skuMapper.selectById(21L)).thenReturn(sku(21L, 9999L, "别的商品", "30.00", 1));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.applyByItems(USER_ID, ORDER_ID, exchangeItemRequest(11L, 1, 21L)));
+
+        assertTrue(ex.getMessage().contains("同款商品"));
+        verify(refundMapper, never()).insert(any(Refund.class));
+    }
+
+    @Test
+    void applyExchangeRejectsOfflineTargetSku() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
+        when(skuMapper.selectById(21L)).thenReturn(sku(21L, 1011L, "商品11-大码", "30.00", 0));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.applyByItems(USER_ID, ORDER_ID, exchangeItemRequest(11L, 1, 21L)));
+
+        assertTrue(ex.getMessage().contains("已下架"));
+        verify(refundMapper, never()).insert(any(Refund.class));
+    }
+
+    @Test
+    void applyExchangeRejectsSameSkuAsTarget() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.applyByItems(USER_ID, ORDER_ID, exchangeItemRequest(11L, 1, 11L)));
+
+        assertTrue(ex.getMessage().contains("与原规格相同"));
+        verify(skuMapper, never()).selectById(anyLong());
+    }
+
+    @Test
+    void applyExchangeIgnoresTargetSkuForNonExchangeType() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
+        when(orderMapper.reserveRefundAmount(ORDER_ID, new BigDecimal("30.00"))).thenReturn(1);
+
+        AfterSaleApplyRequest request = exchangeItemRequest(11L, 1, 21L);
+        request.setType(2);
+        Map<String, Object> result = service.applyByItems(USER_ID, ORDER_ID, request);
+
+        assertEquals(2, result.get("type"));
+        verify(skuMapper, never()).selectById(anyLong());
+        ArgumentCaptor<RefundItem> captor = ArgumentCaptor.forClass(RefundItem.class);
+        verify(refundItemMapper).insert(captor.capture());
+        assertNull(captor.getValue().getExchangeSkuId());
+    }
+
+    @Test
+    void reshipExchangeDeductsTargetSkuInsteadOfOriginal() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RESHIP.getCode(),
+                        OrderStatus.SHIPPED.getCode(), 3));
+        RefundItem line = refundItem(11L, 1);
+        line.setExchangeSkuId(21L);
+        line.setExchangeSkuName("商品11-大码");
+        line.setExchangeSkuPrice(new BigDecimal("30.00"));
+        when(refundItemMapper.selectByRefundId(REFUND_ID)).thenReturn(List.of(line));
+        when(skuMapper.adjustStock(21L, -1)).thenReturn(1);
+        when(refundMapper.transitToExchanged(eq(REFUND_ID), anyString(), anyString(),
+                any(LocalDateTime.class))).thenReturn(1);
+
+        service.reship(REFUND_ID, returnRequest(), "admin");
+
+        verify(skuMapper).adjustStock(21L, -1);
+        verify(skuMapper, never()).adjustStock(eq(11L), anyInt());
+        verify(stockLogService).record(eq(21L), eq(StockLogType.EXCHANGE_SHIP), eq(-1), eq(1),
+                eq(ORDER_NO), eq("admin"), anyString());
+    }
+
+    @Test
+    void reshipExchangeNamesTargetSkuWhenStockShort() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RESHIP.getCode(),
+                        OrderStatus.SHIPPED.getCode(), 3));
+        RefundItem line = refundItem(11L, 2);
+        line.setExchangeSkuId(21L);
+        line.setExchangeSkuName("商品11-大码");
+        when(refundItemMapper.selectByRefundId(REFUND_ID)).thenReturn(List.of(line));
+        when(skuMapper.adjustStock(21L, -2)).thenReturn(0);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.reship(REFUND_ID, returnRequest(), "admin"));
+
+        assertTrue(ex.getMessage().contains("商品11-大码"));
+        verify(refundMapper, never()).transitToExchanged(anyLong(), anyString(), anyString(),
+                any(LocalDateTime.class));
     }
 }

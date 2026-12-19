@@ -40,6 +40,15 @@ public class RefundItem {
     /** 本行退款金额 = 单价 × 数量 */
     private BigDecimal amount;
 
+    /** 换货目标 SKU；为空表示原样换（同 SKU） */
+    private Long exchangeSkuId;
+
+    /** 换货目标 SKU 名称快照 */
+    private String exchangeSkuName;
+
+    /** 换货目标 SKU 价格快照（申请时校验与成交价相等，为后续差价能力留位） */
+    private BigDecimal exchangeSkuPrice;
+
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -117,6 +126,30 @@ public class RefundItem {
 
     public void setAmount(BigDecimal amount) {
         this.amount = amount;
+    }
+
+    public Long getExchangeSkuId() {
+        return exchangeSkuId;
+    }
+
+    public void setExchangeSkuId(Long exchangeSkuId) {
+        this.exchangeSkuId = exchangeSkuId;
+    }
+
+    public String getExchangeSkuName() {
+        return exchangeSkuName;
+    }
+
+    public void setExchangeSkuName(String exchangeSkuName) {
+        this.exchangeSkuName = exchangeSkuName;
+    }
+
+    public BigDecimal getExchangeSkuPrice() {
+        return exchangeSkuPrice;
+    }
+
+    public void setExchangeSkuPrice(BigDecimal exchangeSkuPrice) {
+        this.exchangeSkuPrice = exchangeSkuPrice;
     }
 
     public Long getTenantId() {
