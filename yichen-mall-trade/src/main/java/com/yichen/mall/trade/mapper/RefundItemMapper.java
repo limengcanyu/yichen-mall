@@ -28,4 +28,16 @@ public interface RefundItemMapper extends BaseMapper<RefundItem> {
             + "JOIN oms_refund r ON r.id = ri.refund_id AND r.deleted = 0 AND r.status = 1 "
             + "WHERE ri.order_item_id = #{orderItemId} AND ri.deleted = 0")
     int sumRefundedQuantity(@Param("orderItemId") Long orderItemId);
+
+    /**
+     * 某条订单明细已换货完成的数量（type=3 且 status=7）。
+     *
+     * <p>换货不退钱但同样消耗「这件商品还能不能售后」的名额，
+     * 否则买家可以换完再退，同一件商品被反复处理。
+     */
+    @Select("SELECT COALESCE(SUM(ri.quantity), 0) FROM oms_refund_item ri "
+            + "JOIN oms_refund r ON r.id = ri.refund_id AND r.deleted = 0 "
+            + "AND r.status = 7 AND r.refund_type = 3 "
+            + "WHERE ri.order_item_id = #{orderItemId} AND ri.deleted = 0")
+    int sumExchangedQuantity(@Param("orderItemId") Long orderItemId);
 }

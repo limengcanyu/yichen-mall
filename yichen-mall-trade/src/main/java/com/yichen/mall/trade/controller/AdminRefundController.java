@@ -4,6 +4,7 @@ import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.trade.dto.RefundRejectRequest;
+import com.yichen.mall.trade.dto.RefundReturnRequest;
 import com.yichen.mall.trade.service.RefundService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -24,7 +25,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/admin/refunds")
-@Tag(name = "管理端-退款审核", description = "售后单列表与详情、同意/拒绝、确认收货（仅 ADMIN）")
+@Tag(name = "管理端-售后审核", description = "售后单列表与详情、同意/拒绝、确认收货、换货补发（仅 ADMIN）")
 public class AdminRefundController {
 
     private final RefundService refundService;
@@ -36,11 +37,12 @@ public class AdminRefundController {
     @GetMapping
     @Operation(summary = "售后单列表",
             description = "按 id 倒序分页；status 取 0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 / "
-                    + "4 待买家退货 / 5 待商家收货；type 取 1 仅退款 / 2 退货退款；orderNo 支持模糊匹配。")
+                    + "4 待买家退货 / 5 待商家收货 / 6 待商家补发 / 7 换货完成；"
+                    + "type 取 1 仅退款 / 2 退货退款 / 3 换货；orderNo 支持模糊匹配。")
     public R<PageResult<Map<String, Object>>> page(
             @Parameter(description = "售后单状态，空为全部", example = "0")
             @RequestParam(required = false) Integer status,
-            @Parameter(description = "售后类型 1 仅退款 / 2 退货退款，空为全部", example = "1")
+            @Parameter(description = "售后类型 1 仅退款 / 2 退货退款 / 3 换货，空为全部", example = "1")
             @RequestParam(required = false) Integer type,
             @Parameter(description = "订单号（模糊）") @RequestParam(required = false) String orderNo,
             @RequestParam(defaultValue = "1") long pageNo,
@@ -50,7 +52,8 @@ public class AdminRefundController {
 
     @GetMapping("/{id}")
     @Operation(summary = "售后单详情",
-            description = "单头 + 明细（商品名、单价、数量、小计）+ 退货物流（公司、运单号、寄回与收货时间）。")
+            description = "单头 + 明细（商品名、单价、数量、小计）+ 退货物流（公司、运单号、寄回与收货时间）"
+                    + "+ 换货补发物流（公司、运单号、补发时间）。")
     public R<Map<String, Object>> detail(
             @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
         return R.ok(refundService.adminDetail(id));
@@ -59,7 +62,7 @@ public class AdminRefundController {
     @PostMapping("/{id}/approve")
     @Operation(summary = "同意售后",
             description = "仅退款：渠道退款 → 按明细回补库存（写库存流水 REFUND）→ 全部退完则订单转「已退款」(6)。"
-                    + "退货退款：只转「待买家退货」(4)，不退款不回补，等买家寄回后确认收货再退。"
+                    + "退货退款 / 换货：只转「待买家退货」(4)，不退款不回补，等买家寄回后确认收货再处理。"
                     + "渠道失败整笔回滚，售后单可重试；商品销量不回退。")
     public R<Void> approve(
             @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
@@ -68,8 +71,9 @@ public class AdminRefundController {
     }
 
     @PostMapping("/{id}/receive")
-    @Operation(summary = "确认收货并退款",
-            description = "仅「待商家收货」(5) 可操作：渠道退款 → 按明细回补库存 → 全部退完则订单转「已退款」(6)。"
+    @Operation(summary = "确认收货",
+            description = "仅「待商家收货」(5) 可操作。退货退款：渠道退款 → 按明细回补库存 → 全部退完则订单转"
+                    + "「已退款」(6)；换货：只回补退回商品库存并转「待商家补发」(6)，不退钱。"
                     + "验收不符请走拒绝，并填写理由。")
     public R<Void> receive(
             @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
@@ -85,6 +89,18 @@ public class AdminRefundController {
             @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id,
             @Valid @RequestBody RefundRejectRequest request) {
         refundService.reject(id, request, operator());
+        return R.ok();
+    }
+
+    @PostMapping("/{id}/reship")
+    @Operation(summary = "换货补发",
+            description = "仅换货单且「待商家补发」(6) 可操作：按明细扣减换出商品库存（条件扣减防超卖，"
+                    + "任一 SKU 不足整单回滚）→ 写入补发物流 → 转「换货完成」(7)。"
+                    + "补发物流必填，运单号至少 4 位；不退钱、不改订单状态。")
+    public R<Void> reship(
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id,
+            @Valid @RequestBody RefundReturnRequest request) {
+        refundService.reship(id, request, operator());
         return R.ok();
     }
 

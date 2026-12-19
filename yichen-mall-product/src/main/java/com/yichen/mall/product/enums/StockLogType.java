@@ -18,7 +18,13 @@ public enum StockLogType {
     ADJUST(4, "人工调整"),
 
     /** 退款回补：退款成功，可用 +n（锁定库存在支付时已释放） */
-    REFUND(5, "退款回补");
+    REFUND(5, "退款回补"),
+
+    /** 换货回补：商家收到退回商品，可用 +n */
+    EXCHANGE_RETURN(6, "换货回补"),
+
+    /** 换货补发：换出新货，可用 -n */
+    EXCHANGE_SHIP(7, "换货补发");
 
     private final int code;
     private final String label;

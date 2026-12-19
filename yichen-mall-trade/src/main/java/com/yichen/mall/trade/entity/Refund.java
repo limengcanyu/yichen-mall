@@ -39,7 +39,7 @@ public class Refund {
     /** 补充说明 */
     private String description;
 
-    /** 0待审核 1已退款 2已拒绝 3已撤销 4待买家退货 5待商家收货 */
+    /** 0待审核 1已退款 2已拒绝 3已撤销 4待买家退货 5待商家收货 6待商家补发 7换货完成 */
     private Integer status;
 
     /** 申请时订单状态，拒绝/撤销回退用 */
@@ -62,7 +62,7 @@ public class Refund {
     private String operator;
 
 
-    /** 1仅退款 2退货退款 */
+    /** 1仅退款 2退货退款 3换货 */
     private Integer refundType;
 
     /** 明细行数 */
@@ -85,6 +85,15 @@ public class Refund {
 
     /** 收货确认人 */
     private String receiveOperator;
+
+    /** 换货补发快递公司 */
+    private String reshipCompany;
+
+    /** 换货补发运单号 */
+    private String reshipTrackingNo;
+
+    /** 换货补发时间 */
+    private LocalDateTime reshipTime;
 
     private Long tenantId;
 
@@ -325,5 +334,29 @@ public class Refund {
 
     public void setReceiveOperator(String receiveOperator) {
         this.receiveOperator = receiveOperator;
+    }
+
+    public String getReshipCompany() {
+        return reshipCompany;
+    }
+
+    public void setReshipCompany(String reshipCompany) {
+        this.reshipCompany = reshipCompany;
+    }
+
+    public String getReshipTrackingNo() {
+        return reshipTrackingNo;
+    }
+
+    public void setReshipTrackingNo(String reshipTrackingNo) {
+        this.reshipTrackingNo = reshipTrackingNo;
+    }
+
+    public LocalDateTime getReshipTime() {
+        return reshipTime;
+    }
+
+    public void setReshipTime(LocalDateTime reshipTime) {
+        this.reshipTime = reshipTime;
     }
 }

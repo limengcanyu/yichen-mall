@@ -245,7 +245,7 @@ class RefundServiceTest {
 
         BizException ex = assertThrows(BizException.class, () -> service.applyByItems(USER_ID,
                 ORDER_ID, itemRequest(1, 11L, 2)));
-        assertTrue(ex.getMessage().contains("最多可退 1 件"));
+        assertTrue(ex.getMessage().contains("最多可售后 1 件"));
     }
 
     @Test
@@ -767,10 +767,151 @@ class RefundServiceTest {
         return request;
     }
 
+    private RefundItem refundItem(Long skuId, int quantity) {
+        RefundItem item = new RefundItem();
+        item.setRefundId(REFUND_ID);
+        item.setOrderItemId(skuId);
+        item.setSkuId(skuId);
+        item.setSkuName("商品" + skuId);
+        item.setSkuPrice(new BigDecimal("30.00"));
+        item.setQuantity(quantity);
+        item.setAmount(new BigDecimal("30.00").multiply(BigDecimal.valueOf(quantity)));
+        return item;
+    }
+
     private RefundReturnRequest returnRequest() {
         RefundReturnRequest request = new RefundReturnRequest();
         request.setCompany("顺丰速运");
         request.setTrackingNo("SF123");
         return request;
+    }
+
+    // ---------- 换货 ----------
+
+    @Test
+    void applyExchangeHasNoAmountAndKeepsOrderStatus() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
+
+        Map<String, Object> result = service.applyByItems(USER_ID, ORDER_ID,
+                itemRequest(3, 11L, 2));
+
+        assertEquals(0, new BigDecimal("0").compareTo((BigDecimal) result.get("amount")),
+                "换货金额恒为 0，不接受前端金额");
+        assertEquals("换货", result.get("typeLabel"));
+        assertEquals(3, result.get("type"));
+        verify(orderMapper, never()).reserveRefundAmount(anyLong(), any(BigDecimal.class));
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    void applyExchangeRejectsUnshippedOrder() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.PAID.getCode()));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.applyByItems(USER_ID, ORDER_ID, itemRequest(3, 11L, 1)));
+        assertTrue(ex.getMessage().contains("未发货订单只能申请仅退款"));
+        verify(refundMapper, never()).insert(any(Refund.class));
+    }
+
+    @Test
+    void applyExchangeCountsExchangedQuantityAsConsumed() {
+        when(orderMapper.selectByIdForUpdate(ORDER_ID))
+                .thenReturn(order(OrderStatus.SHIPPED.getCode()));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 1)));
+        when(refundItemMapper.sumExchangedQuantity(11L)).thenReturn(1);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.applyByItems(USER_ID, ORDER_ID, itemRequest(3, 11L, 1)));
+        assertTrue(ex.getMessage().contains("已全部售后"));
+    }
+
+    @Test
+    void approveExchangeMovesToWaitReturnWithoutRefund() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.SHIPPED.getCode(), 3));
+        when(refundMapper.transitToWaitReturn(eq(REFUND_ID), anyString(),
+                any(LocalDateTime.class))).thenReturn(1);
+
+        service.approve(REFUND_ID, "admin");
+
+        verify(refundMapper).transitToWaitReturn(eq(REFUND_ID), anyString(),
+                any(LocalDateTime.class));
+        verify(gateway, never()).refund(anyLong(), anyString(), any(BigDecimal.class));
+    }
+
+    @Test
+    void receiveExchangeMovesToWaitReshipAndReplenishesStock() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RECEIVE.getCode(),
+                        OrderStatus.SHIPPED.getCode(), 3));
+        when(refundMapper.transitToWaitReship(eq(REFUND_ID), anyString(),
+                any(LocalDateTime.class))).thenReturn(1);
+        when(refundItemMapper.selectByRefundId(REFUND_ID)).thenReturn(List.of(
+                refundItem(11L, 1)));
+        when(skuMapper.adjustStock(11L, 1)).thenReturn(1);
+
+        service.receive(REFUND_ID, "admin");
+
+        verify(refundMapper).transitToWaitReship(eq(REFUND_ID), anyString(),
+                any(LocalDateTime.class));
+        verify(stockLogService).record(eq(11L), eq(StockLogType.EXCHANGE_RETURN), eq(1), eq(0),
+                eq(ORDER_NO), eq("admin"), anyString());
+        verify(gateway, never()).refund(anyLong(), anyString(), any(BigDecimal.class));
+        verify(refundMapper, never()).transitToRefundedAfterReceive(anyLong(), anyString(),
+                any(LocalDateTime.class), any(LocalDateTime.class));
+    }
+
+    @Test
+    void reshipExchangeDeductsStockAndCompletes() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RESHIP.getCode(),
+                        OrderStatus.SHIPPED.getCode(), 3));
+        when(refundItemMapper.selectByRefundId(REFUND_ID)).thenReturn(List.of(
+                refundItem(11L, 1)));
+        when(skuMapper.adjustStock(11L, -1)).thenReturn(1);
+        when(refundMapper.transitToExchanged(eq(REFUND_ID), anyString(), anyString(),
+                any(LocalDateTime.class))).thenReturn(1);
+
+        service.reship(REFUND_ID, returnRequest(), "admin");
+
+        verify(skuMapper).adjustStock(11L, -1);
+        verify(stockLogService).record(eq(11L), eq(StockLogType.EXCHANGE_SHIP), eq(-1), eq(1),
+                eq(ORDER_NO), eq("admin"), anyString());
+        verify(refundMapper).transitToExchanged(eq(REFUND_ID), eq("顺丰速运"), eq("SF123"),
+                any(LocalDateTime.class));
+        verify(gateway, never()).refund(anyLong(), anyString(), any(BigDecimal.class));
+    }
+
+    @Test
+    void reshipExchangeFailsWholeTransactionWhenStockInsufficient() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RESHIP.getCode(),
+                        OrderStatus.SHIPPED.getCode(), 3));
+        when(refundItemMapper.selectByRefundId(REFUND_ID)).thenReturn(List.of(
+                refundItem(11L, 2)));
+        when(skuMapper.adjustStock(11L, -2)).thenReturn(0);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.reship(REFUND_ID, returnRequest(), "admin"));
+
+        assertTrue(ex.getMessage().contains("库存不足"));
+        verify(refundMapper, never()).transitToExchanged(anyLong(), anyString(), anyString(),
+                any(LocalDateTime.class));
+    }
+
+    @Test
+    void reshipRejectsNonExchangeRefund() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RESHIP.getCode(),
+                        OrderStatus.SHIPPED.getCode(), 2));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.reship(REFUND_ID, returnRequest(), "admin"));
+
+        assertTrue(ex.getMessage().contains("只有换货单需要补发"));
+        verify(skuMapper, never()).adjustStock(anyLong(), anyInt());
     }
 }

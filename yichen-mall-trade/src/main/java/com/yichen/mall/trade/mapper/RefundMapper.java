@@ -75,9 +75,9 @@ public interface RefundMapper extends BaseMapper<Refund> {
                           @Param("channel") String channel,
                           @Param("channelRefundNo") String channelRefundNo);
 
-    /** 该订单是否已有进行中的售后单（待审核 / 待买家退货 / 待商家收货）。 */
+    /** 该订单是否已有进行中的售后单（待审核 / 待买家退货 / 待商家收货 / 待商家补发）。 */
     @Select("SELECT * FROM oms_refund WHERE order_id = #{orderId} AND deleted = 0 "
-            + "AND status IN (0, 4, 5) ORDER BY id DESC LIMIT 1")
+            + "AND status IN (0, 4, 5, 6) ORDER BY id DESC LIMIT 1")
     Refund selectInProgressByOrderId(@Param("orderId") Long orderId);
 
     /** 订单的全部售后记录（倒序），买家售后页签用。 */
@@ -111,6 +111,28 @@ public interface RefundMapper extends BaseMapper<Refund> {
                                       @Param("operator") String operator,
                                       @Param("receiveTime") LocalDateTime receiveTime,
                                       @Param("refundTime") LocalDateTime refundTime);
+
+    /**
+     * 换货：商家确认收货，5 待商家收货 → 6 待商家补发。不退款、不回补资金额度，
+     * 退回商品的库存回补由服务层在同一事务内完成。
+     */
+    @Update("UPDATE oms_refund SET status = 6, receive_time = #{receiveTime}, "
+            + "receive_operator = #{operator} "
+            + "WHERE id = #{id} AND status = 5 AND deleted = 0")
+    int transitToWaitReship(@Param("id") Long id,
+                            @Param("operator") String operator,
+                            @Param("receiveTime") LocalDateTime receiveTime);
+
+    /**
+     * 换货补发：6 待商家补发 → 7 换货完成，记录补发物流。
+     */
+    @Update("UPDATE oms_refund SET status = 7, reship_company = #{company}, "
+            + "reship_tracking_no = #{trackingNo}, reship_time = #{reshipTime} "
+            + "WHERE id = #{id} AND status = 6 AND deleted = 0")
+    int transitToExchanged(@Param("id") Long id,
+                           @Param("company") String company,
+                           @Param("trackingNo") String trackingNo,
+                           @Param("reshipTime") LocalDateTime reshipTime);
 
     /**
      * 买家撤销：待审核（0）与待买家退货（4）可撤；待商家收货（5）货已在路上，

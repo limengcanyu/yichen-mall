@@ -63,11 +63,16 @@ public class RefundService {
     /** 退货退款：买家寄回、商家确认收货后退款。 */
     public static final int TYPE_RETURN_REFUND = 2;
 
+    /** 换货：只换不退，金额恒为 0 */
+    public static final int TYPE_EXCHANGE = 3;
+
     private static final long DEFAULT_TENANT_ID = 0L;
     private static final long DEFAULT_PAGE_SIZE = 10L;
     private static final int REFUND_NO_MAX_RETRY = 3;
     private static final int REFUND_NO_RANDOM_BOUND = 1000000;
     private static final String STOCK_REMARK = "退款回补库存";
+    private static final String EXCHANGE_RETURN_REMARK = "换货回补库存";
+    private static final String EXCHANGE_SHIP_REMARK = "换货补发扣减";
     private static final DateTimeFormatter REFUND_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final Random REFUND_NO_RANDOM = new Random();
 
@@ -118,10 +123,10 @@ public class RefundService {
         Order order = lockOrder(userId, orderId);
         OrderStatus current = OrderStatus.of(order.getStatus());
         int type = request.getType() == null ? TYPE_ONLY_REFUND : request.getType();
-        if (type != TYPE_ONLY_REFUND && type != TYPE_RETURN_REFUND) {
+        if (type != TYPE_ONLY_REFUND && type != TYPE_RETURN_REFUND && type != TYPE_EXCHANGE) {
             throw new BizException("售后类型不正确");
         }
-        if (type == TYPE_RETURN_REFUND && current == OrderStatus.PAID) {
+        if (type != TYPE_ONLY_REFUND && current == OrderStatus.PAID) {
             throw new BizException("未发货订单只能申请仅退款");
         }
 
@@ -140,13 +145,13 @@ public class RefundService {
             if (!seen.add(item.getId())) {
                 throw new BizException("同一商品请合并为一行申请");
             }
-            int refunded = refundItemMapper.sumRefundedQuantity(item.getId());
-            int remain = item.getQuantity() - refunded;
+            int consumed = consumedQuantity(item.getId());
+            int remain = item.getQuantity() - consumed;
             if (remain <= 0) {
-                throw new BizException("「" + item.getSkuName() + "」已全部退款");
+                throw new BizException("「" + item.getSkuName() + "」已全部售后");
             }
             if (row.getQuantity() > remain) {
-                throw new BizException("「" + item.getSkuName() + "」最多可退 " + remain + " 件");
+                throw new BizException("「" + item.getSkuName() + "」最多可售后 " + remain + " 件");
             }
             Line line = new Line(item, row.getQuantity());
             lines.add(line);
@@ -247,7 +252,8 @@ public class RefundService {
             throw new BizException("当前售后单不可审核，请刷新后重试");
         }
         LocalDateTime now = LocalDateTime.now();
-        if (refundTypeOf(refund) == TYPE_RETURN_REFUND) {
+        int type = refundTypeOf(refund);
+        if (type == TYPE_RETURN_REFUND || type == TYPE_EXCHANGE) {
             if (refundMapper.transitToWaitReturn(refundId, operator, now) == 0) {
                 throw new BizException("售后单状态已变更，请刷新后重试");
             }
@@ -260,7 +266,12 @@ public class RefundService {
         settle(refund, operator);
     }
 
-    /** 管理端确认收货：待商家收货 → 已退款，退款 + 回补库存一并完成。 */
+    /**
+     * 管理端确认收货。
+     *
+     * <p>退货退款：待商家收货 → 已退款，退款 + 回补库存一并完成。
+     * <p>换货：待商家收货 → 待商家补发，只回补退回商品库存，不退钱。
+     */
     @Transactional
     public void receive(Long refundId, String operator) {
         Refund refund = requireRefund(refundId);
@@ -268,10 +279,51 @@ public class RefundService {
             throw new BizException("当前售后单不在待收货状态");
         }
         LocalDateTime now = LocalDateTime.now();
+        if (refundTypeOf(refund) == TYPE_EXCHANGE) {
+            if (refundMapper.transitToWaitReship(refundId, operator, now) == 0) {
+                throw new BizException("售后单状态已变更，请刷新后重试");
+            }
+            replenishExchangeReturn(refund, operator);
+            return;
+        }
         if (refundMapper.transitToRefundedAfterReceive(refundId, operator, now, now) == 0) {
             throw new BizException("售后单状态已变更，请刷新后重试");
         }
         settle(refund, operator);
+    }
+
+    /**
+     * 管理端换货补发：待商家补发 → 换货完成。
+     *
+     * <p>先按明细扣减换出商品库存（条件扣减防超卖），任一 SKU 不足整单回滚；
+     * 扣减成功才把状态推到完成并落补发物流，避免出现「已补发但没扣库存」。
+     */
+    @Transactional
+    public void reship(Long refundId, RefundReturnRequest request, String operator) {
+        Refund refund = requireRefund(refundId);
+        if (refundTypeOf(refund) != TYPE_EXCHANGE) {
+            throw new BizException("只有换货单需要补发");
+        }
+        if (RefundStatus.of(refund.getStatus()) != RefundStatus.WAIT_RESHIP) {
+            throw new BizException("当前售后单不在待补发状态");
+        }
+        String company = trimToNull(request.getCompany());
+        String trackingNo = trimToNull(request.getTrackingNo());
+        if (company == null || trackingNo == null || trackingNo.length() < 4) {
+            throw new BizException("请填写补发快递公司与运单号（运单号至少 4 位）");
+        }
+        for (RefundItem line : refundItemMapper.selectByRefundId(refundId)) {
+            if (skuMapper.adjustStock(line.getSkuId(), -line.getQuantity()) == 0) {
+                throw new BizException("库存不足，无法补发「" + line.getSkuName() + "」");
+            }
+            stockLogService.record(line.getSkuId(), StockLogType.EXCHANGE_SHIP,
+                    -line.getQuantity(), line.getQuantity(), refund.getOrderNo(), operator,
+                    EXCHANGE_SHIP_REMARK);
+        }
+        if (refundMapper.transitToExchanged(refundId, company, trackingNo,
+                LocalDateTime.now()) == 0) {
+            throw new BizException("售后单状态已变更，请刷新后重试");
+        }
     }
 
     /** 拒绝：待审核是「审核拒绝」，待商家收货是「验货不符」，都要写理由。 */
@@ -311,17 +363,22 @@ public class RefundService {
         if (refundMapper.selectInProgressByOrderId(order.getId()) != null) {
             throw new BizException("该订单已有进行中的售后单，请先处理");
         }
-        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new BizException("退款金额不正确，请刷新后重试");
-        }
-        BigDecimal payAmount = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
-        BigDecimal refunded = order.getRefundedAmount() == null
-                ? BigDecimal.ZERO : order.getRefundedAmount();
-        if (amount.compareTo(payAmount.subtract(refunded)) > 0) {
-            throw new BizException("超出可退金额，请刷新后重试");
-        }
-        if (orderMapper.reserveRefundAmount(order.getId(), amount) == 0) {
-            throw new BizException("超出可退金额，请刷新后重试");
+        if (type == TYPE_EXCHANGE) {
+            // 换货不动钱：忽略前端金额，也不占退款额度
+            amount = BigDecimal.ZERO;
+        } else {
+            if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new BizException("退款金额不正确，请刷新后重试");
+            }
+            BigDecimal payAmount = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
+            BigDecimal refunded = order.getRefundedAmount() == null
+                    ? BigDecimal.ZERO : order.getRefundedAmount();
+            if (amount.compareTo(payAmount.subtract(refunded)) > 0) {
+                throw new BizException("超出可退金额，请刷新后重试");
+            }
+            if (orderMapper.reserveRefundAmount(order.getId(), amount) == 0) {
+                throw new BizException("超出可退金额，请刷新后重试");
+            }
         }
 
         int totalQuantity = 0;
@@ -347,7 +404,8 @@ public class RefundService {
             insertItem(refund.getId(), line);
         }
 
-        if (coversWholeOrder(order, lines)) {
+        // 换货不改订单状态：订单继续停在已发货/已完成，只有退款才进「退款中」
+        if (type != TYPE_EXCHANGE && coversWholeOrder(order, lines)) {
             int updated = orderMapper.transitStatus(order.getId(), current.getCode(),
                     OrderStatus.REFUNDING.getCode(), null, null);
             if (updated == 0) {
@@ -365,7 +423,7 @@ public class RefundService {
         }
         int remainTotal = 0;
         for (OrderItem item : orderItems) {
-            remainTotal += item.getQuantity() - refundItemMapper.sumRefundedQuantity(item.getId());
+            remainTotal += item.getQuantity() - consumedQuantity(item.getId());
         }
         int requested = 0;
         for (Line line : lines) {
@@ -409,6 +467,17 @@ public class RefundService {
         if (skuMapper.adjustStock(skuId, quantity) > 0) {
             stockLogService.record(skuId, StockLogType.REFUND, quantity, 0, orderNo, operator,
                     STOCK_REMARK);
+        }
+    }
+
+    /** 换货回补：商家收到退回商品，按明细加回可用库存，流水类型与退款回补区分。 */
+    private void replenishExchangeReturn(Refund refund, String operator) {
+        for (RefundItem line : refundItemMapper.selectByRefundId(refund.getId())) {
+            if (skuMapper.adjustStock(line.getSkuId(), line.getQuantity()) > 0) {
+                stockLogService.record(line.getSkuId(), StockLogType.EXCHANGE_RETURN,
+                        line.getQuantity(), 0, refund.getOrderNo(), operator,
+                        EXCHANGE_RETURN_REMARK);
+            }
         }
     }
 
@@ -481,6 +550,12 @@ public class RefundService {
         return refund;
     }
 
+    /** 已占用售后名额的件数：已退款 + 换货完成；进行中的售后单本身会阻断新申请。 */
+    private int consumedQuantity(Long orderItemId) {
+        return refundItemMapper.sumRefundedQuantity(orderItemId)
+                + refundItemMapper.sumExchangedQuantity(orderItemId);
+    }
+
     private int refundTypeOf(Refund refund) {
         return refund.getRefundType() == null ? TYPE_ONLY_REFUND : refund.getRefundType();
     }
@@ -533,7 +608,7 @@ public class RefundService {
         map.put("userId", refund.getUserId());
         int type = refundTypeOf(refund);
         map.put("type", type);
-        map.put("typeLabel", type == TYPE_RETURN_REFUND ? "退货退款" : "仅退款");
+        map.put("typeLabel", typeLabel(type));
         map.put("amount", refund.getAmount());
         map.put("itemCount", refund.getItemCount() == null ? 0 : refund.getItemCount());
         map.put("quantityTotal", refund.getQuantityTotal() == null ? 0 : refund.getQuantityTotal());
@@ -550,6 +625,9 @@ public class RefundService {
         map.put("returnTime", refund.getReturnTime());
         map.put("receiveTime", refund.getReceiveTime());
         map.put("receiveOperator", refund.getReceiveOperator());
+        map.put("reshipCompany", refund.getReshipCompany());
+        map.put("reshipTrackingNo", refund.getReshipTrackingNo());
+        map.put("reshipTime", refund.getReshipTime());
         map.put("applyTime", refund.getApplyTime());
         map.put("auditTime", refund.getAuditTime());
         map.put("refundTime", refund.getRefundTime());
@@ -558,6 +636,13 @@ public class RefundService {
             map.put("items", itemMaps(refund.getId()));
         }
         return map;
+    }
+
+    private String typeLabel(int type) {
+        if (type == TYPE_RETURN_REFUND) {
+            return "退货退款";
+        }
+        return type == TYPE_EXCHANGE ? "换货" : "仅退款";
     }
 
     private List<Map<String, Object>> itemMaps(Long refundId) {

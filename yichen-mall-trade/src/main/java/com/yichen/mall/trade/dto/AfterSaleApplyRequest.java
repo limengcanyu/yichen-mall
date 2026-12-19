@@ -20,16 +20,18 @@ import java.util.List;
 @Schema(description = "按订单明细申请售后")
 public class AfterSaleApplyRequest {
 
-    @Schema(description = "售后类型：1 仅退款（不退货） 2 退货退款（已发货/已完成可选）",
-            example = "1", allowableValues = {"1", "2"}, requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "售后类型：1 仅退款（不退货） 2 退货退款（已发货/已完成可选） "
+            + "3 换货（已发货/已完成可选，金额恒为 0）",
+            example = "1", allowableValues = {"1", "2", "3"},
+            requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "请选择售后类型")
     @Min(value = 1, message = "售后类型不正确")
-    @Max(value = 2, message = "售后类型不正确")
+    @Max(value = 3, message = "售后类型不正确")
     private Integer type;
 
-    @Schema(description = "售后明细，一行一个订单明细，数量不超过可退数量",
+    @Schema(description = "售后明细，一行一个订单明细，数量不超过可售后数量",
             requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotEmpty(message = "请选择要退款的商品")
+    @NotEmpty(message = "请选择要售后的商品")
     @Valid
     private List<RefundItemRequest> items;
 
