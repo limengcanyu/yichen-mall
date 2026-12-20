@@ -74,7 +74,18 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Run e2e regression suite
-        run: bash scripts/ci-e2e.sh
+        run: |
+          set -o pipefail
+          bash scripts/ci-e2e.sh 2>&1 | tee /tmp/e2e.log
+
+      # 失败时把完整输出留成 artifact（job 日志 API 需要 admin 权限，artifact 公开可下）
+      - name: Upload e2e log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-log
+          path: /tmp/e2e.log
+          retention-days: 7
 
   # 前端质量门禁：三个前端工程各自 npm ci → 生产依赖审计 → 构建。
   # 开发依赖（vite / vitepress / vue-tsc）的公告由 Dependabot 跟进，不阻塞发布。
