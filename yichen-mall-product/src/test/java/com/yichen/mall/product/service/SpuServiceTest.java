@@ -193,6 +193,114 @@ class SpuServiceTest {
     }
 
     @Test
+    void mallPageKeywordMatchesNameAndSubTitle() {
+        stubEmptyMallPage();
+
+        service.mallPage(1, 20, null, "  手机  ", "newest");
+
+        LambdaQueryWrapper<Spu> wrapper = captureMallWrapper();
+        String sql = wrapper.getSqlSegment();
+        assertTrue(sql.contains("name LIKE"), sql);
+        assertTrue(sql.contains("sub_title LIKE"), sql);
+        var values = wrapper.getParamNameValuePairs().values();
+        assertEquals(2, values.stream().filter("%手机%"::equals).count(), String.valueOf(values));
+    }
+
+    @Test
+    void mallPageRejectsTooLongKeyword() {
+        String keyword = "机".repeat(33);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.mallPage(1, 20, null, keyword, "newest"));
+
+        assertTrue(ex.getMessage().contains("32"), ex.getMessage());
+        verifyNoInteractions(spuMapper);
+    }
+
+    @Test
+    void mallPageFiltersByMinPriceOnly() {
+        stubEmptyMallPage();
+
+        service.mallPage(1, 20, null, null, new BigDecimal("100"), null, "priceAsc");
+
+        LambdaQueryWrapper<Spu> wrapper = captureMallWrapper();
+        String sql = wrapper.getSqlSegment();
+        assertTrue(sql.contains("MIN(s.price)"), sql);
+        assertTrue(sql.contains(">="), sql);
+        assertTrue(wrapper.getParamNameValuePairs().values().contains(new BigDecimal("100")));
+    }
+
+    @Test
+    void mallPageFiltersByPriceRange() {
+        stubEmptyMallPage();
+
+        service.mallPage(1, 20, null, null, new BigDecimal("100"), new BigDecimal("300"), null);
+
+        LambdaQueryWrapper<Spu> wrapper = captureMallWrapper();
+        String sql = wrapper.getSqlSegment();
+        assertTrue(sql.contains("BETWEEN"), sql);
+        var values = wrapper.getParamNameValuePairs().values();
+        assertTrue(values.contains(new BigDecimal("100")) && values.contains(new BigDecimal("300")),
+                String.valueOf(values));
+    }
+
+    @Test
+    void mallPageRejectsReversedPriceRange() {
+        BizException ex = assertThrows(BizException.class,
+                () -> service.mallPage(1, 20, null, null, new BigDecimal("300"), new BigDecimal("100"), null));
+
+        assertTrue(ex.getMessage().contains("最低价不能高于最高价"), ex.getMessage());
+        verifyNoInteractions(spuMapper);
+    }
+
+    @Test
+    void mallPageRejectsNegativePrice() {
+        BizException ex = assertThrows(BizException.class,
+                () -> service.mallPage(1, 20, null, null, new BigDecimal("-1"), null, null));
+
+        assertTrue(ex.getMessage().contains("不能为负数"), ex.getMessage());
+        verifyNoInteractions(spuMapper);
+    }
+
+    @Test
+    void mallPageSortsByPriceAscThenId() {
+        stubEmptyMallPage();
+
+        service.mallPage(1, 20, null, null, "priceAsc");
+
+        String sql = captureMallWrapper().getSqlSegment();
+        assertTrue(sql.contains("ORDER BY"), sql);
+        assertTrue(sql.contains("ASC"), sql);
+        assertTrue(sql.indexOf("MIN(s.price)") < sql.lastIndexOf("id DESC"), sql);
+    }
+
+    @Test
+    void mallPageFallsBackToNewestOnUnknownSort() {
+        stubEmptyMallPage();
+
+        service.mallPage(1, 20, null, null, "priceHigh");
+
+        String sql = captureMallWrapper().getSqlSegment();
+        assertTrue(sql.contains("ORDER BY"), sql);
+        assertTrue(sql.contains("id DESC"), sql);
+        assertTrue(!sql.contains("MIN(s.price)"), sql);
+    }
+
+    private void stubEmptyMallPage() {
+        Page<Spu> page = new Page<>();
+        page.setRecords(List.of());
+        page.setTotal(0);
+        when(spuMapper.selectPage(any(Page.class), any())).thenReturn(page);
+    }
+
+    @SuppressWarnings("unchecked")
+    private LambdaQueryWrapper<Spu> captureMallWrapper() {
+        ArgumentCaptor<Wrapper<Spu>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(spuMapper).selectPage(any(Page.class), captor.capture());
+        return (LambdaQueryWrapper<Spu>) captor.getValue();
+    }
+
+    @Test
     void mallDetailRejectsOfflineProduct() {
         when(spuMapper.selectById(200L)).thenReturn(spu(200L, 0));
 

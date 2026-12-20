@@ -36,6 +36,11 @@ public class SpuService {
     private static final long DEFAULT_TENANT_ID = 0L;
     private static final long DEFAULT_ADMIN_PAGE_SIZE = 10L;
     private static final long DEFAULT_MALL_PAGE_SIZE = 20L;
+    private static final int MAX_KEYWORD_LENGTH = 32;
+    /** 每个 SPU 的最低 SKU 价：价格筛选与价格排序共用同一口径，保证与列表展示价一致。 */
+    private static final String MIN_PRICE_SQL =
+            "(SELECT MIN(s.price) FROM pms_sku s WHERE s.spu_id = pms_spu.id"
+                    + " AND s.deleted = 0 AND s.tenant_id = " + DEFAULT_TENANT_ID + ")";
 
     private final SpuMapper spuMapper;
     private final SkuMapper skuMapper;
@@ -182,11 +187,31 @@ public class SpuService {
      */
     public PageResult<Map<String, Object>> mallPage(long pageNo, long pageSize, Long categoryId,
                                                     String keyword, String sort) {
+        return mallPage(pageNo, pageSize, categoryId, keyword, null, null, sort);
+    }
+
+    /**
+     * 买家前台商品分页（M21 搜索与筛选）：关键词同时匹配名称与副标题，价格区间按
+     * <b>每个 SPU 的最低 SKU 价</b>过滤（与列表展示价一致），排序支持
+     * {@code newest}（默认）/ {@code sales} / {@code priceAsc} / {@code priceDesc}，未知值回落默认。
+     */
+    public PageResult<Map<String, Object>> mallPage(long pageNo, long pageSize, Long categoryId,
+                                                    String keyword, BigDecimal minPrice, BigDecimal maxPrice,
+                                                    String sort) {
+        String kw = normalizeKeyword(keyword);
+        String minPriceSql = minPriceSql();
         LambdaQueryWrapper<Spu> wrapper = new LambdaQueryWrapper<Spu>()
-                .eq(Spu::getStatus, 1)
-                .like(keyword != null && !keyword.isBlank(), Spu::getName, keyword);
+                .eq(Spu::getStatus, 1);
+        if (kw != null) {
+            wrapper.and(w -> w.like(Spu::getName, kw).or().like(Spu::getSubTitle, kw));
+        }
+        applyPriceRange(wrapper, minPriceSql, minPrice, maxPrice);
         if ("sales".equalsIgnoreCase(sort)) {
             wrapper.orderByDesc(Spu::getSoldCount).orderByDesc(Spu::getId);
+        } else if ("priceAsc".equalsIgnoreCase(sort)) {
+            wrapper.last("ORDER BY " + minPriceSql + " ASC, id DESC");
+        } else if ("priceDesc".equalsIgnoreCase(sort)) {
+            wrapper.last("ORDER BY " + minPriceSql + " DESC, id DESC");
         } else {
             wrapper.orderByDesc(Spu::getId);
         }
@@ -204,6 +229,44 @@ public class SpuService {
             return map;
         }).toList();
         return PageResult.of(page.getTotal(), records);
+    }
+
+    /** 最低 SKU 价表达式（价格筛选与排序共用）。 */
+    private String minPriceSql() {
+        return MIN_PRICE_SQL;
+    }
+
+    /** 关键词去空白与长度校验；空串按不过滤处理。 */
+    private String normalizeKeyword(String keyword) {
+        if (keyword == null) {
+            return null;
+        }
+        String kw = keyword.trim();
+        if (kw.isEmpty()) {
+            return null;
+        }
+        if (kw.length() > MAX_KEYWORD_LENGTH) {
+            throw new BizException("搜索关键词过长，最多 " + MAX_KEYWORD_LENGTH + " 字");
+        }
+        return kw;
+    }
+
+    /** 价格区间校验与过滤条件（按最低 SKU 价，允许只给一端）。 */
+    private void applyPriceRange(LambdaQueryWrapper<Spu> wrapper, String minPriceSql,
+                                 BigDecimal minPrice, BigDecimal maxPrice) {
+        if ((minPrice != null && minPrice.signum() < 0) || (maxPrice != null && maxPrice.signum() < 0)) {
+            throw new BizException("价格区间不合法：价格不能为负数");
+        }
+        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
+            throw new BizException("价格区间不合法：最低价不能高于最高价");
+        }
+        if (minPrice != null && maxPrice != null) {
+            wrapper.apply(minPriceSql + " BETWEEN {0} AND {1}", minPrice, maxPrice);
+        } else if (minPrice != null) {
+            wrapper.apply(minPriceSql + " >= {0}", minPrice);
+        } else if (maxPrice != null) {
+            wrapper.apply(minPriceSql + " <= {0}", maxPrice);
+        }
     }
 
     /** 分类自身 + 全部后代分类 ID（广度优先，防御异常数据造成环）。 */

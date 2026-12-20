@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -42,13 +43,16 @@ public class MallCatalogController {
     }
 
     /**
-     * 商品分页：支持分类筛选、关键词与排序，仅上架商品。
+     * 商品分页：支持分类筛选、关键词、价格区间与排序，仅上架商品。
      *
-     * <p>{@code sort=sales} 按销量倒序（首页热销推荐用），其余情况按上新倒序。
+     * <p>{@code sort} 取 {@code newest}（默认）/ {@code sales} / {@code priceAsc} / {@code priceDesc}。
      */
     @Operation(summary = "商品分页",
             description = "只返回上架商品；按分类筛选会自动包含全部子分类。每项带 price（最低 SKU 价）、"
-                    + "score、commentCount、soldCount。默认按上新（id 倒序），sort=sales 按销量倒序")
+                    + "score、commentCount、soldCount。keyword 同时匹配名称与副标题（≤32 字）；"
+                    + "minPrice/maxPrice 按每个商品的最低 SKU 价过滤，可只给一端。"
+                    + "排序 sort：newest=上新倒序（默认）、sales=销量倒序、priceAsc/priceDesc=按最低价升/降，"
+                    + "未知值按默认处理")
     @GetMapping("/spus")
     public R<PageResult<Map<String, Object>>> spus(
             @Parameter(description = "页码，从 1 开始") @RequestParam(defaultValue = "1") long pageNo,
@@ -56,11 +60,16 @@ public class MallCatalogController {
             @RequestParam(defaultValue = "20") long pageSize,
             @Parameter(description = "分类 ID，自动包含其全部子分类")
             @RequestParam(required = false) Long categoryId,
-            @Parameter(description = "商品名称关键词，模糊匹配")
+            @Parameter(description = "关键词，同时模糊匹配商品名称与副标题，最多 32 字")
             @RequestParam(required = false) String keyword,
-            @Parameter(description = "排序：sales=按销量倒序；其他或留空=按上新倒序")
+            @Parameter(description = "最低价（含），按最低 SKU 价比较，单位元")
+            @RequestParam(required = false) BigDecimal minPrice,
+            @Parameter(description = "最高价（含），按最低 SKU 价比较，单位元")
+            @RequestParam(required = false) BigDecimal maxPrice,
+            @Parameter(description = "排序：newest=上新倒序（默认）、sales=按销量倒序、priceAsc=价格升序、"
+                    + "priceDesc=价格降序")
             @RequestParam(required = false) String sort) {
-        return R.ok(spuService.mallPage(pageNo, pageSize, categoryId, keyword, sort));
+        return R.ok(spuService.mallPage(pageNo, pageSize, categoryId, keyword, minPrice, maxPrice, sort));
     }
 
     @Operation(summary = "商品详情", description = "含 SKU 列表；下架商品返回业务错误")
