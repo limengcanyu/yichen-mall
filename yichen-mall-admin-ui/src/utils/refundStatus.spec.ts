@@ -4,6 +4,7 @@ import {
   REFUND_STATUS_TEXT,
   REFUND_TYPE_TEXT,
   canAuditRefund,
+  canCollectOffline,
   canReceiveRefund,
   canRejectRefund,
   canReshipRefund,
@@ -14,14 +15,18 @@ import {
   refundStatusText,
   refundTypeText,
   diffRefundText,
+  diffPayDeadlineText,
+  diffStatusText,
   exchangeTargetText,
   itemDiffAmount,
+  itemSupplementAmount,
   reshipDiffText,
+  reshipSupplementAmount,
   reshipSummary,
 } from './refundStatus'
 
 describe('refundStatusText / Dot', () => {
-  it('八种售后状态有文案与色点', () => {
+  it('九种售后状态有文案与色点', () => {
     expect(refundStatusText(0)).toBe('待审核')
     expect(refundStatusText(1)).toBe('已退款')
     expect(refundStatusText(2)).toBe('已拒绝')
@@ -30,7 +35,8 @@ describe('refundStatusText / Dot', () => {
     expect(refundStatusText(5)).toBe('待商家收货')
     expect(refundStatusText(6)).toBe('待商家补发')
     expect(refundStatusText(7)).toBe('换货完成')
-    for (const code of [0, 1, 2, 3, 4, 5, 6, 7]) {
+    expect(refundStatusText(8)).toBe('待买家补款')
+    for (const code of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
       expect(refundStatusDot(code)).toBe(REFUND_STATUS_DOT[code])
       expect(REFUND_STATUS_TEXT[code]).toBeTruthy()
     }
@@ -77,6 +83,14 @@ describe('售后动作可用性', () => {
     expect(canRejectRefund(5)).toBe(true)
     expect(canRejectRefund(4)).toBe(false)
     expect(canRejectRefund(1)).toBe(false)
+  })
+
+  it('只有待买家补款可线下收款', () => {
+    expect(canCollectOffline(8)).toBe(true)
+    expect(canCollectOffline(6)).toBe(false)
+    expect(canCollectOffline(5)).toBe(false)
+    expect(canCollectOffline(null)).toBe(false)
+    expect(isRefundInProgress(8)).toBe(true)
   })
 
   it('只有待商家补发可补发', () => {
@@ -137,6 +151,28 @@ describe('换规格展示 exchangeTargetText / reshipSummary', () => {
     expect(reshipDiffText(items)).toBe('退差价 ¥620.00')
     expect(reshipDiffText([{ skuPrice: 89, exchangeSkuPrice: null, quantity: 1 }])).toBe('')
     expect(reshipDiffText(null)).toBe('')
+    const dear = [{ skuPrice: 3999, exchangeSkuPrice: 4599, quantity: 1 }]
+    expect(itemSupplementAmount(dear[0])).toBe(600)
+    expect(reshipSupplementAmount(dear)).toBe(600)
+    expect(reshipDiffText(dear, 2)).toBe('补差价 ¥600.00（已收）')
+    expect(reshipDiffText(dear, 1)).toBe('')
+    expect(diffStatusText({ diffDirection: 2, diffAmount: 600 })).toBe('待买家补款')
+    expect(
+      diffStatusText({
+        diffDirection: 2,
+        diffAmount: 600,
+        diffPay: { status: 1, payTime: '2026-12-20T11:30:00' },
+      }),
+    ).toBe('已收 ¥600.00 · 2026-12-20 11:30:00')
+    expect(diffStatusText({ diffDirection: 2, diffAmount: 600, diffRefundNo: 'MRFD' })).toBe(
+      '待买家补款',
+    )
+    expect(diffStatusText({ diffDirection: 1, diffAmount: 600, diffRefundNo: 'MRFD' })).toBe(
+      '已退 ¥600.00 · MRFD',
+    )
+    expect(diffStatusText({ diffAmount: 0 })).toBe('—')
+    expect(diffPayDeadlineText({ diffPayDeadline: '2026-12-23T11:20:00' })).toBe('12-23 11:20 前')
+    expect(diffPayDeadlineText({})).toBe('')
   })
 
   it('差价退款状态：无差价 / 待退 / 已退三种', () => {

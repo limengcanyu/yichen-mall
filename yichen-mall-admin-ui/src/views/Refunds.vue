@@ -5,7 +5,7 @@
         <h1>售后与退款</h1>
         <p>
           仅退款：同意即原路退款并回补库存；退货退款：同意后等买家寄回，确认收货才退款；
-          换货：同样寄回，收货后填补发物流，全程不退款
+          换货：同样寄回，收货后填补发物流；更贵的规格买家先补差价，再补发
         </p>
       </div>
       <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
@@ -37,6 +37,7 @@
             <el-radio-button :value="0">待审核</el-radio-button>
             <el-radio-button :value="4">待退货</el-radio-button>
             <el-radio-button :value="5">待收货</el-radio-button>
+            <el-radio-button :value="8">待补款</el-radio-button>
             <el-radio-button :value="6">待补发</el-radio-button>
             <el-radio-button :value="7">换货完成</el-radio-button>
             <el-radio-button :value="1">已退款</el-radio-button>
@@ -102,8 +103,10 @@
             <template #default="{ row }">
               <div v-if="isExchangeRefund(row.type)" class="cell-stack">
                 <span class="muted">换货 · 0 元</span>
-                <small v-if="row.diffAmount" class="diff"
-                  >退差价 ¥{{ formatAmount(row.diffAmount) }}</small
+                <small v-if="row.diffAmount" :class="row.diffDirection === 2 ? 'supplement' : 'diff'"
+                  >{{ row.diffDirection === 2 ? '补' : '退' }}差价 ¥{{
+                    formatAmount(row.diffAmount)
+                  }}</small
                 >
               </div>
               <strong v-else class="amount">¥{{ formatAmount(row.amount) }}</strong>
@@ -143,6 +146,9 @@
               </template>
               <template v-if="canReshipRefund(row.status)">
                 <el-button link type="success" @click="openReship(row)">补发</el-button>
+              </template>
+              <template v-if="canCollectOffline(row.status)">
+                <el-button link type="warning" @click="openOffline(row)">线下收款</el-button>
               </template>
             </template>
           </el-table-column>
@@ -238,16 +244,33 @@
             <el-descriptions-item label="补发时间">{{
               dt(detail.reshipTime)
             }}</el-descriptions-item>
-            <el-descriptions-item label="退差价">
-              <span v-if="detail.diffAmount" class="diff"
+            <el-descriptions-item :label="detail.diffDirection === 2 ? '补差价' : '退差价'">
+              <span
+                v-if="detail.diffAmount"
+                :class="detail.diffDirection === 2 ? 'supplement' : 'diff'"
                 >¥{{ formatAmount(detail.diffAmount) }}</span
               >
               <span v-else class="muted">无</span>
             </el-descriptions-item>
-            <el-descriptions-item label="差价退款">
-              <span :class="{ diff: !!detail.diffRefundNo, muted: !detail.diffRefundNo }">{{
-                diffRefundText(detail)
-              }}</span>
+            <el-descriptions-item :label="detail.diffDirection === 2 ? '补款状态' : '差价退款'">
+              <span
+                :class="{
+                  supplement: detail.diffDirection === 2 && !detail.diffPay,
+                  diff:
+                    (detail.diffDirection === 2 && detail.diffPay?.status === 1) ||
+                    (detail.diffDirection !== 2 && !!detail.diffRefundNo),
+                  muted:
+                    (detail.diffDirection !== 2 && !detail.diffRefundNo) ||
+                    (detail.diffDirection === 2 && !detail.diffAmount),
+                }"
+                >{{ diffStatusText(detail) }}</span
+              >
+            </el-descriptions-item>
+            <el-descriptions-item
+              v-if="detail.diffDirection === 2 && detail.diffPayDeadline"
+              label="补款截止"
+            >
+              {{ diffPayDeadlineText(detail) }}
             </el-descriptions-item>
           </template>
         </el-descriptions>
@@ -265,6 +288,9 @@
             <template #default="{ row }">
               <span v-if="itemDiffAmount(row) > 0" class="diff"
                 >退 {{ formatAmount(itemDiffAmount(row)) }}</span
+              >
+              <span v-else-if="itemSupplementAmount(row) > 0" class="supplement"
+                >补 {{ formatAmount(itemSupplementAmount(row)) }}</span
               >
               <span v-else class="muted">—</span>
             </template>
@@ -300,6 +326,13 @@
             >{{ isExchangeRefund(detail.type) ? '确认收货并待补发' : '确认收货并退款' }}</el-button
           >
           <el-button
+            v-if="canCollectOffline(detail.status)"
+            type="warning"
+            :icon="Wallet"
+            @click="openOffline(detail)"
+            >标记线下已收款</el-button
+          >
+          <el-button
             v-if="canReshipRefund(detail.status)"
             type="success"
             :icon="Van"
@@ -325,14 +358,47 @@
       </template>
     </el-drawer>
 
+    <!-- 线下已收补差价 -->
+    <el-dialog v-model="offlineVisible" title="标记线下已收补款" width="460px" append-to-body>
+      <p class="reship-hint">
+        买家已通过转账 / 现金等方式补款
+        <b class="supplement">¥{{ formatAmount(offlineTarget?.diffAmount) }}</b>
+        ，确认后售后单转为「待商家补发」，可以继续填补发物流。
+      </p>
+      <el-form label-width="76px">
+        <el-form-item label="收款备注">
+          <el-input
+            v-model="offlineNote"
+            type="textarea"
+            :rows="2"
+            maxlength="200"
+            show-word-limit
+            placeholder="例如：微信转账 600 元，2026-12-20 11:30 到账"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="offlineVisible = false">取消</el-button>
+        <el-button type="warning" :loading="offlineSubmitting" @click="doOffline"
+          >确认已收款</el-button
+        >
+      </template>
+    </el-dialog>
+
     <!-- 换货补发物流 -->
     <el-dialog v-model="reshipVisible" title="填写换货补发物流" width="460px" append-to-body>
       <p class="reship-hint">
         本次补发：<b>{{ reshipSummary(reshipTarget?.items) }}</b
         >。确认已收到买家退回的商品后填写补发物流，提交即完成换货；库存按补发规格扣减。
-        <template v-if="reshipDiffText(reshipTarget?.items)">
-          <br /><span class="diff"
-            >{{ reshipDiffText(reshipTarget?.items) }}，提交后原路退回买家。</span
+        <template v-if="reshipDiffText(reshipTarget?.items, reshipTarget?.diffDirection)">
+          <br /><span
+            :class="reshipTarget?.diffDirection === 2 ? 'supplement' : 'diff'"
+            >{{ reshipDiffText(reshipTarget?.items, reshipTarget?.diffDirection)
+            }}{{
+              reshipTarget?.diffDirection === 2
+                ? '，本次只补发不再收款。'
+                : '，提交后原路退回买家。'
+            }}</span
           >
         </template>
       </p>
@@ -374,12 +440,15 @@ import { formatAmount } from '../utils/money'
 import { orderStatusText } from '../utils/orderStatus'
 import {
   canAuditRefund,
+  canCollectOffline,
   canReceiveRefund,
   canRejectRefund,
   canReshipRefund,
-  diffRefundText,
+  diffPayDeadlineText,
+  diffStatusText,
   exchangeTargetText,
   itemDiffAmount,
+  itemSupplementAmount,
   reshipDiffText,
   reshipSummary,
   isExchangeRefund,
@@ -425,6 +494,10 @@ const reshipTarget = ref<any>(null)
 const reshipCompany = ref(RESHIP_COMPANIES[0])
 const reshipTrackingNo = ref('')
 const reshipSubmitting = ref(false)
+const offlineVisible = ref(false)
+const offlineTarget = ref<any>(null)
+const offlineNote = ref('')
+const offlineSubmitting = ref(false)
 
 async function countOf(status?: number) {
   const res: any = await api.get('/admin/refunds', {
@@ -472,6 +545,7 @@ async function load() {
       countOf(0),
       countOf(4),
       countOf(5),
+      countOf(8),
       countOf(6),
       countOf(1),
       countOf(2),
@@ -481,9 +555,10 @@ async function load() {
       { label: '待审核', value: counts[1], color: '#f59e0b', icon: Wallet, status: 0 },
       { label: '待买家退货', value: counts[2], color: '#f59e0b', icon: Van, status: 4 },
       { label: '待商家收货', value: counts[3], color: '#0ea5e9', icon: Box, status: 5 },
-      { label: '待商家补发', value: counts[4], color: '#8b5cf6', icon: Van, status: 6 },
-      { label: '已退款', value: counts[5], color: '#10b981', icon: Checked, status: 1 },
-      { label: '已拒绝', value: counts[6], color: '#f43f5e', icon: CircleClose, status: 2 },
+      { label: '待买家补款', value: counts[4], color: '#f59e0b', icon: Wallet, status: 8 },
+      { label: '待商家补发', value: counts[5], color: '#8b5cf6', icon: Van, status: 6 },
+      { label: '已退款', value: counts[6], color: '#10b981', icon: Checked, status: 1 },
+      { label: '已拒绝', value: counts[7], color: '#f43f5e', icon: CircleClose, status: 2 },
     ]
   } finally {
     loading.value = false
@@ -521,9 +596,12 @@ async function doApprove(row: any) {
 
 async function doReceive(row: any) {
   const isExchange = isExchangeRefund(row.type)
+  const needPay = isExchange && row.diffDirection === 2
   await ElMessageBox.confirm(
-    isExchange
-      ? '确认已收到买家退回的商品？确认后转入「待商家补发」，库存按明细回补，随后请填写补发物流。'
+    needPay
+      ? '确认已收到买家退回的商品？换的是更贵规格，确认后转入「待买家补款」，买家补完差价再补发。'
+      : isExchange
+        ? '确认已收到买家退回的商品？确认后转入「待商家补发」，库存按明细回补，随后请填写补发物流。'
       : `确认已收到退货并退款 ¥${formatAmount(row.amount)}？确认后立即退款并回补库存，不可撤销。`,
     '确认收货',
     {
@@ -533,7 +611,13 @@ async function doReceive(row: any) {
     },
   )
   await api.post(`/admin/refunds/${row.id}/receive`)
-  ElMessage.success(isExchange ? '已确认收货，请填写补发物流' : '已确认收货，退款完成')
+  ElMessage.success(
+    needPay
+      ? '已确认收货，等待买家补款'
+      : isExchange
+        ? '已确认收货，请填写补发物流'
+        : '已确认收货，退款完成',
+  )
   detailVisible.value = false
   await load()
 }
@@ -550,6 +634,31 @@ async function openReship(row: any) {
     } catch {
       // 拉不到就退回原行，至少不影响填物流
     }
+  }
+}
+
+function openOffline(row: any) {
+  offlineTarget.value = row
+  offlineNote.value = ''
+  offlineVisible.value = true
+}
+
+async function doOffline() {
+  if (offlineSubmitting.value) return
+  const note = offlineNote.value.trim()
+  if (!note) {
+    ElMessage.warning('请填写收款备注，方便后续对账')
+    return
+  }
+  offlineSubmitting.value = true
+  try {
+    await api.post(`/admin/refunds/${offlineTarget.value.id}/diff-pay/offline`, { note })
+    offlineVisible.value = false
+    detailVisible.value = false
+    ElMessage.success('已记收款，售后单转「待商家补发」')
+    await load()
+  } finally {
+    offlineSubmitting.value = false
   }
 }
 
@@ -609,9 +718,14 @@ onMounted(load)
 <style scoped>
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 18px;
+}
+@media (max-width: 1200px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .stat-box {
   display: flex;
@@ -713,6 +827,10 @@ onMounted(load)
 .muted {
   color: #9ca3af;
   font-size: 12px;
+}
+.supplement {
+  color: #d97706;
+  font-weight: 600;
 }
 .diff {
   color: #059669;

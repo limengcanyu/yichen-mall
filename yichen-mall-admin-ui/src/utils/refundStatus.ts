@@ -1,4 +1,4 @@
-/** 售后单状态文案与色点（6 待商家补发 / 7 换货完成，仅换货单会出现）。 */
+/** 售后单状态文案与色点（6 待商家补发 / 7 换货完成 / 8 待买家补款，仅换货单会出现）。 */
 export const REFUND_STATUS_TEXT: Record<number, string> = {
   0: '待审核',
   1: '已退款',
@@ -8,6 +8,7 @@ export const REFUND_STATUS_TEXT: Record<number, string> = {
   5: '待商家收货',
   6: '待商家补发',
   7: '换货完成',
+  8: '待买家补款',
 }
 
 export const REFUND_STATUS_DOT: Record<number, string> = {
@@ -19,6 +20,7 @@ export const REFUND_STATUS_DOT: Record<number, string> = {
   5: 'blue',
   6: 'amber',
   7: 'green',
+  8: 'amber',
 }
 
 export function refundStatusText(status: number | null | undefined): string {
@@ -64,6 +66,11 @@ export function canRejectRefund(status: number | null | undefined): boolean {
   return status === 0 || status === 5
 }
 
+/** 待买家补款：换到更贵规格，买家补完差价才进入待补发（M18）。 */
+export function canCollectOffline(status: number | null | undefined): boolean {
+  return status === 8
+}
+
 /** 待商家补发：换货收货后由商家填补发物流，完成即换货结束。 */
 export function canReshipRefund(status: number | null | undefined): boolean {
   return status === 6
@@ -71,7 +78,7 @@ export function canReshipRefund(status: number | null | undefined): boolean {
 
 /** 售后单在途（尚未终态），用于列表里的「处理中」强调与订单页标签。 */
 export function isRefundInProgress(status: number | null | undefined): boolean {
-  return status === 0 || status === 4 || status === 5 || status === 6
+  return status === 0 || status === 4 || status === 5 || status === 6 || status === 8
 }
 
 /** 换货目标规格：明细行没指定就是原样换（M15 老单据同样落到这里）。 */
@@ -111,10 +118,25 @@ export function reshipDiffAmount(items: any[] | null | undefined): number {
   return cents / 100
 }
 
-/** 补发弹层提示：「退差价 ¥600.00」；无差价返回空串，不打扰商家。 */
-export function reshipDiffText(items: any[] | null | undefined): string {
+/** 单行补差价：目标现价 − 成交单价，乘件数；更便宜或同价为 0。 */
+export function itemSupplementAmount(item: any): number {
+  return -itemDiffAmount(item)
+}
+
+/** 整单补差价：商家收货后等买家先付这笔钱（M18）。 */
+export function reshipSupplementAmount(items: any[] | null | undefined): number {
+  return -reshipDiffAmount(items)
+}
+
+/** 补发弹层提示：退差价 ¥600.00 / 补差价 ¥600.00（已收才允许补发）；无差价空串。 */
+export function reshipDiffText(
+  items: any[] | null | undefined,
+  direction?: number | null,
+): string {
   const amount = reshipDiffAmount(items)
-  return amount > 0 ? `退差价 ¥${amount.toFixed(2)}` : ''
+  if (amount > 0) return `退差价 ¥${amount.toFixed(2)}`
+  if (amount < 0 && direction === 2) return `补差价 ¥${(-amount).toFixed(2)}（已收）`
+  return ''
 }
 
 /**
@@ -126,4 +148,31 @@ export function diffRefundText(refund: any): string {
   if (amount <= 0) return '—'
   if (refund?.diffRefundNo) return `已退 ¥${amount.toFixed(2)} · ${refund.diffRefundNo}`
   return '待补发后退回'
+}
+
+/**
+ * 差价状态统一文案（M18）：
+ * 补收方向 → 「已收 ¥600.00 · 时间」或「待买家补款」；退方向沿用退款凭证状态。
+ */
+export function diffStatusText(refund: any): string {
+  const amount = Number(refund?.diffAmount) || 0
+  if (amount <= 0) return '—'
+  if (refund?.diffDirection !== 2) return diffRefundText(refund)
+  if (refund?.diffPay && refund.diffPay.status === 1) {
+    const at = refund.diffPay.payTime ? String(refund.diffPay.payTime).replace('T', ' ') : ''
+    return `已收 ¥${amount.toFixed(2)}${at ? ' · ' + at : ''}`
+  }
+  return '待买家补款'
+}
+
+/** 补款截止提示：后端只给时间、不自动关单，过期也允许线下收款。 */
+export function diffPayDeadlineText(refund: any): string {
+  const raw = refund?.diffPayDeadline
+  if (!raw) return ''
+  const at = new Date(raw)
+  if (Number.isNaN(at.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(
+    at.getMinutes(),
+  )} 前`
 }
