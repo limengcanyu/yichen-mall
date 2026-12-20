@@ -589,7 +589,7 @@ def same_price_pair():
 
 
 def different_price_pair():
-    """找同款里两个价格不同、都有货的 SKU，用来验证异价被拒。"""
+    """找同款里两个价格不同、都有货的 SKU，用来验证异价换货。"""
     _, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=30")
     for spu in r["data"]["records"]:
         skus = [s for s in data_of(call("GET", f"/api/mall/spus/{spu['id']}")).get("skus", [])
@@ -647,8 +647,12 @@ if diff_pair:
     call("PUT", f"/api/admin/orders/{ORDER_I4}/ship", token=ADMIN)
     ITEM_I4 = item_id_of(GUEST, ORDER_I4, D_CHEAP["id"])
     st, r = apply_exchange(ORDER_I4, ITEM_I4, D_DEAR["id"])
-    check("异价规格被拒并引导退货退款",
-          code_of((st, r)) not in (0, None) and "暂不支持补差价" in ((r or {}).get("msg") or ""),
+    data = (r or {}).get("data") or {}
+    expected_diff = D(D_DEAR["price"]) - D(D_CHEAP["price"])
+    check("异价规格（更贵）可申请补收差价",
+          code_of((st, r)) == 0 and data.get("diffDirection") == 2
+          and D(data.get("diffAmount") or 0) == expected_diff
+          and D(data.get("amount") or 0) == 0,
           str(r)[:200])
 else:
     print("[SKIP] 演示数据里没有同款异价规格")

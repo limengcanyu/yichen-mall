@@ -87,12 +87,14 @@ public class RefundService {
     private final StockLogService stockLogService;
     private final ObjectProvider<RefundGateway> refundGatewayProvider;
     private final AfterSaleWindow afterSaleWindow;
+    private final RefundDiffPayService refundDiffPayService;
 
     public RefundService(RefundMapper refundMapper, RefundItemMapper refundItemMapper,
                          OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                          SkuMapper skuMapper, StockLogService stockLogService,
                          ObjectProvider<RefundGateway> refundGatewayProvider,
-                         AfterSaleWindow afterSaleWindow) {
+                         AfterSaleWindow afterSaleWindow,
+                         RefundDiffPayService refundDiffPayService) {
         this.refundMapper = refundMapper;
         this.refundItemMapper = refundItemMapper;
         this.orderMapper = orderMapper;
@@ -101,6 +103,7 @@ public class RefundService {
         this.stockLogService = stockLogService;
         this.refundGatewayProvider = refundGatewayProvider;
         this.afterSaleWindow = afterSaleWindow;
+        this.refundDiffPayService = refundDiffPayService;
     }
 
     /**
@@ -170,8 +173,8 @@ public class RefundService {
     /**
      * 把「订单明细 + 目标 SKU」组装成换货明细行，并校验目标 SKU 可换。
      *
-     * <p>硬性条件：同 SPU、已上架、不能是原 SKU、目标现价不高于订单成交价。
-     * 更便宜 → 补发完成后退差价（M17）；更贵 → 拒绝并引导退货退款（补收是 M18）。
+     * <p>硬性条件：同 SPU、已上架、不能是原 SKU；价格允许高低：
+     * 更便宜 → 补发完成后退差价（M17）；更贵 → 买家先补款再补发（M18）。
      */
     private Line exchangeLine(OrderItem item, int quantity, Long exchangeSkuId) {
         if (exchangeSkuId.equals(item.getSkuId())) {
@@ -188,10 +191,6 @@ public class RefundService {
             throw new BizException("所选换货规格已下架，请换其他规格");
         }
         BigDecimal targetPrice = target.getPrice() == null ? BigDecimal.ZERO : target.getPrice();
-        BigDecimal dealPrice = item.getSkuPrice() == null ? BigDecimal.ZERO : item.getSkuPrice();
-        if (targetPrice.compareTo(dealPrice) > 0) {
-            throw new BizException("「" + target.getName() + "」比原规格贵，暂不支持补差价，请选择退货退款");
-        }
         return new Line(item, quantity, target.getId(), target.getName(), targetPrice);
     }
 
@@ -315,7 +314,11 @@ public class RefundService {
         }
         LocalDateTime now = LocalDateTime.now();
         if (refundTypeOf(refund) == TYPE_EXCHANGE) {
-            if (refundMapper.transitToWaitReship(refundId, operator, now) == 0) {
+            boolean collect = needsDiffCollect(refund);
+            int updated = collect
+                    ? refundMapper.transitToWaitDiffPay(refundId, operator, now)
+                    : refundMapper.transitToWaitReship(refundId, operator, now);
+            if (updated == 0) {
                 throw new BizException("售后单状态已变更，请刷新后重试");
             }
             replenishExchangeReturn(refund, operator);
@@ -377,6 +380,11 @@ public class RefundService {
         if (diff == null || diff.signum() <= 0 || refund.getDiffRefundNo() != null) {
             return;
         }
+        // 补收方向的钱在「待补款 → 待补发」时已经收过，补发完成不再有资金动作
+        if (refund.getDiffDirection() != null
+                && refund.getDiffDirection() == RefundDiffPayService.DIRECTION_COLLECT) {
+            return;
+        }
         RefundGateway gateway = refundGatewayProvider.getIfAvailable();
         if (gateway == null) {
             throw new BizException("退款渠道未就绪，无法退回差价");
@@ -386,13 +394,41 @@ public class RefundService {
         refundMapper.updateDiffRefund(refund.getId(), result.refundNo(), LocalDateTime.now());
     }
 
-    /** 换规格退差价合计：逐行「(成交单价 − 目标现价) × 件数」，原样换的行不计。 */
-    private BigDecimal diffTotal(List<Line> lines) {
+    /**
+     * 标记差价方向并汇总金额：更便宜 = 1 退、更贵 = 2 收。
+     *
+     * <p>同一张单只允许一个方向，混选（一行更贵一行更便宜）直接拒绝，
+     * 否则「退多少、收多少」会互相抵消，资金与文案都说不清。
+     */
+    private void applyDiffDirection(Refund refund, List<Line> lines) {
+        int direction = 0;
         BigDecimal total = BigDecimal.ZERO;
         for (Line line : lines) {
-            total = total.add(line.diff());
+            BigDecimal diff = line.diff();
+            if (diff.signum() == 0) {
+                continue;
+            }
+            int current = diff.signum() > 0
+                    ? RefundDiffPayService.DIRECTION_REFUND
+                    : RefundDiffPayService.DIRECTION_COLLECT;
+            if (direction != 0 && direction != current) {
+                throw new BizException("同一售后单只能统一补收或退差价，请分开申请");
+            }
+            direction = current;
+            total = total.add(diff.abs());
         }
-        return total;
+        if (direction == 0) {
+            return;
+        }
+        refund.setDiffDirection(direction);
+        refund.setDiffAmount(total.setScale(2, RoundingMode.HALF_UP));
+    }
+
+    /** 是否需要在商家收货后等待买家补款。 */
+    private boolean needsDiffCollect(Refund refund) {
+        return refund.getDiffDirection() != null
+                && refund.getDiffDirection() == RefundDiffPayService.DIRECTION_COLLECT
+                && refund.getDiffAmount() != null && refund.getDiffAmount().signum() > 0;
     }
 
     /** 拒绝：待审核是「审核拒绝」，待商家收货是「验货不符」，都要写理由。 */
@@ -464,11 +500,7 @@ public class RefundService {
         refund.setQuantityTotal(totalQuantity);
         refund.setAmount(amount);
         if (type == TYPE_EXCHANGE) {
-            // 换规格退差价：只对「换到更便宜 SKU」的行累计，原样换/同价为 0
-            BigDecimal diff = diffTotal(lines);
-            if (diff.signum() > 0) {
-                refund.setDiffAmount(diff.setScale(2, RoundingMode.HALF_UP));
-            }
+            applyDiffDirection(refund, lines);
         }
         refund.setReason(reason);
         refund.setDescription(trimToNull(description));
@@ -708,8 +740,10 @@ public class RefundService {
         map.put("reshipTrackingNo", refund.getReshipTrackingNo());
         map.put("reshipTime", refund.getReshipTime());
         map.put("diffAmount", refund.getDiffAmount());
+        map.put("diffDirection", refund.getDiffDirection());
         map.put("diffRefundNo", refund.getDiffRefundNo());
         map.put("diffRefundTime", refund.getDiffRefundTime());
+        map.put("diffPayTime", refund.getDiffPayTime());
         map.put("applyTime", refund.getApplyTime());
         map.put("auditTime", refund.getAuditTime());
         map.put("refundTime", refund.getRefundTime());
@@ -718,6 +752,9 @@ public class RefundService {
             map.put("exchangeSummary", exchangeSummary(refund.getId()));
         }
         if (withItems) {
+            if (type == TYPE_EXCHANGE) {
+                map.put("diffPay", refundDiffPayService.describe(refund));
+            }
             map.put("items", itemMaps(refund.getId()));
         }
         return map;

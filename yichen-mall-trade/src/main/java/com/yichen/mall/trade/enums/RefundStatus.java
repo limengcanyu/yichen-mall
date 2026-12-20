@@ -8,7 +8,8 @@ import com.yichen.mall.common.exception.BizException;
  * <p>仅退款：待审核 → 已退款（同意）、待审核 → 已拒绝、待审核 → 已撤销（买家）。
  * <p>退货退款：待审核 → 待买家退货（审核通过）→ 待商家收货（买家填单）→ 已退款（商家收货确认），
  * 待买家退货可撤销，待商家收货可由商家按「验货不符」拒绝。
- * <p>换货：与退货退款共用前四步，商家收货后转「待商家补发」，补发后「换货完成」，全程不动钱。
+ * <p>换货：与退货退款共用前四步，商家收货后转「待商家补发」，补发后「换货完成」；
+ * 换到更贵规格时先停在「待买家补款」（8），补款到账再转「待商家补发」。
  * <p>已退款/已拒绝/已撤销是终态，任何「再改一次」的请求都应被条件更新挡住，避免重复退款。
  *
  * <p>码值只追加不重排：0~3 自 v0.4 已上线，库里已有数据。
@@ -30,7 +31,9 @@ public enum RefundStatus {
     /** 待商家补发（换货：商家已收到退回商品，等补发新货） */
     WAIT_RESHIP(6, "待商家补发"),
     /** 换货完成（商家已补发并填写物流） */
-    EXCHANGED(7, "换货完成");
+    EXCHANGED(7, "换货完成"),
+    /** 待买家补款（换到更贵规格：商家收货后等买家补差价，补款到账才补发） */
+    WAIT_DIFF_PAY(8, "待买家补款");
 
     private final int code;
     private final String label;
@@ -64,7 +67,8 @@ public enum RefundStatus {
 
     /** 是否还在流程中（会占用订单的售后额度，禁止同一订单再发起新售后）。 */
     public boolean inProgress() {
-        return this == PENDING || this == WAIT_RETURN || this == WAIT_RECEIVE || this == WAIT_RESHIP;
+        return this == PENDING || this == WAIT_RETURN || this == WAIT_RECEIVE
+                || this == WAIT_RESHIP || this == WAIT_DIFF_PAY;
     }
 
     /** 是否已退款（计入「已退数量」，用于判断明细还能退几件）。 */

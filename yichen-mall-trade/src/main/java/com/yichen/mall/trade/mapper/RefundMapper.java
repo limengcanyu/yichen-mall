@@ -124,6 +124,25 @@ public interface RefundMapper extends BaseMapper<Refund> {
                             @Param("receiveTime") LocalDateTime receiveTime);
 
     /**
+     * 换货：商家确认收货且需要补收差价，5 待商家收货 → 8 待买家补款。
+     * 库存回补仍由服务层在同一事务内完成。
+     */
+    @Update("UPDATE oms_refund SET status = 8, receive_time = #{receiveTime}, "
+            + "receive_operator = #{operator} "
+            + "WHERE id = #{id} AND status = 5 AND deleted = 0")
+    int transitToWaitDiffPay(@Param("id") Long id,
+                             @Param("operator") String operator,
+                             @Param("receiveTime") LocalDateTime receiveTime);
+
+    /**
+     * 补款到账：8 待买家补款 → 6 待商家补发，记录补款时间。
+     */
+    @Update("UPDATE oms_refund SET status = 6, diff_pay_time = #{payTime} "
+            + "WHERE id = #{id} AND status = 8 AND deleted = 0")
+    int transitToWaitReshipAfterDiffPay(@Param("id") Long id,
+                                        @Param("payTime") LocalDateTime payTime);
+
+    /**
      * 换货补发：6 待商家补发 → 7 换货完成，记录补发物流。
      */
     @Update("UPDATE oms_refund SET status = 7, reship_company = #{company}, "

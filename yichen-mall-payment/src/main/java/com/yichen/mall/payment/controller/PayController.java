@@ -3,6 +3,7 @@ package com.yichen.mall.payment.controller;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.payment.dto.PaymentCreateRequest;
+import com.yichen.mall.payment.service.DiffPayNotifyService;
 import com.yichen.mall.payment.service.PaymentService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,9 +25,12 @@ import java.util.Map;
 public class PayController {
 
     private final PaymentService paymentService;
+    private final DiffPayNotifyService diffPayNotifyService;
 
-    public PayController(PaymentService paymentService) {
+    public PayController(PaymentService paymentService,
+                         DiffPayNotifyService diffPayNotifyService) {
         this.paymentService = paymentService;
+        this.diffPayNotifyService = diffPayNotifyService;
     }
 
     /** 创建支付单：校验订单 → 渠道预下单，返回支付参数 */
@@ -53,6 +57,12 @@ public class PayController {
     @PostMapping("/api/payments/notify/{channel}")
     public String notify(@PathVariable String channel, @RequestBody String callbackBody) {
         return paymentService.handleNotify(channel, callbackBody);
+    }
+
+    /** 换货补款回调：路径在 /api/payments/notify/** 下，同样走渠道验签 */
+    @PostMapping("/api/payments/notify/diff/{channel}")
+    public String diffPayNotify(@PathVariable String channel, @RequestBody String callbackBody) {
+        return diffPayNotifyService.handle(channel, callbackBody);
     }
 
     /** 模拟支付快捷通道（保留 M2 的旧入口，内部走完整支付单流程） */

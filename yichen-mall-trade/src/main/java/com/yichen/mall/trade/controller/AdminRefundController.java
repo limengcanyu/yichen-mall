@@ -3,8 +3,10 @@ package com.yichen.mall.trade.controller;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
+import com.yichen.mall.trade.dto.DiffPayOfflineRequest;
 import com.yichen.mall.trade.dto.RefundRejectRequest;
 import com.yichen.mall.trade.dto.RefundReturnRequest;
+import com.yichen.mall.trade.service.RefundDiffPayService;
 import com.yichen.mall.trade.service.RefundService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -29,9 +31,12 @@ import java.util.Map;
 public class AdminRefundController {
 
     private final RefundService refundService;
+    private final RefundDiffPayService refundDiffPayService;
 
-    public AdminRefundController(RefundService refundService) {
+    public AdminRefundController(RefundService refundService,
+                                 RefundDiffPayService refundDiffPayService) {
         this.refundService = refundService;
+        this.refundDiffPayService = refundDiffPayService;
     }
 
     @GetMapping
@@ -57,6 +62,17 @@ public class AdminRefundController {
     public R<Map<String, Object>> detail(
             @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
         return R.ok(refundService.adminDetail(id));
+    }
+
+    @PostMapping("/{id}/diff-pay/offline")
+    @Operation(summary = "标记线下已收补款",
+            description = "仅「8 待买家补款」可用：买家通过转账/现金等方式补款后，商家填备注确认，"
+                    + "售后单转「待商家补发」(6) 并记补款时间；不会重复到账。")
+    public R<Void> offlineDiffPay(
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id,
+            @Valid @RequestBody DiffPayOfflineRequest request) {
+        refundDiffPayService.offline(id, request.getNote(), operator());
+        return R.ok();
     }
 
     @PostMapping("/{id}/approve")

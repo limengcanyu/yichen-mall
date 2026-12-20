@@ -95,14 +95,20 @@ public class Refund {
     /** 换货补发时间 */
     private LocalDateTime reshipTime;
 
-    /** 换规格退差价金额（目标 SKU 更便宜时的差额）；NULL 表示无差价 */
+    /** 换规格差价金额（正数）；NULL 表示无差价 */
     private BigDecimal diffAmount;
+
+    /** 差价方向：1 退差价（M17）/ 2 补收差价（M18）；无差价时无意义 */
+    private Integer diffDirection;
 
     /** 差价退款渠道单号 */
     private String diffRefundNo;
 
     /** 差价退款完成时间 */
     private LocalDateTime diffRefundTime;
+
+    /** 补收差价到账时间（支付成功或商家线下确认） */
+    private LocalDateTime diffPayTime;
 
     private Long tenantId;
 
@@ -391,5 +397,21 @@ public class Refund {
 
     public void setDiffRefundTime(LocalDateTime diffRefundTime) {
         this.diffRefundTime = diffRefundTime;
+    }
+
+    public Integer getDiffDirection() {
+        return diffDirection;
+    }
+
+    public void setDiffDirection(Integer diffDirection) {
+        this.diffDirection = diffDirection;
+    }
+
+    public LocalDateTime getDiffPayTime() {
+        return diffPayTime;
+    }
+
+    public void setDiffPayTime(LocalDateTime diffPayTime) {
+        this.diffPayTime = diffPayTime;
     }
 }

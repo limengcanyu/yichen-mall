@@ -3,8 +3,10 @@ package com.yichen.mall.trade.controller;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.trade.dto.AfterSaleApplyRequest;
+import com.yichen.mall.trade.dto.DiffPayRequest;
 import com.yichen.mall.trade.dto.RefundApplyRequest;
 import com.yichen.mall.trade.dto.RefundReturnRequest;
+import com.yichen.mall.trade.service.RefundDiffPayService;
 import com.yichen.mall.trade.service.RefundService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -31,9 +33,12 @@ import java.util.Map;
 public class RefundController {
 
     private final RefundService refundService;
+    private final RefundDiffPayService refundDiffPayService;
 
-    public RefundController(RefundService refundService) {
+    public RefundController(RefundService refundService,
+                            RefundDiffPayService refundDiffPayService) {
         this.refundService = refundService;
+        this.refundDiffPayService = refundDiffPayService;
     }
 
     @PostMapping("/api/orders/{id}/refunds")
@@ -82,6 +87,38 @@ public class RefundController {
     public R<Void> cancel(
             @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
         refundService.cancel(LoginContext.getUserId(), id);
+        return R.ok();
+    }
+
+    @GetMapping("/api/refunds/{id}/diff-pay")
+    @Operation(summary = "查询换货补款",
+            description = "换到更贵规格且商家已收货时（8 待买家补款）返回补款单状态与截止时间；"
+                    + "未发起过补款时 data 为 null。")
+    public R<Map<String, Object>> diffPayStatus(
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
+        return R.ok(refundDiffPayService.status(LoginContext.getUserId(), id));
+    }
+
+    @PostMapping("/api/refunds/{id}/diff-pay")
+    @Operation(summary = "发起换货补款",
+            description = "仅「8 待买家补款」的换货单可用；金额取售后单快照，不接受前端传金额。"
+                    + "同一售后单重复调用复用待支付补款单，不重复建单。返回补款单号与渠道唤起参数。")
+    public R<Map<String, Object>> createDiffPay(
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id,
+            @Valid @RequestBody DiffPayRequest request) {
+        return R.ok(refundDiffPayService.create(LoginContext.getUserId(), id,
+                request.getChannel()));
+    }
+
+    @PostMapping("/api/refunds/{id}/diff-pay/{payNo}/confirm")
+    @Operation(summary = "确认换货补款（模拟渠道）",
+            description = "用户侧确认本人补款单；到账后售后单从「待买家补款」(8) 转「待商家补发」(6)。"
+                    + "重复确认幂等，不会重复到账。")
+    public R<Void> confirmDiffPay(
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id,
+            @Parameter(description = "补款单号") @PathVariable String payNo) {
+        refundDiffPayService.confirmByUser(LoginContext.getUserId(), id, payNo,
+                "{\"payNo\":\"" + payNo + "\",\"source\":\"manual-confirm\"}");
         return R.ok();
     }
 

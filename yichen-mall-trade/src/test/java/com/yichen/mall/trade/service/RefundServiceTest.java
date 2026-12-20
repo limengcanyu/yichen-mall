@@ -72,6 +72,7 @@ class RefundServiceTest {
     private StockLogService stockLogService;
     private ObjectProvider<RefundGateway> gatewayProvider;
     private RefundGateway gateway;
+    private RefundDiffPayService refundDiffPayService;
     private RefundService service;
 
     @BeforeEach
@@ -85,6 +86,7 @@ class RefundServiceTest {
         stockLogService = mock(StockLogService.class);
         gatewayProvider = mock(ObjectProvider.class);
         gateway = mock(RefundGateway.class);
+        refundDiffPayService = mock(RefundDiffPayService.class);
         when(gatewayProvider.getIfAvailable()).thenReturn(gateway);
         when(refundMapper.insert(any(Refund.class))).thenAnswer(inv -> {
             Refund saved = inv.getArgument(0);
@@ -93,7 +95,8 @@ class RefundServiceTest {
         });
         when(refundItemMapper.insert(any(RefundItem.class))).thenReturn(1);
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
-                skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(15));
+                skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(15),
+                refundDiffPayService);
     }
 
     // ---------- 申请 ----------
@@ -213,7 +216,8 @@ class RefundServiceTest {
     @Test
     void windowZeroDisablesAfterSaleLimit() {
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
-                skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(0));
+                skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(0),
+                refundDiffPayService);
         Order order = order(OrderStatus.COMPLETED.getCode());
         order.setFinishTime(LocalDateTime.now().minusDays(365));
         when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
@@ -958,18 +962,25 @@ class RefundServiceTest {
     }
 
     @Test
-    void applyExchangeRejectsExpensiveTargetSku() {
+    void applyExchangeToExpensiveTargetMarksDiffCollect() {
         when(orderMapper.selectByIdForUpdate(ORDER_ID))
                 .thenReturn(order(OrderStatus.SHIPPED.getCode()));
         when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
         when(skuMapper.selectById(21L)).thenReturn(sku(21L, 1011L, "商品11-大码", "35.00", 1));
 
-        BizException ex = assertThrows(BizException.class,
-                () -> service.applyByItems(USER_ID, ORDER_ID, exchangeItemRequest(11L, 1, 21L)));
+        Map<String, Object> result = service.applyByItems(USER_ID, ORDER_ID,
+                exchangeItemRequest(11L, 2, 21L));
 
-        assertTrue(ex.getMessage().contains("暂不支持补差价"));
-        assertTrue(ex.getMessage().contains("退货退款"));
-        verify(refundMapper, never()).insert(any(Refund.class));
+        ArgumentCaptor<Refund> captor = ArgumentCaptor.forClass(Refund.class);
+        verify(refundMapper).insert(captor.capture());
+        Refund saved = captor.getValue();
+        assertEquals(RefundDiffPayService.DIRECTION_COLLECT, saved.getDiffDirection(),
+                "更贵 → 补收方向");
+        assertEquals(0, new BigDecimal("10.00").compareTo(saved.getDiffAmount()),
+                "(35 − 30) × 2 = 10 元待补");
+        assertEquals(2, result.get("diffDirection"));
+        assertEquals(0, BigDecimal.ZERO.compareTo((BigDecimal) result.get("amount")),
+                "换货单头金额仍为 0，补款走独立补款单");
     }
 
     @Test
