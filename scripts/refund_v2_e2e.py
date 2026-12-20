@@ -648,7 +648,7 @@ if diff_pair:
     ITEM_I4 = item_id_of(GUEST, ORDER_I4, D_CHEAP["id"])
     st, r = apply_exchange(ORDER_I4, ITEM_I4, D_DEAR["id"])
     check("异价规格被拒并引导退货退款",
-          code_of((st, r)) not in (0, None) and "价格不同" in ((r or {}).get("msg") or ""),
+          code_of((st, r)) not in (0, None) and "暂不支持补差价" in ((r or {}).get("msg") or ""),
           str(r)[:200])
 else:
     print("[SKIP] 演示数据里没有同款异价规格")
@@ -717,6 +717,66 @@ check("不传目标规格仍是原样换", code_of((st, r)) == 0
 check("原样换没有换规格摘要",
       call("GET", f"/api/admin/refunds/{(r.get('data') or {}).get('id')}", token=ADMIN)[1]
       .get("data", {}).get("exchangeSummary") is None)
+
+# ---------- J. 换规格退差价：补发完成才退，只加三列不建表 ----------
+
+if diff_pair:
+    D_SPU, D_CHEAP, D_DEAR = diff_pair
+    DIFF = D(D_DEAR["price"]) - D(D_CHEAP["price"])
+    ORDER_J1, _ = paid_order(GUEST, [(D_DEAR, 1)])
+    call("PUT", f"/api/admin/orders/{ORDER_J1}/ship", token=ADMIN)
+    d = order_detail(GUEST, ORDER_J1)
+    ITEM_J1, ORDER_J1_NO = d["items"][0]["id"], d["orderNo"]
+
+    st, r = apply_exchange(ORDER_J1, ITEM_J1, D_CHEAP["id"])
+    check("贵规格换便宜规格可申请", code_of((st, r)) == 0, str(r)[:200])
+    REFUND_J = (r.get("data") or {}).get("id")
+    check("差价 = 成交价 − 目标价（逐行汇总）",
+          D((r.get("data") or {}).get("diffAmount") or 0) == DIFF,
+          str((r.get("data") or {}).get("diffAmount")))
+    check("换货单头金额仍为 0", D((r.get("data") or {}).get("amount") or 0) == 0)
+    check("申请阶段没有差价退款凭证",
+          db_query(f"SELECT COALESCE(diff_refund_no, '') FROM oms_refund WHERE id = {REFUND_J}") == "")
+    check("差价不占用订单退款额度",
+          db_query(f"SELECT refunded_amount FROM oms_order WHERE id = {ORDER_J1}") in ("0.00", "0.0", "0"))
+    st, r = call("GET", f"/api/admin/refunds/{REFUND_J}", token=ADMIN)
+    check("管理端详情带 diffAmount 且无 diffRefundNo",
+          D((r.get("data") or {}).get("diffAmount") or 0) == DIFF
+          and (r.get("data") or {}).get("diffRefundNo") is None, str((r.get("data") or {}))[:200])
+
+    call("POST", f"/api/admin/refunds/{REFUND_J}/approve", token=ADMIN)
+    call("PUT", f"/api/refunds/{REFUND_J}/return",
+         {"company": "顺丰速运", "trackingNo": "SFEXJ123456"}, token=GUEST)
+    call("POST", f"/api/admin/refunds/{REFUND_J}/receive", token=ADMIN)
+    check("收货不动差价（凭证仍为空）",
+          db_query(f"SELECT COALESCE(diff_refund_no, '') FROM oms_refund WHERE id = {REFUND_J}") == "")
+
+    st, r = call("POST", f"/api/admin/refunds/{REFUND_J}/reship",
+                 {"company": "京东物流", "trackingNo": "JDEXJ987654"}, token=ADMIN)
+    check("补发完成换货结束", code_of((st, r)) == 0
+          and db_query(f"SELECT status FROM oms_refund WHERE id = {REFUND_J}") == "7", str(r)[:200])
+    diff_no = db_query(f"SELECT COALESCE(diff_refund_no, '') FROM oms_refund WHERE id = {REFUND_J}")
+    refund_no = db_query(f"SELECT refund_no FROM oms_refund WHERE id = {REFUND_J}")
+    check("补发完成即退差价：凭证已落库",
+          diff_no != "" and diff_no != refund_no, f"{diff_no} vs {refund_no}")
+    check("差价退款时间已落库",
+          db_query(f"SELECT COALESCE(diff_refund_time, '') FROM oms_refund WHERE id = {REFUND_J}") != "")
+    st, r = call("GET", f"/api/admin/refunds/{REFUND_J}", token=ADMIN)
+    check("管理端详情展示已退凭证",
+          (r.get("data") or {}).get("diffRefundNo") == diff_no, str((r.get("data") or {}))[:200])
+
+    # 撤销：差价一分不动
+    ORDER_J2, _ = paid_order(GUEST, [(D_DEAR, 1)])
+    call("PUT", f"/api/admin/orders/{ORDER_J2}/ship", token=ADMIN)
+    ITEM_J2 = order_detail(GUEST, ORDER_J2)["items"][0]["id"]
+    st, r = apply_exchange(ORDER_J2, ITEM_J2, D_CHEAP["id"])
+    REFUND_J2 = (r.get("data") or {}).get("id")
+    call("PUT", f"/api/refunds/{REFUND_J2}/cancel", token=GUEST)
+    check("撤销后差价凭证仍为空且状态已撤销",
+          db_query(f"SELECT CONCAT(status, ':', COALESCE(diff_refund_no, '')) "
+                   f"FROM oms_refund WHERE id = {REFUND_J2}") == "3:",)
+else:
+    print("[SKIP] 演示数据里没有同款异价规格，跳过 J 段差价回归")
 
 print("\n" + "=" * 60)
 passed = sum(1 for x in results if x)

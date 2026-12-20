@@ -6,12 +6,12 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-335%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-340%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-JaCoCo-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.9.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.9.0)
+[![Release](https://img.shields.io/badge/release-v0.10.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.10.0)
 
 单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
 
@@ -48,7 +48,7 @@
 - **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP，≤5MB，已移除 SVG），存储抽象层支持 **S3 兼容对象存储**（默认 RustFS，自动建桶+公共读；可切 MinIO/OSS/COS）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **多租户就绪**：业务表统一 `tenant_id`，MyBatis-Plus 租户插件自动隔离（默认租户 0，多租户只需接入租户上下文）
-- **三重 CI 保障**：335 项后端单测 + 100 项前端单测（vitest）+ 6 套端到端回归（309 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
+- **三重 CI 保障**：340 项后端单测 + 105 项前端单测（vitest）+ 6 套端到端回归（321 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
 - **可观测性**：Actuator 暴露 `health` / `info` / `metrics`（独立管理端口 8091，不对公网发布），构建版本随 jar 自动写入
 - **性能基线可复现**：`scripts/load/run.sh` 一条命令起隔离压测环境（独立库 + 独立容器，不碰演示数据），k6 压分类树/热销列表/详情/下单四场景，并自动导出慢 SQL 与 EXPLAIN（见 [性能基线](docs/性能基线_2026-12-18.md)）
 
@@ -196,6 +196,7 @@ OpenAPI JSON 在 http://localhost:8081/v3/api-docs 。接口按「管理端 / �
 - [x] M14 自动确认收货：发货时间落库、发货满 10 天自动完成与两端展示
 - [x] M15 换货：寄回 → 收货回补 → 补发扣减，金额恒 0、不改订单状态，两端闭环
 - [x] M16 换规格：同款同价换到目标 SKU，收货回补原 SKU、补发扣减目标 SKU，两端闭环
+- [x] M17 换规格退差价：目标更便宜时补发完成自动原路退回差价，`{refundNo}D` 幂等，两端展示凭证
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质/密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 

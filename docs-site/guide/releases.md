@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.9.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.9.0.md)（2026-12-19 · 当前）
+- [v0.10.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.10.0.md)（2026-12-20 · 当前）
+- [v0.9.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.9.0.md)（2026-12-19）
 - [v0.8.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.8.0.md)（2026-12-19）
 - [v0.7.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.7.0.md)（2026-12-19）
 - [v0.6.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.6.0.md)（2026-12-19）
@@ -11,6 +12,16 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.10.0 · 换规格退差价：更便宜就退差价
+
+发布日期：2026-12-20 · Tag：`v0.10.0`
+
+- **退差价**：换货时目标规格比成交价便宜，差价 = Σ(成交单价 − 目标现价) × 件数，`BigDecimal` 到分，汇总落 `oms_refund.diff_amount`；目标更贵仍拒绝，提示「比原规格贵，暂不支持补差价」。
+- **数据**：`V13` 给 `oms_refund` 加 `diff_amount / diff_refund_no / diff_refund_time`（可空，不建独立表）；售后列表与详情都返回。
+- **结算时机**：申请时不产生资金流，**补发完成（6→7）** 时调退款渠道原路退回，退款单号 `{refundNo}D` 幂等；渠道失败整单回滚可重试，差价不占订单退款额度、不改订单状态。
+- **前端**：买家 H5 规格弹层标「退差价 / 同价 / 更贵」（更贵置灰），申请提示预计退回金额，完成后展示「已原路退回 · 单号」；管理端列表补退差价、详情加「退差价 / 差价退款」、明细加「差价」列、补发弹层提示「提交后原路退回买家」。
+- **兼容性**：老库 Flyway 自动迁移到 V13；无破坏性 API 变更（只增字段）；原样换与同价换行为不变；`/api/ping` 返回 v0.10.0。验证：340 后端单测 + 105 前端单测 + 6 套 e2e（321 项）全绿。
 
 ## v0.9.0 · 换规格：同款同价换到目标 SKU
 

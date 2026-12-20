@@ -122,9 +122,9 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
 | PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
 | PUT | /{id}/confirm | 确认收货：已发货→已完成，同一 UPDATE 写入 `finish_time`（售后期限锚点） |
-| POST | /{id}/refunds | 申请售后（单品/多品）`{type:1\|2\|3, items:[{orderItemId,quantity,exchangeSkuId?}], reason, description?}`；`type=1` 仅退款、`2` 退货退款、`3` 换货（2/3 仅已发货/已完成可选）；退款金额由服务端按「SKU 单价 × 件数」重算，换货强制为 0；`exchangeSkuId` 仅换货生效，须与明细同 SPU、在售、非原 SKU 且现价等于成交价，异价返回「价格不同，请选择退货退款」 |
+| POST | /{id}/refunds | 申请售后（单品/多品）`{type:1\|2\|3, items:[{orderItemId,quantity,exchangeSkuId?}], reason, description?}`；`type=1` 仅退款、`2` 退货退款、`3` 换货（2/3 仅已发货/已完成可选）；退款金额由服务端按「SKU 单价 × 件数」重算，换货强制为 0；`exchangeSkuId` 仅换货生效，须与明细同 SPU、在售、非原 SKU；目标现价可低于或等于成交价（更低时按行汇总 `diffAmount` 待补发完成退回），高于成交价返回「比原规格贵，暂不支持补差价，请选择退货退款」 |
 | POST | /{id}/refund | 整单退款快捷入口 `{reason, description?}`，等价 type=1 且覆盖全部剩余件数；金额取剩余实付 |
-| GET | /{id}/refunds | 该订单的全部售后单（按 id 倒序，含明细、退货物流与换货补发物流 `reshipCompany/reshipTrackingNo/reshipTime`）；换货明细带 `exchangeSkuId/exchangeSkuName/exchangeSkuPrice`，单头带 `exchangeSummary`（如「白色 M → 黑色 L」） |
+| GET | /{id}/refunds | 该订单的全部售后单（按 id 倒序，含明细、退货物流与换货补发物流 `reshipCompany/reshipTrackingNo/reshipTime`）；换货明细带 `exchangeSkuId/exchangeSkuName/exchangeSkuPrice`，单头带 `exchangeSummary`（如「白色 M → 黑色 L」）与差价三字段 `diffAmount/diffRefundNo/diffRefundTime` |
 | GET | /{id}/refund | 该订单最近一条售后单（未申请过时 data 为 null） |
 | PUT | /api/refunds/{id}/cancel | 撤销：仅 `0 待审核` 与 `4 待买家退货` 可撤销，订单退回申请前状态并释放额度 |
 | PUT | /api/refunds/{id}/return | 买家填退货物流 `{company, trackingNo}`：`4 待买家退货 → 5 待商家收货`，一次性提交 |
@@ -147,13 +147,15 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | /?status=&type=&orderNo=&pageNo=&pageSize= | 售后单分页，按 id 倒序；status `0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 / 4 待买家退货 / 5 待商家收货 / 6 待商家补发 / 7 换货完成`，type `1 仅退款 / 2 退货退款 / 3 换货` |
-| GET | /{id} | 售后单详情：单据 + 明细行（换货明细含目标 SKU 三字段）+ 退货物流（公司/单号/寄出时间）+ 收货人/收货时间 + 换货补发物流（公司/单号/补发时间）+ `exchangeSummary` + 申请前订单状态 |
+| GET | /{id} | 售后单详情：单据 + 明细行（换货明细含目标 SKU 三字段）+ 退货物流（公司/单号/寄出时间）+ 收货人/收货时间 + 换货补发物流（公司/单号/补发时间）+ `exchangeSummary` + 退差价三字段 + 申请前订单状态 |
 | POST | /{id}/approve | 仅退款：抢状态 → 渠道退款 → 按明细回补库存（流水 `change_type=5`）→ 订单按额度判定；退货退款：只转 `4 待买家退货`，不退款、不回补库存 |
 | POST | /{id}/receive | 确认收货：退货退款 `5 → 1` 并调渠道退款；换货 `5 → 6 待商家补发`，只按明细回补库存（流水 `change_type=6`），不退款、不写退款时间 |
-| POST | /{id}/reship | 换货补发 `{company, trackingNo}`（运单号 ≥4 位）：`6 → 7`，逐明细扣减库存（有目标 SKU 扣目标、否则扣原 SKU，流水 `change_type=7`，任一 SKU 不足整单回滚并提示目标规格名），并写入补发物流 |
+| POST | /{id}/reship | 换货补发 `{company, trackingNo}`（运单号 ≥4 位）：`6 → 7`，逐明细扣减库存（有目标 SKU 扣目标、否则扣原 SKU，流水 `change_type=7`，任一 SKU 不足整单回滚并提示目标规格名），并写入补发物流；若 `diffAmount > 0`，同一事务内按 `{refundNo}D` 调渠道退回差价并落 `diffRefundNo/diffRefundTime`，渠道失败整单回滚可重试 |
 | POST | /{id}/reject | 拒绝 `{rejectReason}`（必填）：待审核是「审核拒绝」，待收货是「验货不符」；都会释放额度、订单退回申请前状态，不退款不回补库存 |
 
 退款执行顺序是「先抢状态、再调渠道」：渠道失败时整笔事务回滚，退款单保持原状态可重试；渠道退款号按退款单号幂等，重复调用不产生二次资金流。售后单状态：`0 待审核 → 1 已退款 / 2 已拒绝 / 3 已撤销`，退货退款额外走 `0 → 4 → 5 → 1`，换货走 `0 → 4 → 5 → 6 → 7`（金额恒 0、不占退款额度、不改订单状态）；换规格时收货按原 SKU 回补、补发按目标 SKU 扣减，两笔流水 SKU 不同但订单号相同。
+
+退差价（M17）：只做「目标更便宜」，差价 = Σ(成交单价 − 目标现价) × 件数，`BigDecimal` 到分；申请时只落 `diff_amount` 不产生资金流，**补发完成（6→7）时**由 `RefundGateway` 原路退回，退款单号 `{refundNo}D` 幂等；差价不占 `oms_order.refunded_amount`、不改订单状态；撤销/拒绝/仅退款不产生差价退款；渠道失败整单回滚、`diff_refund_no` 为空可重试。
 
 ## 管理端概览（/api/admin/dashboard）
 

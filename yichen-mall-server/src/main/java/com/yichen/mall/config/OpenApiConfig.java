@@ -35,7 +35,7 @@ public class OpenApiConfig {
                                 + "买家公开端（/api/mall/**、游客 JWT）三类。"
                                 + "管理端与会员端接口需先在对应登录接口获取 token，"
                                 + "再点击右上角 Authorize 填入（Bearer）。")
-                        .version("v0.9.0")
+                        .version("v0.10.0")
                         .contact(new Contact()
                                 .name("YiChen Mall")
                                 .url("https://github.com/limengcanyu/yichen-mall"))
