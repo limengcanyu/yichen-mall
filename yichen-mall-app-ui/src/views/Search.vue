@@ -1,8 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import GoodsCard from '../components/GoodsCard.vue'
+import CatalogFilter from '../components/CatalogFilter.vue'
+import {
+  DEFAULT_FILTER,
+  buildCatalogParams,
+  formatPriceRange,
+  hasMore,
+  type CatalogFilterState,
+} from '../utils/catalog'
 
 const route = useRoute()
 const router = useRouter()
@@ -10,18 +18,56 @@ const keyword = ref((route.query.q as string) || '')
 const goods = ref<any[]>([])
 const searched = ref(false)
 const loading = ref(false)
+const loadingMore = ref(false)
+const filters = ref<CatalogFilterState>({ ...DEFAULT_FILTER })
+const pageNo = ref(1)
+const total = ref(0)
+
+const finished = computed(() => !hasMore(goods.value.length, total.value))
+const rangeText = computed(() => formatPriceRange(filters.value.minPrice, filters.value.maxPrice))
 
 const hotWords = ['手机', '耳机', '衬衫', '零食', '家居', '运动']
 
+async function fetchPage(reset: boolean) {
+  if (reset) {
+    pageNo.value = 1
+    goods.value = []
+    total.value = 0
+  }
+  const data: any = await api.get('/mall/spus', {
+    params: buildCatalogParams({ keyword: keyword.value, ...filters.value }, pageNo.value),
+  })
+  const records = data?.records || []
+  total.value = data?.total || 0
+  goods.value = reset ? records : goods.value.concat(records)
+}
+
 async function search() {
   if (!keyword.value.trim()) return
-  loading.value = true
   searched.value = true
+  loading.value = true
   try {
-    const data: any = await api.get('/mall/spus', {
-      params: { pageNo: 1, pageSize: 50, keyword: keyword.value.trim() },
-    })
-    goods.value = data?.records || []
+    await fetchPage(true)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadMore() {
+  pageNo.value += 1
+  try {
+    await fetchPage(false)
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+async function onFilterChange(value: CatalogFilterState) {
+  filters.value = value
+  if (!searched.value) return
+  loading.value = true
+  try {
+    await fetchPage(true)
   } finally {
     loading.value = false
   }
@@ -60,10 +106,25 @@ onMounted(() => {
 
     <van-loading v-if="loading" size="20px" style="display: block; margin: 40px auto" />
     <template v-else-if="searched">
+      <CatalogFilter
+        :sort="filters.sort"
+        :min-price="filters.minPrice"
+        :max-price="filters.maxPrice"
+        @change="onFilterChange"
+      />
       <div v-if="goods.length" class="goods-grid">
         <GoodsCard v-for="g in goods" :key="g.id" :goods="g" />
       </div>
-      <div v-else class="empty-tip">没有找到「{{ keyword }}」相关商品</div>
+      <div v-else class="empty-tip">
+        {{ rangeText ? `没有符合「${rangeText}」的商品` : `没有找到「${keyword}」相关商品` }}
+      </div>
+      <van-list
+        v-if="goods.length"
+        v-model:loading="loadingMore"
+        :finished="finished"
+        finished-text="没有更多了"
+        @load="loadMore"
+      />
     </template>
   </div>
 </template>

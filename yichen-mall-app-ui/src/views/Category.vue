@@ -1,8 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
+import CatalogFilter from '../components/CatalogFilter.vue'
 import { formatPrice } from '../utils/money'
+import {
+  DEFAULT_FILTER,
+  buildCatalogParams,
+  formatPriceRange,
+  hasMore,
+  type CatalogFilterState,
+} from '../utils/catalog'
 
 const route = useRoute()
 const router = useRouter()
@@ -10,7 +18,14 @@ const categories = ref<any[]>([])
 const activeId = ref<number | null>(null)
 const goods = ref<any[]>([])
 const loading = ref(false)
+const loadingMore = ref(false)
 const failedIds = ref<Set<number>>(new Set())
+const filters = ref<CatalogFilterState>({ ...DEFAULT_FILTER })
+const pageNo = ref(1)
+const total = ref(0)
+
+const more = computed(() => hasMore(goods.value.length, total.value))
+const rangeText = computed(() => formatPriceRange(filters.value.minPrice, filters.value.maxPrice))
 
 async function loadCats() {
   const data: any = await api.get('/mall/categories')
@@ -21,24 +36,52 @@ async function loadCats() {
   } else if (categories.value.length) {
     activeId.value = categories.value[0].id
   }
-  await loadGoods()
+  filters.value = { ...DEFAULT_FILTER }
+  await loadGoods(true)
 }
 
-async function loadGoods() {
+async function loadGoods(reset: boolean) {
+  if (reset) {
+    pageNo.value = 1
+    goods.value = []
+    total.value = 0
+  }
   loading.value = true
   try {
     const data: any = await api.get('/mall/spus', {
-      params: { pageNo: 1, pageSize: 50, categoryId: activeId.value || undefined },
+      params: buildCatalogParams(
+        { categoryId: activeId.value, ...filters.value },
+        pageNo.value,
+      ),
     })
-    goods.value = data?.records || []
+    const records = data?.records || []
+    total.value = data?.total || 0
+    goods.value = reset ? records : goods.value.concat(records)
   } finally {
     loading.value = false
   }
 }
 
+async function loadMore() {
+  pageNo.value += 1
+  loadingMore.value = true
+  try {
+    await loadGoods(false)
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+async function onFilterChange(value: CatalogFilterState) {
+  filters.value = value
+  await loadGoods(true)
+}
+
 function pick(id: number) {
+  if (id === activeId.value) return
   activeId.value = id
-  loadGoods()
+  filters.value = { ...DEFAULT_FILTER }
+  loadGoods(true)
 }
 function search() {
   router.push('/search')
@@ -75,6 +118,12 @@ onMounted(loadCats)
         <div class="cat-head">
           {{ categories.find(c => c.id === activeId)?.name || '全部商品' }}
         </div>
+        <CatalogFilter
+          :sort="filters.sort"
+          :min-price="filters.minPrice"
+          :max-price="filters.maxPrice"
+          @change="onFilterChange"
+        />
         <van-loading v-if="loading" size="20px" style="display: block; margin: 40px auto" />
         <div v-else-if="goods.length" class="goods-list">
           <div
@@ -104,7 +153,15 @@ onMounted(loadCats)
             </div>
           </div>
         </div>
-        <div v-else class="empty-tip">该分类暂无商品</div>
+        <div v-else class="empty-tip">
+          {{ rangeText ? `该分类暂无「${rangeText}」的商品` : '该分类暂无商品' }}
+        </div>
+        <div v-if="goods.length" class="load-more">
+          <span v-if="more" class="load-more-btn" @click="loadMore">
+            {{ loadingMore ? '加载中…' : '加载更多' }}
+          </span>
+          <span v-else class="load-more-end">没有更多了</span>
+        </div>
       </main>
     </div>
   </div>
@@ -195,5 +252,22 @@ onMounted(loadCats)
   align-items: center;
   justify-content: space-between;
   margin-top: auto;
+}
+.load-more {
+  padding: 16px 0 8px;
+  text-align: center;
+}
+.load-more-btn {
+  display: inline-block;
+  padding: 8px 26px;
+  border-radius: 18px;
+  border: 1px solid var(--brand);
+  color: var(--brand);
+  font-size: 13px;
+  font-weight: 600;
+}
+.load-more-end {
+  font-size: 12px;
+  color: #9aa0b4;
 }
 </style>
