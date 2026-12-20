@@ -46,6 +46,73 @@ export interface ShipLogistics {
   trackingNo: string
 }
 
+export interface OrderPackageInfo {
+  seq: number
+  company: string
+  trackingNo: string
+  shipTime?: string
+  itemCount: number | null
+  legacy: boolean
+}
+
+/**
+ * 订单包裹列表（M20 一单多包裹）。
+ *
+ * <p>只返回「已发货及之后」的包裹；旧订单没有 {@code packages} 时用订单级
+ * {@code shipCompany/shipNo} 合成一个 {@code legacy} 包裹，页面只写一套渲染。
+ * 单号统一去空白转大写，与后端落库口径一致。
+ */
+export function orderPackages(order: any): OrderPackageInfo[] {
+  if (!order) return []
+  const status = Number(order.status)
+  if (Number.isNaN(status) || status < 2 || status === 4 || status === 5 || status === 6) return []
+  const raw = Array.isArray(order.packages) ? order.packages : []
+  const list = raw
+    .map((pack: any, index: number) => ({
+      seq: Number(pack?.seq) || index + 1,
+      company: String(pack?.company ?? '').trim(),
+      trackingNo: normalizeTrackingNo(pack?.trackingNo),
+      shipTime: pack?.shipTime ?? undefined,
+      itemCount: pack?.itemCount === null || pack?.itemCount === undefined ? null : Number(pack.itemCount),
+      legacy: Boolean(pack?.legacy),
+    }))
+    .filter((pack: OrderPackageInfo) => pack.company && pack.trackingNo)
+    .sort((a: OrderPackageInfo, b: OrderPackageInfo) => a.seq - b.seq)
+  if (list.length) return list
+  const single = shipLogistics(order)
+  return single
+    ? [
+        {
+          seq: 1,
+          company: single.company,
+          trackingNo: single.trackingNo,
+          shipTime: order.shipTime ?? undefined,
+          itemCount: null,
+          legacy: true,
+        },
+      ]
+    : []
+}
+
+/** 未发件数：订单总件数 − 已发件数；未发货或数据缺失时为 0。 */
+export function shipRemaining(order: any): number {
+  if (!order) return 0
+  const status = Number(order.status)
+  if (Number.isNaN(status) || status < 2) return 0
+  const items = Array.isArray(order.items) ? order.items : []
+  const total = items.reduce((sum: number, it: any) => sum + (Number(it?.quantity) || 0), 0)
+  const shipped = Number(order.shippedItemCount) || 0
+  return Math.max(total - shipped, 0)
+}
+
+/** 单号统一去空白转大写；空值返回空串。 */
+export function normalizeTrackingNo(value: any): string {
+  return String(value ?? '')
+    .trim()
+    .replace(/\s+/g, '')
+    .toUpperCase()
+}
+
 export function shipLogistics(order: any): ShipLogistics | null {
   if (!order) return null
   const status = Number(order.status)

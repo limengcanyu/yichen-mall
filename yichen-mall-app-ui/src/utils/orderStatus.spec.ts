@@ -4,6 +4,8 @@ import {
   UNKNOWN_ORDER_STATUS,
   autoConfirmNotice,
   shipLogistics,
+  orderPackages,
+  shipRemaining,
   canApplyRefund,
   orderStatusMeta,
 } from './orderStatus'
@@ -102,5 +104,88 @@ describe('shipLogistics', () => {
     expect(shipLogistics({ status: 2, shipCompany: '顺丰', shipNo: '  ' })).toBeNull()
     expect(shipLogistics({ status: 2 })).toBeNull()
     expect(shipLogistics(null)).toBeNull()
+  })
+})
+
+describe('orderPackages', () => {
+  const shipped = { status: 2, shipCompany: '顺丰速运', shipNo: 'SF1', shipTime: '2026-12-20T10:00:00' }
+
+  it('多包裹按序号升序返回并规范化单号', () => {
+    const order = {
+      status: 2,
+      packages: [
+        { seq: 2, company: '京东物流', trackingNo: ' jd 002 ', itemCount: 1, legacy: false },
+        { seq: 1, company: '顺丰速运', trackingNo: 'sf001', itemCount: 2, legacy: false },
+      ],
+    }
+    expect(orderPackages(order)).toEqual([
+      {
+        seq: 1,
+        company: '顺丰速运',
+        trackingNo: 'SF001',
+        shipTime: undefined,
+        itemCount: 2,
+        legacy: false,
+      },
+      {
+        seq: 2,
+        company: '京东物流',
+        trackingNo: 'JD002',
+        shipTime: undefined,
+        itemCount: 1,
+        legacy: false,
+      },
+    ])
+  })
+
+  it('没有 packages 时用订单级物流合成 legacy 包裹', () => {
+    const list = orderPackages(shipped)
+    expect(list).toHaveLength(1)
+    expect(list[0].trackingNo).toBe('SF1')
+    expect(list[0].legacy).toBe(true)
+    expect(list[0].itemCount).toBeNull()
+  })
+
+  it('未发货与退款态不展示包裹', () => {
+    expect(orderPackages({ ...shipped, status: 1 })).toEqual([])
+    expect(orderPackages({ ...shipped, status: 4 })).toEqual([])
+    expect(orderPackages({ ...shipped, status: 5 })).toEqual([])
+    expect(orderPackages({ ...shipped, status: 6 })).toEqual([])
+    expect(orderPackages(null)).toEqual([])
+  })
+
+  it('缺少公司或单号的包裹行被过滤，全部无效时回落订单级', () => {
+    expect(
+      orderPackages({ status: 2, packages: [{ seq: 1, company: '', trackingNo: 'SF1' }] }),
+    ).toEqual([])
+    const fallback = orderPackages({
+      status: 2,
+      shipCompany: '顺丰速运',
+      shipNo: 'SF9',
+      packages: [{ seq: 1, company: '顺丰速运', trackingNo: '  ' }],
+    })
+    expect(fallback).toHaveLength(1)
+    expect(fallback[0].legacy).toBe(true)
+  })
+})
+
+describe('shipRemaining', () => {
+  it('按已发件数计算剩余', () => {
+    const order = {
+      status: 2,
+      shippedItemCount: 1,
+      items: [{ quantity: 2 }, { quantity: 1 }],
+    }
+    expect(shipRemaining(order)).toBe(2)
+  })
+
+  it('全部发完与未发货都为 0', () => {
+    expect(shipRemaining({ status: 2, shippedItemCount: 3, items: [{ quantity: 3 }] })).toBe(0)
+    expect(shipRemaining({ status: 1, shippedItemCount: 0, items: [{ quantity: 3 }] })).toBe(0)
+    expect(shipRemaining(null)).toBe(0)
+  })
+
+  it('已发件数缺失时按全部未发处理', () => {
+    expect(shipRemaining({ status: 2, items: [{ quantity: 2 }] })).toBe(2)
   })
 })

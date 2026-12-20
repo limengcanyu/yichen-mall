@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api, orderCommentState } from '../api'
 import { formatPrice } from '../utils/money'
-import { autoConfirmNotice, orderStatusMeta, shipLogistics } from '../utils/orderStatus'
+import { autoConfirmNotice, orderPackages, orderStatusMeta, shipRemaining } from '../utils/orderStatus'
 import {
   REFUND_REASONS,
   afterSaleWindowNotice,
@@ -61,7 +61,12 @@ const canApplyNow = computed(
 const afterSaleNotice = computed(() => afterSaleWindowNotice(order.value))
 /** 待收货订单的自动确认提示：让买家知道不点确认也会在 N 天后自动完成。 */
 const autoConfirmTip = computed(() => autoConfirmNotice(order.value))
-const logistics = computed(() => shipLogistics(order.value))
+const packages = computed(() => orderPackages(order.value))
+const remainingCount = computed(() => shipRemaining(order.value))
+const shippedCount = computed(() => Number(order.value?.shippedItemCount) || 0)
+const totalItemCount = computed(() =>
+  (order.value?.items ?? []).reduce((sum: number, it: any) => sum + (Number(it.quantity) || 0), 0),
+)
 
 const refundVisible = ref(false)
 const refundType = ref(REFUND_TYPE_ONLY)
@@ -320,8 +325,7 @@ async function submitReturn() {
   }
 }
 
-async function copyTracking() {
-  const no = logistics.value?.trackingNo
+async function copyTracking(no: string) {
   if (!no) return
   let copied: boolean
   try {
@@ -375,15 +379,27 @@ onMounted(async () => {
       {{ autoConfirmTip }}
     </div>
 
-    <div v-if="logistics" class="card logistics-card">
-      <div class="card-title">物流信息</div>
-      <div class="logistics-row">
-        <span class="logistics-company">{{ logistics.company }}</span>
-        <span class="logistics-no">{{ logistics.trackingNo }}</span>
-        <button class="copy-btn" @click="copyTracking">复制</button>
+    <div v-if="packages.length" class="card logistics-card">
+      <div class="card-title">
+        物流信息
+        <span v-if="packages.length > 1" class="package-count">共 {{ packages.length }} 个包裹</span>
       </div>
-      <div v-if="order.shipTime" class="logistics-meta">
-        发货时间 {{ timeText(order.shipTime) }}
+      <div v-for="pack in packages" :key="pack.seq" class="package-block">
+        <div class="logistics-row">
+          <span v-if="packages.length > 1" class="package-badge">包裹 {{ pack.seq }}</span>
+          <span class="logistics-company">{{ pack.company }}</span>
+          <span class="logistics-no">{{ pack.trackingNo }}</span>
+          <button class="copy-btn" @click="copyTracking(pack.trackingNo)">复制</button>
+        </div>
+        <div class="logistics-meta">
+          <span v-if="pack.shipTime">发货时间 {{ timeText(pack.shipTime) }}</span>
+          <span v-if="pack.itemCount" class="package-items">
+            {{ pack.shipTime ? ' · ' : '' }}本次 {{ pack.itemCount }} 件
+          </span>
+        </div>
+      </div>
+      <div v-if="remainingCount > 0" class="package-remaining">
+        商家已发出 {{ shippedCount }}/{{ totalItemCount }} 件，剩余商品将尽快发出
       </div>
     </div>
 
@@ -1109,6 +1125,32 @@ onMounted(async () => {
   margin-top: 6px;
   font-size: 11px;
   color: #6b7280;
+}
+.package-block + .package-block {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed #c7d2fe;
+}
+.package-count {
+  float: right;
+  font-size: 11px;
+  font-weight: 400;
+  color: #6366f1;
+}
+.package-badge {
+  flex: none;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #4f46e5;
+  color: #fff;
+}
+.package-remaining {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #c7d2fe;
+  font-size: 11px;
+  color: #b45309;
 }
 .after-sale-notice {
   font-size: 12px;
