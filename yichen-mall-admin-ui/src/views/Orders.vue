@@ -62,7 +62,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="实付金额" width="120">
+          <el-table-column label="实付金额" width="110">
             <template #default="{ row }"
               ><strong class="amount">¥{{ formatAmount(row.payAmount) }}</strong></template
             >
@@ -76,7 +76,7 @@
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="售后" width="120">
+          <el-table-column label="售后" width="96">
             <template #default="{ row }">
               <el-tag
                 v-if="row.afterSaleQuantity > 0"
@@ -91,35 +91,40 @@
               <span v-else class="muted">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="支付时间" min-width="165">
+          <el-table-column label="支付时间" width="158">
             <template #default="{ row }"
               ><span class="muted">{{ row.payTime || '—' }}</span></template
             >
           </el-table-column>
-          <el-table-column label="发货信息" min-width="200">
+          <el-table-column label="发货信息" min-width="215">
             <template #default="{ row }">
               <template v-if="row.shipNo">
                 <div class="ship-cell">
-                  <span>{{ row.shipCompany }}</span>
+                  <span>{{ shipCellCompany(row.shipCompany, row.packageCount) }}</span>
                   <span class="yc-mono">{{ row.shipNo }}</span>
                 </div>
-                <span class="muted ship-time">{{ row.shipTime || '—' }}</span>
+                <span class="muted ship-time">
+                  {{ row.shipTime || '—' }}
+                  <template v-if="row.status === 2">
+                    · {{ shipProgressText(row.shippedItemCount, row.itemCount) }}</template
+                  >
+                </span>
               </template>
               <span v-else class="muted">{{ row.shipTime || '—' }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="180" align="right">
+          <el-table-column label="操作" width="190" align="right">
             <template #default="{ row }">
               <el-button link type="primary" :icon="View" @click="openDetail(row.id)"
                 >详情</el-button
               >
               <el-button
-                v-if="row.status === 1"
+                v-if="row.status === 1 || (row.status === 2 && !row.allShipped)"
                 link
                 type="success"
                 :icon="Van"
                 @click="openShip(row)"
-                >发货</el-button
+                >{{ row.status === 1 ? '发货' : '追加发货' }}</el-button
               >
               <el-button
                 v-if="row.status === 0"
@@ -228,14 +233,64 @@
             ></el-table-column
           >
         </el-table>
+
+        <template v-if="detail.packages && detail.packages.length">
+          <div class="section-title">
+            包裹（{{ detail.packages.length }} 个·
+            {{ shipProgressText(detail.shippedItemCount, packagesItemTotal(detail)) }}）
+          </div>
+          <div class="package-list">
+            <div v-for="pack in detail.packages" :key="pack.seq" class="package-row">
+              <div class="package-head">
+                <span class="package-seq">包裹 {{ pack.seq }}</span>
+                <span>{{ pack.company }}</span>
+                <span class="yc-mono">{{ pack.trackingNo }}</span>
+                <span class="muted">{{ pack.itemCount }} 件 · {{ pack.shipTime || '—' }}</span>
+              </div>
+              <div class="package-items">
+                <span v-for="row in pack.items || []" :key="row.orderItemId" class="package-item">
+                  {{ row.skuName || '商品' }} × {{ row.quantity }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </template>
       </template>
     </el-dialog>
 
     <!-- 发货登记物流 -->
-    <el-dialog v-model="shipVisible" title="订单发货" width="440px">
+    <el-dialog
+      v-model="shipVisible"
+      :title="shipForm.append ? '订单追加发货' : '订单发货'"
+      width="560px"
+    >
       <p class="ship-tip">
-        订单 <span class="yc-mono">{{ shipForm.orderNo }}</span> 发货后买家可在订单详情查看物流单号。
+        订单 <span class="yc-mono">{{ shipForm.orderNo }}</span> ·
+        {{
+          shipProgressText(shipForm.shipped, shipForm.total)
+        }}；本次发出的商品会在买家订单详情生成独立包裹与单号。
       </p>
+      <div class="ship-lines">
+        <div
+          v-for="line in shipForm.lines"
+          :key="line.orderItemId"
+          class="ship-line"
+          :class="{ done: line.remaining === 0 }"
+        >
+          <div class="ship-line-main">
+            <span class="ship-line-name">{{ line.skuName }}</span>
+            <span class="muted">下单 {{ line.quantity }} · 已发 {{ line.shipped }}</span>
+          </div>
+          <el-input-number
+            v-model="shipForm.sends[line.orderItemId]"
+            :min="0"
+            :max="line.remaining"
+            :disabled="line.remaining === 0"
+            size="small"
+            controls-position="right"
+          />
+        </div>
+      </div>
       <el-form label-width="80px" @submit.prevent>
         <el-form-item label="快递公司" required>
           <el-select
@@ -259,17 +314,16 @@
         </el-form-item>
       </el-form>
       <template #footer>
+        <span class="ship-total">本次共 {{ sendCount }} 件</span>
         <el-button @click="shipVisible = false">取消</el-button>
-        <el-button type="primary" :loading="shipSubmitting" @click="submitShip"
-          >确认发货</el-button
-        >
+        <el-button type="primary" :loading="shipSubmitting" @click="submitShip">确认发货</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -286,7 +340,17 @@ import {
 } from '@element-plus/icons-vue'
 import { api } from '../api'
 import { formatAmount } from '../utils/money'
-import { SHIP_COMPANIES, validateShipInput } from '../utils/shipment'
+import {
+  SHIP_COMPANIES,
+  buildSendItems,
+  buildShipLines,
+  defaultSends,
+  sendTotal,
+  shipCellCompany,
+  shipProgressText,
+  validateShipInput,
+  type ShipLine,
+} from '../utils/shipment'
 import { orderStatusDot, orderStatusText } from '../utils/orderStatus'
 
 const route = useRoute()
@@ -307,7 +371,19 @@ const detail = ref<any>(null)
 
 const shipVisible = ref(false)
 const shipSubmitting = ref(false)
-const shipForm = reactive({ id: 0, orderNo: '', company: '顺丰速运', trackingNo: '' })
+const shipForm = reactive({
+  id: 0,
+  orderNo: '',
+  append: false,
+  shipped: 0,
+  total: 0,
+  company: '顺丰速运',
+  trackingNo: '',
+  lines: [] as ShipLine[],
+  sends: {} as Record<number, number>,
+})
+
+const sendCount = computed(() => sendTotal(buildSendItems(shipForm.lines, shipForm.sends)))
 
 function setFilter(status: number | undefined) {
   tabStatus.value = status ?? -1
@@ -377,7 +453,11 @@ function timeline(d: any) {
   return [
     { text: '订单创建', time: d.createdAt || '-', done: true },
     { text: '买家完成支付', time: d.payTime || '-', done: s >= 1 && s !== 4 },
-    { text: '商家发货', time: s >= 2 && s !== 4 ? d.shipTime || '—' : '-', done: s >= 2 && s !== 4 },
+    {
+      text: '商家发货',
+      time: s >= 2 && s !== 4 ? d.shipTime || '—' : '-',
+      done: s >= 2 && s !== 4,
+    },
     { text: '交易完成', time: s === 3 ? d.finishTime || '—' : '-', done: s === 3 },
   ]
 }
@@ -387,11 +467,22 @@ async function openDetail(id: number) {
   detailVisible.value = true
 }
 
-function openShip(row: any) {
+function packagesItemTotal(d: any): number {
+  return (d?.items || []).reduce((sum: number, it: any) => sum + Number(it.quantity || 0), 0)
+}
+
+async function openShip(row: any) {
+  const d: any = await api.get(`/admin/orders/${row.id}`)
+  const lines = buildShipLines(d.items || [], d.packages, !d.packages?.length && !!d.shipNo)
   shipForm.id = row.id
   shipForm.orderNo = row.orderNo
-  shipForm.company = row.shipCompany || '顺丰速运'
+  shipForm.append = Number(d.status) === 2
+  shipForm.total = lines.reduce((sum, line) => sum + line.quantity, 0)
+  shipForm.shipped = lines.reduce((sum, line) => sum + line.shipped, 0)
+  shipForm.company = d.shipCompany || '顺丰速运'
   shipForm.trackingNo = ''
+  shipForm.lines = lines
+  shipForm.sends = defaultSends(lines)
   shipVisible.value = true
 }
 
@@ -401,13 +492,19 @@ async function submitShip() {
     ElMessage.warning(check.message || '请检查发货信息')
     return
   }
+  const items = buildSendItems(shipForm.lines, shipForm.sends)
+  if (sendTotal(items) === 0) {
+    ElMessage.warning('请填写本次发货数量')
+    return
+  }
   shipSubmitting.value = true
   try {
     await api.put(`/admin/orders/${shipForm.id}/ship`, {
       company: check.company,
       trackingNo: check.trackingNo,
+      items,
     })
-    ElMessage.success('已发货，买家可在订单详情查看物流')
+    ElMessage.success('已发货，买家可在订单详情查看本次包裹')
     shipVisible.value = false
     await load()
   } finally {
@@ -500,7 +597,19 @@ onMounted(() => {
   color: var(--yc-muted);
 }
 .ship-time {
+  display: block;
   font-size: 11px;
+  white-space: nowrap;
+}
+.ship-progress {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 6px;
+  font-size: 10px;
+  color: #6d28d9;
+  background: #f1edff;
+  border-radius: 4px;
+  white-space: nowrap;
 }
 .ship-tip {
   margin: 0 0 14px;
@@ -623,6 +732,79 @@ onMounted(() => {
 }
 .timeline {
   padding-left: 4px;
+}
+.ship-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.ship-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: #f9fafb;
+  border: 1px solid var(--yc-border);
+  border-radius: 8px;
+}
+.ship-line.done {
+  opacity: 0.55;
+}
+.ship-line-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ship-line-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+}
+.ship-line .muted {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.ship-total {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--yc-muted);
+}
+.package-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.package-row {
+  padding: 10px 12px;
+  border: 1px dashed #d8d5f5;
+  border-radius: 8px;
+  background: #fafaff;
+}
+.package-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.package-seq {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #6d28d9;
+  font-weight: 600;
+}
+.package-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.package-item {
+  font-size: 11px;
+  color: #6b7280;
 }
 @media (max-width: 1100px) {
   .stat-grid {

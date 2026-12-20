@@ -517,7 +517,52 @@ public class OrderService {
         List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap)
                 .collect(Collectors.toList());
         decorateAfterSale(records);
+        decoratePackagesBrief(records);
         return PageResult.of(page.getTotal(), records);
+    }
+
+    /**
+     * 列表页补包裹摘要（一次批量查，不做逐单 N+1）：{@code packageCount} 包裹数、
+     * {@code shippedItemCount} 已发件数、{@code itemCount} 订单总件数、{@code allShipped} 是否全部发完。
+     *
+     * <p>管理端据此判断「已发货但没发完」的订单还要显示「追加发货」，并给列表发「N 个包裹」标签。
+     * 历史订单没有包裹行但有 {@code shipNo} 时按 M19 口径视为一个整单包裹、已全部发完。
+     */
+    private void decoratePackagesBrief(List<Map<String, Object>> records) {
+        if (records.isEmpty()) {
+            return;
+        }
+        List<Long> orderIds = records.stream().map(row -> (Long) row.get("id")).toList();
+        Map<Long, Integer> packageCount = new HashMap<>();
+        for (OrderPackage pack : orderPackageMapper.selectList(new LambdaQueryWrapper<OrderPackage>()
+                .in(OrderPackage::getOrderId, orderIds))) {
+            packageCount.merge(pack.getOrderId(), 1, Integer::sum);
+        }
+        Map<Long, Integer> shipped = new HashMap<>();
+        for (OrderPackageItem row : orderPackageItemMapper.selectList(new LambdaQueryWrapper<OrderPackageItem>()
+                .in(OrderPackageItem::getOrderId, orderIds))) {
+            shipped.merge(row.getOrderId(), row.getQuantity(), Integer::sum);
+        }
+        Map<Long, Integer> total = new HashMap<>();
+        for (OrderItem item : orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
+                .in(OrderItem::getOrderId, orderIds))) {
+            total.merge(item.getOrderId(), item.getQuantity(), Integer::sum);
+        }
+        for (Map<String, Object> row : records) {
+            Long orderId = (Long) row.get("id");
+            int count = packageCount.getOrDefault(orderId, 0);
+            int totalCount = total.getOrDefault(orderId, 0);
+            int shippedCount = shipped.getOrDefault(orderId, 0);
+            if (count == 0 && row.get("shipNo") != null) {
+                // 历史订单：订单级单号即一个整单包裹
+                count = 1;
+                shippedCount = totalCount;
+            }
+            row.put("packageCount", count);
+            row.put("shippedItemCount", shippedCount);
+            row.put("itemCount", totalCount);
+            row.put("allShipped", totalCount > 0 && shippedCount >= totalCount);
+        }
     }
 
     public Map<String, Object> detail(Long userId, Long orderId) {

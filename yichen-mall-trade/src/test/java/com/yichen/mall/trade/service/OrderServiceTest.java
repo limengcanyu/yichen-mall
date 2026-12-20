@@ -614,6 +614,48 @@ class OrderServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void adminPageReportsPackageProgress() {
+        Page<Order> page = new Page<>();
+        page.setRecords(List.of(order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID)));
+        page.setTotal(1);
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(page);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(1L, 1000L, 2)));
+        OrderPackage pack = new OrderPackage();
+        pack.setId(7L);
+        pack.setOrderId(ORDER_ID);
+        pack.setSeq(1);
+        when(orderPackageMapper.selectList(any())).thenReturn(List.of(pack));
+        when(orderPackageItemMapper.selectList(any())).thenReturn(List.of(packageItem(1L, 1)));
+
+        var row = service.adminPage(1, 10, null, null).getRecords().get(0);
+
+        assertEquals(1, row.get("packageCount"));
+        assertEquals(1, row.get("shippedItemCount"));
+        assertEquals(2, row.get("itemCount"));
+        assertEquals(false, row.get("allShipped"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void adminPageTreatsLegacyShipNoAsOneFullPackage() {
+        Order shipped = order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID);
+        shipped.setShipCompany("顺丰速运");
+        shipped.setShipNo("SF1234567");
+        Page<Order> page = new Page<>();
+        page.setRecords(List.of(shipped));
+        page.setTotal(1);
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(page);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(1L, 1000L, 2)));
+
+        var row = service.adminPage(1, 10, null, null).getRecords().get(0);
+
+        assertEquals(1, row.get("packageCount"));
+        assertEquals(2, row.get("shippedItemCount"));
+        assertEquals(true, row.get("allShipped"));
+    }
+
+    @Test
     void confirmReceptionFailsWhenStatusChangedConcurrently() {
         when(orderMapper.selectById(ORDER_ID))
                 .thenReturn(order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID));
