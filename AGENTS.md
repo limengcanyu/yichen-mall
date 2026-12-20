@@ -8,7 +8,7 @@
 
 - 技术栈：Java 17 / Spring Boot 3.5.x / MyBatis-Plus 3.5.19 / MySQL 8.4（yichen_mall）/ Redis 7；不用 Lombok；前端 Vue 3 + TS（管理后台 Element Plus、买家前台 H5 用 Vant 4）
 - 应用端口 **8081**（8080 被另一项目占用）；**启停统一走 Docker Compose**（`./scripts/dev.sh start|stop|status|logs|demo|clean|reset`，无宿主机 java/vite 第二套流程）；MySQL 127.0.0.1:13306、Redis 127.0.0.1:16380、S3 9000/9001、管理后台 8082、H5 8083
-- 构建：`mvn -B clean verify` 共 335 单测（改 pom 后必须 clean；两个 `@SpringBootTest` 要连库，先 `./scripts/dev.sh start`，单测走 `test` profile 指向 13306/16380）；起服务：`./scripts/dev.sh start`，改代码后 `./scripts/dev.sh rebuild app`
+- 构建：`mvn -B clean verify` 共 350 单测（改 pom 后必须 clean；两个 `@SpringBootTest` 要连库，先 `./scripts/dev.sh start`，单测走 `test` profile 指向 13306/16380）；起服务：`./scripts/dev.sh start`，改代码后 `./scripts/dev.sh rebuild app`
 - e2e：`bash scripts/ci-e2e.sh` 一键跑商城/会员/评价/支付并发/售后退款/售后 v2 六套回归（自管启停与清卷，CI 的 `e2e` job 同款；跑完需重新 `dev.sh start` 才能继续开发）
 - 压测：`bash scripts/load/run.sh`（隔离环境：独立库 `yichen_mall_perf` + Redis db 5 + `perf-app:8092`，不碰演示数据；约 15 分钟，`--keep` 保留现场，`--skip-build` 跳过重建）；脚本在 `scripts/load/`（`gen_dataset.py` / `k6/` / `explain.sql`），基线见 `docs/性能基线_2026-12-18.md`
 - CI 三个并行 job：`build`（单测）、`E2E regression`（六套回归）、`frontend`（3 个前端 npm ci + 生产依赖审计 + lint + vitest + build，管理端 build 内置 `vue-tsc --noEmit`）；`.github/dependabot.yml` 每周跟进 Maven/npm/Actions 依赖
