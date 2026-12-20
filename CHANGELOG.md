@@ -3,6 +3,18 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.11.0] - 2026-12-20
+
+### Added
+
+- **换规格补收差价：更贵先补款，到账再补发（M18）**
+  - 数据：`V14` 给 `oms_refund` 加 `diff_direction`（1 退 / 2 收，默认 1）与 `diff_pay_time`；新表 `oms_refund_pay`（补款单 `payNo={refundNo}P`，状态 0 待支付 / 1 已支付 / 2 已关闭，渠道、回调体、收款备注）。
+  - 规则：同一售后单只允许一个差价方向，逐行 `(目标现价 − 成交单价) × 件数`，`BigDecimal` 到分；混选退差价与补收差价直接拒绝并提示分开申请；补收不改订单状态、不占 `refunded_amount`。
+  - 状态机：新增 `8 待买家补款`，换货收货时按方向分流 `5 → 8`（补收）或 `5 → 6`（同价/退差价）；`8` 不可撤销、不可拒绝，补款到账 `8 → 6` 才可补发；超时 `diff-pay-timeout-hours` 默认 72 小时只提示不自动关单。
+  - 接口：`GET/POST /api/refunds/{id}/diff-pay`、`POST /api/refunds/{id}/diff-pay/{payNo}/confirm`、`POST /api/payments/notify/diff/{channel}`、`POST /api/admin/refunds/{id}/diff-pay/offline`；`RefundService` 详情返回 `diffDirection/diffPayTime/diffPayDeadline/diffPay`。
+  - 前端：买家 H5 贵规格可选并标「补差价 ¥X」，待补款卡展示金额、截止与「立即补款」（MOCK 确认即到账），补款后提示等待补发；管理端「待补款」页签与概览、详情补款状态/截止、线下收款弹层、补发文案「本次只补发不再收款」。
+  - 回归：后端单测 340 → 350，H5 70 → 74，管理端 35 → 36；`scripts/refund_v2_e2e.py` 143 → 167 项（新增 K 段补收差价）。设计见 `docs/设计_M18-换规格补收差价.md`。
+
 ## [0.10.0] - 2026-12-20
 
 ### Added

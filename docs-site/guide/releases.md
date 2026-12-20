@@ -1,5 +1,6 @@
 # 版本说明
 
+- [v0.11.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.11.0.md)（2026-12-20 · 当前）
 - [v0.10.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.10.0.md)（2026-12-20 · 当前）
 - [v0.9.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.9.0.md)（2026-12-19）
 - [v0.8.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.8.0.md)（2026-12-19）
@@ -12,6 +13,16 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.11.0 · 换规格补收差价：更贵先补款再补发
+
+发布日期：2026-12-20 · Tag：`v0.11.0`
+
+- **补收差价**：更贵规格差价 = Σ(目标现价 − 成交单价) × 件数，`BigDecimal` 到分；申请金额恒 0，不占订单退款额度；同一售后单只允许一个差价方向，混选直接拒绝。
+- **状态机**：新增 `8 待买家补款`，收货时补收方向 `5 → 8`、同价/退差价 `5 → 6`；`8` 不可撤销/拒绝，补款到账 `8 → 6` 才可补发；超时 72h 只提示不关单。
+- **数据**：`V14` 给 `oms_refund` 加 `diff_direction / diff_pay_time`，新建 `oms_refund_pay`（单号 `{refundNo}P`，0 待支付 / 1 已支付 / 2 已关闭），不写 `oms_pay_record`。
+- **前端**：H5 贵规格可选并标「补差价」，待补款卡可立即补款、到位后提示等待补发，时间线七步；管理端「待补款」页签与概览、详情补款状态与截止、线下收款弹层、补发提示「本次只补发不再收款」。
+- **兼容性**：老库自动迁移到 V14（`diff_direction` 默认 1）；无破坏性 API 变更；`/api/ping` 返回 v0.11.0。验证：350 后端单测 + 110 前端单测 + 6 套 e2e（345 项）全绿。
 
 ## v0.10.0 · 换规格退差价：更便宜就退差价
 

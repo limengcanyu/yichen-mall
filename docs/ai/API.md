@@ -150,10 +150,16 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | GET | /{id} | 售后单详情：单据 + 明细行（换货明细含目标 SKU 三字段）+ 退货物流（公司/单号/寄出时间）+ 收货人/收货时间 + 换货补发物流（公司/单号/补发时间）+ `exchangeSummary` + 退差价三字段 + 申请前订单状态 |
 | POST | /{id}/approve | 仅退款：抢状态 → 渠道退款 → 按明细回补库存（流水 `change_type=5`）→ 订单按额度判定；退货退款：只转 `4 待买家退货`，不退款、不回补库存 |
 | POST | /{id}/receive | 确认收货：退货退款 `5 → 1` 并调渠道退款；换货 `5 → 6 待商家补发`，只按明细回补库存（流水 `change_type=6`），不退款、不写退款时间 |
+| POST | /{id}/diff-pay/offline | 管理端标记线下已收款 `{note}`（必填备注）：无补款单则补建 `channel=offline`，`8→6` 放行补发 |
 | POST | /{id}/reship | 换货补发 `{company, trackingNo}`（运单号 ≥4 位）：`6 → 7`，逐明细扣减库存（有目标 SKU 扣目标、否则扣原 SKU，流水 `change_type=7`，任一 SKU 不足整单回滚并提示目标规格名），并写入补发物流；若 `diffAmount > 0`，同一事务内按 `{refundNo}D` 调渠道退回差价并落 `diffRefundNo/diffRefundTime`，渠道失败整单回滚可重试 |
-| POST | /{id}/reject | 拒绝 `{rejectReason}`（必填）：待审核是「审核拒绝」，待收货是「验货不符」；都会释放额度、订单退回申请前状态，不退款不回补库存 |
+| GET | /{id}/diff-pay | 补款单查询（买家）：未到 `8` 或未发起时 `data` 为 null；已发起返回 `payNo/amount/status/statusLabel/payTime/payerNote/deadline` |
+| POST | /{id}/diff-pay | 发起补款 `{channel}`：仅 `8 待买家补款` + 补收方向可用；复用未支付补款单，新建时调 `DiffPayGateway` 预下单，返回 `payNo/amount/deadline` 与渠道参数 |
+| POST | /{id}/diff-pay/{payNo}/confirm | 买家确认补款 `{payNo, source}`：幂等；补款单 `0→1` 与售后单 `8→6` 同事务，返回到账时间 |
+| POST | /{id}/reject | 拒绝 `{rejectReason}（必填）：待审核是「审核拒绝」，待收货是「验货不符」；都会释放额度、订单退回申请前状态，不退款不回补库存 |
 
 退款执行顺序是「先抢状态、再调渠道」：渠道失败时整笔事务回滚，退款单保持原状态可重试；渠道退款号按退款单号幂等，重复调用不产生二次资金流。售后单状态：`0 待审核 → 1 已退款 / 2 已拒绝 / 3 已撤销`，退货退款额外走 `0 → 4 → 5 → 1`，换货走 `0 → 4 → 5 → 6 → 7`（金额恒 0、不占退款额度、不改订单状态）；换规格时收货按原 SKU 回补、补发按目标 SKU 扣减，两笔流水 SKU 不同但订单号相同。
+
+补收差价（M18）：目标更贵时方向为 2，差价 = Σ(目标现价 − 成交单价) × 件数；收货确认后 `5 → 8 待买家补款`（不转 6），买家 `POST /{id}/diff-pay` 发起 → `confirm` 或商家线下收款后 `8 → 6` 才能补发；补款单落 `oms_refund_pay`（`payNo={refundNo}P`，0→1 条件更新幂等，回调入口 `POST /api/payments/notify/diff/{channel}`），不改订单状态、不占 `refunded_amount`，无需退差价的凭证（`diff_refund_no` 恒空）；`8` 不可撤销/拒绝，超时 `diff-pay-timeout-hours` 默认 72h 仅提示。
 
 退差价（M17）：只做「目标更便宜」，差价 = Σ(成交单价 − 目标现价) × 件数，`BigDecimal` 到分；申请时只落 `diff_amount` 不产生资金流，**补发完成（6→7）时**由 `RefundGateway` 原路退回，退款单号 `{refundNo}D` 幂等；差价不占 `oms_order.refunded_amount`、不改订单状态；撤销/拒绝/仅退款不产生差价退款；渠道失败整单回滚、`diff_refund_no` 为空可重试。
 

@@ -782,6 +782,128 @@ if diff_pair:
 else:
     print("[SKIP] 演示数据里没有同款异价规格，跳过 J 段差价回归")
 
+# ---------- K. 换规格补收差价：收货后待买家补款，到账才补发 ----------
+
+if diff_pair:
+    D_SPU, D_CHEAP, D_DEAR = diff_pair
+    SUP = D(D_DEAR["price"]) - D(D_CHEAP["price"])
+    ORDER_K1, _ = paid_order(GUEST, [(D_CHEAP, 1)])
+    call("PUT", f"/api/admin/orders/{ORDER_K1}/ship", token=ADMIN)
+    d = order_detail(GUEST, ORDER_K1)
+    ITEM_K1, ORDER_K1_NO = d["items"][0]["id"], d["orderNo"]
+    refunded_before = db_query(f"SELECT refunded_amount FROM oms_order WHERE id = {ORDER_K1}")
+
+    st, r = apply_exchange(ORDER_K1, ITEM_K1, D_DEAR["id"])
+    check("便宜换更贵：方向为补收且金额=目标价−成交价",
+          code_of((st, r)) == 0 and (r.get("data") or {}).get("diffDirection") == 2
+          and D((r.get("data") or {}).get("diffAmount") or 0) == SUP
+          and D((r.get("data") or {}).get("amount") or 0) == 0, str(r)[:200])
+    REFUND_K = (r.get("data") or {}).get("id")
+    REFUND_K_NO = (r.get("data") or {}).get("refundNo")
+
+    st, r = call("GET", f"/api/refunds/{REFUND_K}/diff-pay", token=GUEST)
+    check("未到待补款状态时补款单为空", code_of((st, r)) == 0 and (r.get("data") is None), str(r)[:160])
+
+    call("POST", f"/api/admin/refunds/{REFUND_K}/approve", token=ADMIN)
+    call("PUT", f"/api/refunds/{REFUND_K}/return",
+         {"company": "顺丰速运", "trackingNo": "SFEXK123456"}, token=GUEST)
+    st, r = call("POST", f"/api/admin/refunds/{REFUND_K}/receive", token=ADMIN)
+    check("补收换货收货后转待买家补款(8)",
+          code_of((st, r)) == 0
+          and db_query(f"SELECT status FROM oms_refund WHERE id = {REFUND_K}") == "8", str(r)[:200])
+    check("收货阶段不写补款时间",
+          db_query(f"SELECT COALESCE(diff_pay_time, '') FROM oms_refund WHERE id = {REFUND_K}") == "")
+    st, r = call("POST", f"/api/admin/refunds/{REFUND_K}/reship",
+                 {"company": "京东物流", "trackingNo": "JDEXK000001"}, token=ADMIN)
+    check("未补款不能补发", code_of((st, r)) not in (0, None), str(r)[:160])
+    st, r = call("PUT", f"/api/refunds/{REFUND_K}/cancel", token=GUEST)
+    check("待补款不可撤销", code_of((st, r)) not in (0, None), str(r)[:160])
+
+    st, r = call("POST", f"/api/refunds/{REFUND_K}/diff-pay", {"channel": "mock"}, token=GUEST)
+    pay = (r.get("data") or {})
+    check("发起补款：单号={退款单号}P 且金额正确",
+          code_of((st, r)) == 0 and pay.get("payNo") == f"{REFUND_K_NO}P"
+          and D(pay.get("amount") or 0) == SUP
+          and db_query(f"SELECT status FROM oms_refund_pay WHERE refund_id = {REFUND_K}") == "0",
+          str(r)[:200])
+    deadline = pay.get("deadline")
+    check("发起补款返回截止时间", bool(deadline), str(deadline))
+    st, r = call("POST", f"/api/refunds/{REFUND_K}/diff-pay", {"channel": "mock"}, token=GUEST)
+    check("重复发起复用同一张补款单", code_of((st, r)) == 0
+          and (r.get("data") or {}).get("payNo") == f"{REFUND_K_NO}P", str(r)[:160])
+    check("补款单只有一张",
+          db_query(f"SELECT COUNT(*) FROM oms_refund_pay WHERE refund_id = {REFUND_K}") == "1")
+
+    st, r = call("POST", f"/api/refunds/{REFUND_K}/diff-pay/{REFUND_K_NO}P/confirm",
+                 {"payNo": f"{REFUND_K_NO}P", "source": "manual-confirm"}, token=GUEST)
+    check("买家确认补款后转待商家补发(6)",
+          code_of((st, r)) == 0
+          and db_query(f"SELECT status FROM oms_refund WHERE id = {REFUND_K}") == "6", str(r)[:200])
+    check("补款时间落库",
+          db_query(f"SELECT COALESCE(diff_pay_time, '') FROM oms_refund WHERE id = {REFUND_K}") != "")
+    check("补款单状态为已支付",
+          db_query(f"SELECT status FROM oms_refund_pay WHERE refund_id = {REFUND_K}") == "1")
+    st, r = call("POST", f"/api/refunds/{REFUND_K}/diff-pay/{REFUND_K_NO}P/confirm",
+                 {"payNo": f"{REFUND_K_NO}P", "source": "manual-confirm"}, token=GUEST)
+    check("重复确认幂等", code_of((st, r)) == 0
+          and db_query(f"SELECT status FROM oms_refund WHERE id = {REFUND_K}") == "6", str(r)[:160])
+    check("补款不改订单状态",
+          db_query(f"SELECT status FROM oms_order WHERE id = {ORDER_K1}") == "2")
+    check("补款不占退款额度",
+          db_query(f"SELECT refunded_amount FROM oms_order WHERE id = {ORDER_K1}") == refunded_before)
+
+    st, r = call("GET", f"/api/orders/{ORDER_K1}/refunds", token=GUEST)
+    row = ((r or {}).get("data") or [{}])[0]
+    check("买家详情带补款信息", (row.get("diffPay") or {}).get("status") == 1
+          and row.get("diffPayTime") is not None, str(row)[:200])
+
+    tgt_k = stock_of(D_SPU, D_DEAR["id"])
+    st, r = call("POST", f"/api/admin/refunds/{REFUND_K}/reship",
+                 {"company": "京东物流", "trackingNo": "JDEXK987654"}, token=ADMIN)
+    check("补款后补发换货完成", code_of((st, r)) == 0
+          and db_query(f"SELECT status FROM oms_refund WHERE id = {REFUND_K}") == "7", str(r)[:200])
+    check("补收方向不产生差价退款凭证",
+          db_query(f"SELECT COALESCE(diff_refund_no, '') FROM oms_refund WHERE id = {REFUND_K}") == "")
+    check("补发扣减目标 SKU", stock_of(D_SPU, D_DEAR["id"]) == tgt_k - 1,
+          str(stock_of(D_SPU, D_DEAR["id"])))
+
+    # 线下收款：商家线下收到补款后直接放行补发
+    ORDER_K2, _ = paid_order(GUEST, [(D_CHEAP, 1)])
+    call("PUT", f"/api/admin/orders/{ORDER_K2}/ship", token=ADMIN)
+    ITEM_K2 = order_detail(GUEST, ORDER_K2)["items"][0]["id"]
+    REFUND_K2 = (apply_exchange(ORDER_K2, ITEM_K2, D_DEAR["id"])[1].get("data") or {}).get("id")
+    call("POST", f"/api/admin/refunds/{REFUND_K2}/approve", token=ADMIN)
+    call("PUT", f"/api/refunds/{REFUND_K2}/return",
+         {"company": "顺丰速运", "trackingNo": "SFEXK654321"}, token=GUEST)
+    call("POST", f"/api/admin/refunds/{REFUND_K2}/receive", token=ADMIN)
+    st, r = call("POST", f"/api/admin/refunds/{REFUND_K2}/diff-pay/offline",
+                 {"note": "微信转账已收"}, token=ADMIN)
+    check("线下收款后转待商家补发", code_of((st, r)) == 0
+          and db_query(f"SELECT status FROM oms_refund WHERE id = {REFUND_K2}") == "6", str(r)[:200])
+    check("线下补款单渠道与备注落库",
+          db_query(f"SELECT CONCAT(channel, '|', payer_note, '|', status) FROM oms_refund_pay "
+                   f"WHERE refund_id = {REFUND_K2} ORDER BY id DESC LIMIT 1") == "offline|微信转账已收|1")
+    st, r = call("POST", f"/api/admin/refunds/{REFUND_K2}/diff-pay/offline",
+                 {"note": "再收一次"}, token=ADMIN)
+    check("已收款后不能再标记线下收款", code_of((st, r)) not in (0, None), str(r)[:160])
+
+    # 同一张售后单只能一个差价方向
+    ORDER_K3, _ = paid_order(GUEST, [(D_CHEAP, 1), (D_DEAR, 1)])
+    call("PUT", f"/api/admin/orders/{ORDER_K3}/ship", token=ADMIN)
+    d = order_detail(GUEST, ORDER_K3)
+    ITEM_K3_CHEAP = next(i["id"] for i in d["items"] if i["skuId"] == D_CHEAP["id"])
+    ITEM_K3_DEAR = next(i["id"] for i in d["items"] if i["skuId"] == D_DEAR["id"])
+    st, r = call("POST", f"/api/orders/{ORDER_K3}/refunds",
+                 {"type": 3, "reason": "换规格", "items": [
+                     {"orderItemId": ITEM_K3_CHEAP, "quantity": 1, "exchangeSkuId": D_DEAR["id"]},
+                     {"orderItemId": ITEM_K3_DEAR, "quantity": 1, "exchangeSkuId": D_CHEAP["id"]}]},
+                 GUEST)
+    check("同一售后单混选补收与退差价被拒",
+          code_of((st, r)) not in (0, None)
+          and "只能" in ((r or {}).get("msg") or ""), str(r)[:200])
+else:
+    print("[SKIP] 演示数据里没有同款异价规格，跳过 K 段补收差价回归")
+
 print("\n" + "=" * 60)
 passed = sum(1 for x in results if x)
 print(f"结果：{passed}/{len(results)} 通过")
