@@ -16,6 +16,11 @@ export const REFUND_STATUS_META: Record<number, RefundStatusMeta> = {
   5: { label: '待商家收货', color: '#0ea5e9', tip: '已寄出，商家收货验货后会自动退款' },
   6: { label: '待商家补发', color: '#0ea5e9', tip: '商家已收到退回商品，正在补发所选规格' },
   7: { label: '换货完成', color: '#12b76a', tip: '商家已补发，可在「补发物流」查看单号' },
+  8: {
+    label: '待买家补款',
+    color: '#f59e0b',
+    tip: '商家已收到退回商品，补完差价后立即补发所选规格',
+  },
 }
 
 export const UNKNOWN_REFUND_STATUS: RefundStatusMeta = { label: '未知', color: '#9aa0b4', tip: '' }
@@ -77,7 +82,7 @@ export const REFUND_TYPES: RefundTypeMeta[] = [
   {
     value: REFUND_TYPE_EXCHANGE,
     label: '换货',
-    desc: '已收到货但尺码/颜色不合适，寄回后补发所选规格；更便宜的规格退回差价',
+    desc: '已收到货但尺码/颜色不合适，寄回后补发所选规格；更便宜的退差价，更贵的补差价',
   },
 ]
 
@@ -113,8 +118,8 @@ export function returnLogisticsValid(
   return !!company && trackingNo.trim().length >= 4
 }
 
-/** 进行中的售后状态：待审核 / 待买家退货 / 待商家收货 / 待商家补发。 */
-export const IN_PROGRESS_REFUND_STATUSES = [0, 4, 5, 6]
+/** 进行中的售后状态：待审核 / 待买家退货 / 待商家收货 / 待商家补发 / 待买家补款。 */
+export const IN_PROGRESS_REFUND_STATUSES = [0, 4, 5, 6, 8]
 
 export function hasInProgressRefund(refunds: any[] | null | undefined): boolean {
   return (refunds || []).some(r => IN_PROGRESS_REFUND_STATUSES.includes(r?.status))
@@ -137,7 +142,7 @@ export interface RefundTimeline {
 
 /**
  * 售后进度时间线：仅退款三步（提交/审核/到账），退货退款五步（多寄回与收货），
- * 换货六步（多寄回、收货、补发，末端是「换货完成」而不是退款到账）。
+ * 换货七步（多寄回、收货、补款、补发，末端是「换货完成」而不是退款到账）。
  * active 为已完成的步数，直接喂 van-steps。
  */
 export function refundTimeline(refund: any): RefundTimeline {
@@ -148,11 +153,13 @@ export function refundTimeline(refund: any): RefundTimeline {
       { label: '商家审核', time: refund?.auditTime },
       { label: '买家寄回', time: refund?.returnTime },
       { label: '商家收货', time: refund?.receiveTime },
+      { label: '买家补款', time: refund?.diffPayTime },
       { label: '商家补发', time: refund?.reshipTime },
       { label: '换货完成' },
     ]
     if (status === 7) return { steps, active: steps.length }
-    if (status === 6) return { steps, active: 4 }
+    if (status === 6) return { steps, active: 5 }
+    if (status === 8) return { steps, active: 4 }
     if (status === 5) return { steps, active: 3 }
     if (status === 4) return { steps, active: 2 }
     if (status === 2) return { steps, active: 1 }
@@ -278,20 +285,20 @@ export interface ExchangeTargetOption {
   name: string
   price: number
   stock: number
-  /** 成交价 − 目标现价：> 0 表示补发完成后退差价，< 0 表示更贵（暂不支持） */
+  /** 成交价 − 目标现价：> 0 补发完成后退差价，< 0 需买家先补差价（M18） */
   diffAmount: number
-  /** 可选：在售、有货、且不比成交价贵 */
+  /** 可选：在售且有货（更贵也能选，收货后补款） */
   available: boolean
-  /** 比成交价贵：仍列出但禁用，让买家知道有这款、只是暂不支持补差价 */
+  /** 比成交价贵：需要补差价，界面用警示色 */
   expensive: boolean
 }
 
 /**
  * 可换的目标规格：同 SPU、已上架、不是原规格。
  *
- * <p>比成交价便宜 → 可选，`diffAmount` 为可退差价（M17，补发完成后原路退回）；
- * 同价 → 可选、差价为 0；更贵 → 列出但禁用（补收是 M18，界面引导退货退款）。
- * 库存为 0 仍列出但标不可选，让买家知道有这个规格、只是暂时没货。
+ * <p>比成交价便宜 → `diffAmount` 为可退差价（M17，补发完成后原路退回）；
+ * 同价 → 差价为 0；更贵 → `diffAmount` 为负、需先补差价再补发（M18）。
+ * 三种都可选，只有库存为 0 才禁用，让买家知道有这款、只是暂时没货。
  */
 export function exchangeTargetOptions(
   skus: any[] | null | undefined,
@@ -312,7 +319,7 @@ export function exchangeTargetOptions(
         price,
         stock,
         diffAmount: diffCents / 100,
-        available: stock > 0 && diffCents >= 0,
+        available: stock > 0,
         expensive: diffCents < 0,
       }
     })
@@ -325,11 +332,11 @@ export function exchangeTargetLabel(
   return target ? target.name : '同款同规格'
 }
 
-/** 规格旁的差价文案：同价「同价」、更便宜「退差价 ¥30」、更贵「贵 ¥10」。 */
+/** 规格旁的差价文案：同价「同价」、更便宜「退差价 ¥30」、更贵「补差价 ¥10」。 */
 export function exchangeDiffLabel(target: ExchangeTargetOption | null | undefined): string {
   if (!target || !target.diffAmount) return target ? '同价' : ''
   if (target.diffAmount > 0) return `退差价 ¥${formatPrice(target.diffAmount)}`
-  return `贵 ¥${formatPrice(-target.diffAmount)}`
+  return `补差价 ¥${formatPrice(-target.diffAmount)}`
 }
 
 /**
@@ -347,6 +354,62 @@ export function exchangeSelectionDiff(
     cents += Math.round(target.diffAmount * 100) * quantity
   }
   return cents / 100
+}
+
+/**
+ * 本次组合的预计补差价：只算选了「更贵规格」的明细，|差价| × 件数求和（M18）。
+ * 与退差价互斥，混选由后端拒绝。
+ */
+export function exchangeSelectionSupplement(
+  targets: Record<number, ExchangeTargetOption | undefined>,
+  selection: Record<number, number>,
+): number {
+  let cents = 0
+  for (const [id, target] of Object.entries(targets)) {
+    if (!target || target.diffAmount >= 0) continue
+    const quantity = Number(selection[Number(id)]) || 0
+    cents += Math.round(-target.diffAmount * 100) * quantity
+  }
+  return cents / 100
+}
+
+/* ---------------- 换货补款（M18） ---------------- */
+
+/** 该售后单是否正等买家补差价：换货 + 状态 8 + 补收方向。 */
+export function needsDiffPay(refund: any): boolean {
+  return (
+    refund?.type === REFUND_TYPE_EXCHANGE &&
+    refund?.status === 8 &&
+    refund?.diffDirection === 2 &&
+    Number(refund?.diffAmount) > 0
+  )
+}
+
+/** 补款单状态文案。 */
+export function diffPayStatusText(pay: any): string {
+  if (!pay) return '待发起'
+  if (pay.status === 1) return '已到账'
+  return '待支付'
+}
+
+/**
+ * 补款截止提示：后端只给截止时间、不自动关单，所以过期文案是「仍可补款」而不是「已失效」。
+ */
+export function diffPayDeadlineText(
+  deadline?: string | null,
+  now: Date = new Date(),
+): string {
+  if (!deadline) return ''
+  const at = new Date(deadline)
+  if (Number.isNaN(at.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const stamp = `${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(
+    at.getMinutes(),
+  )}`
+  if (at.getTime() <= now.getTime()) {
+    return `建议补款时间已过（${stamp}），仍可补款或联系客服`
+  }
+  return `请在 ${stamp} 前完成补款`
 }
 
 /* ---------------- 售后期限（M13） ---------------- */

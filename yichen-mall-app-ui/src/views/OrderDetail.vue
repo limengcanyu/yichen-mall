@@ -28,9 +28,13 @@ import {
   refundTypeAllowed,
   exchangeDiffLabel,
   exchangeSelectionDiff,
+  exchangeSelectionSupplement,
   exchangeTargetLabel,
   exchangeTargetOptions,
   returnLogisticsValid,
+  needsDiffPay,
+  diffPayDeadlineText,
+  diffPayStatusText,
   selectionCoversOrder,
   toRefundPayload,
 } from '../utils/refund'
@@ -88,6 +92,10 @@ const specOptions = ref<ExchangeTargetOption[]>([])
 const expectedDiff = computed(() =>
   isExchange.value ? exchangeSelectionDiff(exchangeTargets.value, selection.value) : 0,
 )
+/** 本次组合的预计补差价（M18）：目标规格更贵时，商家收货后要先补这笔钱。 */
+const expectedSupplement = computed(() =>
+  isExchange.value ? exchangeSelectionSupplement(exchangeTargets.value, selection.value) : 0,
+)
 
 function targetLabel(item: any): string {
   return exchangeTargetLabel(exchangeTargets.value[item.id])
@@ -96,8 +104,14 @@ function targetLabel(item: any): string {
 /** 已选目标规格的差价文案（未选或同价返回空串）。 */
 function targetDiffText(item: any): string {
   const target = exchangeTargets.value[item.id]
-  if (!target || target.diffAmount <= 0) return ''
+  if (!target || !target.diffAmount) return ''
   return exchangeDiffLabel(target)
+}
+
+/** 明细下方差价文案配色：退差价绿、补差价琥珀。 */
+function targetDiffClass(item: any): string {
+  const target = exchangeTargets.value[item.id]
+  return target && target.diffAmount < 0 ? 'supplement' : ''
 }
 
 /** 拉同 SPU 的规格列表，前端先按「同价 + 在售 + 非原规格」过滤，后端还会再校验一遍。 */
@@ -122,18 +136,44 @@ async function openSpec(item: any) {
   }
 }
 
-/** 规格项副文案：退差价 / 同价 / 贵多少 / 无货。 */
+/** 规格项副文案：退差价 / 同价 / 需补差价 / 无货。 */
 function specHint(opt: ExchangeTargetOption): string {
-  if (!opt.available) {
-    return opt.expensive ? '更贵，暂不支持补差价' : '暂时无货'
-  }
+  if (!opt.available) return '暂时无货'
   return exchangeDiffLabel(opt)
 }
 
-/** 规格项副文案的颜色：差价用强调色，不可选灰掉。 */
+/** 规格项副文案的颜色：退差价绿色、补差价琥珀色、同价与无货灰色。 */
 function specHintClass(opt: ExchangeTargetOption): string {
   if (!opt.available) return 'muted'
+  if (opt.diffAmount < 0) return 'supplement'
   return opt.diffAmount > 0 ? 'diff' : 'muted'
+}
+
+/** 补差价截止提示：只展示、不拦截，过期也能补。 */
+function diffDeadline(r: any): string {
+  const deadline = r?.diffPayDeadline || r?.diffPay?.deadline
+  return deadline ? diffPayDeadlineText(deadline) : ''
+}
+
+const paying = ref(false)
+
+/** 立即补款：当前是 MOCK 渠道，确认后直接到账；真实渠道接入后这里换成唤起收银台。 */
+async function payDiff(r: any) {
+  if (paying.value) return
+  await showConfirmDialog({
+    title: '补差价',
+    message: `需补 ¥${formatPrice(r.diffAmount)}，当前为模拟支付，确认后立即到账并通知商家补发。`,
+    confirmButtonText: '确认支付',
+  })
+  paying.value = true
+  try {
+    const created: any = await api.post(`/refunds/${r.id}/diff-pay`, { channel: 'mock' })
+    await api.post(`/refunds/${r.id}/diff-pay/${created.payNo}/confirm`)
+    showToast('补款成功，等待商家补发')
+    await load()
+  } finally {
+    paying.value = false
+  }
 }
 
 function chooseTarget(item: any, option: ExchangeTargetOption | null) {
@@ -398,14 +438,31 @@ onMounted(async () => {
         <span>换货</span>
         <span>{{ r.exchangeSummary || '补发同款同数量，无退款' }}</span>
       </div>
-      <div v-if="isExchangeRefund(r.type) && r.diffAmount" class="kv">
+      <div
+        v-if="isExchangeRefund(r.type) && r.diffAmount && r.diffDirection !== 2"
+        class="kv"
+      >
         <span>退差价</span>
         <span class="price">¥{{ formatPrice(r.diffAmount) }}</span>
       </div>
-      <div v-if="isExchangeRefund(r.type) && r.diffAmount" class="kv">
+      <div
+        v-if="isExchangeRefund(r.type) && r.diffAmount && r.diffDirection !== 2"
+        class="kv"
+      >
         <span>差价退款</span>
         <span v-if="r.diffRefundNo">已原路退回 · {{ r.diffRefundNo }}</span>
         <span v-else class="muted">补发完成后自动退回</span>
+      </div>
+      <div v-if="isExchangeRefund(r.type) && r.diffDirection === 2 && r.diffAmount" class="kv">
+        <span>补差价</span>
+        <span class="supplement-text">¥{{ formatPrice(r.diffAmount) }}</span>
+      </div>
+      <div v-if="isExchangeRefund(r.type) && r.diffDirection === 2 && r.diffAmount" class="kv">
+        <span>补款状态</span>
+        <span v-if="r.diffPay?.status === 1"
+          >已到账<template v-if="r.diffPay.payTime"> · {{ timeText(r.diffPay.payTime) }}</template></span
+        >
+        <span v-else class="muted">{{ diffPayStatusText(r.diffPay) }}</span>
       </div>
       <div class="kv">
         <span>商品件数</span><span>{{ r.itemCount }} 种 · {{ r.quantityTotal }} 件</span>
@@ -445,8 +502,27 @@ onMounted(async () => {
       <div v-if="r.rejectReason" class="kv">
         <span>拒绝理由</span><span>{{ r.rejectReason }}</span>
       </div>
+      <div v-if="needsDiffPay(r)" class="diff-pay-box">
+        <div class="diff-pay-head">
+          待补差价 <b class="supplement-text">¥{{ formatPrice(r.diffAmount) }}</b>
+        </div>
+        <div v-if="diffDeadline(r)" class="diff-pay-deadline">{{ diffDeadline(r) }}</div>
+        <div class="muted diff-pay-note">补款到账后商家立即补发所选规格；补款只补差价，不动订单金额</div>
+      </div>
       <div class="refund-tip">{{ refundStatusMeta(r.status).tip }}</div>
-      <div v-if="canCancelRefund(r.status) || canReturnShip(r.status)" class="refund-actions">
+      <div
+        v-if="canCancelRefund(r.status) || canReturnShip(r.status) || needsDiffPay(r)"
+        class="refund-actions"
+      >
+        <van-button
+          v-if="needsDiffPay(r)"
+          size="small"
+          round
+          type="primary"
+          :loading="paying"
+          @click="payDiff(r)"
+          >立即补款</van-button
+        >
         <van-button
           v-if="canReturnShip(r.status)"
           size="small"
@@ -557,7 +633,7 @@ onMounted(async () => {
       <div class="refund-form-sub">
         {{
           isExchange
-            ? '换货不收退款，商家收到退回商品后补发所选规格，更便宜的规格退回差价'
+            ? '换货不收退款，商家收到退回商品后补发所选规格；更便宜的退差价，更贵的补差价'
             : '金额按「成交单价 × 退款数量」自动计算，无需填写'
         }}
       </div>
@@ -597,7 +673,9 @@ onMounted(async () => {
             <span class="target-name">{{ targetLabel(it) }}</span>
             <van-icon name="arrow" size="12" />
           </div>
-          <div v-if="targetDiffText(it)" class="pick-diff">{{ targetDiffText(it) }}</div>
+          <div v-if="targetDiffText(it)" class="pick-diff" :class="targetDiffClass(it)">
+            {{ targetDiffText(it) }}
+          </div>
         </div>
         <van-stepper
           :model-value="selection[it.id] || 1"
@@ -614,6 +692,9 @@ onMounted(async () => {
           <template v-if="expectedDiff > 0">
             ，预计退回差价 <b class="price">¥{{ formatPrice(expectedDiff) }}</b>
           </template>
+          <template v-if="expectedSupplement > 0">
+            ，需补差价 <b class="supplement-text">¥{{ formatPrice(expectedSupplement) }}</b>
+          </template>
         </span>
         <span v-else
           >本次退款 <b class="price">¥{{ formatPrice(selectedAmount) }}</b></span
@@ -623,6 +704,9 @@ onMounted(async () => {
         换货按所选规格同数量补发，申请期间订单状态与金额都不变
         <template v-if="expectedDiff > 0">
           ；所选规格更便宜，补发完成后差价 ¥{{ formatPrice(expectedDiff) }} 原路退回
+        </template>
+        <template v-if="expectedSupplement > 0">
+          ；所选规格更贵，商家收货后需补差价 ¥{{ formatPrice(expectedSupplement) }}，到账即补发
         </template>
       </div>
       <div v-else-if="coverAll" class="type-hint">
@@ -675,7 +759,7 @@ onMounted(async () => {
     >
       <div class="refund-form-title">选择换货规格</div>
       <div class="refund-form-sub">
-        只列同款在售规格：更便宜的补发完成后退回差价，更贵的暂不支持补差价
+        只列同款在售规格：更便宜补发完成后退差价，更贵需先补差价再补发
       </div>
       <van-loading v-if="specLoading" style="padding: 24px 0" vertical>加载规格…</van-loading>
       <template v-else>
@@ -1077,6 +1161,37 @@ onMounted(async () => {
 }
 .spec-hint.diff {
   color: #12b76a;
+}
+.spec-hint.supplement {
+  color: #d97706;
+}
+.supplement-text {
+  color: #d97706;
+  font-weight: 600;
+}
+.pick-diff.supplement {
+  color: #d97706;
+}
+.diff-pay-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+}
+.diff-pay-head {
+  font-size: 13px;
+  font-weight: 600;
+}
+.diff-pay-deadline {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #b45309;
+}
+.diff-pay-note {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.5;
 }
 .spec-option {
   display: flex;

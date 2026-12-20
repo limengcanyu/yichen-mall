@@ -29,7 +29,11 @@ import {
   exchangeTargetOptions,
   exchangeDiffLabel,
   exchangeSelectionDiff,
+  exchangeSelectionSupplement,
   exchangeTargetLabel,
+  needsDiffPay,
+  diffPayStatusText,
+  diffPayDeadlineText,
 } from './refund'
 
 describe('refundStatusMeta', () => {
@@ -158,15 +162,27 @@ describe('refundTimeline', () => {
     expect(refundTimeline({ type: 2, status: 1 }).active).toBe(5)
   })
 
-  it('换货六步，末端是换货完成、无退款到账', () => {
+  it('换货七步，含买家补款，末端是换货完成', () => {
     const steps = refundTimeline({ type: 3, status: 6 }).steps.map(s => s.label)
-    expect(steps).toEqual(['提交申请', '商家审核', '买家寄回', '商家收货', '商家补发', '换货完成'])
+    expect(steps).toEqual([
+      '提交申请',
+      '商家审核',
+      '买家寄回',
+      '商家收货',
+      '买家补款',
+      '商家补发',
+      '换货完成',
+    ])
     expect(refundTimeline({ type: 3, status: 0 }).active).toBe(0)
     expect(refundTimeline({ type: 3, status: 4 }).active).toBe(2)
     expect(refundTimeline({ type: 3, status: 5 }).active).toBe(3)
-    expect(refundTimeline({ type: 3, status: 6 }).active).toBe(4)
-    expect(refundTimeline({ type: 3, status: 7 }).active).toBe(6)
+    expect(refundTimeline({ type: 3, status: 8 }).active).toBe(4)
+    expect(refundTimeline({ type: 3, status: 6 }).active).toBe(5)
+    expect(refundTimeline({ type: 3, status: 7 }).active).toBe(7)
     expect(refundTimeline({ type: 3, status: 2 }).active).toBe(1)
+    expect(
+      refundTimeline({ type: 3, status: 6, diffPayTime: '2026-12-20T11:00:00' }).steps[4].time,
+    ).toBe('2026-12-20T11:00:00')
   })
 })
 
@@ -308,13 +324,13 @@ describe('换规格 exchangeTargetOptions', () => {
     { id: 1016, name: '清仓款', price: 79, stock: 2, status: 1 },
   ]
 
-  it('列出同款在售规格：便宜可选带差价、更贵禁用、无货不可选', () => {
+  it('列出同款在售规格：有货都可选，更贵标记补差价、无货不可选', () => {
     const options = exchangeTargetOptions(skus, { skuId: 1012, skuPrice: 89 })
     expect(options.map(o => o.skuId)).toEqual([1013, 1015, 1016])
     const [samePrice, expensive, cheaper] = options
     expect(samePrice.available).toBe(false)
     expect(samePrice.diffAmount).toBe(0)
-    expect(expensive.available).toBe(false)
+    expect(expensive.available).toBe(true)
     expect(expensive.expensive).toBe(true)
     expect(expensive.diffAmount).toBe(-20)
     expect(cheaper.available).toBe(true)
@@ -347,12 +363,12 @@ describe('换规格 exchangeTargetOptions', () => {
       .toBe('黑色 L')
   })
 
-  it('差价文案：退差价、同价、更贵三种口径', () => {
+  it('差价文案：退差价、同价、补差价三种口径', () => {
     const base = { skuId: 2, name: '黑', price: 25, stock: 1, available: true, expensive: false }
     expect(exchangeDiffLabel({ ...base, diffAmount: 5 })).toBe('退差价 ¥5.00')
     expect(exchangeDiffLabel({ ...base, diffAmount: 0 })).toBe('同价')
-    expect(exchangeDiffLabel({ ...base, diffAmount: -8.5, available: false, expensive: true }))
-      .toBe('贵 ¥8.50')
+    expect(exchangeDiffLabel({ ...base, diffAmount: -8.5, cheap: true, expensive: true } as any))
+      .toBe('补差价 ¥8.50')
     expect(exchangeDiffLabel(null)).toBe('')
   })
 
@@ -360,11 +376,49 @@ describe('换规格 exchangeTargetOptions', () => {
     const targets = {
       1: { skuId: 21, name: '清仓', price: 79, stock: 5, diffAmount: 10, available: true, expensive: false },
       2: { skuId: 22, name: '同价', price: 89, stock: 5, diffAmount: 0, available: true, expensive: false },
-      3: { skuId: 23, name: '加绒', price: 109, stock: 5, diffAmount: -20, available: false, expensive: true },
+      3: { skuId: 23, name: '加绒', price: 109, stock: 5, diffAmount: -20, available: true, expensive: true },
     }
     expect(exchangeSelectionDiff(targets, { 1: 2, 2: 1, 3: 1 })).toBe(20)
     expect(exchangeSelectionDiff(targets, { 1: 0, 2: 3 })).toBe(0)
     expect(exchangeSelectionDiff({}, { 1: 2 })).toBe(0)
+    expect(exchangeSelectionSupplement(targets, { 1: 2, 2: 1, 3: 2 })).toBe(40)
+    expect(exchangeSelectionSupplement(targets, { 1: 0, 3: 1 })).toBe(20)
+    expect(exchangeSelectionSupplement({}, { 1: 2 })).toBe(0)
+  })
+})
+
+describe('换货补款 M18', () => {
+  const refund = { type: 3, status: 8, diffDirection: 2, diffAmount: 600 }
+
+  it('只有换货 + 待补款 + 补收方向才提示补款', () => {
+    expect(needsDiffPay(refund)).toBe(true)
+    expect(needsDiffPay({ ...refund, status: 6 })).toBe(false)
+    expect(needsDiffPay({ ...refund, status: 5 })).toBe(false)
+    expect(needsDiffPay({ ...refund, diffDirection: 1 })).toBe(false)
+    expect(needsDiffPay({ ...refund, diffAmount: 0 })).toBe(false)
+    expect(needsDiffPay({ ...refund, type: 2 })).toBe(false)
+    expect(needsDiffPay(null)).toBe(false)
+  })
+
+  it('补款单状态文案', () => {
+    expect(diffPayStatusText(null)).toBe('待发起')
+    expect(diffPayStatusText({ status: 0 })).toBe('待支付')
+    expect(diffPayStatusText({ status: 1 })).toBe('已到账')
+  })
+
+  it('补款截止提示：未到期给出时间，过期仍可补', () => {
+    const now = new Date('2026-12-20T10:00:00')
+    expect(diffPayDeadlineText(null, now)).toBe('')
+    expect(diffPayDeadlineText('not-a-date', now)).toBe('')
+    expect(diffPayDeadlineText('2026-12-23T10:00:00', now)).toBe('请在 12-23 10:00 前完成补款')
+    expect(diffPayDeadlineText('2026-12-19T09:00:00', now)).toBe(
+      '建议补款时间已过（12-19 09:00），仍可补款或联系客服',
+    )
+  })
+
+  it('状态 8 计入进行中，展示文案为待买家补款', () => {
+    expect(hasInProgressRefund([{ status: 8 }])).toBe(true)
+    expect(refundStatusMeta(8).label).toBe('待买家补款')
   })
 })
 

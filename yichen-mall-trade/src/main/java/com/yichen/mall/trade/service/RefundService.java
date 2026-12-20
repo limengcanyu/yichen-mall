@@ -744,6 +744,10 @@ public class RefundService {
         map.put("diffRefundNo", refund.getDiffRefundNo());
         map.put("diffRefundTime", refund.getDiffRefundTime());
         map.put("diffPayTime", refund.getDiffPayTime());
+        if (type == TYPE_EXCHANGE && needsDiffCollect(refund)
+                && RefundStatus.of(refund.getStatus()) == RefundStatus.WAIT_DIFF_PAY) {
+            map.put("diffPayDeadline", refundDiffPayService.deadline(refund));
+        }
         map.put("applyTime", refund.getApplyTime());
         map.put("auditTime", refund.getAuditTime());
         map.put("refundTime", refund.getRefundTime());

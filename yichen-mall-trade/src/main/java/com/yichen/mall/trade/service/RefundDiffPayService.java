@@ -161,6 +161,14 @@ public class RefundDiffPayService {
         }
     }
 
+    /** 补款截止时间：从商家收货时间起算，未收货或方向不是补收时为 null。 */
+    public LocalDateTime deadline(Refund refund) {
+        if (!needsCollect(refund)) {
+            return null;
+        }
+        return diffPayWindow.deadline(refund.getReceiveTime());
+    }
+
     /** 补款信息：无补款单返回 null；有则带状态、金额、时间与线下备注。 */
     public Map<String, Object> describe(Refund refund) {
         if (refund == null) {
@@ -229,6 +237,13 @@ public class RefundDiffPayService {
         if (refundMapper.transitToWaitReshipAfterDiffPay(refund.getId(), now) == 0) {
             throw new BizException("售后单状态已变更，请刷新后重试");
         }
+    }
+
+    private boolean needsCollect(Refund refund) {
+        return refund != null && refund.getRefundType() != null && refund.getRefundType() == 3
+                && refund.getDiffDirection() != null
+                && refund.getDiffDirection() == DIRECTION_COLLECT
+                && refund.getDiffAmount() != null && refund.getDiffAmount().signum() > 0;
     }
 
     private void requireWaitDiffPay(Refund refund) {
