@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api, orderCommentState } from '../api'
 import { formatPrice } from '../utils/money'
-import { autoConfirmNotice, orderStatusMeta } from '../utils/orderStatus'
+import { autoConfirmNotice, orderStatusMeta, shipLogistics } from '../utils/orderStatus'
 import {
   REFUND_REASONS,
   afterSaleWindowNotice,
@@ -61,6 +61,7 @@ const canApplyNow = computed(
 const afterSaleNotice = computed(() => afterSaleWindowNotice(order.value))
 /** 待收货订单的自动确认提示：让买家知道不点确认也会在 N 天后自动完成。 */
 const autoConfirmTip = computed(() => autoConfirmNotice(order.value))
+const logistics = computed(() => shipLogistics(order.value))
 
 const refundVisible = ref(false)
 const refundType = ref(REFUND_TYPE_ONLY)
@@ -319,6 +320,27 @@ async function submitReturn() {
   }
 }
 
+async function copyTracking() {
+  const no = logistics.value?.trackingNo
+  if (!no) return
+  let copied: boolean
+  try {
+    await navigator.clipboard.writeText(no)
+    copied = true
+  } catch {
+    // 非安全上下文（http 局域网访问）没有 clipboard，退回隐藏 textarea + execCommand
+    const area = document.createElement('textarea')
+    area.value = no
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    copied = document.execCommand('copy')
+    document.body.removeChild(area)
+  }
+  showToast(copied ? '运单号已复制' : '请长按单号手动复制')
+}
+
 function timeText(value?: string): string {
   return value ? value.replace('T', ' ') : ''
 }
@@ -351,6 +373,18 @@ onMounted(async () => {
 
     <div v-if="autoConfirmTip" class="card auto-confirm-notice">
       {{ autoConfirmTip }}
+    </div>
+
+    <div v-if="logistics" class="card logistics-card">
+      <div class="card-title">物流信息</div>
+      <div class="logistics-row">
+        <span class="logistics-company">{{ logistics.company }}</span>
+        <span class="logistics-no">{{ logistics.trackingNo }}</span>
+        <button class="copy-btn" @click="copyTracking">复制</button>
+      </div>
+      <div v-if="order.shipTime" class="logistics-meta">
+        发货时间 {{ timeText(order.shipTime) }}
+      </div>
     </div>
 
     <div v-if="order.status <= 3" class="steps-card">
@@ -925,6 +959,7 @@ onMounted(async () => {
 .kv span:last-child {
   text-align: right;
   word-break: break-all;
+  user-select: text;
 }
 .action-bar {
   position: absolute;
@@ -1036,6 +1071,44 @@ onMounted(async () => {
   color: #0369a1;
   background: #f0f9ff;
   border: 1px solid #bae6fd;
+}
+.logistics-card {
+  background: linear-gradient(135deg, #f8faff, #eef2ff);
+  border: 1px solid #e0e7ff;
+}
+.logistics-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.logistics-company {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e1b4b;
+}
+.logistics-no {
+  flex: 1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  letter-spacing: 0.4px;
+  color: #312e81;
+  word-break: break-all;
+}
+.copy-btn {
+  border: 1px solid #c7d2fe;
+  background: #fff;
+  color: #4f46e5;
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.copy-btn:active {
+  background: #eef2ff;
+}
+.logistics-meta {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #6b7280;
 }
 .after-sale-notice {
   font-size: 12px;

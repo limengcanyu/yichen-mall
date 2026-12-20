@@ -3,6 +3,7 @@ import {
   ORDER_STATUS_META,
   UNKNOWN_ORDER_STATUS,
   autoConfirmNotice,
+  shipLogistics,
   canApplyRefund,
   orderStatusMeta,
 } from './orderStatus'
@@ -70,5 +71,36 @@ describe('autoConfirmNotice', () => {
     expect(autoConfirmNotice({ ...shipped, autoConfirmAt: null })).toBe('')
     expect(autoConfirmNotice({ ...shipped, autoConfirmAt: 'bad' })).toBe('')
     expect(autoConfirmNotice(null)).toBe('')
+  })
+})
+
+describe('shipLogistics', () => {
+  const shipped = {
+    status: 2,
+    shipCompany: ' 顺丰速运 ',
+    shipNo: ' sf123 456 7890 ',
+  }
+
+  it('已发货时返回 trim 后的大写单号', () => {
+    expect(shipLogistics(shipped)).toEqual({ company: '顺丰速运', trackingNo: 'SF1234567890' })
+  })
+
+  it('已完成订单同样展示', () => {
+    expect(shipLogistics({ ...shipped, status: 3 })?.trackingNo).toBe('SF1234567890')
+  })
+
+  it('未发货、已取消与退款态不展示', () => {
+    expect(shipLogistics({ ...shipped, status: 1 })).toBeNull()
+    expect(shipLogistics({ ...shipped, status: 0 })).toBeNull()
+    expect(shipLogistics({ ...shipped, status: 4 })).toBeNull()
+    expect(shipLogistics({ ...shipped, status: 5 })).toBeNull()
+    expect(shipLogistics({ ...shipped, status: 6 })).toBeNull()
+  })
+
+  it('历史订单缺少公司或单号时不展示', () => {
+    expect(shipLogistics({ status: 2, shipCompany: '', shipNo: 'SF1' })).toBeNull()
+    expect(shipLogistics({ status: 2, shipCompany: '顺丰', shipNo: '  ' })).toBeNull()
+    expect(shipLogistics({ status: 2 })).toBeNull()
+    expect(shipLogistics(null)).toBeNull()
   })
 })

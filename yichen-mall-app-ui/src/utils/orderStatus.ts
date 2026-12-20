@@ -39,3 +39,22 @@ export function autoConfirmNotice(order: any): string {
   const days = order.autoConfirmDays > 0 ? order.autoConfirmDays : 0
   return `预计 ${mm}-${dd} 自动确认收货（发货后 ${days} 天），收到货可提前确认`
 }
+
+/** 发货物流：只在「已发货 / 已完成」且承运商与单号都有值时展示。 */
+export interface ShipLogistics {
+  company: string
+  trackingNo: string
+}
+
+export function shipLogistics(order: any): ShipLogistics | null {
+  if (!order) return null
+  const status = Number(order.status)
+  if (Number.isNaN(status) || status < 2 || status === 4 || status === 5 || status === 6) return null
+  const company = String(order.shipCompany ?? '').trim()
+  const trackingNo = String(order.shipNo ?? '')
+    .trim()
+    .replace(/\s+/g, '')
+    .toUpperCase()
+  if (!company || !trackingNo) return null
+  return { company, trackingNo }
+}
