@@ -70,7 +70,7 @@ curl -X POST http://localhost:8081/api/auth/login \
 | POST | /api/mall/guest | 换取游客令牌 `{clientId?}` → `{token, clientId, userId, username, expireMinutes}`；首次不传 clientId，服务端签发带 HMAC 签名的 `clientId`，之后原样回传即稳定映射同一负数 userId；明文/被篡改则视为新游客 |
 | GET | /api/mall/banners | 首页运营位（仅 status=1，按 `sort`、`id` 升序）；每项含 `title`、`subtitle`、`imageUrl`（可空，空则前台用渐变底）、`linkType`（NONE/PRODUCT/CATEGORY）、`linkTarget` |
 | GET | /api/mall/categories | 分类树（仅 status=1 启用分类） |
-| GET | /api/mall/spus?pageNo=&pageSize=&categoryId=&keyword=&sort= | 上架商品分页；**按分类筛选自动包含全部子分类**；每项带 `price`（最低 SKU 价）、`score`/`commentCount`/`soldCount`；`sort=sales` 按销量倒序（首页热销推荐），其他/空按上新倒序 |
+| GET | /api/mall/spus?pageNo=&pageSize=&categoryId=&keyword=&minPrice=&maxPrice=&sort= | 上架商品分页；**按分类筛选自动包含全部子分类**；每项带 `price`（最低 SKU 价）、`score`/`commentCount`/`soldCount`；`keyword` 同时模糊匹配名称与副标题（trim、≤32 字否则业务错误 M21）；`minPrice/maxPrice` 按**每个 SPU 的最低 SKU 价**过滤、可只给一端、倒挂或负价报错（M21）；`sort`：`newest`（默认，上新倒序）/`sales`（销量倒序，首页热销）/`priceAsc`/`priceDesc`，未知值回落默认（M21） |
 | GET | /api/mall/spus/{id} | 上架商品详情，含 `skus`；下架商品返回业务错误 |
 
 > 游客令牌 `role=GUEST`，可调用购物车/订单/支付等登录接口（数据按 userId 隔离），

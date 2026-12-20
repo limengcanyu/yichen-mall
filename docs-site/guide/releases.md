@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.13.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.13.0.md)（2026-12-20 · 当前）
+- [v0.14.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.14.0.md)（2026-12-20 · 当前）
+- [v0.13.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.13.0.md)（2026-12-20）
 - [v0.12.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.12.0.md)（2026-12-20）
 - [v0.11.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.11.0.md)（2026-12-20）
 - [v0.10.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.10.0.md)（2026-12-20）
@@ -15,6 +16,16 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.14.0 · 搜索与筛选：关键词 + 价格区间 + 排序
+
+发布日期：2026-12-20 · Tag：`v0.14.0`
+
+- **关键词双列**：`keyword` 同时模糊匹配商品名称与副标题，搜「闪充」「OLED」这类卖点词也能命中；首尾空白忽略，超过 32 字提示「搜索关键词过长，最多 32 字」。
+- **价格区间口径统一**：`minPrice/maxPrice` 按每个商品的最低 SKU 价过滤（与卡片展示价一致），可只给一端；最低价高于最高价、负价均返回中文业务错误。
+- **四种排序**：`newest`（默认）/ `sales` / `priceAsc` / `priceDesc`，价格排序与筛选共用同一最低价表达式，`id DESC` 兜底保证翻页不重不漏，未知值回落默认。
+- **H5**：搜索页与分类页统一「综合 / 销量 / 价格↑↓ / 筛选」筛选条 + 价格区间弹层 + 已选区间胶囊；搜索页每页 20 条上拉加载，分类页「加载更多」并在切分类时重置筛选。
+- **兼容性**：无表结构变更；不传新参数行为不变，首页 `sort=sales` 零改动；`/api/ping` 返回 v0.14.0。验证：371 后端单测 + 150 前端单测 + 6 套 e2e（`mall_e2e.py` 64 项）全绿。
 
 ## v0.13.0 · 拆包裹发货：一单多包裹
 

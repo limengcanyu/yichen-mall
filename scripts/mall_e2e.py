@@ -10,6 +10,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from decimal import Decimal
+from urllib.parse import quote
 
 BASE = "http://localhost:8081"
 MYSQL_CONTAINER = os.environ.get("YICHEN_MYSQL_CONTAINER", "yichen-mall-mysql-1")
@@ -344,6 +345,100 @@ hot_sold = [int(x.get("soldCount") or 0) for x in hot]
 check("热销排序按销量倒序且首条为演示爆款",
       st == 200 and len(hot) == 5 and hot_sold == sorted(hot_sold, reverse=True)
       and hot_sold[0] >= 300, str(hot_sold))
+
+# 16. 搜索与筛选：关键词双列、价格区间、排序、校验、分页稳定
+st, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=100")
+mall_page = (r.get("data") or {}) if isinstance(r, dict) else {}
+all_records = mall_page.get("records") or []
+all_total = int(mall_page.get("total") or 0)
+check("全量列表可作为筛选基线", st == 200 and all_total >= len(all_records) > 0,
+      f"total={all_total} got={len(all_records)}")
+all_prices = sorted(Decimal(str(x.get("price"))) for x in all_records)
+
+with_sub = next((x for x in all_records if (x.get("subTitle") or "").strip()), None)
+if with_sub:
+    sub_word = with_sub["subTitle"].strip()[:2]
+    st, r = call("GET", f"/api/mall/spus?keyword={quote(sub_word)}&pageSize=50")
+    sub_hits = (r.get("data") or {}).get("records") or []
+    hit_ids = [x.get("id") for x in sub_hits]
+    check("关键词命中商品副标题",
+          st == 200 and with_sub["id"] in hit_ids
+          and all(sub_word in (x.get("name") or "") or sub_word in (x.get("subTitle") or "")
+                  for x in sub_hits),
+          f"word={sub_word} ids={hit_ids}")
+else:
+    check("关键词命中商品副标题", False, "演示数据缺少副标题")
+
+name_word = all_records[0]["name"][:2]
+st, r = call("GET", f"/api/mall/spus?keyword={quote('  ' + name_word + '  ')}&pageSize=50")
+name_hits = (r.get("data") or {}).get("records") or []
+check("关键词首尾空白被忽略且命中名称",
+      st == 200 and all_records[0]["id"] in [x.get("id") for x in name_hits],
+      f"word={name_word} got={len(name_hits)}")
+
+st, r = call("GET", "/api/mall/spus?keyword=" + quote("   ") + "&pageSize=100")
+check("空白关键词不过滤", st == 200 and int((r.get("data") or {}).get("total") or 0) == all_total)
+
+lo, hi = all_prices[0], all_prices[len(all_prices) // 2]
+st, r = call("GET", f"/api/mall/spus?minPrice={lo}&maxPrice={hi}&pageSize=100")
+range_page = (r.get("data") or {}).get("records") or []
+range_total = int((r.get("data") or {}).get("total") or 0)
+expected_range = sum(1 for p in all_prices if lo <= p <= hi)
+check("价格区间按最低 SKU 价过滤",
+      st == 200 and range_total == expected_range
+      and all(lo <= Decimal(str(x.get("price"))) <= hi for x in range_page),
+      f"{lo}-{hi} total={range_total} expect={expected_range}")
+
+st, r = call("GET", f"/api/mall/spus?minPrice={hi}&pageSize=100")
+above = (r.get("data") or {}).get("records") or []
+check("只填最低价时过滤生效",
+      st == 200 and int((r.get("data") or {}).get("total") or 0)
+      == sum(1 for p in all_prices if p >= hi)
+      and all(Decimal(str(x.get("price"))) >= hi for x in above))
+
+st, r = call("GET", f"/api/mall/spus?minPrice={hi}&maxPrice={lo}")
+check("最低价高于最高价被拒绝",
+      st == 200 and r.get("code") == 1000 and "最低价不能高于最高价" in str(r.get("msg")), str(r)[:160])
+
+st, r = call("GET", "/api/mall/spus?minPrice=-1")
+check("负价格被拒绝",
+      st == 200 and r.get("code") == 1000 and "不能为负数" in str(r.get("msg")), str(r)[:160])
+
+st, r = call("GET", "/api/mall/spus?keyword=" + quote("机" * 33))
+check("超长关键词被拒绝并提示上限",
+      st == 200 and r.get("code") == 1000 and "32" in str(r.get("msg")), str(r)[:160])
+
+st, r = call("GET", "/api/mall/spus?sort=priceAsc&pageSize=100")
+asc_prices = [Decimal(str(x.get("price"))) for x in ((r.get("data") or {}).get("records") or [])]
+check("价格升序排序生效",
+      st == 200 and len(asc_prices) == all_total and asc_prices == sorted(asc_prices),
+      str(asc_prices[:6]))
+
+st, r = call("GET", "/api/mall/spus?sort=priceDesc&pageSize=100")
+desc_prices = [Decimal(str(x.get("price"))) for x in ((r.get("data") or {}).get("records") or [])]
+check("价格降序排序生效",
+      st == 200 and len(desc_prices) == all_total
+      and desc_prices == sorted(desc_prices, reverse=True),
+      str(desc_prices[:6]))
+
+st, r = call("GET", "/api/mall/spus?sort=priceHigh&pageSize=5")
+unknown_records = (r.get("data") or {}).get("records") or []
+st2, r2 = call("GET", "/api/mall/spus?pageSize=5")
+default_records = (r2.get("data") or {}).get("records") or []
+check("未知排序值按默认上新处理",
+      st == 200 and [x.get("id") for x in unknown_records] == [x.get("id") for x in default_records])
+
+st, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=5&sort=priceAsc")
+p1 = (r.get("data") or {}).get("records") or []
+st2, r2 = call("GET", "/api/mall/spus?pageNo=2&pageSize=5&sort=priceAsc")
+p2 = (r2.get("data") or {}).get("records") or []
+ids1 = [x.get("id") for x in p1]
+ids2 = [x.get("id") for x in p2]
+check("价格排序下翻页稳定不重不漏",
+      st == 200 and st2 == 200 and len(ids1) == 5 and not set(ids1) & set(ids2)
+      and int((r.get("data") or {}).get("total") or 0)
+      == int((r2.get("data") or {}).get("total") or 0),
+      f"p1={ids1} p2={ids2}")
 
 def overview():
     st_, r_ = call("GET", "/api/admin/dashboard", token=ADMIN_TOKEN)

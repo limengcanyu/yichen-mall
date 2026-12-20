@@ -3,6 +3,16 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.14.0] - 2026-12-20
+
+### Added
+
+- **搜索与筛选：关键词双列 + 价格区间 + 四种排序（M21）**
+  - 接口：`GET /api/mall/spus` 新增 `minPrice` / `maxPrice`；`keyword` 由「只匹配 `name`」改为「`name` 或 `sub_title`」，首尾空白忽略、长度 ≤32 否则业务错误；`sort` 扩为 `newest`（默认）/ `sales` / `priceAsc` / `priceDesc`，未知值回落默认。
+  - 规则：价格区间按**每个 SPU 的最低 SKU 价**过滤（`MIN(pms_sku.price)` 的关联 `EXISTS` 子查询，带 `tenant_id` 参数），与列表展示价同一口径；最低价高于最高价、负数价格均返回中文业务错误；价格排序与筛选共用同一最低价表达式，`id DESC` 兜底保证翻页稳定。
+  - 前端：新增共享组件 `CatalogFilter.vue`（综合 / 销量 / 价格↑↓ / 筛选 + 价格区间弹层 + 已选区间胶囊）；`Search.vue` 改每页 20 条上拉加载更多，`Category.vue` 每页 20 条 + 加载更多、切分类重置筛选；新增 `utils/catalog.ts` 纯函数（排序归一、关键词去空白、价格解析、参数组装、区间文案、翻页判定）。
+  - 回归：后端单测 363 → 371，H5 85 → 98；`scripts/mall_e2e.py` 51 → 64 项（新增 13 项搜索筛选断言）。设计见 `docs/设计_M21-搜索与筛选.md`。
+
 ## [0.13.0] - 2026-12-20
 
 ### Added
