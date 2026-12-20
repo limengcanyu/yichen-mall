@@ -3,6 +3,21 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.12.0] - 2026-12-20
+
+### Added
+
+- **订单发货物流：发货必填承运商与运单号（M19）**
+  - 数据：`V15` 给 `oms_order` 加 `ship_company VARCHAR(32)`、`ship_no VARCHAR(64)`（可空、历史不回填、不加索引）。
+  - 规则：承运商 1–32 字；运单号去空白、转大写、4–64 位且仅 `[A-Z0-9-]`；状态 `1 → 2`、`ship_time`、`ship_company`、`ship_no` 仍由 `OrderMapper.shipOrder` 同一条条件 UPDATE 原子写，0 行提示「订单状态已变更，请刷新后重试」。
+  - 接口：`PUT /api/admin/orders/{id}/ship` body 改必填 `{company, trackingNo}`（空 body 返回「请填写快递公司」）；买家/管理端订单详情与列表新增 `shipCompany/shipNo`。
+  - 前端：买家 H5 订单详情新增「物流信息」卡（承运商 + 等宽单号 + 复制胶囊 + 发货时间，仅已发货及之后渲染）；管理端列表「发货时间」列改「发货信息」、详情补两行、发货改弹层（承运商可筛选可自填 + 运单号 + 提交 loading）。
+  - 回归：后端单测 350 → 354，H5 74 → 78，管理端 36 → 43；`scripts/refund_v2_e2e.py` 167 → 179 项（新增 L 段发货物流）。设计见 `docs/设计_M19-订单发货物流.md`。
+
+### Changed
+
+- 发货接口 body 由可选变必填（破坏性）：仓库内 19 处 e2e 发货调用与两个 UI 同步补齐。
+
 ## [0.11.0] - 2026-12-20
 
 ### Added

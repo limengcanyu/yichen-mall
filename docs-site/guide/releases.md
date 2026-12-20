@@ -1,7 +1,8 @@
 # 版本说明
 
-- [v0.11.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.11.0.md)（2026-12-20 · 当前）
-- [v0.10.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.10.0.md)（2026-12-20 · 当前）
+- [v0.12.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.12.0.md)（2026-12-20 · 当前）
+- [v0.11.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.11.0.md)（2026-12-20）
+- [v0.10.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.10.0.md)（2026-12-20）
 - [v0.9.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.9.0.md)（2026-12-19）
 - [v0.8.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.8.0.md)（2026-12-19）
 - [v0.7.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.7.0.md)（2026-12-19）
@@ -13,6 +14,16 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.12.0 · 订单发货物流：发货必填承运商与运单号
+
+发布日期：2026-12-20 · Tag：`v0.12.0`
+
+- **发货必填物流**：`PUT /api/admin/orders/{id}/ship` body 改必填 `{company, trackingNo}`；承运商 1–32 字，运单号去空白转大写、4–64 位、仅字母数字与短横线，历史「无物流发货」不再可能。
+- **原子写**：状态 `1 → 2`、`ship_time`、`ship_company`、`ship_no` 同一条 `shipOrder` 条件 UPDATE；0 行提示「订单状态已变更，请刷新后重试」，不会出现「已发货但没单号」的中间态。
+- **数据**：`V15` 给 `oms_order` 加 `ship_company / ship_no`（可空、历史不回填、不加索引）；换货补发物流链路不变。
+- **前端**：买家 H5 订单详情新增「物流信息」卡（承运商 + 等宽单号 + 复制胶囊 + 发货时间，仅已发货及之后渲染）；管理端列表「发货信息」列、详情补两行、发货改弹层（9 家快递可选可自填 + 运单号 + 提交 loading）。
+- **兼容性**：老库自动迁移到 V15；发货接口 body 变必填属破坏性变更，仓库内 19 处脚本与两个 UI 已同步；`/api/ping` 返回 v0.12.0。验证：354 后端单测 + 121 前端单测 + 6 套 e2e（357 项）全绿。
 
 ## v0.11.0 · 换规格补收差价：更贵先补款再补发
 

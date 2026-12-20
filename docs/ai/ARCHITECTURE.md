@@ -64,7 +64,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 | pms_category | 商品分类 | parent_id（树）、sort、status |
 | pms_spu | 商品 SPU | category_id、name、sub_title、main_image、status(0 下架/1 上架)、sold_count（销量，已付款件数）；索引 `idx_category`、`idx_mall_sales(tenant_id,status,deleted,sold_count,id)`（V5，给买家列表/热销排序与分页 COUNT 用） |
 | pms_sku | 商品 SKU | spu_id、price(DECIMAL 10,2)、stock/locked_stock（可用/锁定）、attributes(JSON) |
-| oms_order | 订单主表 | order_no(uk)、user_id、total/pay_amount、refunded_amount、status、pay/cancel/finish_time（finish_time 为确认收货时间，售后期限锚点）、ship_time（发货时间，自动确认收货起算点） |
+| oms_order | 订单主表 | order_no(uk)、user_id、total/pay_amount、refunded_amount、status、pay/cancel/finish_time（finish_time 为确认收货时间，售后期限锚点）、ship_time（发货时间，自动确认收货起算点）、ship_company（承运商，≤32 字）、ship_no（运单号，去空白转大写 4–64 位）；两列可空，与状态/ship_time 同一条 `shipOrder` UPDATE 原子写 |
 | oms_order_item | 订单明细 | order_id、sku_id、SKU 名称/价格下单快照、quantity |
 | oms_refund | 退款单（M11 / v2 扩字段） | refund_no(uk)、order_id、order_no、user_id、refund_type(1仅退款/2退货退款/3换货)、amount、item_count、quantity_total、reason、status(0待审核/1已退款/2已拒绝/3已撤销/4待买家退货/5待商家收货/6待商家补发/7换货完成/8待买家补款)、order_status_before、reject_reason、channel、channel_refund_no、return_company、return_tracking_no、return_time、receive_time、receive_operator、reship_company、reship_tracking_no、reship_time、diff_amount、diff_refund_no、diff_refund_time、diff_direction(1退差价/2补收差价)、diff_pay_time、apply/audit/refund_time、operator；索引 `order_id`、`(user_id,status,id)`、`(status,id)`；退款流水直接落本表，不写 oms_pay_record |
 | oms_refund_pay | 补款单（M18） | pay_no(uk，`{refundNo}P`)、refund_id、refund_no、order_id、order_no、user_id、channel(mock/offline/…)、amount、status(0待支付/1已支付/2已关闭)、payer_note、pay_time、callback_body；索引 `(refund_id,status)`；只服务换货补收差价，不改订单状态、不写 oms_pay_record |

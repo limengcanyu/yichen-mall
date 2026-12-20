@@ -16,6 +16,8 @@
               补发扣减（流水 7）、补发物流落库、换货完成件数占用售后名额
   换规格   —— 同款同价可换到目标 SKU、异价/跨商品/原规格/下架 四类拒绝、
               非换货类型忽略目标 SKU、收货回补原 SKU、补发扣减目标 SKU、摘要正确
+  发货物流 —— 承运商与运单号与状态、ship_time 同一条 UPDATE 落库、单号去空白转大写、
+              买卖双方详情都可读、重复发货被状态机拒、空 body/短单号/非法字符被拒
 
 前置：
     ./scripts/dev.sh start                     # 后端 8081 与 MySQL/Redis 就绪
@@ -174,6 +176,14 @@ check("游客令牌签发", bool(GUEST) and bool(OTHER))
 P1, P2 = D(SKU1["price"]), D(SKU2["price"])
 # 下单会先扣可用库存，基准必须取在下单之前
 stock1_start, stock2_start = stock_of(SKU1_SPU, SKU1["id"]), stock_of(SKU2_SPU, SKU2["id"])
+
+SHIP = {"company": "顺丰速运", "trackingNo": "SFE2E0000001"}
+
+
+def ship_order(order_id):
+    """发货必须登记承运商与运单号（M19），脚本统一走这里。"""
+    return call("PUT", f"/api/admin/orders/{order_id}/ship", dict(SHIP), token=ADMIN)
+
 
 # ---------- A. 部分仅退款：只退一件不动订单 ----------
 ORDER_A, PAY_A = paid_order(GUEST, [(SKU1, 2), (SKU2, 1)])
@@ -603,14 +613,6 @@ def different_price_pair():
     return None
 
 
-SHIP = {"company": "顺丰速运", "trackingNo": "SFE2E0000001"}
-
-
-def ship_order(order_id):
-    """发货必须登记承运商与运单号（M19），脚本统一走这里。"""
-    return call("PUT", f"/api/admin/orders/{order_id}/ship", dict(SHIP), token=ADMIN)
-
-
 def apply_exchange(order_id, item_id, target_id, type_=3):
     row = {"orderItemId": item_id, "quantity": 1}
     if target_id is not None:
@@ -911,6 +913,42 @@ if diff_pair:
           and "只能" in ((r or {}).get("msg") or ""), str(r)[:200])
 else:
     print("[SKIP] 演示数据里没有同款异价规格，跳过 K 段补收差价回归")
+
+# ---------- L. 订单发货物流：承运商 + 运单号同一条 UPDATE 落地（M19） ----------
+ORDER_L, _ = paid_order(GUEST, [(W_SKU, 1)])
+d = order_detail(GUEST, ORDER_L)
+check("未发货订单物流字段为空",
+      not d.get("shipCompany") and not d.get("shipNo"), str(d)[:160])
+
+st, r = call("PUT", f"/api/admin/orders/{ORDER_L}/ship",
+             {"company": "  京东物流  ", "trackingNo": " jd 7788-9900 "}, token=ADMIN)
+check("发货登记承运商与运单号成功", code_of((st, r)) == 0, str(r)[:160])
+d = order_detail(GUEST, ORDER_L)
+check("发货后订单转已发货(2)", d["status"] == 2, str(d)[:160])
+check("承运商去首尾空白落库", d.get("shipCompany") == "京东物流", str(d)[:160])
+check("运单号去空白转大写落库", d.get("shipNo") == "JD7788-9900", str(d)[:160])
+check("发货同时写 shipTime", d.get("shipTime") is not None, str(d)[:160])
+
+st, r = call("GET", f"/api/admin/orders/{ORDER_L}", token=ADMIN)
+ad = (r or {}).get("data") or {}
+check("管理端详情同样返回物流", ad.get("shipCompany") == "京东物流" and ad.get("shipNo") == "JD7788-9900",
+      str(ad)[:160])
+
+st, r = call("PUT", f"/api/admin/orders/{ORDER_L}/ship",
+             {"company": "顺丰速运", "trackingNo": "SF0001"}, token=ADMIN)
+check("重复发货被状态机拒绝", code_of((st, r)) not in (0, None), str(r)[:160])
+
+ORDER_L2, _ = paid_order(GUEST, [(W_SKU, 1)])
+st, r = call("PUT", f"/api/admin/orders/{ORDER_L2}/ship", {}, token=ADMIN)
+check("空 body 发货提示请填写快递公司",
+      code_of((st, r)) not in (0, None) and "快递公司" in ((r or {}).get("msg") or ""), str(r)[:160])
+st, r = call("PUT", f"/api/admin/orders/{ORDER_L2}/ship",
+             {"company": "顺丰速运", "trackingNo": "A1"}, token=ADMIN)
+check("运单号过短被拒", code_of((st, r)) not in (0, None), str(r)[:160])
+st, r = call("PUT", f"/api/admin/orders/{ORDER_L2}/ship",
+             {"company": "顺丰速运", "trackingNo": "SF12#45"}, token=ADMIN)
+check("运单号含非法字符被拒", code_of((st, r)) not in (0, None), str(r)[:160])
+check("被拒后订单仍为待发货(1)", order_detail(GUEST, ORDER_L2)["status"] == 1, "")
 
 print("\n" + "=" * 60)
 passed = sum(1 for x in results if x)
