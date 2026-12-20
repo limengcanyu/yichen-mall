@@ -96,10 +96,17 @@
               ><span class="muted">{{ row.payTime || '—' }}</span></template
             >
           </el-table-column>
-          <el-table-column label="发货时间" min-width="165">
-            <template #default="{ row }"
-              ><span class="muted">{{ row.shipTime || '—' }}</span></template
-            >
+          <el-table-column label="发货信息" min-width="200">
+            <template #default="{ row }">
+              <template v-if="row.shipNo">
+                <div class="ship-cell">
+                  <span>{{ row.shipCompany }}</span>
+                  <span class="yc-mono">{{ row.shipNo }}</span>
+                </div>
+                <span class="muted ship-time">{{ row.shipTime || '—' }}</span>
+              </template>
+              <span v-else class="muted">{{ row.shipTime || '—' }}</span>
+            </template>
           </el-table-column>
           <el-table-column label="操作" width="180" align="right">
             <template #default="{ row }">
@@ -111,7 +118,7 @@
                 link
                 type="success"
                 :icon="Van"
-                @click="doShip(row)"
+                @click="openShip(row)"
                 >发货</el-button
               >
               <el-button
@@ -171,6 +178,12 @@
           <el-descriptions-item v-if="detail.shipTime" label="发货时间">{{
             detail.shipTime
           }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.shipNo" label="承运商">{{
+            detail.shipCompany
+          }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.shipNo" label="运单号">
+            <span class="yc-mono">{{ detail.shipNo }}</span>
+          </el-descriptions-item>
           <el-descriptions-item v-if="detail.autoConfirmAt" label="预计自动确认">
             {{ detail.autoConfirmAt }}（发货后 {{ detail.autoConfirmDays }} 天）
           </el-descriptions-item>
@@ -217,13 +230,48 @@
         </el-table>
       </template>
     </el-dialog>
+
+    <!-- 发货登记物流 -->
+    <el-dialog v-model="shipVisible" title="订单发货" width="440px">
+      <p class="ship-tip">
+        订单 <span class="yc-mono">{{ shipForm.orderNo }}</span> 发货后买家可在订单详情查看物流单号。
+      </p>
+      <el-form label-width="80px" @submit.prevent>
+        <el-form-item label="快递公司" required>
+          <el-select
+            v-model="shipForm.company"
+            filterable
+            allow-create
+            default-first-option
+            placeholder="选择或直接输入快递公司"
+            class="ship-select"
+          >
+            <el-option v-for="c in SHIP_COMPANIES" :key="c" :label="c" :value="c" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="运单号" required>
+          <el-input
+            v-model="shipForm.trackingNo"
+            placeholder="4–64 位字母、数字或短横线"
+            maxlength="64"
+            clearable
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="shipVisible = false">取消</el-button>
+        <el-button type="primary" :loading="shipSubmitting" @click="submitShip"
+          >确认发货</el-button
+        >
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Refresh,
   View,
@@ -238,6 +286,7 @@ import {
 } from '@element-plus/icons-vue'
 import { api } from '../api'
 import { formatAmount } from '../utils/money'
+import { SHIP_COMPANIES, validateShipInput } from '../utils/shipment'
 import { orderStatusDot, orderStatusText } from '../utils/orderStatus'
 
 const route = useRoute()
@@ -255,6 +304,10 @@ const tabStatus = ref(-1)
 const overview = ref<any[]>([])
 const detailVisible = ref(false)
 const detail = ref<any>(null)
+
+const shipVisible = ref(false)
+const shipSubmitting = ref(false)
+const shipForm = reactive({ id: 0, orderNo: '', company: '顺丰速运', trackingNo: '' })
 
 function setFilter(status: number | undefined) {
   tabStatus.value = status ?? -1
@@ -334,14 +387,32 @@ async function openDetail(id: number) {
   detailVisible.value = true
 }
 
-async function doShip(row: any) {
-  await ElMessageBox.confirm(`确认订单 ${row.orderNo} 已发货？`, '发货确认', {
-    type: 'warning',
-    confirmButtonText: '确认发货',
-    cancelButtonText: '取消',
-  })
-  await api.put(`/admin/orders/${row.id}/ship`)
-  await load()
+function openShip(row: any) {
+  shipForm.id = row.id
+  shipForm.orderNo = row.orderNo
+  shipForm.company = row.shipCompany || '顺丰速运'
+  shipForm.trackingNo = ''
+  shipVisible.value = true
+}
+
+async function submitShip() {
+  const check = validateShipInput(shipForm.company, shipForm.trackingNo)
+  if (!check.ok) {
+    ElMessage.warning(check.message || '请检查发货信息')
+    return
+  }
+  shipSubmitting.value = true
+  try {
+    await api.put(`/admin/orders/${shipForm.id}/ship`, {
+      company: check.company,
+      trackingNo: check.trackingNo,
+    })
+    ElMessage.success('已发货，买家可在订单详情查看物流')
+    shipVisible.value = false
+    await load()
+  } finally {
+    shipSubmitting.value = false
+  }
 }
 
 async function doCancel(row: any) {
@@ -417,6 +488,27 @@ onMounted(() => {
 }
 .order-search {
   width: 220px;
+}
+.ship-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+.ship-cell .yc-mono {
+  font-size: 11px;
+  color: var(--yc-muted);
+}
+.ship-time {
+  font-size: 11px;
+}
+.ship-tip {
+  margin: 0 0 14px;
+  font-size: 12px;
+  color: var(--yc-muted);
+}
+.ship-select {
+  width: 100%;
 }
 .order-head {
   flex-wrap: wrap;
