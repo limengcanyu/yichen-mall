@@ -67,12 +67,15 @@ public interface OrderMapper extends BaseMapper<Order> {
      *
      * @return 受影响行数；0 表示状态已被其它事务改变，本次流转未生效
      */
-    @Update("UPDATE oms_order SET status = #{toStatus}, ship_time = #{shipTime} "
+    @Update("UPDATE oms_order SET status = #{toStatus}, ship_time = #{shipTime}, "
+            + "ship_company = #{shipCompany}, ship_no = #{shipNo} "
             + "WHERE id = #{orderId} AND status = #{fromStatus} AND deleted = 0")
     int shipOrder(@Param("orderId") Long orderId,
                   @Param("fromStatus") int fromStatus,
                   @Param("toStatus") int toStatus,
-                  @Param("shipTime") LocalDateTime shipTime);
+                  @Param("shipTime") LocalDateTime shipTime,
+                  @Param("shipCompany") String shipCompany,
+                  @Param("shipNo") String shipNo);
 
     /**
      * 自动确认收货：已发货且发货满 N 天的订单转「已完成」，并原子写入确认收货时间。

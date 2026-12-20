@@ -104,7 +104,7 @@ def buy_and_complete(token):
     order_id = r["data"]["orderId"]
     _, r = call("POST", "/api/payments", {"orderId": order_id, "channel": "mock"}, token)
     call("POST", f"/api/payments/{r['data']['payNo']}/confirm", None, token)
-    call("PUT", f"/api/admin/orders/{order_id}/ship", None, ADMIN_TOKEN)
+    call("PUT", f"/api/admin/orders/{order_id}/ship", {"company": "顺丰速运", "trackingNo": "SFE2E0000001"}, ADMIN_TOKEN)
     call("PUT", f"/api/orders/{order_id}/confirm", None, token)
     _, d = call("GET", f"/api/orders/{order_id}", None, token)
     return order_id, d["data"]["items"][0]["id"]

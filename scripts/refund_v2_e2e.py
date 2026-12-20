@@ -279,7 +279,7 @@ check("未发货订单拒绝退货退款",
       code_of(call("POST", f"/api/orders/{ORDER_B}/refunds",
                    {"type": 2, "items": [{"orderItemId": item_id_of(GUEST, ORDER_B, SKU2["id"]),
                                           "quantity": 1}], "reason": "未发货就退货"}, GUEST)) != 0)
-call("PUT", f"/api/admin/orders/{ORDER_B}/ship", token=ADMIN)
+ship_order(ORDER_B)
 check("订单 B 已发货(2)", order_detail(GUEST, ORDER_B)["status"] == 2)
 ITEM_B = item_id_of(GUEST, ORDER_B, SKU2["id"])
 stock2_b = stock_of(SKU2_SPU, SKU2["id"])
@@ -340,7 +340,7 @@ check("确认收货才回补库存", stock_of(SKU2_SPU, SKU2["id"]) == stock2_b2
 
 # ---------- D. 验货不符拒绝：5 → 2，额度释放、不回补库存 ----------
 ORDER_C, _ = paid_order(GUEST, [(SKU1, 1)])
-call("PUT", f"/api/admin/orders/{ORDER_C}/ship", token=ADMIN)
+ship_order(ORDER_C)
 ITEM_C = item_id_of(GUEST, ORDER_C, SKU1["id"])
 st, r = call("POST", f"/api/orders/{ORDER_C}/refunds",
              {"type": 2, "items": [{"orderItemId": ITEM_C, "quantity": 1}],
@@ -391,7 +391,7 @@ check("管理端详情带明细行", len(detail.get("items", [])) == 1
 
 def confirmed_order(token):
     oid, _ = paid_order(token, [(W_SKU, 1)])
-    call("PUT", f"/api/admin/orders/{oid}/ship", token=ADMIN)
+    ship_order(oid)
     call("PUT", f"/api/orders/{oid}/confirm", token=token)
     return oid
 
@@ -426,7 +426,7 @@ st, r = call("POST", f"/api/orders/{ORDER_W}/refund", {"reason": "不想要了"}
 check("整单快捷入口同样拦截超期", code_of((st, r)) not in (0, None), str(r)[:160])
 
 ORDER_SHIPPED, _ = paid_order(GUEST, [(W_SKU, 1)])
-call("PUT", f"/api/admin/orders/{ORDER_SHIPPED}/ship", token=ADMIN)
+ship_order(ORDER_SHIPPED)
 d = order_detail(GUEST, ORDER_SHIPPED)
 check("已发货没有售后截止时间", d.get("afterSaleDeadline") is None, str(d)[:160])
 st, r = call("POST", f"/api/orders/{ORDER_SHIPPED}/refunds",
@@ -438,7 +438,7 @@ if code_of((st, r)) == 0:
 
 # ---------- G. 自动确认收货：发货满 10 天 ----------
 ORDER_AUTO, _ = paid_order(GUEST, [(W_SKU, 1)])
-call("PUT", f"/api/admin/orders/{ORDER_AUTO}/ship", token=ADMIN)
+ship_order(ORDER_AUTO)
 d = order_detail(GUEST, ORDER_AUTO)
 check("发货写入 shipTime", d.get("shipTime") is not None, str(d)[:160])
 check("已发货返回自动确认天数 10", d.get("autoConfirmDays") == 10, str(d)[:160])
@@ -449,7 +449,7 @@ check("autoConfirmAt 与 shipTime 相差 10 天",
 
 # 未到阈值的对照单：同一轮任务不应被提前确认
 ORDER_NOT_YET, _ = paid_order(GUEST, [(W_SKU, 1)])
-call("PUT", f"/api/admin/orders/{ORDER_NOT_YET}/ship", token=ADMIN)
+ship_order(ORDER_NOT_YET)
 db_query(f"UPDATE oms_order SET ship_time = DATE_SUB(NOW(), INTERVAL 11 DAY) WHERE id = {ORDER_AUTO};")
 db_query(f"UPDATE oms_order SET ship_time = DATE_SUB(NOW(), INTERVAL 9 DAY) WHERE id = {ORDER_NOT_YET};")
 
@@ -500,7 +500,7 @@ check("未发货订单拒绝换货", code_of((st, r)) not in (0, None) and "仅�
       str(r)[:160])
 
 ORDER_E, _ = paid_order(GUEST, [(E_SKU, 1)])
-call("PUT", f"/api/admin/orders/{ORDER_E}/ship", token=ADMIN)
+ship_order(ORDER_E)
 d = order_detail(GUEST, ORDER_E)
 ORDER_E_NO = d["orderNo"]
 ITEM_E = d["items"][0]["id"]
@@ -603,6 +603,14 @@ def different_price_pair():
     return None
 
 
+SHIP = {"company": "顺丰速运", "trackingNo": "SFE2E0000001"}
+
+
+def ship_order(order_id):
+    """发货必须登记承运商与运单号（M19），脚本统一走这里。"""
+    return call("PUT", f"/api/admin/orders/{order_id}/ship", dict(SHIP), token=ADMIN)
+
+
 def apply_exchange(order_id, item_id, target_id, type_=3):
     row = {"orderItemId": item_id, "quantity": 1}
     if target_id is not None:
@@ -615,7 +623,7 @@ I_SPU, I_SRC, I_TGT = same_price_pair()
 
 # 全流程：申请 → 审核 → 寄回 → 收货（回补原 SKU）→ 补发（扣目标 SKU）
 ORDER_I1, _ = paid_order(GUEST, [(I_SRC, 1)])
-call("PUT", f"/api/admin/orders/{ORDER_I1}/ship", token=ADMIN)
+ship_order(ORDER_I1)
 d = order_detail(GUEST, ORDER_I1)
 ITEM_I1, ORDER_I1_NO = d["items"][0]["id"], d["orderNo"]
 
@@ -636,7 +644,7 @@ check("管理端详情带换规格摘要",
 
 # 拒绝矩阵：同一张单可反复试（失败的申请不留售后单）
 ORDER_I2, _ = paid_order(GUEST, [(I_SRC, 1)])
-call("PUT", f"/api/admin/orders/{ORDER_I2}/ship", token=ADMIN)
+ship_order(ORDER_I2)
 d = order_detail(GUEST, ORDER_I2)
 ITEM_I2 = d["items"][0]["id"]
 
@@ -644,7 +652,7 @@ diff_pair = different_price_pair()
 if diff_pair:
     D_SPU, D_CHEAP, D_DEAR = diff_pair
     ORDER_I4, _ = paid_order(GUEST, [(D_CHEAP, 1)])
-    call("PUT", f"/api/admin/orders/{ORDER_I4}/ship", token=ADMIN)
+    ship_order(ORDER_I4)
     ITEM_I4 = item_id_of(GUEST, ORDER_I4, D_CHEAP["id"])
     st, r = apply_exchange(ORDER_I4, ITEM_I4, D_DEAR["id"])
     data = (r or {}).get("data") or {}
@@ -712,7 +720,7 @@ check("换规格后状态为换货完成", db_query(f"SELECT status FROM oms_ref
 
 # 原样换兼容：不传目标规格
 ORDER_I3, _ = paid_order(GUEST, [(I_SRC, 1)])
-call("PUT", f"/api/admin/orders/{ORDER_I3}/ship", token=ADMIN)
+ship_order(ORDER_I3)
 ITEM_I3 = order_detail(GUEST, ORDER_I3)["items"][0]["id"]
 st, r = apply_exchange(ORDER_I3, ITEM_I3, None)
 check("不传目标规格仍是原样换", code_of((st, r)) == 0
@@ -728,7 +736,7 @@ if diff_pair:
     D_SPU, D_CHEAP, D_DEAR = diff_pair
     DIFF = D(D_DEAR["price"]) - D(D_CHEAP["price"])
     ORDER_J1, _ = paid_order(GUEST, [(D_DEAR, 1)])
-    call("PUT", f"/api/admin/orders/{ORDER_J1}/ship", token=ADMIN)
+    ship_order(ORDER_J1)
     d = order_detail(GUEST, ORDER_J1)
     ITEM_J1, ORDER_J1_NO = d["items"][0]["id"], d["orderNo"]
 
@@ -771,7 +779,7 @@ if diff_pair:
 
     # 撤销：差价一分不动
     ORDER_J2, _ = paid_order(GUEST, [(D_DEAR, 1)])
-    call("PUT", f"/api/admin/orders/{ORDER_J2}/ship", token=ADMIN)
+    ship_order(ORDER_J2)
     ITEM_J2 = order_detail(GUEST, ORDER_J2)["items"][0]["id"]
     st, r = apply_exchange(ORDER_J2, ITEM_J2, D_CHEAP["id"])
     REFUND_J2 = (r.get("data") or {}).get("id")
@@ -788,7 +796,7 @@ if diff_pair:
     D_SPU, D_CHEAP, D_DEAR = diff_pair
     SUP = D(D_DEAR["price"]) - D(D_CHEAP["price"])
     ORDER_K1, _ = paid_order(GUEST, [(D_CHEAP, 1)])
-    call("PUT", f"/api/admin/orders/{ORDER_K1}/ship", token=ADMIN)
+    ship_order(ORDER_K1)
     d = order_detail(GUEST, ORDER_K1)
     ITEM_K1, ORDER_K1_NO = d["items"][0]["id"], d["orderNo"]
     refunded_before = db_query(f"SELECT refunded_amount FROM oms_order WHERE id = {ORDER_K1}")
@@ -869,7 +877,7 @@ if diff_pair:
 
     # 线下收款：商家线下收到补款后直接放行补发
     ORDER_K2, _ = paid_order(GUEST, [(D_CHEAP, 1)])
-    call("PUT", f"/api/admin/orders/{ORDER_K2}/ship", token=ADMIN)
+    ship_order(ORDER_K2)
     ITEM_K2 = order_detail(GUEST, ORDER_K2)["items"][0]["id"]
     REFUND_K2 = (apply_exchange(ORDER_K2, ITEM_K2, D_DEAR["id"])[1].get("data") or {}).get("id")
     call("POST", f"/api/admin/refunds/{REFUND_K2}/approve", token=ADMIN)
@@ -889,7 +897,7 @@ if diff_pair:
 
     # 同一张售后单只能一个差价方向
     ORDER_K3, _ = paid_order(GUEST, [(D_CHEAP, 1), (D_DEAR, 1)])
-    call("PUT", f"/api/admin/orders/{ORDER_K3}/ship", token=ADMIN)
+    ship_order(ORDER_K3)
     d = order_detail(GUEST, ORDER_K3)
     ITEM_K3_CHEAP = next(i["id"] for i in d["items"] if i["skuId"] == D_CHEAP["id"])
     ITEM_K3_DEAR = next(i["id"] for i in d["items"] if i["skuId"] == D_DEAR["id"])

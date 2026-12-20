@@ -7,6 +7,7 @@ import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
+import com.yichen.mall.trade.dto.ShipRequest;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderItem;
 import com.yichen.mall.trade.entity.Refund;
@@ -34,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -368,17 +370,71 @@ class OrderServiceTest {
         verify(orderMapper, never()).updateById(any(Order.class));
     }
 
+    /** 发货请求：默认顺丰 + 合规单号，单测里按需替换字段。 */
+    private ShipRequest shipRequest() {
+        ShipRequest request = new ShipRequest();
+        request.setCompany("顺丰速运");
+        request.setTrackingNo("SF1234567890");
+        return request;
+    }
+
     @Test
     void shipMovesPaidToShippedConditionally() {
         when(orderMapper.selectById(ORDER_ID))
                 .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
         when(orderMapper.shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
-                eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class))).thenReturn(1);
+                eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class),
+                eq("顺丰速运"), eq("SF1234567890"))).thenReturn(1);
 
-        service.ship(ORDER_ID);
+        service.ship(ORDER_ID, shipRequest());
 
         verify(orderMapper).shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
-                eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class));
+                eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class),
+                eq("顺丰速运"), eq("SF1234567890"));
+    }
+
+    @Test
+    void shipNormalizesTrackingNo() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        when(orderMapper.shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
+                eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class),
+                eq("京东物流"), eq("JD-88X99"))).thenReturn(1);
+        ShipRequest request = new ShipRequest();
+        request.setCompany(" 京东物流 ");
+        request.setTrackingNo("  jd-88x99 ");
+
+        service.ship(ORDER_ID, request);
+
+        verify(orderMapper).shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
+                eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class),
+                eq("京东物流"), eq("JD-88X99"));
+    }
+
+    @Test
+    void shipRejectsBlankCompanyOrShortTrackingNo() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        ShipRequest noCompany = shipRequest();
+        noCompany.setCompany("  ");
+        BizException companyError = assertThrows(BizException.class,
+                () -> service.ship(ORDER_ID, noCompany));
+        assertTrue(companyError.getMessage().contains("快递公司"));
+
+        ShipRequest shortNo = shipRequest();
+        shortNo.setTrackingNo("A1");
+        BizException noError = assertThrows(BizException.class,
+                () -> service.ship(ORDER_ID, shortNo));
+        assertTrue(noError.getMessage().contains("运单号"));
+
+        ShipRequest badChars = shipRequest();
+        badChars.setTrackingNo("SF 123#456");
+        BizException charError = assertThrows(BizException.class,
+                () -> service.ship(ORDER_ID, badChars));
+        assertTrue(charError.getMessage().contains("运单号"));
+
+        verify(orderMapper, never()).shipOrder(anyLong(), anyInt(), anyInt(), any(),
+                anyString(), anyString());
     }
 
     @Test
@@ -386,19 +442,22 @@ class OrderServiceTest {
         when(orderMapper.selectById(ORDER_ID))
                 .thenReturn(order(ORDER_ID, OrderStatus.UNPAID.getCode(), USER_ID));
 
-        assertThrows(BizException.class, () -> service.ship(ORDER_ID));
+        assertThrows(BizException.class, () -> service.ship(ORDER_ID, shipRequest()));
 
-        verify(orderMapper, never()).shipOrder(anyLong(), anyInt(), anyInt(), any());
+        verify(orderMapper, never()).shipOrder(anyLong(), anyInt(), anyInt(), any(),
+                anyString(), anyString());
     }
 
     @Test
     void shipUnknownOrderIsRejected() {
         when(orderMapper.selectById(ORDER_ID)).thenReturn(null);
 
-        BizException ex = assertThrows(BizException.class, () -> service.ship(ORDER_ID));
+        BizException ex = assertThrows(BizException.class,
+                () -> service.ship(ORDER_ID, shipRequest()));
 
         assertTrue(ex.getMessage().contains("订单不存在"));
-        verify(orderMapper, never()).shipOrder(anyLong(), anyInt(), anyInt(), any());
+        verify(orderMapper, never()).shipOrder(anyLong(), anyInt(), anyInt(), any(),
+                anyString(), anyString());
     }
 
     @Test
@@ -623,14 +682,44 @@ class OrderServiceTest {
         when(orderMapper.selectById(ORDER_ID))
                 .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
         when(orderMapper.shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
-                eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class))).thenReturn(1);
+                eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class),
+                anyString(), anyString())).thenReturn(1);
 
-        service.ship(ORDER_ID);
+        service.ship(ORDER_ID, shipRequest());
 
         ArgumentCaptor<LocalDateTime> captor = ArgumentCaptor.forClass(LocalDateTime.class);
         verify(orderMapper).shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
-                eq(OrderStatus.SHIPPED.getCode()), captor.capture());
+                eq(OrderStatus.SHIPPED.getCode()), captor.capture(),
+                eq("顺丰速运"), eq("SF1234567890"));
         assertTrue(captor.getValue() != null, "发货必须同时写入 ship_time，自动确认才有锚点");
+    }
+
+    @Test
+    void shipRejectsConcurrentStateChange() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        when(orderMapper.shipOrder(anyLong(), anyInt(), anyInt(), any(LocalDateTime.class),
+                anyString(), anyString())).thenReturn(0);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.ship(ORDER_ID, shipRequest()));
+
+        assertTrue(ex.getMessage().contains("订单状态已变更"));
+    }
+
+    @Test
+    void detailReturnsShipLogistics() {
+        Order order = order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID);
+        order.setShipTime(LocalDateTime.now().minusDays(1));
+        order.setShipCompany("顺丰速运");
+        order.setShipNo("SF1234567890");
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of());
+
+        Map<String, Object> detail = service.detail(USER_ID, ORDER_ID);
+
+        assertEquals("顺丰速运", detail.get("shipCompany"));
+        assertEquals("SF1234567890", detail.get("shipNo"));
     }
 
     @Test

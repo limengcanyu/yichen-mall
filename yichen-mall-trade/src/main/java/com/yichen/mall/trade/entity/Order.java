@@ -50,6 +50,12 @@ public class Order {
     /** 发货时间：自动确认收货的起算点，仅「已发货/已完成」订单有值 */
     private LocalDateTime shipTime;
 
+    /** 承运商：发货时登记，历史订单为空 */
+    private String shipCompany;
+
+    /** 运单号：发货时登记，历史订单为空 */
+    private String shipNo;
+
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -169,6 +175,22 @@ public class Order {
 
     public void setShipTime(LocalDateTime shipTime) {
         this.shipTime = shipTime;
+    }
+
+    public String getShipCompany() {
+        return shipCompany;
+    }
+
+    public void setShipCompany(String shipCompany) {
+        this.shipCompany = shipCompany;
+    }
+
+    public String getShipNo() {
+        return shipNo;
+    }
+
+    public void setShipNo(String shipNo) {
+        this.shipNo = shipNo;
     }
 
     public Long getTenantId() {

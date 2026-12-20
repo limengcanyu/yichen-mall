@@ -12,6 +12,7 @@ import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.product.service.StockLogService;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
+import com.yichen.mall.trade.dto.ShipRequest;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderItem;
 import com.yichen.mall.trade.entity.Refund;
@@ -200,17 +201,38 @@ public class OrderService {
     }
 
     /**
-     * 管理端发货：已支付 → 已发货。
+     * 管理端发货：已支付 → 已发货，同时登记承运商与运单号。
+     *
+     * <p>物流信息与状态、发货时间放在同一条条件 UPDATE 里，避免出现「已发货但查不到单号」
+     * 的订单；单号去空格并转大写，与承运商一起落 {@code oms_order}。
      */
-    public void ship(Long orderId) {
+    public void ship(Long orderId, ShipRequest request) {
         Order order = orderMapper.selectById(orderId);
         if (order == null) {
             throw new BizException("订单不存在");
         }
+        String company = trimToNull(request == null ? null : request.getCompany());
+        if (company == null) {
+            throw new BizException("请填写快递公司");
+        }
+        if (company.length() > 32) {
+            throw new BizException("快递公司名称过长");
+        }
+        String shipNo = trimToNull(request.getTrackingNo());
+        if (shipNo == null) {
+            throw new BizException("请填写运单号");
+        }
+        shipNo = shipNo.replaceAll("\\s+", "").toUpperCase();
+        if (shipNo.length() < 4 || shipNo.length() > 64) {
+            throw new BizException("运单号长度需在 4–64 位之间");
+        }
+        if (!shipNo.matches("[A-Z0-9-]+")) {
+            throw new BizException("运单号只能包含字母、数字与短横线");
+        }
         OrderStatus current = OrderStatus.of(order.getStatus());
         current.checkTransitTo(OrderStatus.SHIPPED);
         if (orderMapper.shipOrder(order.getId(), current.getCode(),
-                OrderStatus.SHIPPED.getCode(), LocalDateTime.now()) == 0) {
+                OrderStatus.SHIPPED.getCode(), LocalDateTime.now(), company, shipNo) == 0) {
             throw new BizException("订单状态已变更，请刷新后重试");
         }
     }
@@ -463,6 +485,8 @@ public class OrderService {
         map.put("cancelTime", order.getCancelTime());
         map.put("finishTime", order.getFinishTime());
         map.put("shipTime", order.getShipTime());
+        map.put("shipCompany", order.getShipCompany());
+        map.put("shipNo", order.getShipNo());
         map.put("createdAt", order.getCreatedAt());
         return map;
     }

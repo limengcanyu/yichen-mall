@@ -159,9 +159,9 @@ def main():
 
     st, r = call("PUT", f"/api/orders/{O1}/cancel", auth=True)
     check("M2-8 已支付订单取消被拦截(1000)", r["code"] == 1000 and "不允许" in r["msg"], str(r))
-    st, r = call("PUT", f"/api/admin/orders/{O1}/ship", auth=True)
+    st, r = call("PUT", f"/api/admin/orders/{O1}/ship", {"company": "顺丰速运", "trackingNo": "SFE2E0000001"}, auth=True)
     check("M2-9 管理端发货成功", r["code"] == 0, str(r))
-    st, r = call("PUT", f"/api/admin/orders/{O1}/ship", auth=True)
+    st, r = call("PUT", f"/api/admin/orders/{O1}/ship", {"company": "顺丰速运", "trackingNo": "SFE2E0000001"}, auth=True)
     check("M2-10 重复发货被拦截(1000)", r["code"] == 1000, str(r))
     st, r = call("PUT", f"/api/orders/{O1}/confirm", auth=True)
     check("M2-11 确认收货→已完成", r["code"] == 0, str(r))

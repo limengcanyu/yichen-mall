@@ -2,10 +2,12 @@ package com.yichen.mall.trade.controller;
 
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
+import com.yichen.mall.trade.dto.ShipRequest;
 import com.yichen.mall.trade.service.OrderService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -48,10 +50,11 @@ public class AdminOrderController {
         return R.ok();
     }
 
-    /** 发货：已支付 → 已发货 */
+    /** 发货：已支付 → 已发货，必须登记承运商与运单号 */
     @PutMapping("/{id}/ship")
-    public R<Void> ship(@PathVariable Long id) {
-        orderService.ship(id);
+    public R<Void> ship(@PathVariable Long id,
+                        @RequestBody(required = false) ShipRequest request) {
+        orderService.ship(id, request);
         return R.ok();
     }
 }
