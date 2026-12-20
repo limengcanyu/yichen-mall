@@ -7,13 +7,18 @@ import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
+import com.yichen.mall.trade.dto.ShipItemRequest;
 import com.yichen.mall.trade.dto.ShipRequest;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderItem;
+import com.yichen.mall.trade.entity.OrderPackage;
+import com.yichen.mall.trade.entity.OrderPackageItem;
 import com.yichen.mall.trade.entity.Refund;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.mapper.OrderPackageItemMapper;
+import com.yichen.mall.trade.mapper.OrderPackageMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
 import com.yichen.mall.trade.support.AfterSaleWindow;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,6 +65,8 @@ class OrderServiceTest {
 
     private OrderMapper orderMapper;
     private OrderItemMapper orderItemMapper;
+    private OrderPackageMapper orderPackageMapper;
+    private OrderPackageItemMapper orderPackageItemMapper;
     private SkuMapper skuMapper;
     private SpuMapper spuMapper;
     private CartService cartService;
@@ -71,12 +78,15 @@ class OrderServiceTest {
     void setUp() {
         orderMapper = mock(OrderMapper.class);
         orderItemMapper = mock(OrderItemMapper.class);
+        orderPackageMapper = mock(OrderPackageMapper.class);
+        orderPackageItemMapper = mock(OrderPackageItemMapper.class);
         skuMapper = mock(SkuMapper.class);
         spuMapper = mock(SpuMapper.class);
         cartService = mock(CartService.class);
         refundMapper = mock(RefundMapper.class);
         afterSaleWindow = new AfterSaleWindow(15);
-        service = new OrderService(orderMapper, orderItemMapper, skuMapper, spuMapper, cartService,
+        service = new OrderService(orderMapper, orderItemMapper, orderPackageMapper,
+                orderPackageItemMapper, skuMapper, spuMapper, cartService,
                 mock(com.yichen.mall.product.service.StockLogService.class), refundMapper,
                 afterSaleWindow, 10);
     }
@@ -101,6 +111,16 @@ class OrderServiceTest {
     private OrderItem item(long skuId, int quantity) {
         OrderItem item = new OrderItem();
         item.setSkuId(skuId);
+        item.setQuantity(quantity);
+        return item;
+    }
+
+    private OrderItem orderItem(long id, long skuId, int quantity) {
+        OrderItem item = new OrderItem();
+        item.setId(id);
+        item.setOrderId(ORDER_ID);
+        item.setSkuId(skuId);
+        item.setSkuName("SKU-" + skuId);
         item.setQuantity(quantity);
         return item;
     }
@@ -385,6 +405,11 @@ class OrderServiceTest {
         when(orderMapper.shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
                 eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class),
                 eq("顺丰速运"), eq("SF1234567890"))).thenReturn(1);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(900L, 11L, 1)));
+        when(orderPackageMapper.insert(any(OrderPackage.class))).thenAnswer(inv -> {
+            ((OrderPackage) inv.getArgument(0)).setId(500L);
+            return 1;
+        });
 
         service.ship(ORDER_ID, shipRequest());
 
@@ -400,6 +425,11 @@ class OrderServiceTest {
         when(orderMapper.shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
                 eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class),
                 eq("京东物流"), eq("JD-88X99"))).thenReturn(1);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(900L, 11L, 1)));
+        when(orderPackageMapper.insert(any(OrderPackage.class))).thenAnswer(inv -> {
+            ((OrderPackage) inv.getArgument(0)).setId(500L);
+            return 1;
+        });
         ShipRequest request = new ShipRequest();
         request.setCompany(" 京东物流 ");
         request.setTrackingNo("  jd-88x99 ");
@@ -684,6 +714,11 @@ class OrderServiceTest {
         when(orderMapper.shipOrder(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
                 eq(OrderStatus.SHIPPED.getCode()), any(LocalDateTime.class),
                 anyString(), anyString())).thenReturn(1);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(900L, 11L, 1)));
+        when(orderPackageMapper.insert(any(OrderPackage.class))).thenAnswer(inv -> {
+            ((OrderPackage) inv.getArgument(0)).setId(500L);
+            return 1;
+        });
 
         service.ship(ORDER_ID, shipRequest());
 
@@ -698,6 +733,7 @@ class OrderServiceTest {
     void shipRejectsConcurrentStateChange() {
         when(orderMapper.selectById(ORDER_ID))
                 .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(900L, 11L, 1)));
         when(orderMapper.shipOrder(anyLong(), anyInt(), anyInt(), any(LocalDateTime.class),
                 anyString(), anyString())).thenReturn(0);
 
@@ -786,5 +822,161 @@ class OrderServiceTest {
 
         assertTrue(detail.get("autoConfirmAt") == null, "已完成订单不再提示自动确认");
         assertEquals(10, detail.get("autoConfirmDays"));
+    }
+
+    // ---------- M20 拆包裹发货 ----------
+
+    @Test
+    void shipWithoutItemsCreatesSinglePackageWithAllItems() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        when(orderMapper.shipOrder(anyLong(), anyInt(), anyInt(), any(), anyString(), anyString()))
+                .thenReturn(1);
+        when(orderItemMapper.selectList(any()))
+                .thenReturn(List.of(orderItem(900L, 11L, 2), orderItem(901L, 12L, 1)));
+        when(orderPackageMapper.insert(any(OrderPackage.class))).thenAnswer(inv -> {
+            ((OrderPackage) inv.getArgument(0)).setId(500L);
+            return 1;
+        });
+
+        service.ship(ORDER_ID, shipRequest());
+
+        ArgumentCaptor<OrderPackage> packCaptor = ArgumentCaptor.forClass(OrderPackage.class);
+        verify(orderPackageMapper).insert(packCaptor.capture());
+        OrderPackage pack = packCaptor.getValue();
+        assertEquals(1, pack.getSeq());
+        assertEquals("Y100-P1", pack.getPackageNo(), "包裹号 = 订单号-P{序号}");
+        assertEquals(3, pack.getItemCount(), "件数 = 未发全部 2+1");
+        verify(orderPackageItemMapper, times(2)).insert(any(OrderPackageItem.class));
+    }
+
+    @Test
+    void shipWithItemsOnlyShipsSelectedAndDetailReportsRemaining() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        when(orderMapper.shipOrder(anyLong(), anyInt(), anyInt(), any(), anyString(), anyString()))
+                .thenReturn(1);
+        when(orderItemMapper.selectList(any()))
+                .thenReturn(List.of(orderItem(900L, 11L, 2), orderItem(901L, 12L, 1)));
+        when(orderPackageMapper.insert(any(OrderPackage.class))).thenAnswer(inv -> {
+            ((OrderPackage) inv.getArgument(0)).setId(500L);
+            return 1;
+        });
+        ShipRequest request = shipRequest();
+        request.setItems(List.of(shipItem(900L, 1)));
+
+        service.ship(ORDER_ID, request);
+
+        ArgumentCaptor<OrderPackage> packCaptor = ArgumentCaptor.forClass(OrderPackage.class);
+        verify(orderPackageMapper).insert(packCaptor.capture());
+        assertEquals(1, packCaptor.getValue().getItemCount(), "只发勾选的 1 件");
+        verify(orderPackageItemMapper, times(1)).insert(any(OrderPackageItem.class));
+    }
+
+    @Test
+    void shipAppendsSecondPackageWithoutTouchingOrderStatus() {
+        Order shipped = order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID);
+        shipped.setShipTime(LocalDateTime.now().minusDays(1));
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(shipped);
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(shipped);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(900L, 11L, 2)));
+        when(orderPackageItemMapper.selectList(any()))
+                .thenReturn(List.of(packageItem(900L, 1)));
+        when(orderPackageMapper.selectCount(any())).thenReturn(1L);
+        when(orderPackageMapper.insert(any(OrderPackage.class))).thenAnswer(inv -> {
+            ((OrderPackage) inv.getArgument(0)).setId(501L);
+            return 1;
+        });
+        ShipRequest request = shipRequest();
+        request.setItems(List.of(shipItem(900L, 1)));
+
+        service.ship(ORDER_ID, request);
+
+        verify(orderMapper, never()).shipOrder(anyLong(), anyInt(), anyInt(), any(), anyString(), anyString());
+        ArgumentCaptor<OrderPackage> packCaptor = ArgumentCaptor.forClass(OrderPackage.class);
+        verify(orderPackageMapper).insert(packCaptor.capture());
+        assertEquals(2, packCaptor.getValue().getSeq(), "追加包裹序号递增");
+        assertEquals("Y100-P2", packCaptor.getValue().getPackageNo());
+    }
+
+    @Test
+    void shipRejectsQuantityBeyondRemaining() {
+        Order shipped = order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(shipped);
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(shipped);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(900L, 11L, 2)));
+        when(orderPackageItemMapper.selectList(any()))
+                .thenReturn(List.of(packageItem(900L, 1)));
+        ShipRequest request = shipRequest();
+        request.setItems(List.of(shipItem(900L, 2)));
+
+        BizException ex = assertThrows(BizException.class, () -> service.ship(ORDER_ID, request));
+
+        assertTrue(ex.getMessage().contains("剩余 1 件"), "提示要给出剩余件数：" + ex.getMessage());
+        verify(orderPackageMapper, never()).insert(any(OrderPackage.class));
+    }
+
+    @Test
+    void shipRejectsWhenNothingLeft() {
+        Order shipped = order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(shipped);
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(shipped);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(900L, 11L, 1)));
+        when(orderPackageItemMapper.selectList(any()))
+                .thenReturn(List.of(packageItem(900L, 1)));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.ship(ORDER_ID, shipRequest()));
+
+        assertTrue(ex.getMessage().contains("已全部发货"), ex.getMessage());
+        verify(orderPackageMapper, never()).insert(any(OrderPackage.class));
+    }
+
+    @Test
+    void shipDoesNotInsertPackageWhenStatusChanged() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(900L, 11L, 1)));
+        when(orderMapper.shipOrder(anyLong(), anyInt(), anyInt(), any(), anyString(), anyString()))
+                .thenReturn(0);
+
+        assertThrows(BizException.class, () -> service.ship(ORDER_ID, shipRequest()));
+
+        verify(orderPackageMapper, never()).insert(any(OrderPackage.class));
+    }
+
+    @Test
+    void detailSynthesizesLegacyPackageFromOrderColumns() {
+        Order order = order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID);
+        order.setShipCompany("顺丰速运");
+        order.setShipNo("SF7788990011");
+        order.setShipTime(LocalDateTime.now().minusDays(1));
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(900L, 11L, 2)));
+
+        Map<String, Object> detail = service.detail(USER_ID, ORDER_ID);
+
+        List<?> packages = (List<?>) detail.get("packages");
+        assertEquals(1, packages.size(), "历史单合成一个包裹，前端只写一套渲染");
+        Map<?, ?> pack = (Map<?, ?>) packages.get(0);
+        assertEquals(true, pack.get("legacy"));
+        assertEquals("SF7788990011", pack.get("trackingNo"));
+        assertEquals(2, detail.get("shippedItemCount"));
+        assertEquals(true, detail.get("allShipped"));
+    }
+
+    private ShipItemRequest shipItem(long orderItemId, int quantity) {
+        ShipItemRequest row = new ShipItemRequest();
+        row.setOrderItemId(orderItemId);
+        row.setQuantity(quantity);
+        return row;
+    }
+
+    private OrderPackageItem packageItem(long orderItemId, int quantity) {
+        OrderPackageItem row = new OrderPackageItem();
+        row.setOrderId(ORDER_ID);
+        row.setOrderItemId(orderItemId);
+        row.setQuantity(quantity);
+        return row;
     }
 }

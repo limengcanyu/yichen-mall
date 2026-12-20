@@ -1,8 +1,11 @@
 package com.yichen.mall.trade.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+
+import java.util.List;
 
 /**
  * 发货请求：登记承运商与运单号。
@@ -25,6 +28,12 @@ public class ShipRequest {
     @Size(max = 64, message = "运单号过长")
     private String trackingNo;
 
+    @Schema(description = "本次发货的明细与件数，可省略；省略表示剩余未发全部（一次性发完）",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+    @Valid
+    @Size(max = 200, message = "单次发货明细过多")
+    private List<ShipItemRequest> items;
+
     public String getCompany() {
         return company;
     }
@@ -39,5 +48,13 @@ public class ShipRequest {
 
     public void setTrackingNo(String trackingNo) {
         this.trackingNo = trackingNo;
+    }
+
+    public List<ShipItemRequest> getItems() {
+        return items;
+    }
+
+    public void setItems(List<ShipItemRequest> items) {
+        this.items = items;
     }
 }

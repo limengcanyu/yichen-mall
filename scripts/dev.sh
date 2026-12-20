@@ -207,7 +207,7 @@ do_status() {
   dim "MySQL 宿主机端口 ${MYSQL_PORT} / Redis ${REDIS_PORT}（容器内仍是 3306 / 6379）"
   local schema_ver
   schema_ver=$(docker compose exec -T mysql mysql -uroot -N -B \
-    -e 'SELECT MAX(version) FROM yichen_mall.flyway_schema_history WHERE success = 1' 2>/dev/null | tr -d '\r')
+    -e 'SELECT version FROM yichen_mall.flyway_schema_history WHERE success = 1 ORDER BY installed_rank DESC LIMIT 1' 2>/dev/null | tr -d '\r')
   [ -n "$schema_ver" ] && [ "$schema_ver" != "NULL" ] && dim "schema 版本：V${schema_ver}（Flyway 管理）"
   printf '\n'
 }

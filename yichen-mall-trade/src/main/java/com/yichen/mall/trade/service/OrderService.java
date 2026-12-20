@@ -12,14 +12,19 @@ import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.product.service.StockLogService;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
+import com.yichen.mall.trade.dto.ShipItemRequest;
 import com.yichen.mall.trade.dto.ShipRequest;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderItem;
+import com.yichen.mall.trade.entity.OrderPackage;
+import com.yichen.mall.trade.entity.OrderPackageItem;
 import com.yichen.mall.trade.entity.Refund;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.enums.RefundStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.mapper.OrderPackageItemMapper;
+import com.yichen.mall.trade.mapper.OrderPackageMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
 import com.yichen.mall.trade.support.AfterSaleWindow;
 import com.yichen.mall.trade.support.OrderNoGenerator;
@@ -33,6 +38,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -55,9 +61,13 @@ public class OrderService {
     private static final int TIMEOUT_BATCH_SIZE = 200;
     /** 自动确认每轮最多处理条数，与超时关单同策略 */
     private static final int AUTO_CONFIRM_BATCH_SIZE = 200;
+    /** 单订单包裹数上限，防止刷单式拆分 */
+    private static final int MAX_PACKAGES = 20;
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
+    private final OrderPackageMapper orderPackageMapper;
+    private final OrderPackageItemMapper orderPackageItemMapper;
     private final SkuMapper skuMapper;
     private final SpuMapper spuMapper;
     private final CartService cartService;
@@ -68,12 +78,16 @@ public class OrderService {
     private final int autoConfirmDays;
 
     public OrderService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
+                        OrderPackageMapper orderPackageMapper,
+                        OrderPackageItemMapper orderPackageItemMapper,
                         SkuMapper skuMapper, SpuMapper spuMapper, CartService cartService,
                         StockLogService stockLogService, RefundMapper refundMapper,
                         AfterSaleWindow afterSaleWindow,
                         @Value("${yichen.mall.order.auto-confirm-days:10}") int autoConfirmDays) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
+        this.orderPackageMapper = orderPackageMapper;
+        this.orderPackageItemMapper = orderPackageItemMapper;
         this.skuMapper = skuMapper;
         this.spuMapper = spuMapper;
         this.cartService = cartService;
@@ -201,16 +215,58 @@ public class OrderService {
     }
 
     /**
-     * 管理端发货：已支付 → 已发货，同时登记承运商与运单号。
+     * 管理端发货：首包裹把订单从「已支付(1)」推到「已发货(2)」并写首包裹摘要；
+     * 已发货订单可继续追加包裹，只落包裹表，不改状态、不改 {@code ship_time}。
      *
-     * <p>物流信息与状态、发货时间放在同一条条件 UPDATE 里，避免出现「已发货但查不到单号」
-     * 的订单；单号去空格并转大写，与承运商一起落 {@code oms_order}。
+     * <p>{@code items} 省略时按「剩余未发全部」发货，与 M19 的一次性发完完全等价，
+     * 旧脚本与旧前端无需改动。累计已发件数按包裹明细 SUM 现算，超出剩余件数即拒。
      */
+    @Transactional
     public void ship(Long orderId, ShipRequest request) {
         Order order = orderMapper.selectById(orderId);
         if (order == null) {
             throw new BizException("订单不存在");
         }
+        String company = normalizeCompany(request);
+        String shipNo = normalizeTrackingNo(request);
+        List<OrderItem> items = listItems(orderId);
+        if (items.isEmpty()) {
+            throw new BizException("订单没有可发货的明细");
+        }
+        Map<Long, Integer> requested = normalizeShipItems(request);
+        OrderStatus current = OrderStatus.of(order.getStatus());
+        if (current == OrderStatus.PAID) {
+            Map<Long, Integer> plan = resolveShipPlan(items, Map.of(), requested);
+            LocalDateTime now = LocalDateTime.now();
+            if (orderMapper.shipOrder(order.getId(), current.getCode(),
+                    OrderStatus.SHIPPED.getCode(), now, company, shipNo) == 0) {
+                throw new BizException("订单状态已变更，请刷新后重试");
+            }
+            savePackage(order, 1, company, shipNo, plan, items, now);
+            return;
+        }
+        if (current != OrderStatus.SHIPPED) {
+            current.checkTransitTo(OrderStatus.SHIPPED);
+            throw new BizException("订单当前状态不可发货");
+        }
+        // 追加包裹：先锁订单行再算剩余件数，避免两个请求同时把最后 1 件各发一次
+        Order locked = orderMapper.selectByIdForUpdate(orderId);
+        if (locked == null || !Objects.equals(locked.getStatus(), OrderStatus.SHIPPED.getCode())) {
+            throw new BizException("订单状态已变更，请刷新后重试");
+        }
+        Map<Long, Integer> shipped = shippedQuantities(orderId);
+        Map<Long, Integer> plan = resolveShipPlan(items, shipped, requested);
+        long existing = orderPackageMapper.selectCount(new LambdaQueryWrapper<OrderPackage>()
+                .eq(OrderPackage::getOrderId, orderId));
+        int seq = (int) existing + 1;
+        if (seq > MAX_PACKAGES) {
+            throw new BizException("包裹数已达上限（" + MAX_PACKAGES + "），请合并发货");
+        }
+        savePackage(locked, seq, company, shipNo, plan, items, LocalDateTime.now());
+    }
+
+    /** 校验并归一承运商：1–32 字。 */
+    private String normalizeCompany(ShipRequest request) {
         String company = trimToNull(request == null ? null : request.getCompany());
         if (company == null) {
             throw new BizException("请填写快递公司");
@@ -218,7 +274,12 @@ public class OrderService {
         if (company.length() > 32) {
             throw new BizException("快递公司名称过长");
         }
-        String shipNo = trimToNull(request.getTrackingNo());
+        return company;
+    }
+
+    /** 校验并归一运单号：去空白、转大写、4–64 位、仅字母数字与短横线。 */
+    private String normalizeTrackingNo(ShipRequest request) {
+        String shipNo = trimToNull(request == null ? null : request.getTrackingNo());
         if (shipNo == null) {
             throw new BizException("请填写运单号");
         }
@@ -229,11 +290,104 @@ public class OrderService {
         if (!shipNo.matches("[A-Z0-9-]+")) {
             throw new BizException("运单号只能包含字母、数字与短横线");
         }
-        OrderStatus current = OrderStatus.of(order.getStatus());
-        current.checkTransitTo(OrderStatus.SHIPPED);
-        if (orderMapper.shipOrder(order.getId(), current.getCode(),
-                OrderStatus.SHIPPED.getCode(), LocalDateTime.now(), company, shipNo) == 0) {
-            throw new BizException("订单状态已变更，请刷新后重试");
+        return shipNo;
+    }
+
+    /** 把请求明细归一为「明细 ID → 件数」，同一明细重复出现按件数合并。 */
+    private Map<Long, Integer> normalizeShipItems(ShipRequest request) {
+        Map<Long, Integer> merged = new LinkedHashMap<>();
+        if (request == null || request.getItems() == null) {
+            return merged;
+        }
+        for (ShipItemRequest row : request.getItems()) {
+            if (row == null || row.getOrderItemId() == null) {
+                throw new BizException("请选择发货明细");
+            }
+            if (row.getQuantity() == null || row.getQuantity() < 1) {
+                throw new BizException("发货件数至少 1 件");
+            }
+            merged.merge(row.getOrderItemId(), row.getQuantity(), Integer::sum);
+        }
+        return merged;
+    }
+
+    /**
+     * 计算本次发货计划：未指定明细时取全部剩余；指定时逐行校验剩余件数。
+     *
+     * @param shipped 历史包裹累计已发件数（明细 ID → 件数）
+     */
+    private Map<Long, Integer> resolveShipPlan(List<OrderItem> items, Map<Long, Integer> shipped,
+                                              Map<Long, Integer> requested) {
+        Map<Long, OrderItem> byId = items.stream()
+                .collect(Collectors.toMap(OrderItem::getId, Function.identity()));
+        Map<Long, Integer> plan = new LinkedHashMap<>();
+        if (requested.isEmpty()) {
+            for (OrderItem item : items) {
+                int remain = item.getQuantity() - shipped.getOrDefault(item.getId(), 0);
+                if (remain > 0) {
+                    plan.put(item.getId(), remain);
+                }
+            }
+            if (plan.isEmpty()) {
+                throw new BizException("订单已全部发货");
+            }
+            return plan;
+        }
+        for (Map.Entry<Long, Integer> entry : requested.entrySet()) {
+            OrderItem item = byId.get(entry.getKey());
+            if (item == null) {
+                throw new BizException("订单明细不存在：" + entry.getKey());
+            }
+            int sent = shipped.getOrDefault(item.getId(), 0);
+            int remain = item.getQuantity() - sent;
+            if (entry.getValue() > remain) {
+                throw new BizException("明细「" + item.getSkuName() + "」已发 " + sent
+                        + " 件，剩余 " + remain + " 件");
+            }
+            plan.put(item.getId(), entry.getValue());
+        }
+        return plan;
+    }
+
+    /** 历史包裹累计已发件数：明细 ID → 件数，按包裹明细现算。 */
+    private Map<Long, Integer> shippedQuantities(Long orderId) {
+        List<OrderPackageItem> rows = orderPackageItemMapper.selectList(
+                new LambdaQueryWrapper<OrderPackageItem>().eq(OrderPackageItem::getOrderId, orderId));
+        Map<Long, Integer> shipped = new HashMap<>();
+        for (OrderPackageItem row : rows) {
+            shipped.merge(row.getOrderItemId(), row.getQuantity(), Integer::sum);
+        }
+        return shipped;
+    }
+
+    /** 落一个包裹及其明细；itemCount 为本次件数合计，便于列表展示。 */
+    private void savePackage(Order order, int seq, String company, String shipNo,
+                             Map<Long, Integer> plan, List<OrderItem> items, LocalDateTime now) {
+        Map<Long, OrderItem> byId = items.stream()
+                .collect(Collectors.toMap(OrderItem::getId, Function.identity()));
+        OrderPackage pack = new OrderPackage();
+        pack.setOrderId(order.getId());
+        pack.setOrderNo(order.getOrderNo());
+        pack.setSeq(seq);
+        pack.setPackageNo(order.getOrderNo() + "-P" + seq);
+        pack.setCompany(company);
+        pack.setTrackingNo(shipNo);
+        pack.setItemCount(plan.values().stream().mapToInt(Integer::intValue).sum());
+        pack.setShipTime(now);
+        pack.setCreatedAt(now);
+        pack.setUpdatedAt(now);
+        orderPackageMapper.insert(pack);
+        for (Map.Entry<Long, Integer> entry : plan.entrySet()) {
+            OrderItem item = byId.get(entry.getKey());
+            OrderPackageItem row = new OrderPackageItem();
+            row.setPackageId(pack.getId());
+            row.setOrderId(order.getId());
+            row.setOrderItemId(item.getId());
+            row.setSkuId(item.getSkuId());
+            row.setQuantity(entry.getValue());
+            row.setCreatedAt(now);
+            row.setUpdatedAt(now);
+            orderPackageItemMapper.insert(row);
         }
     }
 
@@ -389,6 +543,7 @@ public class OrderService {
         decorateAfterSale(List.of(result));
         decorateAfterSaleWindow(result, order);
         decorateAutoConfirm(result, order);
+        decoratePackages(result, order, items);
         result.put("items", items.stream().map(it -> {
             Map<String, Object> map = itemToMap(it);
             Spu spu = spuMap.get(it.getSpuId());
@@ -397,6 +552,71 @@ public class OrderService {
             return map;
         }).toList());
         return result;
+    }
+
+    /**
+     * 包裹列表与发货进度。
+     *
+     * <p>历史订单没有包裹行时，用订单级 {@code shipCompany/shipNo} 合成一个 {@code legacy} 包裹，
+     * 前端只需一套渲染逻辑；全部明细发完才 {@code allShipped=true}。
+     */
+    private void decoratePackages(Map<String, Object> result, Order order, List<OrderItem> items) {
+        List<OrderPackage> packages = orderPackageMapper.selectList(new LambdaQueryWrapper<OrderPackage>()
+                .eq(OrderPackage::getOrderId, order.getId())
+                .orderByAsc(OrderPackage::getSeq));
+        Map<Long, OrderItem> itemById = items.stream()
+                .collect(Collectors.toMap(OrderItem::getId, Function.identity()));
+        List<Map<String, Object>> list = new ArrayList<>();
+        int shippedCount = 0;
+        if (packages.isEmpty()) {
+            if (order.getShipNo() != null) {
+                Map<String, Object> legacy = new LinkedHashMap<>();
+                legacy.put("seq", 1);
+                legacy.put("company", order.getShipCompany());
+                legacy.put("trackingNo", order.getShipNo());
+                legacy.put("shipTime", order.getShipTime());
+                legacy.put("itemCount", items.stream().mapToInt(OrderItem::getQuantity).sum());
+                legacy.put("legacy", true);
+                legacy.put("items", items.stream().map(it -> packageItemMap(it, it.getQuantity())).toList());
+                list.add(legacy);
+                shippedCount = items.stream().mapToInt(OrderItem::getQuantity).sum();
+            }
+        } else {
+            for (OrderPackage pack : packages) {
+                List<OrderPackageItem> rows = orderPackageItemMapper.selectList(
+                        new LambdaQueryWrapper<OrderPackageItem>()
+                                .eq(OrderPackageItem::getPackageId, pack.getId()));
+                List<Map<String, Object>> rowMaps = new ArrayList<>();
+                for (OrderPackageItem row : rows) {
+                    OrderItem item = itemById.get(row.getOrderItemId());
+                    rowMaps.add(packageItemMap(item, row.getQuantity()));
+                    shippedCount += row.getQuantity();
+                }
+                Map<String, Object> map = new LinkedHashMap<>();
+                map.put("seq", pack.getSeq());
+                map.put("company", pack.getCompany());
+                map.put("trackingNo", pack.getTrackingNo());
+                map.put("shipTime", pack.getShipTime());
+                map.put("itemCount", pack.getItemCount());
+                map.put("legacy", false);
+                map.put("items", rowMaps);
+                list.add(map);
+            }
+        }
+        int totalCount = items.stream().mapToInt(OrderItem::getQuantity).sum();
+        result.put("packages", list);
+        result.put("shippedItemCount", shippedCount);
+        result.put("allShipped", shippedCount >= totalCount && totalCount > 0);
+    }
+
+    /** 包裹明细行：明细 ID + SKU 信息 + 本次件数（订单明细缺失时只给 ID）。 */
+    private Map<String, Object> packageItemMap(OrderItem item, int quantity) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("orderItemId", item == null ? null : item.getId());
+        map.put("skuId", item == null ? null : item.getSkuId());
+        map.put("skuName", item == null ? null : item.getSkuName());
+        map.put("quantity", quantity);
+        return map;
     }
 
     /** 售后期限：截止时间、剩余天数与是否超期；无期限时三者为 null/false。 */
