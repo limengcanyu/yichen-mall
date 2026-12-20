@@ -118,7 +118,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | POST | / | 购物车结算下单 `{skuIds:[], remark?}` → 锁定库存 → 待支付订单，并移除已购购物项 |
 
 | GET | /?pageNo=&pageSize=&status=&afterSale= | 我的订单分页；`afterSale=1` 只看有售后单的订单（买家 H5「售后」页签），列表行带 `afterSaleCount/afterSaleQuantity/afterSaleInProgress/afterSaleStatus` |
-| GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照）；另返回 `shipTime/shipCompany/shipNo/autoConfirmDays/autoConfirmAt`（发货物流与自动确认）与 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired`（售后期限） |
+| GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照）；另返回 `packages[{seq,company,trackingNo,shipTime,itemCount,legacy,items[{orderItemId,skuId,skuName,quantity}]}]`、`shippedItemCount/allShipped`（包裹与发货进度，历史无包裹行时合成 `legacy` 包裹）与 `shipTime/shipCompany/shipNo/autoConfirmDays/autoConfirmAt`（首包裹摘要与自动确认）与 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired`（售后期限） |
 | PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
 | PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
 | PUT | /{id}/confirm | 确认收货：已发货→已完成，同一 UPDATE 写入 `finish_time`（售后期限锚点） |
@@ -140,7 +140,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | GET | /?pageNo=&pageSize=&status=&orderNo= | 全量订单分页，含游客订单；status 0~6，orderNo 模糊匹配；列表行带 `afterSaleCount/afterSaleQuantity/afterSaleInProgress/afterSaleStatus`（管理端「售后 N 件」标签与售后页跳转用） |
 | GET | /{id} | 订单详情，不校验买家归属 |
 | PUT | /{id}/cancel | 管理端取消待支付订单，回补库存 |
-| PUT | /{id}/ship | 发货：已支付→已发货；body 必填 `{company, trackingNo}`（承运商 1–32 字；运单号去空白转大写、4–64 位、仅 `[A-Z0-9-]`），与状态、`ship_time` 同一条条件 UPDATE 原子写；body 省略/空对象返回「请填写快递公司」，状态已变返回「订单状态已变更，请刷新后重试」 |
+| PUT | /{id}/ship | 发货：已支付→已发货（首包裹）；body `{company, trackingNo, items?:[{orderItemId, quantity}]}`——承运商 1–32 字，运单号去空白转大写、4–64 位、仅 `[A-Z0-9-]`；`items` 省略 = 剩余未发全部，重复明细合并、超发提示「明细『x』已发 N 件，剩余 M 件」；已发货(2) 再调即追加包裹（不改状态与 `ship_time`，上限 20，超出提示「包裹数已达上限（20），请合并发货」），全部发完再调提示「订单已全部发货」；首包裹与状态、`ship_time` 同一条条件 UPDATE 原子写，状态已变返回「订单状态已变更，请刷新后重试」 |
 
 ## 管理端售后（/api/admin/refunds，仅 ADMIN）
 

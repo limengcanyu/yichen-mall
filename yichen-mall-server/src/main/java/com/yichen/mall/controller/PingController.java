@@ -14,6 +14,6 @@ public class PingController {
 
     @GetMapping("/ping")
     public R<String> ping() {
-        return R.ok("pong @ yichen-mall v0.12.0");
+        return R.ok("pong @ yichen-mall v0.13.0");
     }
 }

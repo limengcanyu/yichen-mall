@@ -950,6 +950,83 @@ st, r = call("PUT", f"/api/admin/orders/{ORDER_L2}/ship",
 check("运单号含非法字符被拒", code_of((st, r)) not in (0, None), str(r)[:160])
 check("被拒后订单仍为待发货(1)", order_detail(GUEST, ORDER_L2)["status"] == 1, "")
 
+# ---------- M. 拆包裹发货：一张订单多个包裹（M20） ----------
+ORDER_M, _ = paid_order(GUEST, [(SKU1, 2), (SKU2, 1)])
+d = order_detail(GUEST, ORDER_M)
+ITEM_M1 = next(i["id"] for i in d["items"] if i["skuId"] == SKU1["id"])
+ITEM_M2 = next(i["id"] for i in d["items"] if i["skuId"] == SKU2["id"])
+check("新订单没有包裹且未发完", d.get("packages") == [] and d.get("allShipped") is False, str(d)[:200])
+
+st, r = call("PUT", f"/api/admin/orders/{ORDER_M}/ship",
+             {"company": "顺丰速运", "trackingNo": "sf-m1 0001",
+              "items": [{"orderItemId": ITEM_M1, "quantity": 1}]}, token=ADMIN)
+check("按明细发首包裹成功", code_of((st, r)) == 0, str(r)[:160])
+d = order_detail(GUEST, ORDER_M)
+check("首包裹发货后订单转已发货(2)", d["status"] == 2, str(d)[:160])
+check("首包裹只记本次件数", len(d["packages"]) == 1 and d["packages"][0]["itemCount"] == 1,
+      str(d["packages"])[:200])
+check("首包裹序号为 1 且单号规范化", d["packages"][0]["seq"] == 1
+      and d["packages"][0]["trackingNo"] == "SF-M10001", str(d["packages"])[:200])
+check("首包裹写订单级发货摘要", d.get("shipCompany") == "顺丰速运" and d.get("shipNo") == "SF-M10001",
+      str(d)[:160])
+check("部分发货 allShipped=false 且已发 1 件",
+      d.get("allShipped") is False and d.get("shippedItemCount") == 1, str(d)[:160])
+SHIP_TIME_M = d.get("shipTime")
+
+st, r = call("PUT", f"/api/admin/orders/{ORDER_M}/ship",
+             {"company": "顺丰速运", "trackingNo": "SF-M10002",
+              "items": [{"orderItemId": ITEM_M1, "quantity": 2}]}, token=ADMIN)
+check("超过剩余件数被拒", code_of((st, r)) not in (0, None)
+      and "剩余" in ((r or {}).get("msg") or ""), str(r)[:200])
+
+st, r = call("PUT", f"/api/admin/orders/{ORDER_M}/ship",
+             {"company": "京东物流", "trackingNo": "jd-m20002"}, token=ADMIN)
+check("不传明细追加包裹=发剩余全部", code_of((st, r)) == 0, str(r)[:160])
+d = order_detail(GUEST, ORDER_M)
+check("追加后两个包裹按序号排列", [p["seq"] for p in d["packages"]] == [1, 2], str(d["packages"])[:200])
+check("追加包裹不改订单状态", d["status"] == 2, str(d)[:160])
+check("追加包裹不改首次发货时间", d.get("shipTime") == SHIP_TIME_M, str(d)[:160])
+check("订单级摘要仍为首包裹", d.get("shipNo") == "SF-M10001", str(d)[:160])
+check("全部发完 allShipped=true 且已发 3 件",
+      d.get("allShipped") is True and d.get("shippedItemCount") == 3, str(d)[:160])
+
+st, r = call("PUT", f"/api/admin/orders/{ORDER_M}/ship",
+             {"company": "顺丰速运", "trackingNo": "SF-M10003"}, token=ADMIN)
+check("全部发完再发被拒", code_of((st, r)) not in (0, None)
+      and "全部发货" in ((r or {}).get("msg") or ""), str(r)[:200])
+
+st, r = call("PUT", f"/api/admin/orders/{ORDER_M}/ship",
+             {"company": "顺丰速运", "trackingNo": "SF-M10004",
+              "items": [{"orderItemId": 999999, "quantity": 1}]}, token=ADMIN)
+check("明细不存在被拒", code_of((st, r)) not in (0, None)
+      and "明细" in ((r or {}).get("msg") or ""), str(r)[:200])
+
+order_no_m = db_query(f"SELECT order_no FROM oms_order WHERE id = {ORDER_M};")
+rows = (db_query(f"SELECT package_no FROM oms_order_package WHERE order_id = {ORDER_M} "
+                 f"AND deleted = 0 ORDER BY seq;") or "").split()
+check("包裹落库两行且 package_no 带序号", rows == [f"{order_no_m}-P1", f"{order_no_m}-P2"], str(rows))
+shipped_rows = int(db_query(f"SELECT COALESCE(SUM(quantity),0) FROM oms_order_package_item "
+                            f"WHERE order_id = {ORDER_M} AND deleted = 0;") or 0)
+check("包裹明细落库 3 件", shipped_rows == 3, str(shipped_rows))
+
+st, r = call("GET", "/api/admin/orders?pageNo=1&pageSize=50&status=2", token=ADMIN)
+row = next((x for x in (data_of((st, r)) or {}).get("records", []) if x["id"] == ORDER_M), {})
+check("管理端列表带包裹摘要", row.get("packageCount") == 2 and row.get("shippedItemCount") == 3
+      and row.get("itemCount") == 3 and row.get("allShipped") is True, str(row)[:200])
+
+st, r = call("GET", f"/api/admin/orders/{ORDER_M}", token=ADMIN)
+ad = data_of((st, r))
+check("管理端详情包裹与买家端一致",
+      [(p["seq"], p["trackingNo"]) for p in ad.get("packages", [])]
+      == [(1, "SF-M10001"), (2, "JD-M20002")], str(ad)[:200])
+
+ORDER_M2, _ = paid_order(GUEST, [(SKU1, 2)])
+st, r = call("PUT", f"/api/admin/orders/{ORDER_M2}/ship", dict(SHIP), token=ADMIN)
+d = order_detail(GUEST, ORDER_M2)
+check("不传明细一次发完仍是一个整单包裹",
+      code_of((st, r)) == 0 and len(d["packages"]) == 1 and d["packages"][0]["itemCount"] == 2
+      and d.get("allShipped") is True, str(d["packages"])[:200])
+
 print("\n" + "=" * 60)
 passed = sum(1 for x in results if x)
 print(f"结果：{passed}/{len(results)} 通过")

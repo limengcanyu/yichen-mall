@@ -3,6 +3,17 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.13.0] - 2026-12-20
+
+### Added
+
+- **拆包裹发货：一单多包裹（M20）**
+  - 数据：`V16` 新建 `oms_order_package`（`order_no`、`package_no` 唯一，`package_no = {orderNo}-P{seq}`、`seq`、`company`、`tracking_no`、`item_count`、`ship_time`、`operator`，索引 `idx_order(order_id,seq)`）与 `oms_order_package_item`（`package_id`、`order_id`、`order_item_id`、`sku_id`、`quantity`）。
+  - 规则：`PUT /api/admin/orders/{id}/ship` 增加可选 `items:[{orderItemId,quantity}]`，省略 = 剩余未发全部（M19 脚本零改动）。首包裹在一条 `OrderMapper.shipOrder` UPDATE 里写状态 `1 → 2`、`ship_time` 与订单级 `ship_company/ship_no`；追加包裹只插包裹行，不改状态、不改 `ship_time`（自动确认仍按首次发货起算）。累计已发按包裹明细求和现算：重复明细合并、`quantity<1` 拒绝、超发提示「明细『x』已发 N 件，剩余 M 件」、包裹上限 20、全部发完再发提示「订单已全部发货」。
+  - 接口：买卖双方订单详情新增 `packages[{seq,company,trackingNo,shipTime,itemCount,legacy,items[]}]`、`shippedItemCount`、`allShipped`；历史订单没有包裹行但有 `shipNo` 时合成一个 `legacy` 包裹，前端一套渲染逻辑。管理端订单列表新增 `packageCount/shippedItemCount/itemCount/allShipped`（一次批量查三张表，不做 N+1）。
+  - 前端：买家 H5 物流卡改为包裹列表（包裹角标 + 承运商 + 等宽单号 + 复制 + 发货时间 + 本次件数），未发完显示「商家已发出 X/Y 件，剩余商品将尽快发出」；管理端发货弹层升级为按明细选件（默认剩余全发、发完的行置灰、底部「本次共 N 件」）、列表「顺丰速运 等 2 个包裹」+「已发 1/2 件」胶囊、`status=2 且未发完`时保留「追加发货」、详情抽屉新增「包裹」分组。
+  - 回归：后端单测 361 → 363，H5 78 → 85，管理端 43 → 52；`scripts/refund_v2_e2e.py` 179 → 200 项（新增 M 段 21 项）。设计见 `docs/设计_M20-拆包裹发货.md`。
+
 ## [0.12.0] - 2026-12-20
 
 ### Added

@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.12.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.12.0.md)（2026-12-20 · 当前）
+- [v0.13.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.13.0.md)（2026-12-20 · 当前）
+- [v0.12.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.12.0.md)（2026-12-20）
 - [v0.11.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.11.0.md)（2026-12-20）
 - [v0.10.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.10.0.md)（2026-12-20）
 - [v0.9.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.9.0.md)（2026-12-19）
@@ -14,6 +15,16 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.13.0 · 拆包裹发货：一单多包裹
+
+发布日期：2026-12-20 · Tag：`v0.13.0`
+
+- **一单多包裹**：`V16` 新建 `oms_order_package` + `oms_order_package_item`，`package_no = {orderNo}-P{seq}`；部分缺货先发、多仓分头发、赠品补寄都有独立包裹与单号。
+- **接口兼容**：`PUT /api/admin/orders/{id}/ship` 加可选 `items:[{orderItemId,quantity}]`，不传 = 剩余全部（M19 脚本零改动）；首包裹仍一条 UPDATE 写状态/`ship_time`/订单级摘要，追加包裹不改状态与 `ship_time`。
+- **服务端兜底**：累计已发按包裹明细求和现算，超发提示「已发 N 件，剩余 M 件」，包裹上限 20，全部发完再发被拒。
+- **前端**：买家 H5 物流卡改包裹列表 + 「已发 X/Y 件」提示；管理端发货弹层按明细选件、列表「等 N 个包裹」、`status=2` 未发完保留「追加发货」、详情新增包裹分组。
+- **兼容性**：老库自动迁移到 V16；历史订单合成 `legacy` 包裹照常展示；`/api/ping` 返回 v0.13.0。验证：363 后端单测 + 137 前端单测 + 6 套 e2e（`refund_v2_e2e.py` 200 项）全绿。
 
 ## v0.12.0 · 订单发货物流：发货必填承运商与运单号
 
