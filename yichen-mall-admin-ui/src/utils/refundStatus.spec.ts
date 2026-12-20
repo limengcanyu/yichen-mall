@@ -13,7 +13,10 @@ import {
   refundStatusDot,
   refundStatusText,
   refundTypeText,
+  diffRefundText,
   exchangeTargetText,
+  itemDiffAmount,
+  reshipDiffText,
   reshipSummary,
 } from './refundStatus'
 
@@ -113,5 +116,35 @@ describe('换规格展示 exchangeTargetText / reshipSummary', () => {
     expect(reshipSummary([{ quantity: 1 }])).toBe('同款同规格（与退回商品一致）')
     expect(reshipSummary([])).toBe('同款同规格（与退回商品一致）')
     expect(reshipSummary(null)).toBe('同款同规格（与退回商品一致）')
+  })
+
+  it('单行退差价按「成交价 − 目标价 × 件数」算，原样换为 0', () => {
+    expect(itemDiffAmount({ skuPrice: '4599.00', exchangeSkuPrice: '3999.00', quantity: 1 })).toBe(
+      600,
+    )
+    expect(itemDiffAmount({ skuPrice: 89, exchangeSkuPrice: 79, quantity: 3 })).toBe(30)
+    expect(itemDiffAmount({ skuPrice: 89, exchangeSkuPrice: null, quantity: 2 })).toBe(0)
+    expect(itemDiffAmount({ skuPrice: 89, exchangeSkuPrice: 89, quantity: 2 })).toBe(0)
+    expect(itemDiffAmount(null)).toBe(0)
+  })
+
+  it('整单退差价汇总，无差价不显示提示', () => {
+    const items = [
+      { skuPrice: '4599.00', exchangeSkuPrice: '3999.00', quantity: 1 },
+      { skuPrice: 89, exchangeSkuPrice: 79, quantity: 2 },
+      { skuPrice: 59, exchangeSkuPrice: null, quantity: 1 },
+    ]
+    expect(reshipDiffText(items)).toBe('退差价 ¥620.00')
+    expect(reshipDiffText([{ skuPrice: 89, exchangeSkuPrice: null, quantity: 1 }])).toBe('')
+    expect(reshipDiffText(null)).toBe('')
+  })
+
+  it('差价退款状态：无差价 / 待退 / 已退三种', () => {
+    expect(diffRefundText({ diffAmount: null })).toBe('—')
+    expect(diffRefundText({ diffAmount: 0 })).toBe('—')
+    expect(diffRefundText({ diffAmount: 600, diffRefundNo: null })).toBe('待补发后退回')
+    expect(diffRefundText({ diffAmount: 600, diffRefundNo: 'MRFD001' })).toBe(
+      '已退 ¥600.00 · MRFD001',
+    )
   })
 })

@@ -100,7 +100,12 @@
           </el-table-column>
           <el-table-column label="售后金额" width="110">
             <template #default="{ row }">
-              <span v-if="isExchangeRefund(row.type)" class="muted">换货 · 0 元</span>
+              <div v-if="isExchangeRefund(row.type)" class="cell-stack">
+                <span class="muted">换货 · 0 元</span>
+                <small v-if="row.diffAmount" class="diff"
+                  >退差价 ¥{{ formatAmount(row.diffAmount) }}</small
+                >
+              </div>
               <strong v-else class="amount">¥{{ formatAmount(row.amount) }}</strong>
             </template>
           </el-table-column>
@@ -157,19 +162,16 @@
     </div>
 
     <!-- 售后单详情 -->
-    <el-drawer v-model="detailVisible" title="售后单详情" size="560px" append-to-body>
+    <el-drawer v-model="detailVisible" title="售后单详情" size="620px" append-to-body>
       <template v-if="detail">
         <div class="detail-head">
           <div>
             <span class="yc-mono strong">{{ detail.refundNo }}</span>
             <p>
               订单 {{ detail.orderNo }} ·
-              <el-tag
-                size="small"
-                :type="detail.type === 1 ? 'info' : 'warning'"
-                effect="plain"
-                >{{ refundTypeText(detail.type) }}</el-tag
-              >
+              <el-tag size="small" :type="detail.type === 1 ? 'info' : 'warning'" effect="plain">{{
+                refundTypeText(detail.type)
+              }}</el-tag>
             </p>
           </div>
           <span class="status-pill" :class="refundStatusDot(detail.status)">
@@ -236,24 +238,39 @@
             <el-descriptions-item label="补发时间">{{
               dt(detail.reshipTime)
             }}</el-descriptions-item>
+            <el-descriptions-item label="退差价">
+              <span v-if="detail.diffAmount" class="diff"
+                >¥{{ formatAmount(detail.diffAmount) }}</span
+              >
+              <span v-else class="muted">无</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="差价退款">
+              <span :class="{ diff: !!detail.diffRefundNo, muted: !detail.diffRefundNo }">{{
+                diffRefundText(detail)
+              }}</span>
+            </el-descriptions-item>
           </template>
         </el-descriptions>
 
         <div class="section-title">售后明细</div>
         <el-table :data="detail.items || []" size="small">
           <el-table-column prop="skuName" label="商品规格" min-width="160" />
-          <el-table-column
-            v-if="isExchangeRefund(detail.type)"
-            label="换为"
-            min-width="120"
-          >
+          <el-table-column v-if="isExchangeRefund(detail.type)" label="换为" min-width="120">
             <template #default="{ row }">{{ exchangeTargetText(row) }}</template>
           </el-table-column>
-          <el-table-column label="单价(¥)" width="100">
+          <el-table-column label="单价(¥)" width="90">
             <template #default="{ row }">¥{{ formatAmount(row.skuPrice) }}</template>
           </el-table-column>
-          <el-table-column prop="quantity" label="数量" width="70" />
-          <el-table-column label="小计(¥)" width="100">
+          <el-table-column v-if="isExchangeRefund(detail.type)" label="差价(¥)" width="92">
+            <template #default="{ row }">
+              <span v-if="itemDiffAmount(row) > 0" class="diff"
+                >退 {{ formatAmount(itemDiffAmount(row)) }}</span
+              >
+              <span v-else class="muted">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="quantity" label="数量" width="62" />
+          <el-table-column label="小计(¥)" width="90">
             <template #default="{ row }">
               <span v-if="isExchangeRefund(detail.type)" class="muted">换货</span>
               <b v-else>¥{{ formatAmount(row.amount) }}</b>
@@ -313,6 +330,11 @@
       <p class="reship-hint">
         本次补发：<b>{{ reshipSummary(reshipTarget?.items) }}</b
         >。确认已收到买家退回的商品后填写补发物流，提交即完成换货；库存按补发规格扣减。
+        <template v-if="reshipDiffText(reshipTarget?.items)">
+          <br /><span class="diff"
+            >{{ reshipDiffText(reshipTarget?.items) }}，提交后原路退回买家。</span
+          >
+        </template>
       </p>
       <el-form label-width="86px">
         <el-form-item label="快递公司">
@@ -326,9 +348,7 @@
       </el-form>
       <template #footer>
         <el-button @click="reshipVisible = false">取消</el-button>
-        <el-button type="success" :loading="reshipSubmitting" @click="doReship"
-          >确认补发</el-button
-        >
+        <el-button type="success" :loading="reshipSubmitting" @click="doReship">确认补发</el-button>
       </template>
     </el-dialog>
   </div>
@@ -357,7 +377,10 @@ import {
   canReceiveRefund,
   canRejectRefund,
   canReshipRefund,
+  diffRefundText,
   exchangeTargetText,
+  itemDiffAmount,
+  reshipDiffText,
   reshipSummary,
   isExchangeRefund,
   isReturnRefund,
@@ -367,7 +390,17 @@ import {
 } from '../utils/refundStatus'
 
 /** 补发常用快递，和买家端退货物流保持同一套。 */
-const RESHIP_COMPANIES = ['顺丰速运', '京东物流', '中通快递', '圆通速递', '韵达快递', '申通快递', '极兔速递', '邮政 EMS', '其他']
+const RESHIP_COMPANIES = [
+  '顺丰速运',
+  '京东物流',
+  '中通快递',
+  '圆通速递',
+  '韵达快递',
+  '申通快递',
+  '极兔速递',
+  '邮政 EMS',
+  '其他',
+]
 
 const router = useRouter()
 const route = useRoute()
@@ -680,6 +713,10 @@ onMounted(load)
 .muted {
   color: #9ca3af;
   font-size: 12px;
+}
+.diff {
+  color: #059669;
+  font-weight: 600;
 }
 .status-tabs {
   overflow-x: auto;

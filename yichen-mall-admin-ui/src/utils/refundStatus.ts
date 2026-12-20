@@ -75,9 +75,14 @@ export function isRefundInProgress(status: number | null | undefined): boolean {
 }
 
 /** 换货目标规格：明细行没指定就是原样换（M15 老单据同样落到这里）。 */
-export function exchangeTargetText(item: {
-  exchangeSkuName?: string | null
-} | null | undefined): string {
+export function exchangeTargetText(
+  item:
+    | {
+        exchangeSkuName?: string | null
+      }
+    | null
+    | undefined,
+): string {
   return item?.exchangeSkuName || '—'
 }
 
@@ -89,4 +94,36 @@ export function reshipSummary(items: any[] | null | undefined): string {
   const lines = (items || []).filter(it => it?.exchangeSkuName)
   if (!lines.length) return '同款同规格（与退回商品一致）'
   return lines.map(it => `${it.exchangeSkuName} × ${it.quantity}`).join('、')
+}
+
+/** 单行退差价：成交单价 − 目标现价，乘件数；原样换或同价为 0。 */
+export function itemDiffAmount(item: any): number {
+  if (!item || item.exchangeSkuPrice === null || item.exchangeSkuPrice === undefined) return 0
+  const deal = Number(item.skuPrice) || 0
+  const target = Number(item.exchangeSkuPrice) || 0
+  const quantity = Number(item.quantity) || 0
+  return (Math.round((deal - target) * 100) * quantity) / 100
+}
+
+/** 整单预计退差价：补发完成后原路退回（M17 只做退差价）。 */
+export function reshipDiffAmount(items: any[] | null | undefined): number {
+  const cents = (items || []).reduce((sum, it) => sum + Math.round(itemDiffAmount(it) * 100), 0)
+  return cents / 100
+}
+
+/** 补发弹层提示：「退差价 ¥600.00」；无差价返回空串，不打扰商家。 */
+export function reshipDiffText(items: any[] | null | undefined): string {
+  const amount = reshipDiffAmount(items)
+  return amount > 0 ? `退差价 ¥${amount.toFixed(2)}` : ''
+}
+
+/**
+ * 差价退款状态：无差价「—」；已退「已退 ¥600.00 · MRF…」；未退「待补发后退回」。
+ * 管理端靠这行区分「还没退」和「早就退完了」，避免重复操作。
+ */
+export function diffRefundText(refund: any): string {
+  const amount = Number(refund?.diffAmount) || 0
+  if (amount <= 0) return '—'
+  if (refund?.diffRefundNo) return `已退 ¥${amount.toFixed(2)} · ${refund.diffRefundNo}`
+  return '待补发后退回'
 }
