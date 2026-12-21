@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.16.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.16.0.md)（2026-12-21 · 当前）
+- [v0.17.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.17.0.md)（2026-12-21 · 当前）
+- [v0.16.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.16.0.md)（2026-12-21）
 - [v0.15.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.15.0.md)（2026-12-21）
 - [v0.14.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.14.0.md)（2026-12-20）
 - [v0.13.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.13.0.md)（2026-12-20）
@@ -18,6 +19,18 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.17.0 · 收藏与浏览足迹：把「想买没买」接回来
+
+发布日期：2026-12-21 · Tag：`v0.17.0`
+
+- **收藏幂等**：`POST /api/favorites/{spuId}` 重复点不报错也不重复计数，唯一键 `uk_favorite_user_spu(user_id, spu_id, deleted)` 兜底并发，每次都回 `favorited` 与 `favoriteCount`。
+- **唯一键带 deleted**：取消后能重新收藏（走新行），历史行保留；足迹清空后再访问同理。
+- **足迹留一条刷时间**：`ON DUPLICATE KEY UPDATE viewed_at=NOW(), view_count=view_count+1`，一人一商品只留一行；只记上架商品，下架/不存在返回 `recorded=false` 不落库。
+- **200 条写时裁剪**：每次上报后 `UPDATE ... id NOT IN (派生表取最近 200 条)`，不引入定时任务。
+- **价格不另算**：列表 `price` 走新增的 `SkuMapper.selectMinPrices`（`MIN(price) GROUP BY spu_id`），与 `SpuService.MIN_PRICE_SQL` 同口径；下架保留 `onSale=false`，SPU 被删返回「商品已失效」占位行。
+- **买家 H5**：详情页底部收藏心形按钮（游客点击弹登录引导）+ 静默足迹上报，操作栏由 `absolute` 改 `fixed`；新增「我的收藏」「浏览足迹」两页与我的页入口。
+- **兼容性**：新增 Flyway `V18`（两张新表，不改既有表）；7 个接口仅 MEMBER；`/api/ping` 返回 v0.17.0。验证：414 后端单测 + 198 前端单测 + 9 套 e2e（`favorite_e2e.py` 47 项）全绿。
 
 ## v0.16.0 · 订单中心增强：待付款倒计时、订单搜索、再来一单
 

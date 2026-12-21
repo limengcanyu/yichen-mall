@@ -3,6 +3,18 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.17.0] - 2026-12-21
+
+### Added
+
+- **收藏与浏览足迹（M24）**
+  - 数据：`V18__favorite_footprint.sql` 新建 `pms_favorite`（`user_id`、`spu_id`、`created_at`，`uk_favorite_user_spu(user_id, spu_id, deleted)` + `idx_favorite_user_created`）与 `pms_footprint`（`viewed_at`、`view_count`，`uk_footprint_user_spu(user_id, spu_id, deleted)` + `idx_footprint_user_viewed`）；唯一键带 `deleted` 让「取消后重新收藏 / 清空后重新访问」走新行，历史行保留。
+  - 收藏：加/取消/状态/列表 4 个接口，仅 MEMBER；重复收藏吞 `DuplicateKeyException` 保持幂等，每次都返回 `favorited` 与 `favoriteCount`；取消为条件逻辑删除，重复取消返回 0 也不报错。
+  - 足迹：上报/列表/清空 3 个接口；上报走 `INSERT ... ON DUPLICATE KEY UPDATE viewed_at = NOW(), view_count = view_count + 1`，一人一商品只留一行；只记上架商品，下架/不存在返回 `recorded=false` 不落库；每次上报后按每人 200 条写时裁剪（派生表包一层绕开 MySQL 同表子查询限制），不引入定时任务。
+  - 口径：列表 `price` 由新增的 `SkuMapper.selectMinPrices` 批量取 `MIN(price) GROUP BY spu_id`，与 `SpuService.MIN_PRICE_SQL` 同一口径；下架保留 `onSale=false`，SPU 被删除返回「商品已失效」占位行，不自动清理用户数据。
+  - 前端：商品详情底部加收藏心形按钮（会员进页查状态、点击切换并 toast、游客弹登录引导）与静默足迹上报；操作栏由 `absolute` 改 `fixed`（长页不再需要滚到底）；新增「我的收藏」「浏览足迹」两页与我的页入口；新增 `utils/favorite.ts`（14 项）纯函数与单测。
+  - 回归：后端单测 401 → 414，H5 122 → 136，管理端 62；新增 `scripts/favorite_e2e.py` 47 项（含 SQL 直插 205 条验证裁剪、改 `pms_spu.status` 验证下架不记录），`ci-e2e.sh` 扩到 9 套。设计见 `docs/设计_M24-收藏与浏览足迹.md`。
+
 ## [0.16.0] - 2026-12-21
 
 ### Added

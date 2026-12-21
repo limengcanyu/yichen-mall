@@ -264,6 +264,24 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - 退券口径：取消订单、超时关单、**整单退款完成**退券（已使用 → 未使用，过期的置过期）；部分退款与换货不退券。
 - 反向约束：领券中心与领取都要求券在发放期内，未开始的券不展示也不可领；下单时校验券归属、状态、有效期与门槛，同一张券不能重复使用。
 
+## 收藏与浏览足迹（/api/favorites、/api/footprints，M24）
+
+仅登录会员（`role=MEMBER`）；游客调用返回业务错误 `code 1000`（「请先登录会员后再收藏」/「…后再使用浏览足迹」）。两张表唯一键都带 `deleted`，所以「取消后重新收藏」「清空后重新访问」都会插入新行，历史行保留。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| POST | /api/favorites/{spuId} | MEMBER | 加入收藏，幂等（重复收藏吞唯一键冲突不报错）；返回 `{spuId, favorited:true, favoriteCount}`；商品不存在报「商品不存在」 |
+| DELETE | /api/favorites/{spuId} | MEMBER | 取消收藏（条件逻辑删除），本来没收藏也返回成功 `favorited:false` |
+| GET | /api/favorites/status?spuId= | MEMBER | 详情页按钮状态：`{spuId, favorited, favoriteCount}`，`favoriteCount` 为该会员当前收藏总数 |
+| GET | /api/favorites?pageNo=&pageSize= | MEMBER | 我的收藏分页，按收藏时间倒序（`id DESC` 兜底）；行带 `favoriteId/favoritedAt/name/subTitle/mainImage/price/soldCount/status/onSale` |
+| POST | /api/footprints/{spuId} | MEMBER | 记录浏览，返回 `{spuId, recorded}`；同一商品只留一行、重复浏览刷新 `viewedAt` 并累加 `viewCount`；下架/不存在返回 `recorded:false`（不落库不报错）；写完按每人 200 条裁剪 |
+| GET | /api/footprints?pageNo=&pageSize= | MEMBER | 我的足迹分页，按最近浏览倒序；行带 `footprintId/viewedAt/viewCount` 与商品字段 |
+| DELETE | /api/footprints | MEMBER | 清空足迹（逻辑删除当前会员全部有效行），返回 `{cleared}` |
+
+- 价格口径：列表 `price` 取该 SPU 最低 SKU 价（`MIN(pms_sku.price) WHERE deleted=0 AND tenant_id=0`），与 `GET /api/mall/spus` 列表价、价格筛选排序同一表达式，不另算。
+- 下架与删除：SPU 下架时行照常返回并带 `onSale=false`（前端置灰、不可进详情）；SPU 被逻辑删除时返回「商品已失效」占位行，前端仍可取消收藏。
+- 不做：降价/到货提醒、收藏分组与分享、足迹筛选报表、管理端收藏页、游客本地收藏、跨设备合并。
+
 ## 订单状态机
 
 ```
