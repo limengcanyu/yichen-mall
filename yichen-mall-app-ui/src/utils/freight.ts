@@ -15,6 +15,14 @@ export interface FreightRuleView {
 
 export interface EstimateView {
   totalAmount?: number | string | null
+  promotionAmount?: number | string | null
+  promotionRule?: {
+    promotionId?: number | null
+    name?: string | null
+    tierThreshold?: number | string | null
+    discount?: number | string | null
+    text?: string | null
+  } | null
   couponAmount?: number | string | null
   freightAmount?: number | string | null
   payAmount?: number | string | null
@@ -22,7 +30,7 @@ export interface EstimateView {
 }
 
 export interface AmountRow {
-  key: 'goods' | 'coupon' | 'freight' | 'pay'
+  key: 'goods' | 'promotion' | 'coupon' | 'freight' | 'pay'
   label: string
   amount: number
   /** 优惠行的展示前缀由页面决定（-¥），这里只给出数值 */
@@ -37,13 +45,30 @@ function num(value: number | string | null | undefined): number {
   return Number.isFinite(n) ? Number(n.toFixed(2)) : 0
 }
 
-/** 金额行：商品金额 →（有优惠时）优惠 → 运费 → 实付，顺序固定，前端不再另算实付。 */
+/**
+ * 金额行：商品金额 →（有活动时）活动优惠 →（有券时）优惠券 → 运费 → 实付，顺序固定。
+ *
+ * <p>M30 起优惠分成两层：活动是店铺规则（自动命中）、券是用户资产（主动使用），
+ * 两者都只打商品额，运费最后另加；前端仍然不自己算实付。
+ */
 export function amountRows(estimate: EstimateView | null): AmountRow[] {
   const total = num(estimate?.totalAmount)
+  const promotion = num(estimate?.promotionAmount)
+  const promotionRule = estimate?.promotionRule ?? null
   const coupon = num(estimate?.couponAmount)
   const freight = num(estimate?.freightAmount)
   const rule = estimate?.freightRule ?? null
   const rows: AmountRow[] = [{ key: 'goods', label: '商品金额', amount: total, negative: false, strong: false }]
+  if (promotion > 0) {
+    rows.push({
+      key: 'promotion',
+      label: promotionRule?.name || '满减活动',
+      amount: promotion,
+      negative: true,
+      strong: false,
+      hint: promotionRule?.text || undefined,
+    })
+  }
   if (coupon > 0) {
     rows.push({ key: 'coupon', label: '优惠券', amount: coupon, negative: true, strong: false })
   }

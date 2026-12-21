@@ -8,6 +8,7 @@ import { addToCart, cartLines, loadCart, selectedLines, updateQuantity } from '.
 import { shortText, shortagesOf } from '../utils/stock'
 import { discountText, expireText, faceOf, payableAmount, ruleOf, sortForCheckout } from '../utils/coupon'
 import { amountRows } from '../utils/freight'
+import { promotionNotice, savedTextOf, type PromotionView } from '../utils/promotion'
 
 interface Address {
   id: number
@@ -44,7 +45,9 @@ const selectedCoupon = computed(() =>
   coupons.value.find(c => c.userCouponId === couponId.value) || null,
 )
 const discount = computed(() => Number(selectedCoupon.value?.discount || 0))
-/** 服务端试算结果：金额四行与运费口径都来自它，前端不再自己算实付（M29）。 */
+/** 进行中的满减活动（公开接口）：只用来算「再买 ¥X 可享…」的差额提示（M30）。 */
+const promotions = ref<PromotionView[]>([])
+/** 服务端试算结果：金额行、活动与运费口径都来自它，前端不再自己算实付（M29/M30）。 */
 const estimate = ref<Record<string, any> | null>(null)
 const estimateSeq = ref(0)
 const payable = computed(() =>
@@ -59,6 +62,13 @@ const amountViews = computed(() =>
       payAmount: payable.value,
     },
   ),
+)
+const promotionRule = computed(() => estimate.value?.promotionRule || null)
+const promotionTip = computed(
+  () => promotionNotice(promotionRule.value, estimate.value?.totalAmount ?? total.value, promotions.value),
+)
+const savedTip = computed(() =>
+  savedTextOf(estimate.value?.promotionAmount, estimate.value?.couponAmount ?? discount.value),
 )
 const shortages = computed(() => shortagesOf(lines.value))
 const addressText = computed(() =>
@@ -76,6 +86,7 @@ onMounted(async () => {
   await loadCart()
   await loadAddresses()
   await loadCoupons()
+  await loadPromotions()
   await refreshEstimate()
 })
 
@@ -104,6 +115,16 @@ async function loadCoupons() {
   } catch {
     couponList.value = []
     couponId.value = null
+  }
+}
+
+/** 进行中活动：公开接口，失败就当作没有活动（只影响提示文案，不影响金额）。 */
+async function loadPromotions() {
+  try {
+    const list = (await api.get('/mall/promotions')) as any as PromotionView[]
+    promotions.value = list || []
+  } catch {
+    promotions.value = []
   }
 }
 
@@ -264,15 +285,16 @@ async function submit() {
         </span>
         <span v-else class="muted">{{ usableCount ? usableCount + ' 张可用' : '暂无可用' }} ›</span>
       </div>
+      <div v-if="promotionTip" class="promotion-tip">{{ promotionTip }}</div>
       <div
         v-for="row in amountViews"
         :key="row.key"
         class="total-row"
-        :class="{ 'discount-row': row.key === 'coupon', 'pay-row': row.strong }"
+        :class="{ 'discount-row': row.key === 'coupon' || row.key === 'promotion', 'pay-row': row.strong }"
       >
         <span>
           {{ row.label }}
-          <em v-if="row.key === 'freight' && row.hint" class="freight-hint">{{ row.hint }}</em>
+          <em v-if="row.hint" class="freight-hint">{{ row.hint }}</em>
         </span>
         <span :class="row.strong ? 'price' : row.negative ? 'coupon-cut' : 'price-weak'">
           <em v-if="row.key === 'freight' && row.amount === 0" class="free-tag">{{ row.tag }}</em>
@@ -286,7 +308,7 @@ async function submit() {
       <div class="submit-total">
         <span class="muted" style="font-size: 12px">实付</span>
         <span class="price" style="font-size: 20px">¥{{ formatPrice(payable) }}</span>
-        <span v-if="discount > 0" class="saved">已省 ¥{{ formatPrice(discount) }}</span>
+        <span v-if="savedTip" class="saved">{{ savedTip }}</span>
       </div>
       <van-button
         type="primary"
@@ -498,6 +520,15 @@ async function submit() {
   padding: 12px 0;
   border-top: 1px solid var(--line);
   font-size: 13px;
+}
+.promotion-tip {
+  margin: 0 0 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f5f3ff;
+  color: #6d28d9;
+  font-size: 12px;
+  line-height: 1.4;
 }
 .coupon-picked {
   display: inline-flex;

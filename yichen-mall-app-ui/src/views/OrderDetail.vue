@@ -91,6 +91,8 @@ const canApplyNow = computed(
 const afterSaleNotice = computed(() => afterSaleWindowNotice(order.value))
 /** 运费：>0 才展示行；整单退款后另起一行「运费已退」（M29）。 */
 const freightAmount = computed(() => Number(order.value.freightAmount || 0))
+/** 活动减免：>0 才展示行，金额与活动名都是下单快照（M30）。 */
+const promotionAmount = computed(() => Number(order.value.promotionAmount || 0))
 const refundedFreight = computed(() => refundedFreightText(order.value))
 /** 待收货订单的自动确认提示：让买家知道不点确认也会在 N 天后自动完成。 */
 const autoConfirmTip = computed(() => autoConfirmNotice(order.value))
@@ -563,6 +565,10 @@ onMounted(async () => {
       <div class="amount-row sub">
         <span>商品总额</span>
         <span class="muted">¥{{ formatPrice(order.totalAmount) }}</span>
+      </div>
+      <div v-if="promotionAmount > 0" class="amount-row sub">
+        <span>活动优惠{{ order.promotionName ? '（' + order.promotionName + '）' : '' }}</span>
+        <span class="coupon-cut">-¥{{ formatPrice(promotionAmount) }}</span>
       </div>
       <div v-if="Number(order.couponAmount) > 0" class="amount-row sub">
         <span>优惠券{{ order.couponName ? '（' + order.couponName + '）' : '' }}</span>
