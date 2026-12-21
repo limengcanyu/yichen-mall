@@ -194,6 +194,9 @@
               （已退 ¥{{ formatAmount(detail.refundedFreight) }}）
             </small>
           </el-descriptions-item>
+          <el-descriptions-item v-if="Number(detail.discountAmount) > 0" label="限时折扣">
+            <span class="promo-detail">−¥{{ formatAmount(detail.discountAmount) }}</span>
+          </el-descriptions-item>
           <el-descriptions-item v-if="Number(detail.promotionAmount) > 0" label="活动优惠">
             <span class="promo-detail">
               −¥{{ formatAmount(detail.promotionAmount) }}
@@ -247,9 +250,16 @@
         <div class="section-title">商品明细</div>
         <el-table :data="detail?.items || []" size="small">
           <el-table-column prop="skuName" label="商品规格" />
-          <el-table-column label="单价(¥)" width="100"
-            ><template #default="{ row }">¥{{ row.skuPrice }}</template></el-table-column
-          >
+          <el-table-column label="单价(¥)" width="130">
+            <template #default="{ row }">
+              <span>¥{{ row.skuPrice }}</span>
+              <small
+                v-if="Number(row.originPrice) > Number(row.skuPrice)"
+                class="flash-origin"
+                >¥{{ row.originPrice }}</small
+              >
+            </template>
+          </el-table-column>
           <el-table-column prop="quantity" label="数量" width="70" />
           <el-table-column label="小计(¥)" width="100"
             ><template #default="{ row }"
@@ -1081,5 +1091,11 @@ onMounted(() => {
   .stat-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+.flash-origin {
+  margin-left: 6px;
+  color: var(--yc-text-muted);
+  font-size: 12px;
+  text-decoration: line-through;
 }
 </style>

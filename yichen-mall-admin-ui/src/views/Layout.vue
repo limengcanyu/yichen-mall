@@ -133,6 +133,7 @@ import {
   Tickets,
   UserFilled,
   Van,
+  AlarmClock,
 } from '@element-plus/icons-vue'
 import { api, currentUsername, logout } from '../api'
 
@@ -152,6 +153,7 @@ const menus = [
   { path: '/refund-reasons', title: '售后原因', icon: Tickets },
   { path: '/coupons', title: '优惠券', icon: Ticket },
   { path: '/promotions', title: '满减活动', icon: Discount },
+  { path: '/flash-sales', title: '限时折扣', icon: AlarmClock },
   { path: '/freight', title: '运费规则', icon: Van },
   { path: '/banners', title: '首页运营位', icon: PictureFilled },
   { path: '/stock-logs', title: '库存流水', icon: Tickets },
