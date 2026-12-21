@@ -3,6 +3,26 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.21.0] - 2026-12-21
+
+### Added
+
+- **售后原因字典化（M28）**
+  - 数据：`V22__refund_reason.sql` 建 `oms_refund_reason`（`uk_refund_reason_code(code)`、`type_scope` 位掩码 1 仅退款 / 2 退货退款 / 4 换货、`sort_no`、`enabled`、租户与逻辑删除列）并给 `oms_refund` 加可空 `reason_code` 与 `idx_refund_reason_code`；种子 10 条：`NO_LONGER_NEEDED / WRONG_ITEM / NOT_AS_DESCRIBED / OUT_OF_STOCK / QUALITY_ISSUE / DAMAGED_IN_TRANSIT / MISSING_PARTS / SIZE_NOT_FIT / AGREED_WITH_SELLER / OTHER`，其中 `OUT_OF_STOCK` 只给仅退款，质量问题 / 运输破损 / 少件 / 尺寸只给退货与换货，`OTHER` sortNo 999。历史单不回填，保持「未分类」。
+  - 买家接口：新增公开 `GET /api/mall/refund-reasons?type=1|2|3`（已加入 `WebMvcConfig.PUBLIC_PATHS`），只返回启用且适用的项，按 `sort_no` 升序；字段固定 `code/name/typeScope/sortNo`（不暴露 `id/enabled`），`type` 缺省或非法按 1 处理不报错，游客可用。
+  - 管理端接口：新增 `GET /api/admin/refund-reasons?enabled=&type=`（含停用项 + `scopeLabels`）、`POST`（code 去空白转大写且唯一、`typeScope` 1~7、`sortNo` 0~999）、`PUT /{id}`（允许改 code 与 name）、`PUT /{id}/status`（只启停不删除，停用前提示历史单不受影响）。
+  - 申请：`POST /api/orders/{id}/refunds` 新增可选 `reasonCode`，服务端按「存在 / 启用 / 适用当前类型」三道校验并把字典当前名称写进 `reason` 快照；`reason` 由必填改为「不传 code 时必填」，不传 `reasonCode` 的历史自由文本通道行为不变。
+  - 汇总与筛选：新增 `GET /api/admin/refunds/summary?days=1|7|30`（区间按 `apply_time` 左闭右开，返回 `range / total{count,quantity,amount} / byType[3] / byReason[Top10] / unclassified`，份额按件数、`days` 非法回落 7）；`GET /api/admin/refunds` 新增 `reasonCode` 精确筛选，特殊值 `UNCLASSIFIED` 筛「无编码的历史单」，与 `status/type/orderNo` AND 叠加。
+  - 管理端：新增「售后原因」字典页（编码 / 名称 / 适用范围彩色标签 / 排序 / 启停开关 / 抽屉表单，适用范围按 1/2/4 复选求和成 `typeScope`，停用二次确认）；售后与退款页顶部加「售后原因分布」面板（4 张区间卡 + Top5 横条点条即筛选、再点取消 + 近 7/30 天切换）与原因下拉，列表与详情抽屉展示 `reasonCode`；新增 `utils/refundReason.ts` 10 项纯函数单测。
+  - 买家 H5：申请弹层原因改字典驱动（进弹层按当前类型拉取、切类型重拉并保留仍适用的选择、接口失败静默退回本地 6 条话术），字典项提交 `reasonCode`、兜底项提交 `reason` 文本；新增 `utils/refundReason.ts` 10 项纯函数单测。
+  - 回归：后端单测 451 → 465，管理端 87 → 97，H5 156 → 166；新增 `scripts/refund_reason_e2e.py` 52 项（公开字典口径、管理端字典与四类校验、停用联动、申请四条错误、落库快照、区间汇总自洽、原因筛选、改名不回刷历史），`ci-e2e.sh` 扩到 13 套（739 项）。设计见 `docs/设计_M28-售后原因字典化.md`。
+
+### Fixed
+
+- **小写原因编码被参数校验误拦**：`RefundReasonRequest.code` 原为 `^[A-Z0-9_]{2,32}$`，而服务层本就会 `toUpperCase()`，导致传 `pack_broken` 这类小写编码在进入服务前就被 400 拒绝。放宽为 `^[A-Za-z0-9_]{2,32}$`，提示文案说明「保存时统一转大写」。
+- **公开字典前缀漏放行**：首版只加了 `/api/admin/**` 侧接口，`GET /api/mall/refund-reasons` 未进 `PUBLIC_PATHS` 导致游客与未登录买家 401；已补进白名单。
+- **H5 字典判停用判反了**：公开接口按契约只返回启用项且不带 `enabled` 字段，前端按 `enabled === 1` 过滤会把整份字典判成停用、静默退回本地话术（功能「看起来生效其实没生效」）。改为 `enabled ?? 1` 视为启用，并补对应单测。
+
 ## [0.20.0] - 2026-12-21
 
 ### Added

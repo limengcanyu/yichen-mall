@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.20.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.20.0.md)（2026-12-21 · 当前）
+- [v0.21.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.21.0.md)（2026-12-21 · 当前）
+- [v0.20.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.20.0.md)（2026-12-21）
 - [v0.19.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.19.0.md)（2026-12-21）
 - [v0.18.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.18.0.md)（2026-12-21）
 - [v0.17.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.17.0.md)（2026-12-21）
@@ -22,6 +23,20 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.21.0 · 售后原因字典化：把「写死的 6 句话」交给后台
+
+发布日期：2026-12-21 · Tag：`v0.21.0`
+
+- **字典是主数据**：新增 `oms_refund_reason`（`code` 唯一、`type_scope` 位掩码 1 仅退款 / 2 退货退款 / 4 换货、`sort_no`、`enabled`），`oms_refund` 加可空 `reason_code`；种子 10 条，缺货只给仅退款，质量问题 / 破损 / 少件 / 尺寸只给退货与换货，其他 sortNo 999 兜底。
+- **单据落快照**：申请时把字典当前名称写进 `reason`，`reason_code` 存编码；后台改名不回刷历史单，历史无编码的单在汇总里统一进「未分类」。
+- **接口**：公开 `GET /api/mall/refund-reasons?type=`（只出启用且适用的项，字段仅 code/name/typeScope/sortNo，游客可用）；管理端 `GET/POST /api/admin/refund-reasons`、`PUT /{id}`、`PUT /{id}/status`（只启停不删除）。
+- **申请兼容**：`POST /api/orders/{id}/refunds` 加可选 `reasonCode`，服务端按「存在 / 启用 / 适用」三道校验；不传 code 时仍走自由文本老通道，`refund_v2_e2e.py` 200 项零改动通过。
+- **运营视角**：`GET /api/admin/refunds/summary?days=1|7|30` 给区间单数 / 件数 / 金额 + 按类型三项 + 原因 Top 10 + 未分类（份额按件数）；列表加 `reasonCode` 筛选，`UNCLASSIFIED` 筛无编码单。
+- **两端体验**：管理端新增「售后原因」字典页与售后页原因分布面板（点条即筛选）；H5 申请弹层改字典驱动，接口失败静默退回本地话术，不阻断申请。
+- **数据**：新增 Flyway `V22`（一张表 + 一列 + 一个索引）。
+- **测试**：后端 451 → 465 单测、管理端 87 → 97、H5 156 → 166、e2e 新增 `refund_reason_e2e.py` 52 项（13 套合计 739 项）。
+- **兼容性**：新增接口与参数全部增量；`/api/ping` 返回 v0.21.0。
 
 ## v0.20.0 · 评价运营闭环：从「看评价」到「去处理」
 

@@ -123,7 +123,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
 | PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
 | PUT | /{id}/confirm | 确认收货：已发货→已完成，同一 UPDATE 写入 `finish_time`（售后期限锚点） |
-| POST | /{id}/refunds | 申请售后（单品/多品）`{type:1\|2\|3, items:[{orderItemId,quantity,exchangeSkuId?}], reason, description?}`；`type=1` 仅退款、`2` 退货退款、`3` 换货（2/3 仅已发货/已完成可选）；退款金额由服务端按「SKU 单价 × 件数」重算，换货强制为 0；`exchangeSkuId` 仅换货生效，须与明细同 SPU、在售、非原 SKU；目标现价可低于或等于成交价（更低时按行汇总 `diffAmount` 待补发完成退回），高于成交价返回「比原规格贵，暂不支持补差价，请选择退货退款」 |
+| POST | /{id}/refunds | 申请售后（单品/多品）`{type:1\|2\|3, items:[{orderItemId,quantity,exchangeSkuId?}], reasonCode?, reason?, description?}`；`type=1` 仅退款、`2` 退货退款、`3` 换货（2/3 仅已发货/已完成可选）；退款金额由服务端按「SKU 单价 × 件数」重算，换货强制为 0；`reasonCode` 与 `reason` 至少传一个：传 code 时服务端按「存在 / 启用 / 适用当前类型」校验并用字典当前名称覆盖 `reason` 落快照（`oms_refund.reason_code` 存大写编码），只传 `reason` 时走自由文本老通道、`reason_code` 为 `NULL`；`exchangeSkuId` 仅换货生效，须与明细同 SPU、在售、非原 SKU；目标现价可低于或等于成交价（更低时按行汇总 `diffAmount` 待补发完成退回），高于成交价返回「比原规格贵，暂不支持补差价，请选择退货退款」 |
 | POST | /{id}/refund | 整单退款快捷入口 `{reason, description?}`，等价 type=1 且覆盖全部剩余件数；金额取剩余实付 |
 | GET | /{id}/refunds | 该订单的全部售后单（按 id 倒序，含明细、退货物流与换货补发物流 `reshipCompany/reshipTrackingNo/reshipTime`）；换货明细带 `exchangeSkuId/exchangeSkuName/exchangeSkuPrice`，单头带 `exchangeSummary`（如「白色 M → 黑色 L」）与差价三字段 `diffAmount/diffRefundNo/diffRefundTime` |
 | GET | /{id}/refund | 该订单最近一条售后单（未申请过时 data 为 null） |
@@ -143,11 +143,24 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | PUT | /{id}/cancel | 管理端取消待支付订单，回补库存 |
 | PUT | /{id}/ship | 发货：已支付→已发货（首包裹）；body `{company, trackingNo, items?:[{orderItemId, quantity}]}`——承运商 1–32 字，运单号去空白转大写、4–64 位、仅 `[A-Z0-9-]`；`items` 省略 = 剩余未发全部，重复明细合并、超发提示「明细『x』已发 N 件，剩余 M 件」；已发货(2) 再调即追加包裹（不改状态与 `ship_time`，上限 20，超出提示「包裹数已达上限（20），请合并发货」），全部发完再调提示「订单已全部发货」；首包裹与状态、`ship_time` 同一条条件 UPDATE 原子写，状态已变返回「订单状态已变更，请刷新后重试」 |
 
+## 售后原因字典（M28）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | /api/mall/refund-reasons?type=1\|2\|3 | **公开**（游客可用，已入 `PUBLIC_PATHS`）：只返回启用且适用该类型的项，按 `sort_no` 升序；字段固定 `code/name/typeScope/sortNo`（不暴露 `id/enabled`）；`type` 缺省或非法按 1（仅退款）处理且不报错 |
+| GET | /api/admin/refund-reasons?enabled=&type= | 管理端字典（仅 ADMIN）：含停用项，按 `sort_no`、`id` 升序，行内带 `id/code/name/typeScope/scopeLabels[]/sortNo/enabled/updatedAt`，不分页 |
+| POST | /api/admin/refund-reasons | 新增 `{code, name, typeScope, sortNo?}`：`code` 2~32 位字母数字下划线（大小写均可，保存转大写）且唯一；`typeScope` 1~7 位掩码；`sortNo` 0~999 缺省 999；新增默认启用 |
+| PUT | /api/admin/refund-reasons/{id} | 编辑同上字段；允许改 `code` 与 `name`，历史单据的 `reason` 是申请当时快照，不回刷 |
+| PUT | /api/admin/refund-reasons/{id}/status | 启停 `{enabled:0\|1}`：停用后买家下拉不再出现，历史单与已提交申请不受影响；字典不提供删除 |
+
+申请时传 `reasonCode` 的四条错误：未知编码「售后原因不存在，请刷新后重试」、已停用「该售后原因已停用，请重新选择」、类型不适用「该售后原因不适用于当前售后类型」、code 与 reason 都不传「请选择退款原因」。
+
 ## 管理端售后（/api/admin/refunds，仅 ADMIN）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | /?status=&type=&orderNo=&pageNo=&pageSize= | 售后单分页，按 id 倒序；status `0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 / 4 待买家退货 / 5 待商家收货 / 6 待商家补发 / 7 换货完成`，type `1 仅退款 / 2 退货退款 / 3 换货` |
+| GET | /?status=&type=&orderNo=&reasonCode=&pageNo=&pageSize= | 售后单分页，按 id 倒序；status `0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 / 4 待买家退货 / 5 待商家收货 / 6 待商家补发 / 7 换货完成`，type `1 仅退款 / 2 退货退款 / 3 换货`；`reasonCode` 精确筛原因编码，特殊值 `UNCLASSIFIED` 只出无编码的历史单 |
+| GET | /summary?days=1\|7\|30 | 区间汇总（M28）：按 `apply_time` 左闭右开，返回 `range{days,start,end}`、`total{count,quantity,amount}`、`byType[3]{type,label,count,quantity,amount,share}`（恒三项）、`byReason[≤10]{code,name,count,quantity,amount,share}`（按单数降序，名称取字典当前名）、`unclassified{count,quantity,amount}`；份额按件数，`days` 非法回落 7 |
 | GET | /{id} | 售后单详情：单据 + 明细行（换货明细含目标 SKU 三字段）+ 退货物流（公司/单号/寄出时间）+ 收货人/收货时间 + 换货补发物流（公司/单号/补发时间）+ `exchangeSummary` + 退差价三字段 + 申请前订单状态 |
 | POST | /{id}/approve | 仅退款：抢状态 → 渠道退款 → 按明细回补库存（流水 `change_type=5`）→ 订单按额度判定；退货退款：只转 `4 待买家退货`，不退款、不回补库存 |
 | POST | /{id}/receive | 确认收货：退货退款 `5 → 1` 并调渠道退款；换货 `5 → 6 待商家补发`，只按明细回补库存（流水 `change_type=6`），不退款、不写退款时间 |
