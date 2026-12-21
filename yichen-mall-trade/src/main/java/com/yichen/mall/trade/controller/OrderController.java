@@ -44,8 +44,9 @@ public class OrderController {
     }
 
     @Operation(summary = "结算试算",
-            description = "与下单同一套校验与算价，返回 totalAmount / couponAmount / freightAmount / payAmount "
-                    + "与 freightRule（含买家可见文案）；只读，不锁库存、不落库、不锁券。游客须带会话令牌")
+            description = "与下单同一套校验与算价，返回 totalAmount / promotionAmount / couponAmount / "
+                    + "freightAmount / payAmount 与 freightRule、promotionRule（含买家可见文案）；"
+                    + "只读，不锁库存、不落库、不锁券。游客须带会话令牌")
     @PostMapping("/estimate")
     public R<Map<String, Object>> estimate(@Valid @RequestBody OrderEstimateRequest request) {
         return R.ok(orderService.estimate(LoginContext.getUserId(), request));

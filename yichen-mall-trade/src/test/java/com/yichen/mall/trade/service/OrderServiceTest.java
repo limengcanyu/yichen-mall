@@ -77,6 +77,7 @@ class OrderServiceTest {
     private AfterSaleWindow afterSaleWindow;
     private CouponService couponService;
     private FreightRuleService freightRuleService;
+    private PromotionService promotionService;
     private OrderService service;
 
     @BeforeEach
@@ -92,12 +93,15 @@ class OrderServiceTest {
         afterSaleWindow = new AfterSaleWindow(15);
         couponService = mock(CouponService.class);
         freightRuleService = mock(FreightRuleService.class);
+        promotionService = mock(PromotionService.class);
         // 默认免运费：M29 之前的用例都按「没有运费」验证金额，各自需要运费的用例单独打桩
         when(freightRuleService.freightOf(any())).thenReturn(java.math.BigDecimal.ZERO);
+        // 默认没有活动命中：M30 之前的用例都按「没有活动优惠」验证金额
+        when(promotionService.hit(any())).thenReturn(null);
         service = new OrderService(orderMapper, orderItemMapper, orderPackageMapper,
                 orderPackageItemMapper, skuMapper, spuMapper, cartService,
                 mock(com.yichen.mall.product.service.StockLogService.class), refundMapper,
-                afterSaleWindow, couponService, freightRuleService, 10, 30);
+                afterSaleWindow, couponService, freightRuleService, promotionService, 10, 30);
     }
 
     private OrderCreateRequest request(Long... skuIds) {
@@ -275,7 +279,7 @@ class OrderServiceTest {
             invocation.getArgument(0, Order.class).setId(ORDER_ID);
             return 1;
         });
-        when(couponService.prepare(USER_ID, 300L, new BigDecimal("39.80")))
+        when(couponService.prepare(USER_ID, 300L, new BigDecimal("39.80"), BigDecimal.ZERO))
                 .thenReturn(new CouponService.CouponUse(30L, 300L, "双十二满减券", new BigDecimal("10.00")));
 
         OrderCreateRequest request = request(11L);
@@ -324,7 +328,7 @@ class OrderServiceTest {
             return 1;
         });
         when(freightRuleService.freightOf(new BigDecimal("39.80"))).thenReturn(new BigDecimal("8.00"));
-        when(couponService.prepare(USER_ID, 300L, new BigDecimal("39.80")))
+        when(couponService.prepare(USER_ID, 300L, new BigDecimal("39.80"), BigDecimal.ZERO))
                 .thenReturn(new CouponService.CouponUse(30L, 300L, "双十二满减券", new BigDecimal("10.00")));
 
         OrderCreateRequest request = request(11L);
@@ -334,6 +338,64 @@ class OrderServiceTest {
         // 优惠只打商品额：39.80 − 10.00 + 8.00 = 37.80，运费没被券折掉
         assertEquals(new BigDecimal("37.80"), result.get("payAmount"));
         assertEquals(new BigDecimal("8.00"), result.get("freightAmount"));
+    }
+
+    // ---------- M30 满减活动 ----------
+
+    @Test
+    void createAppliesPromotionBeforeCouponAndSnapshotsName() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(2);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(skuMapper.lockStock(11L, 2)).thenReturn(1);
+        when(orderMapper.insert(any(Order.class))).thenAnswer(invocation -> {
+            invocation.getArgument(0, Order.class).setId(ORDER_ID);
+            return 1;
+        });
+        when(promotionService.hit(new BigDecimal("39.80")))
+                .thenReturn(new PromotionService.PromotionHit(1L, "元旦满减", new BigDecimal("30.00"),
+                        new BigDecimal("5.00"), "满 30 减 5"));
+        when(couponService.prepare(USER_ID, 300L, new BigDecimal("39.80"), new BigDecimal("5.00")))
+                .thenReturn(new CouponService.CouponUse(30L, 300L, "双十二满减券", new BigDecimal("10.00")));
+
+        OrderCreateRequest request = request(11L);
+        request.setUserCouponId(300L);
+        Map<String, Object> result = service.create(USER_ID, request);
+
+        // 先活动后券：39.80 − 5.00 − 10.00 = 24.80
+        assertEquals(new BigDecimal("5.00"), result.get("promotionAmount"));
+        assertEquals(new BigDecimal("24.80"), result.get("payAmount"));
+        verify(orderMapper).insert(argThat((Order o) -> o.getPromotionId().equals(1L)
+                && "元旦满减".equals(o.getPromotionName())
+                && o.getPromotionAmount().compareTo(new BigDecimal("5.00")) == 0
+                && o.getCouponAmount().compareTo(new BigDecimal("10.00")) == 0
+                && o.getPayAmount().compareTo(new BigDecimal("24.80")) == 0));
+    }
+
+    @Test
+    void estimateReturnsPromotionRuleAndPassesDiscountToCoupon() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(2);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(promotionService.hit(new BigDecimal("39.80")))
+                .thenReturn(new PromotionService.PromotionHit(1L, "元旦满减", new BigDecimal("30.00"),
+                        new BigDecimal("5.00"), "满 30 减 5"));
+        when(couponService.prepare(USER_ID, 300L, new BigDecimal("39.80"), new BigDecimal("5.00")))
+                .thenReturn(new CouponService.CouponUse(30L, 300L, "双十二满减券", new BigDecimal("6.00")));
+        when(freightRuleService.described(new BigDecimal("39.80"))).thenAnswer(invocation -> Map.of());
+
+        OrderEstimateRequest request = new OrderEstimateRequest();
+        request.setSkuIds(List.of(11L));
+        request.setUserCouponId(300L);
+        Map<String, Object> result = service.estimate(USER_ID, request);
+
+        assertEquals(new BigDecimal("5.00"), result.get("promotionAmount"));
+        assertEquals("元旦满减", result.get("promotionName"));
+        assertEquals(new BigDecimal("28.80"), result.get("payAmount"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> promotionRule = (Map<String, Object>) result.get("promotionRule");
+        assertEquals("满 30 减 5", promotionRule.get("text"));
+        // 试算只读
+        verify(skuMapper, never()).lockStock(anyLong(), anyInt());
+        verify(orderMapper, never()).insert(any(Order.class));
     }
 
     @Test

@@ -53,13 +53,17 @@ public class CouponController {
         return R.ok(couponService.mine(LoginContext.getUserId(), status));
     }
 
-    @Operation(summary = "结算可用券", description = "按订单商品总额判断门槛，返回 usable / reason / discount，供结算页展示")
+    @Operation(summary = "结算可用券",
+            description = "按订单商品总额判断门槛，返回 usable / reason / discount，供结算页展示；"
+                    + "传 promotionAmount 时折扣额按「商品额 − 活动减免」封顶（M30）")
     @GetMapping("/coupons/usable")
     public R<List<Map<String, Object>>> usable(
             @Parameter(description = "订单商品总额，用于判断门槛与试算优惠", example = "3999.00")
-            @RequestParam(required = false) BigDecimal amount) {
+            @RequestParam(required = false) BigDecimal amount,
+            @Parameter(description = "已命中的满减活动减免额，缺省 0", example = "30.00")
+            @RequestParam(required = false) BigDecimal promotionAmount) {
         Long userId = LoginContext.getUserId();
-        return R.ok(userId == null ? List.of() : couponService.usable(userId, amount));
+        return R.ok(userId == null ? List.of() : couponService.usable(userId, amount, promotionAmount));
     }
 
     private Long memberIdOrNull() {

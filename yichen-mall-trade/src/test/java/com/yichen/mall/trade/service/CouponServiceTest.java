@@ -87,6 +87,23 @@ class CouponServiceTest {
         assertEquals(new BigDecimal("9.99"), service.discountOf(coupon, new BigDecimal("10.00")));
     }
 
+    @Test
+    void discountCapSubtractsPromotionAmount() {
+        Coupon coupon = amountCoupon("0.00", "50.00");
+
+        // M30：活动先减 30，券只能把剩下的 20 减到实付 0.01，即最多 19.99
+        assertEquals(new BigDecimal("19.99"),
+                service.discountOf(coupon, new BigDecimal("50.00"), new BigDecimal("30.00")));
+    }
+
+    @Test
+    void discountCapWithoutPromotionKeepsOldBehaviour() {
+        Coupon coupon = amountCoupon("0.00", "50.00");
+
+        assertEquals(new BigDecimal("9.99"),
+                service.discountOf(coupon, new BigDecimal("10.00"), BigDecimal.ZERO));
+    }
+
     // ---------- 领取 ----------
 
     @Test

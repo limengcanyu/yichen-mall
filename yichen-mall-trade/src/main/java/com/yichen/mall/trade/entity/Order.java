@@ -34,13 +34,22 @@ public class Order {
     /** 运费（下单快照）：后台改规则不影响历史单（M29） */
     private BigDecimal freightAmount;
 
+    /** 命中的满减活动 ID（未命中为空，M30） */
+    private Long promotionId;
+
+    /** 活动名称快照：活动改名/停用不回刷历史单（M30） */
+    private String promotionName;
+
+    /** 活动减免额：payAmount = totalAmount − promotionAmount − couponAmount + freightAmount（M30） */
+    private BigDecimal promotionAmount;
+
     /** 使用的优惠券模板 ID（未用券为空） */
     private Long couponId;
 
     /** 使用的用户券 ID（未用券为空；取消/超时/整单退款时按它退券） */
     private Long userCouponId;
 
-    /** 优惠金额：payAmount = totalAmount - couponAmount + freightAmount */
+    /** 优惠金额：payAmount = totalAmount − promotionAmount − couponAmount + freightAmount */
     private BigDecimal couponAmount;
 
     /** 收货人快照（下单时写入，后续地址修改不影响历史订单） */
@@ -299,5 +308,29 @@ public class Order {
 
     public void setCouponAmount(BigDecimal couponAmount) {
         this.couponAmount = couponAmount;
+    }
+
+    public Long getPromotionId() {
+        return promotionId;
+    }
+
+    public void setPromotionId(Long promotionId) {
+        this.promotionId = promotionId;
+    }
+
+    public String getPromotionName() {
+        return promotionName;
+    }
+
+    public void setPromotionName(String promotionName) {
+        this.promotionName = promotionName;
+    }
+
+    public BigDecimal getPromotionAmount() {
+        return promotionAmount;
+    }
+
+    public void setPromotionAmount(BigDecimal promotionAmount) {
+        this.promotionAmount = promotionAmount;
     }
 }

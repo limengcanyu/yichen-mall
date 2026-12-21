@@ -143,6 +143,11 @@ public class CouponService {
      * 结算页可用券：返回该用户所有未使用未过期的券，附 {@code usable}、{@code reason} 与算好的 {@code discount}。
      */
     public List<Map<String, Object>> usable(Long userId, BigDecimal amount) {
+        return usable(userId, amount, BigDecimal.ZERO);
+    }
+
+    /** {@link #usable(Long, BigDecimal)} 的活动版：折扣额按「商品额 − 活动减免」封顶（M30）。 */
+    public List<Map<String, Object>> usable(Long userId, BigDecimal amount, BigDecimal promotionAmount) {
         LocalDateTime now = LocalDateTime.now();
         userCouponMapper.expireUnused(userId, now);
         List<UserCoupon> list = userCouponMapper.selectList(new LambdaQueryWrapper<UserCoupon>()
@@ -164,7 +169,7 @@ public class CouponService {
             boolean usable = total.compareTo(threshold) >= 0;
             map.put("usable", usable);
             map.put("reason", usable ? "" : "订单满 ¥" + plain(threshold) + " 可用");
-            map.put("discount", usable ? discountOf(coupon, total) : BigDecimal.ZERO);
+            map.put("discount", usable ? discountOf(coupon, total, promotionAmount) : BigDecimal.ZERO);
             result.add(map);
         }
         return result;
@@ -174,6 +179,11 @@ public class CouponService {
 
     /** 下单前准备：校验归属/状态/有效期/门槛并算出优惠额（不锁券，锁券在订单落库后做）。 */
     public CouponUse prepare(Long userId, Long userCouponId, BigDecimal totalAmount) {
+        return prepare(userId, userCouponId, totalAmount, BigDecimal.ZERO);
+    }
+
+    /** {@link #prepare(Long, Long, BigDecimal)} 的活动版：券额封顶会扣掉已命中的满减减免（M30）。 */
+    public CouponUse prepare(Long userId, Long userCouponId, BigDecimal totalAmount, BigDecimal promotionAmount) {
         UserCoupon userCoupon = userCouponMapper.selectById(userCouponId);
         if (userCoupon == null || !userCoupon.getUserId().equals(userId)) {
             throw new BizException("优惠券不存在或不属于当前用户");
@@ -188,7 +198,7 @@ public class CouponService {
         if (coupon == null) {
             throw new BizException("优惠券不存在");
         }
-        BigDecimal discount = discountOf(coupon, totalAmount);
+        BigDecimal discount = discountOf(coupon, totalAmount, promotionAmount);
         return new CouponUse(coupon.getId(), userCoupon.getId(), coupon.getName(), discount);
     }
 
@@ -216,8 +226,16 @@ public class CouponService {
     /**
      * 按券面规则计算减免额：满减取固定额；折扣按商品总额打折（可封顶）；
      * 最后统一收敛到「实付不少于 0.01 元」。
+     *
+     * <p>门槛只看原始商品额（活动减免不抬高门槛）；封顶要扣掉活动减免（M30），
+     * 否则「满 200 减 30 + 7 折券」会把商品额减成负数。
      */
     public BigDecimal discountOf(Coupon coupon, BigDecimal totalAmount) {
+        return discountOf(coupon, totalAmount, BigDecimal.ZERO);
+    }
+
+    /** {@link #discountOf(Coupon, BigDecimal)} 的活动版：{@code promotionAmount} 为已命中的满减减免额。 */
+    public BigDecimal discountOf(Coupon coupon, BigDecimal totalAmount, BigDecimal promotionAmount) {
         BigDecimal total = totalAmount == null ? BigDecimal.ZERO : totalAmount;
         BigDecimal threshold = thresholdOf(coupon);
         if (total.compareTo(threshold) < 0) {
@@ -234,7 +252,8 @@ public class CouponService {
         } else {
             discount = coupon.getDiscountAmount();
         }
-        BigDecimal maxDiscount = total.subtract(MIN_PAY_AMOUNT);
+        BigDecimal promotion = promotionAmount == null ? BigDecimal.ZERO : promotionAmount;
+        BigDecimal maxDiscount = total.subtract(promotion).subtract(MIN_PAY_AMOUNT);
         if (maxDiscount.signum() < 0) {
             maxDiscount = BigDecimal.ZERO;
         }
