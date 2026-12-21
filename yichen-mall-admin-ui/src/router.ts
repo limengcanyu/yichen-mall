@@ -31,6 +31,11 @@ const router = createRouter({
           meta: { title: '订单管理' },
         },
         {
+          path: 'coupons',
+          component: () => import('./views/Coupons.vue'),
+          meta: { title: '优惠券' },
+        },
+        {
           path: 'refunds',
           component: () => import('./views/Refunds.vue'),
           meta: { title: '售后与退款' },

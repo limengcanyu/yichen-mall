@@ -128,6 +128,7 @@ import {
   Lock,
   House,
   Tickets,
+  Ticket,
   PictureFilled,
   RefreshLeft,
 } from '@element-plus/icons-vue'
@@ -146,6 +147,7 @@ const menus = [
   { path: '/products', title: '商品管理', icon: Goods },
   { path: '/orders', title: '订单管理', icon: List },
   { path: '/refunds', title: '售后与退款', icon: RefreshLeft },
+  { path: '/coupons', title: '优惠券', icon: Ticket },
   { path: '/banners', title: '首页运营位', icon: PictureFilled },
   { path: '/stock-logs', title: '库存流水', icon: Tickets },
   { path: '/comments', title: '评价管理', icon: ChatDotRound },
