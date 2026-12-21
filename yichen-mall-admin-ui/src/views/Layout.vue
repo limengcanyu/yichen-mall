@@ -114,23 +114,24 @@ import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
+  ArrowDown,
+  Bell,
+  ChatDotRound,
   DataAnalysis,
+  Expand,
+  Fold,
   FolderOpened,
   Goods,
-  List,
-  ChatDotRound,
-  Fold,
-  Expand,
-  Bell,
-  ArrowDown,
-  UserFilled,
-  SwitchButton,
-  Lock,
   House,
-  Tickets,
-  Ticket,
+  List,
+  Lock,
   PictureFilled,
   RefreshLeft,
+  SwitchButton,
+  Ticket,
+  Tickets,
+  UserFilled,
+  Van,
 } from '@element-plus/icons-vue'
 import { api, currentUsername, logout } from '../api'
 
@@ -149,6 +150,7 @@ const menus = [
   { path: '/refunds', title: '售后与退款', icon: RefreshLeft },
   { path: '/refund-reasons', title: '售后原因', icon: Tickets },
   { path: '/coupons', title: '优惠券', icon: Ticket },
+  { path: '/freight', title: '运费规则', icon: Van },
   { path: '/banners', title: '首页运营位', icon: PictureFilled },
   { path: '/stock-logs', title: '库存流水', icon: Tickets },
   { path: '/comments', title: '评价管理', icon: ChatDotRound },

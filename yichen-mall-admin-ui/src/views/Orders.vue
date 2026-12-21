@@ -62,10 +62,13 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="实付金额" width="110">
-            <template #default="{ row }"
-              ><strong class="amount">¥{{ formatAmount(row.payAmount) }}</strong></template
-            >
+          <el-table-column label="实付金额" width="130">
+            <template #default="{ row }">
+              <strong class="amount">¥{{ formatAmount(row.payAmount) }}</strong>
+              <small v-if="Number(row.freightAmount) > 0" class="freight-note">
+                含运费 ¥{{ formatAmount(row.freightAmount) }}
+              </small>
+            </template>
           </el-table-column>
           <el-table-column label="状态" width="110">
             <template #default="{ row }">
@@ -176,6 +179,18 @@
           <el-descriptions-item label="实付金额"
             ><strong>¥{{ formatAmount(detail.payAmount) }}</strong></el-descriptions-item
           >
+          <el-descriptions-item label="运费">
+            <span :class="{ 'freight-zero': !(Number(detail.freightAmount) > 0) }">
+              {{
+                Number(detail.freightAmount) > 0
+                  ? `¥${formatAmount(detail.freightAmount)}`
+                  : '包邮'
+              }}
+            </span>
+            <small v-if="Number(detail.refundedFreight) > 0" class="freight-refunded">
+              （已退 ¥{{ formatAmount(detail.refundedFreight) }}）
+            </small>
+          </el-descriptions-item>
           <el-descriptions-item label="支付方式">{{
             detail.status === 0 ? '待支付' : '模拟支付'
           }}</el-descriptions-item>
@@ -641,6 +656,21 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.freight-note {
+  display: block;
+  font-size: 11px;
+  color: #909399;
+  margin-top: 2px;
+}
+
+.freight-zero {
+  color: #047857;
+}
+
+.freight-refunded {
+  color: #909399;
+}
+
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
