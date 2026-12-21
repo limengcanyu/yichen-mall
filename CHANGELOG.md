@@ -3,6 +3,20 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.24.0] - 2026-12-21
+
+### Added
+
+- **限时折扣 · 单品促销价（M31）**
+  - 数据：`V25__flash_sale.sql` 建 `mkt_flash_sale`（`name` / `start_time` / `end_time` / `enabled` / `sort_no`，`idx_flash_sale_active(enabled,start_time,end_time)`）与 `mkt_flash_sale_item`（`sale_id` / `sku_id` / `promo_price` / `sort_no`），种子「演示限时折扣」（`sku 1002` 1499 → 1299）且 **`enabled=0`**；`oms_order_item` 加 `origin_price` / `flash_sale_id` / `flash_sale_name`，迁移把历史行 `origin_price` 回填为 `sku_price`。两表带 `tenant_id` 与 `deleted`，**不建带 `deleted` 的唯一键**。
+  - 后端：product 域新增 `FlashSale` / `FlashSaleItem` / `FlashSaleService` / 公开与管理端 Controller；`FlashSaleService` 是唯一取价入口，`effectivePrice = MIN(生效促销价, sku.price)`、`促销价 >= 原价视为未命中`，同一 SKU 只允许一条生效活动（时间窗重叠拒绝并报出冲突活动名与时间段）。
+  - 口径：列表价、价格区间筛选、价格排序、`SkuMapper.selectMinPrices`（收藏/足迹）、购物车、试算、下单全部改「最低成交价」同一表达式；`pay = 商品额（成交价） − 满减 − 券 + 运费`，满减与包邮门槛按成交额；`discountAmount` 现算不落列，`goodsPayable` 天然扣折扣，**售后零新增逻辑**。
+  - 接口：公开 `GET /api/mall/flash-sales`（只出进行中，明细含 `skuId/skuName/spuId/spuName/originPrice/promoPrice`）；管理端 `GET /api/admin/flash-sales?enabled=&state=`、`POST`、`PUT /{id}`、`PUT /{id}/status`；SKU 返回新增 `promoPrice/flashSaleId/flashSaleName/flashSaleEndTime`，SPU 列表/详情新增 `originalPrice/promotionActive`，订单行新增 `originPrice/flashSaleId/flashSaleName`。
+  - 校验：名称 1–32 字不重名、结束时间晚于开始与当前、明细 1~50、促销价 ≥ 0.01 且低于原价、同活动规格不重复、规格存在且在售、`enabled` 只收 0/1。
+  - 管理端：新增「限时折扣」页（状态 5 档筛选、活动表格、680px 抽屉：SPU 远程搜索 → 勾选规格 → 行内促销价 + 省额 + 行内错误 → 买家视角预览与倒计时），订单详情「限时折扣 −¥X」与明细划线原价；`utils/flashSale.ts` 22 项纯函数单测。
+  - 买家 H5：首页限时折扣横条、商品详情促销价 + 原价划线 + 折扣标 + 已省 + 每秒倒计时（含活动名）、购物车/结算行内划线价、结算「限时折扣 −¥X」在活动行之前且「已省」含折扣、订单详情折扣行；`utils/flashSale.ts` 16 项纯函数单测。
+  - 回归：后端 499 → 517，管理端 118 → 140，H5 180 → 196；新增 `scripts/flash_sale_e2e.py` 57 项并入 `ci-e2e.sh` 第 16 套（901 项）。设计见 `docs/设计_M31-限时折扣.md`。
+
 ## [0.23.0] - 2026-12-21
 
 ### Added

@@ -350,6 +350,11 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | POST | /api/admin/promotions | ADMIN | 新建：`{name, startTime, endTime, enabled, sortNo?, tiers:[{thresholdAmount, discountAmount}]}`，返回活动 id |
 | PUT | /api/admin/promotions/{id} | ADMIN | 编辑：档位整组覆盖（旧档位逻辑删后重插），历史订单金额是快照不受影响 |
 | PUT | /api/admin/promotions/{id}/status | ADMIN | 启停：`{enabled: 0|1}`，只停用不删除 |
+| GET | /api/mall/flash-sales | 公开 | 只返回启用且处在时间窗内的活动，按 `sort_no, id` 升序；每项 `{id, name, startTime, endTime, items:[{skuId, skuName, spuId, spuName, originPrice, promoPrice}]}` |
+| GET | /api/admin/flash-sales?enabled=&state= | ADMIN | 列表含停用项，带 `stateText`（进行中 / 未开始 / 已结束 / 已停用）与明细（含 `price / discount`）；`state` 取 `running / upcoming / ended / disabled` |
+| POST | /api/admin/flash-sales | ADMIN | 新建：`{name, startTime, endTime, enabled, sortNo?, items:[{skuId, promoPrice}]}`，明细 1~50；促销价 ≥ 0.01 且低于原价，同 SKU 时间窗不得与生效活动重叠 |
+| PUT | /api/admin/flash-sales/{id} | ADMIN | 编辑：明细整组覆盖；历史订单金额与活动名是快照不受影响 |
+| PUT | /api/admin/flash-sales/{id}/status | ADMIN | 启停：`{enabled: 0|1}`，只停用不删除 |
 
 - **命中规则**：`PromotionService.hit(商品额)` —— 候选是 `enabled=1 且 start_time <= now < end_time`；每条活动取「门槛不超过商品额的最高档」（多档不累加），**一单只命中一条活动的一档**，取减免额最大者，同额按 `sort_no, id` 靠前者；减免额自身以 `total − 0.01` 为上限。没有命中返回 `null`。
 - **金额口径**：`payAmount = totalAmount − promotionAmount − couponAmount + freightAmount`；券门槛仍看**原始商品额**，券额上限改为 `totalAmount − promotionAmount − 0.01`；`goodsPayable = payAmount − freightAmount`，售后侧无新增逻辑。
