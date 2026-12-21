@@ -88,13 +88,15 @@ public class RefundService {
     private final ObjectProvider<RefundGateway> refundGatewayProvider;
     private final AfterSaleWindow afterSaleWindow;
     private final RefundDiffPayService refundDiffPayService;
+    private final CouponService couponService;
 
     public RefundService(RefundMapper refundMapper, RefundItemMapper refundItemMapper,
                          OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                          SkuMapper skuMapper, StockLogService stockLogService,
                          ObjectProvider<RefundGateway> refundGatewayProvider,
                          AfterSaleWindow afterSaleWindow,
-                         RefundDiffPayService refundDiffPayService) {
+                         RefundDiffPayService refundDiffPayService,
+                         CouponService couponService) {
         this.refundMapper = refundMapper;
         this.refundItemMapper = refundItemMapper;
         this.orderMapper = orderMapper;
@@ -104,6 +106,7 @@ public class RefundService {
         this.refundGatewayProvider = refundGatewayProvider;
         this.afterSaleWindow = afterSaleWindow;
         this.refundDiffPayService = refundDiffPayService;
+        this.couponService = couponService;
     }
 
     /**
@@ -610,6 +613,8 @@ public class RefundService {
                 OrderStatus.REFUNDED.getCode(), null, null) == 0) {
             throw new BizException("订单状态已变更，请刷新后重试");
         }
+        // 整单退完才退券：部分退款订单仍可继续用券，换货不涉及券
+        couponService.releaseByOrder(orderId);
     }
 
     private void releaseQuota(Refund refund) {

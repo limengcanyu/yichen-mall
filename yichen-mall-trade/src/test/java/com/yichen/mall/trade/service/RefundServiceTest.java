@@ -73,6 +73,7 @@ class RefundServiceTest {
     private ObjectProvider<RefundGateway> gatewayProvider;
     private RefundGateway gateway;
     private RefundDiffPayService refundDiffPayService;
+    private CouponService couponService;
     private RefundService service;
 
     @BeforeEach
@@ -87,6 +88,7 @@ class RefundServiceTest {
         gatewayProvider = mock(ObjectProvider.class);
         gateway = mock(RefundGateway.class);
         refundDiffPayService = mock(RefundDiffPayService.class);
+        couponService = mock(CouponService.class);
         when(gatewayProvider.getIfAvailable()).thenReturn(gateway);
         when(refundMapper.insert(any(Refund.class))).thenAnswer(inv -> {
             Refund saved = inv.getArgument(0);
@@ -96,7 +98,7 @@ class RefundServiceTest {
         when(refundItemMapper.insert(any(RefundItem.class))).thenReturn(1);
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
                 skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(15),
-                refundDiffPayService);
+                refundDiffPayService, couponService);
     }
 
     // ---------- 申请 ----------
@@ -217,7 +219,7 @@ class RefundServiceTest {
     void windowZeroDisablesAfterSaleLimit() {
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
                 skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(0),
-                refundDiffPayService);
+                refundDiffPayService, couponService);
         Order order = order(OrderStatus.COMPLETED.getCode());
         order.setFinishTime(LocalDateTime.now().minusDays(365));
         when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);

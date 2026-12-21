@@ -28,6 +28,15 @@ public class Order {
     /** 已占用退款金额（含进行中售后单；拒绝/撤销时释放） */
     private BigDecimal refundedAmount;
 
+    /** 使用的优惠券模板 ID（未用券为空） */
+    private Long couponId;
+
+    /** 使用的用户券 ID（未用券为空；取消/超时/整单退款时按它退券） */
+    private Long userCouponId;
+
+    /** 优惠金额：payAmount = totalAmount - couponAmount */
+    private BigDecimal couponAmount;
+
     /** 收货人快照（下单时写入，后续地址修改不影响历史订单） */
     private String receiverName;
 
@@ -231,5 +240,29 @@ public class Order {
 
     public void setRefundedAmount(BigDecimal refundedAmount) {
         this.refundedAmount = refundedAmount;
+    }
+
+    public Long getCouponId() {
+        return couponId;
+    }
+
+    public void setCouponId(Long couponId) {
+        this.couponId = couponId;
+    }
+
+    public Long getUserCouponId() {
+        return userCouponId;
+    }
+
+    public void setUserCouponId(Long userCouponId) {
+        this.userCouponId = userCouponId;
+    }
+
+    public BigDecimal getCouponAmount() {
+        return couponAmount;
+    }
+
+    public void setCouponAmount(BigDecimal couponAmount) {
+        this.couponAmount = couponAmount;
     }
 }

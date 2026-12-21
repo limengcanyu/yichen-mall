@@ -74,6 +74,7 @@ public class OrderService {
     private final StockLogService stockLogService;
     private final RefundMapper refundMapper;
     private final AfterSaleWindow afterSaleWindow;
+    private final CouponService couponService;
     /** 发货后自动确认收货天数：<=0 关闭自动确认 */
     private final int autoConfirmDays;
 
@@ -82,7 +83,7 @@ public class OrderService {
                         OrderPackageItemMapper orderPackageItemMapper,
                         SkuMapper skuMapper, SpuMapper spuMapper, CartService cartService,
                         StockLogService stockLogService, RefundMapper refundMapper,
-                        AfterSaleWindow afterSaleWindow,
+                        AfterSaleWindow afterSaleWindow, CouponService couponService,
                         @Value("${yichen.mall.order.auto-confirm-days:10}") int autoConfirmDays) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
@@ -94,6 +95,7 @@ public class OrderService {
         this.stockLogService = stockLogService;
         this.refundMapper = refundMapper;
         this.afterSaleWindow = afterSaleWindow;
+        this.couponService = couponService;
         this.autoConfirmDays = autoConfirmDays;
     }
 
@@ -141,7 +143,13 @@ public class OrderService {
         Order order = new Order();
         order.setUserId(userId);
         order.setTotalAmount(totalAmount);
-        order.setPayAmount(totalAmount);
+        // 用券：先按购物车总额校验门槛并算优惠（券未锁，属于前置校验），落库后立刻锁券
+        CouponService.CouponUse couponUse = request.getUserCouponId() == null ? null
+                : couponService.prepare(userId, request.getUserCouponId(), totalAmount);
+        order.setCouponId(couponUse == null ? null : couponUse.couponId());
+        order.setUserCouponId(couponUse == null ? null : couponUse.userCouponId());
+        order.setCouponAmount(couponUse == null ? BigDecimal.ZERO : couponUse.discount());
+        order.setPayAmount(totalAmount.subtract(order.getCouponAmount()));
         order.setStatus(OrderStatus.UNPAID.getCode());
         order.setRemark(request.getRemark());
         order.setReceiverName(trimToNull(request.getReceiverName()));
@@ -149,6 +157,10 @@ public class OrderService {
         order.setReceiverAddress(trimToNull(request.getReceiverAddress()));
         order.setTenantId(DEFAULT_TENANT_ID);
         insertOrder(order);
+        if (couponUse != null) {
+            // 0→1 条件更新：并发下同一张券只会绑上一个订单，失败抛错让整单回滚（库存/订单/明细一起撤）
+            couponService.lockToOrder(userId, couponUse.userCouponId(), order.getId());
+        }
 
         for (OrderItem item : items) {
             item.setOrderId(order.getId());
@@ -163,6 +175,7 @@ public class OrderService {
         result.put("orderId", order.getId());
         result.put("orderNo", order.getOrderNo());
         result.put("payAmount", order.getPayAmount());
+        result.put("couponAmount", order.getCouponAmount() == null ? BigDecimal.ZERO : order.getCouponAmount());
         result.put("status", OrderStatus.UNPAID.getCode());
         return result;
     }
@@ -199,6 +212,8 @@ public class OrderService {
             throw new BizException("订单状态已变更，请刷新后重试");
         }
         replenish(order, listItems(order.getId()), operator);
+        // 订单作废退券：已用券回退为未使用（已过期则置过期），与库存回补同一事务
+        couponService.releaseByOrder(order.getId());
     }
 
     /**
@@ -445,6 +460,7 @@ public class OrderService {
                 continue; // 已被支付或人工取消：跳过，不重复回补
             }
             replenish(order, listItems(order.getId()), "system:timeout");
+            couponService.releaseByOrder(order.getId());
             cancelled++;
         }
         return cancelled;
@@ -474,6 +490,7 @@ public class OrderService {
         List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap)
                 .collect(Collectors.toList());
         decorateAfterSale(records);
+        decorateCouponName(records);
         return PageResult.of(page.getTotal(), records);
     }
 
@@ -518,7 +535,25 @@ public class OrderService {
                 .collect(Collectors.toList());
         decorateAfterSale(records);
         decoratePackagesBrief(records);
+        decorateCouponName(records);
         return PageResult.of(page.getTotal(), records);
+    }
+
+    /** 列表补券名称（一次批量查）：未用券的订单 couponName 为 null，前端据此决定是否显示优惠行。 */
+    private void decorateCouponName(List<Map<String, Object>> records) {
+        if (records.isEmpty()) {
+            return;
+        }
+        List<Long> couponIds = records.stream()
+                .map(row -> (Long) row.get("couponId"))
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, String> names = couponService.namesOf(couponIds);
+        for (Map<String, Object> row : records) {
+            Long couponId = (Long) row.get("couponId");
+            row.put("couponName", couponId == null ? null : names.get(couponId));
+        }
     }
 
     /**
@@ -586,6 +621,7 @@ public class OrderService {
         List<OrderItem> items = listItems(orderId);
         Map<Long, Spu> spuMap = loadSpus(items.stream().map(OrderItem::getSpuId).distinct().toList());
         decorateAfterSale(List.of(result));
+        decorateCouponName(List.of(result));
         decorateAfterSaleWindow(result, order);
         decorateAutoConfirm(result, order);
         decoratePackages(result, order, items);
@@ -741,6 +777,9 @@ public class OrderService {
         map.put("orderNo", order.getOrderNo());
         map.put("totalAmount", order.getTotalAmount());
         map.put("payAmount", order.getPayAmount());
+        map.put("couponId", order.getCouponId());
+        map.put("userCouponId", order.getUserCouponId());
+        map.put("couponAmount", order.getCouponAmount() == null ? BigDecimal.ZERO : order.getCouponAmount());
         map.put("receiverName", order.getReceiverName());
         map.put("receiverPhone", order.getReceiverPhone());
         map.put("receiverAddress", order.getReceiverAddress());

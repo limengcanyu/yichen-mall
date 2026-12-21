@@ -29,6 +29,9 @@ public class OrderCreateRequest {
     @Size(max = 255, message = "收货地址过长")
     private String receiverAddress;
 
+    /** 要使用的用户券 ID（{@code /api/coupons/mine} 返回的 userCouponId），空表示不用券 */
+    private Long userCouponId;
+
     public List<Long> getSkuIds() {
         return skuIds;
     }
@@ -67,5 +70,13 @@ public class OrderCreateRequest {
 
     public void setReceiverAddress(String receiverAddress) {
         this.receiverAddress = receiverAddress;
+    }
+
+    public Long getUserCouponId() {
+        return userCouponId;
+    }
+
+    public void setUserCouponId(Long userCouponId) {
+        this.userCouponId = userCouponId;
     }
 }

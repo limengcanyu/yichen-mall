@@ -72,6 +72,7 @@ class OrderServiceTest {
     private CartService cartService;
     private RefundMapper refundMapper;
     private AfterSaleWindow afterSaleWindow;
+    private CouponService couponService;
     private OrderService service;
 
     @BeforeEach
@@ -85,10 +86,11 @@ class OrderServiceTest {
         cartService = mock(CartService.class);
         refundMapper = mock(RefundMapper.class);
         afterSaleWindow = new AfterSaleWindow(15);
+        couponService = mock(CouponService.class);
         service = new OrderService(orderMapper, orderItemMapper, orderPackageMapper,
                 orderPackageItemMapper, skuMapper, spuMapper, cartService,
                 mock(com.yichen.mall.product.service.StockLogService.class), refundMapper,
-                afterSaleWindow, 10);
+                afterSaleWindow, couponService, 10);
     }
 
     private OrderCreateRequest request(Long... skuIds) {
@@ -158,6 +160,31 @@ class OrderServiceTest {
                 && i.getQuantity() == 2
                 && i.getTotalAmount().compareTo(new BigDecimal("39.80")) == 0));
         verify(cartService).removeItems(USER_ID, List.of(11L));
+    }
+
+    @Test
+    void createWithCouponAppliesDiscountAndLocksCoupon() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(2);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(skuMapper.lockStock(11L, 2)).thenReturn(1);
+        when(orderMapper.insert(any(Order.class))).thenAnswer(invocation -> {
+            invocation.getArgument(0, Order.class).setId(ORDER_ID);
+            return 1;
+        });
+        when(couponService.prepare(USER_ID, 300L, new BigDecimal("39.80")))
+                .thenReturn(new CouponService.CouponUse(30L, 300L, "双十二满减券", new BigDecimal("10.00")));
+
+        OrderCreateRequest request = request(11L);
+        request.setUserCouponId(300L);
+        Map<String, Object> result = service.create(USER_ID, request);
+
+        assertEquals(new BigDecimal("29.80"), result.get("payAmount"));
+        assertEquals(new BigDecimal("10.00"), result.get("couponAmount"));
+        verify(orderMapper).insert(argThat((Order o) -> o.getUserCouponId().equals(300L)
+                && o.getCouponId().equals(30L)
+                && o.getCouponAmount().compareTo(new BigDecimal("10.00")) == 0
+                && o.getPayAmount().compareTo(new BigDecimal("29.80")) == 0));
+        verify(couponService).lockToOrder(USER_ID, 300L, ORDER_ID);
     }
 
     @Test
@@ -330,6 +357,8 @@ class OrderServiceTest {
         verify(orderMapper).transitStatus(eq(ORDER_ID), eq(OrderStatus.UNPAID.getCode()),
                 eq(OrderStatus.CANCELLED.getCode()), isNull(), any());
         verify(skuMapper).unlockReplenish(11L, 2);
+        // 取消要顺带退券，否则券被作废订单永远占着
+        verify(couponService).releaseByOrder(ORDER_ID);
         // 禁止回退到整行 updateById，否则会覆盖并发写入的支付状态
         verify(orderMapper, never()).updateById(any(Order.class));
     }
