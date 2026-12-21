@@ -11,7 +11,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.21.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.21.0)
+[![Release](https://img.shields.io/badge/release-v0.22.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.22.0)
 
 单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
 
@@ -44,11 +44,12 @@
 - **售后期限**：确认收货时间落库（`oms_order.finish_time`），已完成订单在「确认收货 + 15 天」内可申请售后，超期后端拒绝且买家 H5 隐藏入口；已发货在途不设限，窗口天数可用 `AFTER_SALE_WINDOW_DAYS` 配置（<=0 不限制）
 - **换货**：售后第三种类型，买家寄回后商家收货回补库存、补发再扣减库存（流水 6/7），全程不退款、不改订单状态；换货完成件数计入已售后数量，不能再退再换
 - **换规格**：同款同价可换尺码/颜色——申请时选目标 SKU，收货回补**原 SKU**、补发扣减**目标 SKU**，两笔流水各归各位；异价规格引导走退货退款
+- **运费与包邮规则**：单条规则（包邮门槛 + 基础运费 + 启停）按**商品额**判定，算法只在服务端一处；默认全店免运费，管理端「运费规则」页可改（含买家视角三档试算预览）。结算页金额四行（商品金额 / 优惠券 / 运费 / 实付）由 `POST /api/orders/estimate` 试算，未达门槛提示「再买 ¥60 可包邮」，达门槛显示「已包邮」；运费不进优惠券门槛、不占售后额度，部分退款/换货不退运费，整单退款时随货退回并记 `refunded_freight`
 - **自动确认收货**：发货时间 `ship_time` 落库，发货满 10 天仍未确认的订单由定时任务自动转「已完成」并写入确认收货时间，售后期限从自动确认起算；买家 H5 提示预计自动确认日期，管理端列表与详情展示发货/预计自动确认，窗口天数可用 `AUTO_CONFIRM_DAYS` 配置（<=0 关闭）
 - **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP，≤5MB，已移除 SVG），存储抽象层支持 **S3 兼容对象存储**（默认 RustFS，自动建桶+公共读；可切 MinIO/OSS/COS）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **多租户就绪**：业务表统一 `tenant_id`，MyBatis-Plus 租户插件自动隔离（默认租户 0，多租户只需接入租户上下文）
-- **三重 CI 保障**：401 项后端单测 + 184 项前端单测（vitest）+ 8 套端到端回归（498 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
+- **三重 CI 保障**：482 项后端单测 + 278 项前端单测（vitest）+ 14 套端到端回归（784 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
 - **可观测性**：Actuator 暴露 `health` / `info` / `metrics`（独立管理端口 8091，不对公网发布），构建版本随 jar 自动写入
 - **性能基线可复现**：`scripts/load/run.sh` 一条命令起隔离压测环境（独立库 + 独立容器，不碰演示数据），k6 压分类树/热销列表/详情/下单四场景，并自动导出慢 SQL 与 EXPLAIN（见 [性能基线](docs/性能基线_2026-12-18.md)）
 
@@ -197,6 +198,8 @@ OpenAPI JSON 在 http://localhost:8081/v3/api-docs 。接口按「管理端 / �
 - [x] M15 换货：寄回 → 收货回补 → 补发扣减，金额恒 0、不改订单状态，两端闭环
 - [x] M16 换规格：同款同价换到目标 SKU，收货回补原 SKU、补发扣减目标 SKU，两端闭环
 - [x] M17 换规格退差价：目标更便宜时补发完成自动原路退回差价，`{refundNo}D` 幂等，两端展示凭证
+- [x] M18~M28：换规格补收差价、物流轨迹、运营看板、评价运营、售后原因字典（v0.11.0 ~ v0.21.0）
+- [x] M29 运费与包邮规则：单条规则按商品额判定、结算试算与四行金额、运费不占售后额度、整单退款退运费（v0.22.0）
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质/密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 

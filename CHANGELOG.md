@@ -3,6 +3,23 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.22.0] - 2026-12-21
+
+### Added
+
+- **运费与包邮规则（M29）**
+  - 数据：`V23__freight.sql` 建 `mkt_freight_rule`（`name` / `free_threshold` / `base_fee` / `sort_no` / `enabled`，`uk_freight_rule_name(tenant_id,name,deleted)`、`idx_freight_rule_enabled`）并给 `oms_order` 加 `freight_amount`、`refunded_freight`（均 `NOT NULL DEFAULT 0`，历史单不回填）；种子「默认运费 / 99.00 / **0.00** / 10」，默认全店免运费，避免升级后存量环境突然加价。
+  - 后端：`FreightRule` 域（entity / mapper / service / dto / controller）；`FreightRuleService.freightOf` 是唯一算法（`门槛<=0 || 商品额>=门槛 → 0，否则 baseFee`），`current()` 取启用项中 `sort_no,id` 最小、无启用规则即全店免运费，`described()` 给试算与详情共用文案，`adminSave()` 主数据式 upsert 且门槛为 0 时把基础运费归零；`Order` 加 `freightAmount/refundedFreight` 与 `goodsPayable()`。
+  - 接口：公开 `POST /api/orders/estimate`（需会话令牌，游客亦可；数量取购物车，只读不锁库存/不落库/不锁券，返回 `totalAmount/couponAmount/freightAmount/payAmount/freightRule`），管理端 `GET/PUT /api/admin/freight-rule`；订单下单/详情/列表返回 `freightAmount`、`refundedFreight`。
+  - 金额口径：`payAmount = totalAmount − couponAmount + freightAmount`；运费不进券门槛、不占售后额度（额度 SQL 改 `refunded_amount + amount <= pay_amount - freight_amount`）；部分退款 / 退货退款 / 换货不退运费，覆盖剩余全部件数转「已退款」后由 `OrderMapper.markRefundedFreight` 条件更新记 `refunded_freight`（幂等）。
+  - 管理端：新增「运费规则」页（表单 + 买家视角三档试算预览 + 当前规则只读区）、订单列表「含运费」小字与详情「运费 / 已退运费」项；`utils/freight.ts` 9 项纯函数单测。
+  - 买家 H5：结算页金额改四行并接入 `/orders/estimate`（改数量/选券防抖重算、序号丢弃过期响应、失败退回保底展示），免运费只显示「已包邮」标签；订单详情加运费行与「整单退款已退运费」；`utils/freight.ts` 6 项纯函数单测。
+  - 回归：后端单测 465 → 482，管理端 97 → 106，H5 166 → 172；新增 `scripts/freight_e2e.py` 45 项（试算三条命中与只读性、规则六类校验、部分退款不退运费、整单退款退运费且幂等、换货不动运费），`ci-e2e.sh` 扩到 14 套（784 项）。设计见 `docs/设计_M29-运费与包邮规则.md`。
+
+### Fixed
+
+- **`permanentFree` 与免运费文案口径不一致**：`base_fee=0` 时 `previewText` 已是「全店免运费」而 `permanentFree` 仍为 `false`（只判 `free_threshold<=0`）。改为「门槛为 0 或基础运费为 0」同口径，并补 `FreightRuleServiceTest` 用例。
+
 ## [0.21.0] - 2026-12-21
 
 ### Added

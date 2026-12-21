@@ -107,12 +107,17 @@ def new_guest():
 
 
 def new_paid_order(token, sku_id):
-    """下一单并支付，返回 (orderId, payAmount)。"""
+    """下一单并支付，返回 (orderId, 商品额)。
+
+    M29 起整单退款只退商品额，运费单列在 refunded_freight，所以这里返回
+    payAmount − freightAmount（无运费时与实付相同）。
+    """
     call("POST", "/api/cart/items", {"skuId": sku_id, "quantity": 1}, token)
     _, r = call("POST", "/api/orders", {"skuIds": [sku_id]}, token)
-    order_id, pay_amount = r["data"]["orderId"], r["data"]["payAmount"]
+    order_id = r["data"]["orderId"]
+    goods = Decimal(str(r["data"]["payAmount"])) - Decimal(str(r["data"].get("freightAmount") or 0))
     call("PUT", f"/api/orders/{order_id}/pay", token=token)
-    return order_id, pay_amount
+    return order_id, goods
 
 
 print("=" * 56)
@@ -157,7 +162,7 @@ st, r = call("POST", f"/api/orders/{ORDER}/refund", {"reason": "不想要了", "
              GUEST)
 REFUND = r.get("data") or {}
 check("申请退款成功", r.get("code") == 0, str(r)[:140])
-check("退款金额取订单实付", Decimal(str(REFUND.get("amount"))) == Decimal(str(PAY_AMOUNT)),
+check("退款金额只取商品额（不含运费）", Decimal(str(REFUND.get("amount"))) == Decimal(str(PAY_AMOUNT)),
       f"{REFUND.get('amount')} vs {PAY_AMOUNT}")
 check("退款单号 RF 前缀 + 待审核", str(REFUND.get("refundNo", "")).startswith("RF")
       and REFUND.get("status") == 0, str(REFUND)[:160])

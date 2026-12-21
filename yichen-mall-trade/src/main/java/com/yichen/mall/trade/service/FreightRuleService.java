@@ -125,9 +125,13 @@ public class FreightRuleService {
         view.put("baseFee", scale(rule.getBaseFee()));
         view.put("sortNo", rule.getSortNo());
         view.put("enabled", rule.getEnabled());
-        view.put("permanentFree", rule.getFreeThreshold() != null && rule.getFreeThreshold().signum() <= 0);
-        view.put("previewText", freightTextOf(scale(rule.getFreeThreshold()), scale(rule.getBaseFee()),
-                rule.getFreeThreshold() == null || rule.getFreeThreshold().signum() <= 0));
+        BigDecimal threshold = scale(rule.getFreeThreshold());
+        BigDecimal baseFee = scale(rule.getBaseFee());
+        // 与 freightTextOf 同口径：门槛为 0 或基础运费为 0 都算永久包邮，否则文案说免运费、
+        // 标记却说不是永久包邮，管理端会出现自相矛盾的两处展示
+        boolean permanentFree = threshold.signum() <= 0 || baseFee.signum() <= 0;
+        view.put("permanentFree", permanentFree);
+        view.put("previewText", freightTextOf(threshold, baseFee, permanentFree));
         view.put("updatedAt", rule.getUpdatedAt());
         return view;
     }

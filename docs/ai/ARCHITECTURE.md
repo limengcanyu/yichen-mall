@@ -64,7 +64,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 | pms_category | 商品分类 | parent_id（树）、sort、status |
 | pms_spu | 商品 SPU | category_id、name、sub_title、main_image、status(0 下架/1 上架)、sold_count（销量，已付款件数）；索引 `idx_category`、`idx_mall_sales(tenant_id,status,deleted,sold_count,id)`（V5，给买家列表/热销排序与分页 COUNT 用） |
 | pms_sku | 商品 SKU | spu_id、price(DECIMAL 10,2)、stock/locked_stock（可用/锁定）、attributes(JSON) |
-| oms_order | 订单主表 | order_no(uk)、user_id、total/pay_amount、refunded_amount、status、pay/cancel/finish_time（finish_time 为确认收货时间，售后期限锚点）、ship_time（发货时间，自动确认收货起算点）、ship_company（承运商，≤32 字）、ship_no（运单号，去空白转大写 4–64 位）；两列可空，与状态/ship_time 同一条 `shipOrder` UPDATE 原子写 |
+| oms_order | 订单主表 | order_no(uk)、user_id、total/pay_amount、refunded_amount、status、pay/cancel/finish_time（finish_time 为确认收货时间，售后期限锚点）、ship_time（发货时间，自动确认收货起算点）、ship_company（承运商，≤32 字）、ship_no（运单号，去空白转大写 4–64 位）、freight_amount（运费快照，V23）、refunded_freight（已退运费，整单退款时条件更新置为运费额）；两列可空，与状态/ship_time 同一条 `shipOrder` UPDATE 原子写 |
 | oms_order_item | 订单明细 | order_id、sku_id、SKU 名称/价格下单快照、quantity |
 | oms_order_package | 发货包裹（M20） | order_id、order_no、package_no(uk，`{orderNo}-P{seq}`)、seq、company、tracking_no、item_count、ship_time、remark、operator；索引 `idx_order(order_id,seq)`；一单多包裹，首包裹与订单状态/`ship_time` 同事务写入，追加包裹不改订单 |
 | oms_order_package_item | 包裹明细（M20） | package_id、order_id、order_item_id、sku_id、quantity + 审计列；索引 `idx_package(package_id)`、`idx_order_item(order_item_id)`；累计已发件数按本表按行汇总现算 |
@@ -73,7 +73,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 | oms_refund_item | 售后明细（M12） | refund_id、order_item_id、sku_id、sku_name、sku_price、quantity、amount；`order_item_id` 用于累加已退件数，同单一次申请内按 SKU 去重；M16 加 `exchange_sku_id / exchange_sku_name / exchange_sku_price`（换货目标 SKU 快照，NULL = 原样换） |
 | oms_pay_record | 支付记录（M3） | pay_no(uk)、order_id、channel(mock/wechat/alipay)、amount、status(0待支付/1成功/2失败/3已关闭)、pay_time、callback_body |
 
-补充表：`sys_banner`（首页运营位，V4__sys_banner.sql，`title`/`subtitle`/`image_url`/`link_type`/`link_target`/`sort`/`status`，索引 `(status,sort)`；只决定首页展示什么，不含券/秒杀等交易规则）；`pms_stock_log`（库存流水，V3__stock_log_and_sold_count.sql，`sku_id`/`change_type`/`change_qty`/`locked_qty`/`stock_after`/`locked_stock_after`/`order_no`/`operator`/`remark`，索引 `(sku_id,id)`、`order_no`）；`ums_member` / `ums_member_address`（会员与地址簿，04_member.sql）、`pms_comment`（商品评价，05_comment.sql，`order_item_id` 唯一约束、评分/图片/匿名/审核状态/商家回复；SPU 的 `score`/`comment_count` 随审核实时重算）。
+补充表：`sys_banner`（首页运营位，V4__sys_banner.sql，`title`/`subtitle`/`image_url`/`link_type`/`link_target`/`sort`/`status`，索引 `(status,sort)`；只决定首页展示什么，不含券/秒杀等交易规则）；`pms_stock_log`（库存流水，V3__stock_log_and_sold_count.sql，`sku_id`/`change_type`/`change_qty`/`locked_qty`/`stock_after`/`locked_stock_after`/`order_no`/`operator`/`remark`，索引 `(sku_id,id)`、`order_no`）；`ums_member` / `ums_member_address`（会员与地址簿，04_member.sql）、`mkt_freight_rule`（运费规则，V23__freight.sql，`name`/`free_threshold`/`base_fee`/`sort_no`/`enabled`，`uk_freight_rule_name(tenant_id,name,deleted)` + `idx_freight_rule_enabled`；单店一条主数据，生效规则取启用项中 `sort_no,id` 最小）、`mkt_coupon` / `mkt_user_coupon`（优惠券模板与用户券，V17__coupon.sql）、`pms_comment`（商品评价，05_comment.sql，`order_item_id` 唯一约束、评分/图片/匿名/审核状态/商家回复；SPU 的 `score`/`comment_count` 随审核实时重算）。
 
 通用约定：所有业务表带 `tenant_id BIGINT DEFAULT 0`（0=平台自营）、`created_at/updated_at`（DB 维护）、`deleted`（MyBatis-Plus `@TableLogic` 逻辑删除）。表名前缀：sys_ 系统、pms_ 商品、oms_ 订单、ums_ 会员。
 

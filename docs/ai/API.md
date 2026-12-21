@@ -326,6 +326,21 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - 节点状态只有 `PICKED / TRANSIT / DELIVERING / SIGNED / EXCEPTION`；`statusText` 对应 已揽收 / 运输中 / 派送中 / 已签收 / 异常，无节点时按 `shipTime` 给「已发货，等待揽收」。
 - 只展示、不改订单状态：签收不触发自动确认（仍由 `AutoConfirmTask` 发货满 N 天负责）；订单列表不返回轨迹。
 
+## 运费与包邮规则（M29）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| POST | /api/orders/estimate | 登录（游客令牌亦可） | 结算试算：`{skuIds:[], userCouponId?}` → `{totalAmount, couponId, userCouponId, couponName, couponAmount, freightAmount, payAmount, freightRule}` |
+| GET | /api/admin/freight-rule | ADMIN | 读当前规则；无记录时 `data` 为 `null` |
+| PUT | /api/admin/freight-rule | ADMIN | 保存规则：`{name, freeThreshold, baseFee, enabled, sortNo?}` |
+
+- **金额口径**：`payAmount = totalAmount − couponAmount + freightAmount`；`freightRule` 为 `{freightAmount, name, freeThreshold, baseFee, freeShipping, freightText}`，`freightText` 是买家可见文案（`全店免运费` / `已满 99 元包邮` / `满 99 元包邮，未满收 8 元运费`），前端不再自己拼。
+- **唯一算法**：`FreightRuleService.freightOf` —— `freeThreshold <= 0 || 商品额 >= freeThreshold ? 0 : baseFee`；`current()` 取 `enabled=1` 中 `sort_no, id` 最小的一条，**无启用规则 = 全店免运费**（不报错、不阻断下单）。
+- **试算是只读的**：数量取购物车，只校验 SKU 在售与 `stock - locked_stock` 可售量，不锁库存、不落订单、不锁券；`userCouponId` 不合法时按券务错报错。
+- **规则校验**：`name` 必填 ≤32 字、`freeThreshold` 0~999.99、`baseFee` 0~999.99、`enabled` 只收 0/1（否则「启用状态不正确」）；`freeThreshold=0` 时保存会把 `baseFee` 归零；返回含 `id / permanentFree / previewText / updatedAt`，`permanentFree` 为「门槛为 0 **或** 基础运费为 0」。
+- **售后口径**：额度上限 = `payAmount − freightAmount`（`Order.goodsPayable()`），运费不占额度；部分退款 / 退货退款 / 换货**不退运费**，本次申请覆盖订单剩余全部件数（订单进「已退款」）后由 `markRefundedFreight` 条件更新写 `refunded_freight`（`WHERE refunded_freight = 0`，幂等）；订单详情/列表/下单返回 `freightAmount`、`refundedFreight`。
+- **看板 GMV** 仍按 `SUM(pay_amount)` 归集，因此现在含运费；净 GMV 扣的是区间退款额（商品额部分）。
+
 ## 订单状态机
 
 ```

@@ -143,6 +143,17 @@ class FreightRuleServiceTest {
     }
 
     @Test
+    void adminDetailTreatsZeroBaseFeeAsPermanentFree() {
+        when(freightRuleMapper.selectOne(any())).thenReturn(rule("99.00", "0.00"));
+
+        Map<String, Object> detail = service.adminDetail();
+
+        // 基础运费为 0 时任一笔都免运费，标记必须与「全店免运费」文案一致
+        assertTrue(Boolean.TRUE.equals(detail.get("permanentFree")));
+        assertEquals("全店免运费", detail.get("previewText"));
+    }
+
+    @Test
     void saveRejectsUnknownEnabledValue() {
         when(freightRuleMapper.selectOne(any())).thenReturn(rule("99.00", "8.00"));
 
