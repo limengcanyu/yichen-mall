@@ -59,6 +59,51 @@ export function isLoggedIn(): boolean {
   return true
 }
 
+/** 工作台看板：区间天数只支持 1/7/30，其它值后端回落 7。 */
+export interface DashboardOverview {
+  range: { days: number; label: string; startDate: string; endDate: string }
+  metrics: DashboardMetrics
+  prev: DashboardMetrics
+  trend: { date: string; orders: number; gmv: number }[]
+  hotProducts: { spuId: number; spuName: string; quantity: number; amount: number }[]
+  lowStock: { skuId: number; skuName: string; spuName: string; available: number; locked: number }[]
+  todos: {
+    pendingShip: number
+    pendingRefund: number
+    pendingReship: number
+    pendingDiffPay: number
+    lowStockCount: number
+  }
+  orderTotal: number
+  statusCounts: Record<string, number>
+  salesAmount: number
+}
+
+export interface DashboardMetrics {
+  gmv: number
+  netGmv: number
+  orders: number
+  paidOrders: number
+  aov: number
+  payRate: number
+  refundAmount: number
+  refundRate: number
+  newMembers: number
+  favorites: number
+  viewUsers: number
+  compare: {
+    gmv: number | null
+    netGmv: number | null
+    paidOrders: number | null
+    aov: number | null
+  }
+}
+
+/** 拉看板概览。 */
+export function adminDashboard(days: number): Promise<DashboardOverview> {
+  return api.get('/admin/dashboard', { params: { days } }) as any
+}
+
 /** 订单物流轨迹（管理端视角，读时懒同步）。 */
 export function adminOrderTraces(orderId: number | string): Promise<any> {
   return api.get(`/admin/orders/${orderId}/traces`) as any
