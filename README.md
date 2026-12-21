@@ -11,7 +11,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.19.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.19.0)
+[![Release](https://img.shields.io/badge/release-v0.20.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.20.0)
 
 单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
 

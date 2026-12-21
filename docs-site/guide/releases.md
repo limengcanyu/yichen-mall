@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.19.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.19.0.md)（2026-12-21 · 当前）
+- [v0.20.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.20.0.md)（2026-12-21 · 当前）
+- [v0.19.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.19.0.md)（2026-12-21）
 - [v0.18.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.18.0.md)（2026-12-21）
 - [v0.17.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.17.0.md)（2026-12-21）
 - [v0.16.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.16.0.md)（2026-12-21）
@@ -21,6 +22,18 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.20.0 · 评价运营闭环：从「看评价」到「去处理」
+
+发布日期：2026-12-21 · Tag：`v0.20.0`
+
+- **店铺级汇总**：新增 `GET /api/admin/comments/summary`，一次给出总数、显示中、已隐藏、已回复、待回复、有图、均分、好评率、星级分布与近 7 天新增。均分与好评率只算显示中评价，总数与近 7 天含已隐藏，全部现算，不随列表筛选变化。
+- **六维筛选**：管理端列表支持状态、商品、关键词、评分、回复状态、有图、创建日期区间组合筛选；待回复口径为 `reply` 为 `NULL` 或空串；日期倒挂与评分越界返回中文业务错误。
+- **看板联动**：工作台待办新增第 6 卡「待回复评价」，位置在待补差价款与低库存之间，数字与评价页汇总同口径，点击直达「仅待回复」列表。
+- **买家筛选**：商品详情评价区从单个「有图」按钮升级为「全部 / 有图 / 好评 / 差评」筛选胶囊，角标按星级分布现算；后端 `filter` 非法值回落 `all`，旧 `withImage=true` 保持等价。
+- **数据**：新增 Flyway `V21`（`idx_status_created`、`idx_reply_status`），只加索引。
+- **测试**：后端 442 → 451 单测、管理端 73 → 87、H5 149 → 156、e2e 新增 `comment_ops_e2e.py` 44 项（12 套合计 687 项）。
+- **兼容性**：管理端列表旧的 5 参 `adminPage` 与买家端 `withImage` 均保留，路径不变；`/api/ping` 返回 v0.20.0。
 
 ## v0.19.0 · 运营看板：工作台从「累计」到「区间」
 

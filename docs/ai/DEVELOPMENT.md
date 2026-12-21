@@ -110,6 +110,8 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 11. **改已应用的 Flyway 迁移要先清历史**：迁移文件执行过一次后再改内容，Flyway 启动会因 checksum 不一致直接失败。本地处理：`DROP` 掉该迁移加的索引/列 → `DELETE FROM flyway_schema_history WHERE version='N'` → 重建 app 让它以新内容重跑。CI 每次全新卷不受影响
 12. **状态流转必须用条件更新**：先 `selectById` 再 `updateById` 会整行覆盖，支付与超时关单并发时互相覆盖状态、重复回补库存。订单状态一律走 `OrderMapper.transitStatus(orderId, fromStatus, toStatus, payTime, cancelTime)`，受影响行数为 0 即放弃并抛业务异常；库存回补只在抢到流转权后执行（M2 遗留问题，2026-12-15 修复）
 
+13. **`dev.sh rebuild web|app-ui` 后浏览器可能还在用旧 bundle**：新镜像里 assets 哈希已变，但 `index.html` 被浏览器缓存时仍引用旧文件名，页面看着「样式没生效」（M27 实测：`Comments.vue` 的 `justify-content` 改了但截图没变，浏览器里 `data-v-xxx` 与容器 CSS 里的哈希对不上）。无头截图务必 `Network.setCacheDisabled` + `Page.reload { ignoreCache: true }`；人工排查先强刷、再对比 `document.querySelector('[data-v-...]')` 的哈希。
+
 ## AI 工具须知
 
 - 根目录 `AGENTS.md` 是入口索引；`CLAUDE.md` 只做 `@AGENTS.md` 引用

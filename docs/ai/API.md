@@ -254,9 +254,10 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 |------|------|------|------|
 | POST | /api/comments | 登录 | 提交评价 `{orderItemId, score(1-5), content, images?, anonymous?}`；仅本人已完成订单明细，一条仅一次（并发重复提交由唯一索引兜底为业务错误）；`images` 最多 3 张且必须是本站上传地址 |
 | GET | /api/comments/order/{orderId} | 登录 | 该订单各明细评价状态，用于渲染「去评价/已评价」 |
-| GET | /api/mall/spus/{spuId}/comments | 放行 | 公开评价分页，`withImage=true` 只看有图 |
+| GET | /api/mall/spus/{spuId}/comments | 放行 | 公开评价分页（M27）；`filter=all\|image\|positive(≥4 星)\|negative(≤2 星)`，非法值回落 `all`；旧参数 `withImage=true` 仍生效且等价 `image` |
 | GET | /api/mall/spus/{spuId}/comment-summary | 放行 | 评分汇总：均分/条数/星级分布/好评率/有图数 |
-| GET | /api/admin/comments | ADMIN | 后台分页，支持 `status`/`spuId`/`keyword` 筛选 |
+| GET | /api/admin/comments/summary | ADMIN | 店铺级汇总（M27）：`total/visible/hidden/replied/pendingReply/withImage/avgScore/positiveRate/dist{star1..star5}/last7Days`；均分、好评率、星级分布、待回复只算显示中，总数/有图/近 7 天含已隐藏，1 位小数 HALF_UP，永不随列表筛选变化 |
+| GET | /api/admin/comments | ADMIN | 后台分页（M27 改绑 `CommentQuery`）：`status`(1/2)、`spuId`、`keyword`（评价内容/昵称/商品名）、`score`(1~5)、`replied`(true/false，false=待回复即 reply 为空)、`withImage`、`from`/`to`(创建日期 yyyy-MM-dd，含两端)；条件 AND、排序 `id DESC`；`from > to` 报「开始日期不能晚于结束日期」，`score` 越界报「评分只能是 1~5」 |
 | PUT | /api/admin/comments/{id}/status | ADMIN | 显示/隐藏 `{status:1\|2}`，商品评分同步重算 |
 | PUT | /api/admin/comments/{id}/reply | ADMIN | 商家回复 `{reply}` |
 

@@ -3,6 +3,20 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.20.0] - 2026-12-21
+
+### Added
+
+- **评价运营闭环（M27）**
+  - 汇总：新增 `GET /api/admin/comments/summary`（仅 ADMIN），一次返回 `total / visible / hidden / replied / pendingReply / withImage / avgScore / positiveRate / dist / last7Days`；均分、好评率、星级分布、待回复只统计显示中评价，总数、有图、近 7 天新增含已隐藏；均分与好评率 1 位小数 HALF_UP、空店铺返回 `0.0`；全部现算，不落冗余列，且不随列表筛选变化。
+  - 筛选：`GET /api/admin/comments` 改绑 `CommentQuery`（`status / spuId / keyword / score / replied / withImage / from / to`），条件之间 AND、排序固定 `id DESC`；待回复 = `reply` 为 `NULL` 或空串，`replied=true` 只出已回复；`from` 晚于 `to` 报「开始日期不能晚于结束日期」、`score` 越界报「评分只能是 1~5」；旧 5 参 `adminPage` 保留委托签名。
+  - 买家端：`GET /api/mall/spus/{spuId}/comments` 新增 `filter`（`all / image / positive(≥4 星) / negative(≤2 星)`），非法值回落 `all` 不报错；旧参数 `withImage=true` 仍生效且等价 `image`。
+  - 看板：`Todos` 新增第 6 张待办 `pendingReplyComments`，位置固定在「待买家补款」与「低库存 SKU」之间，与店铺汇总的 `pendingReply` 同口径。
+  - 数据：`V21__comment_ops_index.sql` 加 `idx_status_created (status, created_at)` 与 `idx_reply_status (reply(1), status)`；现有 `idx_spu_status` 以 `spu_id` 打头，店铺级查询用不上。
+  - 管理端：评价页顶部加 5 张口碑卡（均分 + 星级 / 好评率 / 待回复可点 / 有图与近 7 天 / 星级分布条），筛选条扩为状态、评分、回复状态、只看有图、创建日期区间与「清除筛选（N）」，列表加「待回复」徽标，支持 `/comments?replied=no` 直达；工作台待办改 6 卡并直达待回复列表；新增 `utils/commentAdmin.ts`（14 项纯函数单测）。
+  - 买家 H5：商品详情评价区由单个「有图」按钮改为「全部 / 有图 / 好评 / 差评」筛选胶囊，角标按星级分布现算（0 不显示），空态文案随筛选变化；新增 `utils/commentFilter.ts`（7 项纯函数单测）。
+  - 回归：后端单测 442 → 451，管理端 73 → 87，H5 149 → 156；新增 `scripts/comment_ops_e2e.py` 44 项（权限、汇总口径重算、七维筛选、回复与隐藏联动、看板同口径、买家 filter 与旧参数兼容），`ci-e2e.sh` 扩到 12 套。设计见 `docs/设计_M27-评价运营闭环.md`。
+
 ## [0.19.0] - 2026-12-21
 
 ### Added
