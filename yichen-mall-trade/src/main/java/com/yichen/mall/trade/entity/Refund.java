@@ -33,8 +33,11 @@ public class Refund {
     /** 本次售后金额：明细单价×数量求和；整单退款时等于订单实付金额 */
     private BigDecimal amount;
 
-    /** 退款原因 */
+    /** 退款原因（申请当时的名称快照，字典改名不回刷） */
     private String reason;
+
+    /** 售后原因字典编码（M28），历史单为空 */
+    private String reasonCode;
 
     /** 补充说明 */
     private String description;
@@ -169,6 +172,14 @@ public class Refund {
 
     public String getReason() {
         return reason;
+    }
+
+    public String getReasonCode() {
+        return reasonCode;
+    }
+
+    public void setReasonCode(String reasonCode) {
+        this.reasonCode = reasonCode;
     }
 
     public void setReason(String reason) {

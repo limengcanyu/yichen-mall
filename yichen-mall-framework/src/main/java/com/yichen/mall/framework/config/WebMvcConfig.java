@@ -28,6 +28,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
             "/api/mall/spus",
             "/api/mall/spus/**",
             "/api/mall/coupons",
+            // 售后原因字典（M28）：买家申请前要下拉，游客也得能取
+            "/api/mall/refund-reasons",
             // 会员注册与登录（改密码仍需令牌，故不整体放行 /api/member/auth/**）
             "/api/member/auth/register",
             "/api/member/auth/login",

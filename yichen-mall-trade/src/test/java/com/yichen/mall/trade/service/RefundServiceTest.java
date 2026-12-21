@@ -74,6 +74,7 @@ class RefundServiceTest {
     private RefundGateway gateway;
     private RefundDiffPayService refundDiffPayService;
     private CouponService couponService;
+    private RefundReasonService refundReasonService;
     private RefundService service;
 
     @BeforeEach
@@ -89,6 +90,9 @@ class RefundServiceTest {
         gateway = mock(RefundGateway.class);
         refundDiffPayService = mock(RefundDiffPayService.class);
         couponService = mock(CouponService.class);
+        refundReasonService = mock(RefundReasonService.class);
+        when(refundReasonService.resolveForApply(anyInt(), any(), any()))
+                .thenAnswer(inv -> new String[]{null, inv.getArgument(2)});
         when(gatewayProvider.getIfAvailable()).thenReturn(gateway);
         when(refundMapper.insert(any(Refund.class))).thenAnswer(inv -> {
             Refund saved = inv.getArgument(0);
@@ -98,7 +102,7 @@ class RefundServiceTest {
         when(refundItemMapper.insert(any(RefundItem.class))).thenReturn(1);
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
                 skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(15),
-                refundDiffPayService, couponService);
+                refundDiffPayService, couponService, refundReasonService);
     }
 
     // ---------- 申请 ----------
@@ -154,6 +158,63 @@ class RefundServiceTest {
         assertEquals(1, result.get("itemCount"));
         assertEquals(1, result.get("quantityTotal"));
         verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    void applyByItemsSnapshotsDictionaryNameAndCode() {
+        Order order = order(OrderStatus.SHIPPED.getCode());
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 2)));
+        when(orderMapper.reserveRefundAmount(ORDER_ID, new BigDecimal("30.00"))).thenReturn(1);
+        when(refundReasonService.resolveForApply(eq(2), eq("QUALITY_ISSUE"), isNull()))
+                .thenReturn(new String[]{"QUALITY_ISSUE", "质量问题（破损 / 瑕疵）"});
+        AfterSaleApplyRequest request = itemRequest(2, 11L, 1);
+        request.setReason(null);
+        request.setReasonCode("QUALITY_ISSUE");
+
+        Map<String, Object> result = service.applyByItems(USER_ID, ORDER_ID, request);
+
+        assertEquals("质量问题（破损 / 瑕疵）", result.get("reason"));
+        assertEquals("QUALITY_ISSUE", result.get("reasonCode"));
+        ArgumentCaptor<Refund> captor = ArgumentCaptor.forClass(Refund.class);
+        verify(refundMapper).insert(captor.capture());
+        assertEquals("QUALITY_ISSUE", captor.getValue().getReasonCode());
+        assertEquals("质量问题（破损 / 瑕疵）", captor.getValue().getReason());
+    }
+
+    @Test
+    void summaryAggregatesByReasonTypeAndKeepsUnclassified() {
+        Refund quality = refund(RefundStatus.PENDING.getCode(), OrderStatus.SHIPPED.getCode(), 2);
+        quality.setReason("质量问题（破损 / 瑕疵）");
+        quality.setReasonCode("QUALITY_ISSUE");
+        quality.setQuantityTotal(2);
+        quality.setAmount(new BigDecimal("60.00"));
+        Refund legacy = refund(RefundStatus.PENDING.getCode(), OrderStatus.SHIPPED.getCode(), 1);
+        legacy.setReason("7天无理由");
+        legacy.setQuantityTotal(1);
+        legacy.setAmount(new BigDecimal("39.00"));
+        when(refundMapper.selectList(any())).thenReturn(List.of(quality, legacy));
+        when(refundReasonService.adminList(null, null)).thenReturn(List.of(
+                Map.of("code", "QUALITY_ISSUE", "name", "质量问题（破损 / 瑕疵）")));
+
+        Map<String, Object> summary = service.summary(7);
+
+        Map<String, Object> total = (Map<String, Object>) summary.get("total");
+        assertEquals(2, total.get("count"));
+        assertEquals(3, total.get("quantity"));
+        assertEquals(new BigDecimal("99.00"), total.get("amount"));
+        List<Map<String, Object>> byReason = (List<Map<String, Object>>) summary.get("byReason");
+        assertEquals(1, byReason.size());
+        assertEquals("QUALITY_ISSUE", byReason.get(0).get("code"));
+        assertEquals("质量问题（破损 / 瑕疵）", byReason.get(0).get("name"));
+        assertEquals(new BigDecimal("66.7"), byReason.get(0).get("share"));
+        Map<String, Object> unclassified = (Map<String, Object>) summary.get("unclassified");
+        assertEquals(1, unclassified.get("count"));
+        assertEquals(1, unclassified.get("quantity"));
+        List<Map<String, Object>> byType = (List<Map<String, Object>>) summary.get("byType");
+        assertEquals(3, byType.size());
+        assertEquals("仅退款", byType.get(0).get("label"));
+        assertEquals(new BigDecimal("33.3"), byType.get(0).get("share"));
     }
 
     @Test
@@ -219,7 +280,7 @@ class RefundServiceTest {
     void windowZeroDisablesAfterSaleLimit() {
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
                 skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(0),
-                refundDiffPayService, couponService);
+                refundDiffPayService, couponService, refundReasonService);
         Order order = order(OrderStatus.COMPLETED.getCode());
         order.setFinishTime(LocalDateTime.now().minusDays(365));
         when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);

@@ -32,9 +32,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -76,6 +78,11 @@ public class RefundService {
     private static final String EXCHANGE_RETURN_REMARK = "换货回补库存";
     private static final String EXCHANGE_SHIP_REMARK = "换货补发扣减";
     private static final String DIFF_REFUND_NO_SUFFIX = "D";
+    /** 列表筛选专用编码：只看历史自由文本单（reason_code 为空）。 */
+    public static final String UNCLASSIFIED_REASON_CODE = "UNCLASSIFIED";
+    private static final int SUMMARY_TOP_REASONS = 10;
+    private static final int PERCENT_SCALE = 1;
+    private static final BigDecimal HUNDRED = new BigDecimal("100");
     private static final DateTimeFormatter REFUND_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final Random REFUND_NO_RANDOM = new Random();
 
@@ -89,6 +96,7 @@ public class RefundService {
     private final AfterSaleWindow afterSaleWindow;
     private final RefundDiffPayService refundDiffPayService;
     private final CouponService couponService;
+    private final RefundReasonService refundReasonService;
 
     public RefundService(RefundMapper refundMapper, RefundItemMapper refundItemMapper,
                          OrderMapper orderMapper, OrderItemMapper orderItemMapper,
@@ -96,7 +104,8 @@ public class RefundService {
                          ObjectProvider<RefundGateway> refundGatewayProvider,
                          AfterSaleWindow afterSaleWindow,
                          RefundDiffPayService refundDiffPayService,
-                         CouponService couponService) {
+                         CouponService couponService,
+                         RefundReasonService refundReasonService) {
         this.refundMapper = refundMapper;
         this.refundItemMapper = refundItemMapper;
         this.orderMapper = orderMapper;
@@ -107,6 +116,7 @@ public class RefundService {
         this.afterSaleWindow = afterSaleWindow;
         this.refundDiffPayService = refundDiffPayService;
         this.couponService = couponService;
+        this.refundReasonService = refundReasonService;
     }
 
     /**
@@ -122,7 +132,7 @@ public class RefundService {
             lines.add(new Line(item, item.getQuantity()));
         }
         BigDecimal amount = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
-        return create(order, lines, TYPE_ONLY_REFUND, amount, request.getReason(),
+        return create(order, lines, TYPE_ONLY_REFUND, amount, request.getReason(), null,
                 request.getDescription(), userId);
     }
 
@@ -170,7 +180,11 @@ public class RefundService {
             lines.add(line);
             amount = amount.add(line.amount());
         }
-        return create(order, lines, type, amount, request.getReason(), request.getDescription(), userId);
+        // 原因字典化：传了 code 就用字典当前名称落快照，不传则沿用自由文本（历史兼容）
+        String[] resolved = refundReasonService.resolveForApply(type, request.getReasonCode(),
+                request.getReason());
+        return create(order, lines, type, amount, resolved[1], resolved[0],
+                request.getDescription(), userId);
     }
 
     /**
@@ -258,10 +272,23 @@ public class RefundService {
     /** 管理端分页：可按状态、类型与订单号过滤，按 id 倒序。 */
     public PageResult<Map<String, Object>> adminPage(Integer status, Integer type, String orderNo,
                                                      long pageNo, long pageSize) {
+        return adminPage(status, type, orderNo, null, pageNo, pageSize);
+    }
+
+    /**
+     * 管理端售后列表（M28 加原因筛选）。{@code reasonCode} 为空表示全部；
+     * 传 {@code UNCLASSIFIED} 只看历史自由文本单（{@code reason_code IS NULL}）。
+     */
+    public PageResult<Map<String, Object>> adminPage(Integer status, Integer type, String orderNo,
+                                                     String reasonCode, long pageNo, long pageSize) {
+        String code = trimToNull(reasonCode);
+        boolean unclassified = UNCLASSIFIED_REASON_CODE.equalsIgnoreCase(String.valueOf(code));
         LambdaQueryWrapper<Refund> wrapper = new LambdaQueryWrapper<Refund>()
                 .eq(status != null, Refund::getStatus, status)
                 .eq(type != null, Refund::getRefundType, type)
                 .like(orderNo != null && !orderNo.isBlank(), Refund::getOrderNo, orderNo)
+                .eq(code != null && !unclassified, Refund::getReasonCode, code)
+                .isNull(unclassified, Refund::getReasonCode)
                 .orderByDesc(Refund::getId);
         Page<Refund> page = refundMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)),
@@ -269,6 +296,165 @@ public class RefundService {
         List<Map<String, Object>> records = page.getRecords().stream()
                 .map(refund -> toMap(refund, false)).toList();
         return PageResult.of(page.getTotal(), records);
+    }
+
+    /**
+     * 管理端售后区间汇总（M28）：按 {@code apply_time} 左闭右开聚合，
+     * 给出总量、按类型、按原因（Top 10 + 其余合并）与未分类（历史自由文本单）。
+     *
+     * <p>汇总永远店铺全量，不随列表筛选变化；{@code days} 只接受 1/7/30，非法回落 7。
+     */
+    public Map<String, Object> summary(Integer days) {
+        int window = normalizeDays(days);
+        LocalDate today = LocalDate.now();
+        LocalDateTime start = today.minusDays(window - 1L).atStartOfDay();
+        LocalDateTime end = today.plusDays(1).atStartOfDay();
+        List<Refund> refunds = refundMapper.selectList(new LambdaQueryWrapper<Refund>()
+                .ge(Refund::getApplyTime, start)
+                .lt(Refund::getApplyTime, end));
+
+        int totalCount = 0;
+        int totalQuantity = 0;
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        Map<Integer, ReasonAgg> byType = new LinkedHashMap<>();
+        for (int type = TYPE_ONLY_REFUND; type <= TYPE_EXCHANGE; type++) {
+            byType.put(type, new ReasonAgg());
+        }
+        Map<String, ReasonAgg> byReason = new LinkedHashMap<>();
+        ReasonAgg unclassified = new ReasonAgg();
+        Map<String, String> reasonNames = reasonNameByCode();
+        for (Refund refund : refunds) {
+            int quantity = refund.getQuantityTotal() == null ? 0 : refund.getQuantityTotal();
+            BigDecimal amount = refund.getAmount() == null ? BigDecimal.ZERO : refund.getAmount();
+            totalCount++;
+            totalQuantity += quantity;
+            totalAmount = totalAmount.add(amount);
+            byType.computeIfAbsent(refundTypeOf(refund), key -> new ReasonAgg())
+                    .add(quantity, amount);
+            String code = trimToNull(refund.getReasonCode());
+            if (code == null) {
+                unclassified.add(quantity, amount);
+            } else {
+                // 名字优先取字典当前名称，字典项被改编码时回落到单据快照
+                byReason.computeIfAbsent(code, key -> new ReasonAgg())
+                        .add(quantity, amount)
+                        .named(reasonNames.getOrDefault(code, refund.getReason()));
+            }
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        Map<String, Object> range = new LinkedHashMap<>();
+        range.put("days", window);
+        range.put("start", start);
+        range.put("end", end);
+        result.put("range", range);
+        result.put("total", totals(totalCount, totalQuantity, totalAmount));
+
+        List<Map<String, Object>> typeRows = new ArrayList<>();
+        for (Map.Entry<Integer, ReasonAgg> entry : byType.entrySet()) {
+            Map<String, Object> row = totals(entry.getValue().count, entry.getValue().quantity,
+                    entry.getValue().amount);
+            row.put("type", entry.getKey());
+            row.put("label", typeLabel(entry.getKey()));
+            row.put("share", percent(entry.getValue().quantity, totalQuantity));
+            typeRows.add(row);
+        }
+        result.put("byType", typeRows);
+        result.put("byReason", reasonRows(byReason, totalQuantity));
+        result.put("unclassified", totals(unclassified.count, unclassified.quantity,
+                unclassified.amount));
+        return result;
+    }
+
+    /** 字典编码 → 名称；字典查不到的原因编码回落到单据上的名称快照。 */
+    private Map<String, String> reasonNameByCode() {
+        Map<String, String> names = new LinkedHashMap<>();
+        for (Map<String, Object> item : refundReasonService.adminList(null, null)) {
+            names.put(String.valueOf(item.get("code")), String.valueOf(item.get("name")));
+        }
+        return names;
+    }
+
+    private List<Map<String, Object>> reasonRows(Map<String, ReasonAgg> byReason, int totalQuantity) {
+        List<Map.Entry<String, ReasonAgg>> entries = new ArrayList<>(byReason.entrySet());
+        entries.sort(Comparator
+                .comparingInt((Map.Entry<String, ReasonAgg> e) -> e.getValue().count).reversed()
+                .thenComparing(Map.Entry::getKey));
+        List<Map<String, Object>> rows = new ArrayList<>();
+        ReasonAgg merged = new ReasonAgg();
+        int index = 0;
+        for (Map.Entry<String, ReasonAgg> entry : entries) {
+            if (index++ < SUMMARY_TOP_REASONS) {
+                Map<String, Object> row = totals(entry.getValue().count, entry.getValue().quantity,
+                        entry.getValue().amount);
+                row.put("code", entry.getKey());
+                row.put("name", entry.getValue().name);
+                row.put("share", percent(entry.getValue().quantity, totalQuantity));
+                rows.add(row);
+            } else {
+                merged.merge(entry.getValue());
+            }
+        }
+        if (merged.count > 0) {
+            Map<String, Object> row = totals(merged.count, merged.quantity, merged.amount);
+            row.put("code", "");
+            row.put("name", "其他 " + Math.max(0, entries.size() - SUMMARY_TOP_REASONS) + " 类");
+            row.put("share", percent(merged.quantity, totalQuantity));
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private Map<String, Object> totals(int count, int quantity, BigDecimal amount) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("count", count);
+        map.put("quantity", quantity);
+        map.put("amount", amount == null ? BigDecimal.ZERO : amount.setScale(2, RoundingMode.HALF_UP));
+        return map;
+    }
+
+    private BigDecimal percent(int part, int total) {
+        if (total <= 0) {
+            return BigDecimal.ZERO.setScale(PERCENT_SCALE, RoundingMode.HALF_UP);
+        }
+        return BigDecimal.valueOf(part)
+                .multiply(HUNDRED)
+                .divide(BigDecimal.valueOf(total), PERCENT_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private int normalizeDays(Integer days) {
+        if (days == null || (days != 1 && days != 7 && days != 30)) {
+            return 7;
+        }
+        return days;
+    }
+
+    /** 汇总累加器：一条售后单贡献 count +1、件数与金额累加。 */
+    private static final class ReasonAgg {
+        private int count;
+        private int quantity;
+        private BigDecimal amount = BigDecimal.ZERO;
+        private String name;
+
+        private ReasonAgg add(int quantity, BigDecimal amount) {
+            this.count++;
+            this.quantity += quantity;
+            this.amount = this.amount.add(amount);
+            return this;
+        }
+
+        private ReasonAgg named(String name) {
+            if (this.name == null) {
+                this.name = name;
+            }
+            return this;
+        }
+
+        private void merge(ReasonAgg other) {
+            this.count += other.count;
+            this.quantity += other.quantity;
+            this.amount = this.amount.add(other.amount);
+        }
     }
 
     /** 管理端售后详情：单头 + 明细 + 退货物流。 */
@@ -458,7 +644,8 @@ public class RefundService {
      * 只有一个能把 refunded_amount 加上去。
      */
     private Map<String, Object> create(Order order, List<Line> lines, int type, BigDecimal amount,
-                                       String reason, String description, Long userId) {
+                                       String reason, String reasonCode, String description,
+                                       Long userId) {
         OrderStatus current = OrderStatus.of(order.getStatus());
         if (current == OrderStatus.REFUNDING) {
             throw new BizException("该订单已有进行中的售后单");
@@ -506,6 +693,7 @@ public class RefundService {
             applyDiffDirection(refund, lines);
         }
         refund.setReason(reason);
+        refund.setReasonCode(reasonCode);
         refund.setDescription(trimToNull(description));
         refund.setStatus(RefundStatus.PENDING.getCode());
         refund.setOrderStatusBefore(current.getCode());
@@ -729,6 +917,7 @@ public class RefundService {
         map.put("itemCount", refund.getItemCount() == null ? 0 : refund.getItemCount());
         map.put("quantityTotal", refund.getQuantityTotal() == null ? 0 : refund.getQuantityTotal());
         map.put("reason", refund.getReason());
+        map.put("reasonCode", refund.getReasonCode());
         map.put("description", refund.getDescription());
         map.put("status", refund.getStatus());
         map.put("statusLabel", RefundStatus.of(refund.getStatus()).getLabel());

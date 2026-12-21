@@ -4,7 +4,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -35,8 +34,13 @@ public class AfterSaleApplyRequest {
     @Valid
     private List<RefundItemRequest> items;
 
-    @Schema(description = "退款原因", example = "尺寸不合适", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "请选择退款原因")
+    @Schema(description = "售后原因字典编码（推荐）：传了则服务端校验存在/启用/适用，"
+            + "并用字典当前名称写单据；不传时沿用 reason 自由文本", example = "SIZE_NOT_FIT")
+    @Size(max = 32, message = "售后原因编码过长")
+    private String reasonCode;
+
+    @Schema(description = "退款原因文本：不传 reasonCode 时必填（历史兼容路径），传了会被字典名称覆盖",
+            example = "尺寸不合适")
     @Size(max = 100, message = "退款原因过长")
     private String reason;
 
@@ -58,6 +62,14 @@ public class AfterSaleApplyRequest {
 
     public void setItems(List<RefundItemRequest> items) {
         this.items = items;
+    }
+
+    public String getReasonCode() {
+        return reasonCode;
+    }
+
+    public void setReasonCode(String reasonCode) {
+        this.reasonCode = reasonCode;
     }
 
     public String getReason() {

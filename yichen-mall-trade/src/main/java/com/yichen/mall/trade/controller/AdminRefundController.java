@@ -43,16 +43,30 @@ public class AdminRefundController {
     @Operation(summary = "售后单列表",
             description = "按 id 倒序分页；status 取 0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 / "
                     + "4 待买家退货 / 5 待商家收货 / 6 待商家补发 / 7 换货完成；"
-                    + "type 取 1 仅退款 / 2 退货退款 / 3 换货；orderNo 支持模糊匹配。")
+                    + "type 取 1 仅退款 / 2 退货退款 / 3 换货；orderNo 支持模糊匹配；"
+                    + "reasonCode 为售后原因编码，传 UNCLASSIFIED 只看历史自由文本单。")
     public R<PageResult<Map<String, Object>>> page(
             @Parameter(description = "售后单状态，空为全部", example = "0")
             @RequestParam(required = false) Integer status,
             @Parameter(description = "售后类型 1 仅退款 / 2 退货退款 / 3 换货，空为全部", example = "1")
             @RequestParam(required = false) Integer type,
             @Parameter(description = "订单号（模糊）") @RequestParam(required = false) String orderNo,
+            @Parameter(description = "售后原因编码；UNCLASSIFIED 表示历史自由文本单")
+            @RequestParam(required = false) String reasonCode,
             @RequestParam(defaultValue = "1") long pageNo,
             @RequestParam(defaultValue = "10") long pageSize) {
-        return R.ok(refundService.adminPage(status, type, orderNo, pageNo, pageSize));
+        return R.ok(refundService.adminPage(status, type, orderNo, reasonCode, pageNo, pageSize));
+    }
+
+    @GetMapping("/summary")
+    @Operation(summary = "售后区间汇总",
+            description = "按 apply_time 左闭右开 [start, end) 聚合：总量（单数/件数/金额）、"
+                    + "按类型（1 仅退款 / 2 退货退款 / 3 换货）、按原因 Top 10（其余合并为「其他 N 类」）"
+                    + "与未分类（reason_code 为空的历史单）；占比按件数、1 位小数，汇总不随列表筛选变化。")
+    public R<Map<String, Object>> summary(
+            @Parameter(description = "统计区间天数：1 / 7 / 30，非法回落 7", example = "30")
+            @RequestParam(required = false) Integer days) {
+        return R.ok(refundService.summary(days));
     }
 
     @GetMapping("/{id}")
