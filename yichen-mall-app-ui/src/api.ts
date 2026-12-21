@@ -205,15 +205,15 @@ export function spuCommentSummary(spuId: number | string): Promise<CommentSummar
   return api.get(`/mall/spus/${spuId}/comment-summary`) as any
 }
 
-/** 商品评价分页；withImage=true 只看有图评价。 */
+/** 商品评价分页：filter 为 all / image / positive(>=4 星) / negative(<=2 星)，非法值后端回落 all。 */
 export function spuComments(
   spuId: number | string,
   pageNo = 1,
   pageSize = 10,
-  withImage = false,
+  filter: string = 'all',
 ): Promise<{ total: number; records: SpuComment[] }> {
   return api.get(`/mall/spus/${spuId}/comments`, {
-    params: { pageNo, pageSize, withImage },
+    params: { pageNo, pageSize, filter },
   }) as any
 }
 

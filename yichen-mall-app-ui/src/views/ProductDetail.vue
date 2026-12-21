@@ -15,6 +15,14 @@ import {
   type SpuComment,
 } from '../api'
 import { addToCart } from '../stores/cart'
+import {
+  COMMENT_FILTER_TABS,
+  countBadge,
+  emptyCommentHint,
+  filterCounts,
+  normalizeCommentFilter,
+  type CommentFilter,
+} from '../utils/commentFilter'
 import { favoriteButtonText, favoriteToast } from '../utils/favorite'
 import { formatPrice } from '../utils/money'
 
@@ -37,13 +45,16 @@ const summary = ref<CommentSummary>({
   distribution: {},
 })
 const comments = ref<SpuComment[]>([])
-const onlyImage = ref(false)
+/** 评价筛选胶囊：全部 / 有图 / 好评 / 差评 */
+const commentFilter = ref<CommentFilter>('all')
 const pageNo = ref(1)
 const hasMore = ref(false)
 const loadingComments = ref(false)
 
 const chosenSku = computed(() => goods.value?.skus?.find((s: any) => s.id === skuId.value))
 const avgScore = computed(() => Number(goods.value?.score || summary.value.score || 0))
+const commentCounts = computed(() => filterCounts(summary.value))
+const filterTabs = COMMENT_FILTER_TABS
 
 async function load() {
   try {
@@ -68,7 +79,7 @@ async function loadComments(reset = false) {
       comments.value = []
       summary.value = await spuCommentSummary(spuId)
     }
-    const data = await spuComments(spuId, pageNo.value, 5, onlyImage.value)
+    const data = await spuComments(spuId, pageNo.value, 5, commentFilter.value)
     comments.value = pageNo.value === 1 ? data.records : [...comments.value, ...data.records]
     hasMore.value = comments.value.length < data.total
   } catch {
@@ -83,8 +94,11 @@ async function loadMore() {
   await loadComments()
 }
 
-async function toggleImage() {
-  onlyImage.value = !onlyImage.value
+/** 切换筛选胶囊：重复点当前项不重复请求，其余回到第一页重拉。 */
+async function selectFilter(key: unknown) {
+  const next = normalizeCommentFilter(key)
+  if (next === commentFilter.value) return
+  commentFilter.value = next
   await loadComments(true)
 }
 
@@ -226,13 +240,21 @@ onMounted(load)
 
     <div class="section-title comments-title">
       <span>买家评价（{{ summary.total || goods.commentCount || 0 }}）</span>
-      <span
-        v-if="summary.withImage"
-        class="img-filter"
-        :class="{ active: onlyImage }"
-        @click="toggleImage"
-        >有图 {{ summary.withImage }}</span
+    </div>
+    <div class="comment-filters">
+      <button
+        v-for="tab in filterTabs"
+        :key="tab.key"
+        type="button"
+        class="filter-chip"
+        :class="{ active: commentFilter === tab.key }"
+        @click="selectFilter(tab.key)"
       >
+        {{ tab.label }}
+        <span v-if="countBadge(commentCounts[tab.key])" class="chip-count">{{
+          countBadge(commentCounts[tab.key])
+        }}</span>
+      </button>
     </div>
     <div class="comments">
       <div v-for="c in comments" :key="c.id" class="comment">
@@ -259,9 +281,7 @@ onMounted(load)
         <div v-if="c.reply" class="comment-reply">商家回复：{{ c.reply }}</div>
         <div class="comment-time muted">{{ (c.createdAt || '').replace('T', ' ') }}</div>
       </div>
-      <div v-if="!comments.length" class="comments-empty">
-        {{ onlyImage ? '还没有带图的评价' : '还没有评价，买过的朋友快来抢沙发' }}
-      </div>
+      <div v-if="!comments.length" class="comments-empty">{{ emptyCommentHint(commentFilter) }}</div>
       <van-button
         v-if="hasMore"
         size="small"
@@ -505,20 +525,36 @@ onMounted(load)
 .comments-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
 }
-.img-filter {
-  font-size: 11px;
-  font-weight: 400;
+.comment-filters {
+  display: flex;
+  gap: 8px;
+  padding: 0 16px 10px;
+  overflow-x: auto;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font: inherit;
+  font-size: 12px;
   color: var(--muted);
+  background: #fff;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 3px 10px;
+  border-radius: 999px;
+  padding: 4px 12px;
+  cursor: pointer;
 }
-.img-filter.active {
+.filter-chip.active {
   color: var(--brand);
   border-color: var(--brand);
   background: var(--brand-light);
+  font-weight: 600;
+}
+.chip-count {
+  font-size: 10px;
+  opacity: 0.75;
 }
 .comments {
   background: #fff;
