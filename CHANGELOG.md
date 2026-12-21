@@ -17,6 +17,10 @@
   - 买家 H5：商品详情评价区由单个「有图」按钮改为「全部 / 有图 / 好评 / 差评」筛选胶囊，角标按星级分布现算（0 不显示），空态文案随筛选变化；新增 `utils/commentFilter.ts`（7 项纯函数单测）。
   - 回归：后端单测 442 → 451，管理端 73 → 87，H5 149 → 156；新增 `scripts/comment_ops_e2e.py` 44 项（权限、汇总口径重算、七维筛选、回复与隐藏联动、看板同口径、买家 filter 与旧参数兼容），`ci-e2e.sh` 扩到 12 套。设计见 `docs/设计_M27-评价运营闭环.md`。
 
+### Fixed
+
+- **`/api/ping` 版本号不再写死**：原实现直接返回 `pong @ yichen-mall v0.18.0`，连过两个版本没人发现（与「前端版本号别硬编码」同类问题）。改为读 `spring-boot-maven-plugin` 的 `build-info`（`BuildProperties`），无该属性时回落 `dev`；`PingControllerTest` 同步改为按实际 `BuildProperties#getVersion()` 断言。
+
 ## [0.19.0] - 2026-12-21
 
 ### Added
