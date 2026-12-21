@@ -12,6 +12,9 @@ export interface CartLine {
   spuName?: string
   mainImage?: string
   price: number
+  /** 划线原价（M31 限时折扣）：高于 price 时展示 */
+  originPrice?: number | null
+  flashSaleName?: string | null
   stock: number
   quantity: number
   subtotal: number

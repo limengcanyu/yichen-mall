@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import GoodsCard from '../components/GoodsCard.vue'
 import { type BannerItem, bannerBg, bannerRoute, normalizeBanners } from '../utils/banner'
+import { countdownText, flashLinesOf, flashTitleOf, type FlashSaleView } from '../utils/flashSale'
+import { formatPrice } from '../utils/money'
 
 const router = useRouter()
 const categories = ref<any[]>([])
@@ -14,6 +16,19 @@ const loading = ref(false)
 // 运营位由管理端维护，接口为空/失败时 normalizeBanners 回退默认三条
 const banners = ref<BannerItem[]>(normalizeBanners([]))
 const activeBanner = ref(0)
+
+/** 进行中的限时折扣：接口为空/失败时整条不渲染（M31） */
+const flashSales = ref<FlashSaleView[]>([])
+const flashNow = ref(Date.now())
+let flashClock: ReturnType<typeof setInterval> | null = null
+const flashLines = computed(() => flashLinesOf(flashSales.value, flashNow.value).slice(0, 8))
+const flashTitle = computed(() => flashTitleOf(flashSales.value))
+const flashEnd = computed(() => flashLines.value[0]?.endTime || '')
+const flashCountdown = computed(() => (flashLines.value.length ? countdownText(flashEnd.value, flashNow.value) : ''))
+
+function openFlash(spuId?: number | null) {
+  if (spuId) router.push(`/product/${spuId}`)
+}
 
 function bannerStyle(index: number): Record<string, string> {
   const banner = banners.value[index]
@@ -35,16 +50,18 @@ function openBanner(index: number) {
 async function loadData() {
   loading.value = true
   try {
-    const [cats, list, bannerList]: any = await Promise.all([
+    const [cats, list, bannerList, sales]: any = await Promise.all([
       api.get('/mall/categories'),
       // 首页推荐位按销量倒序（已付款件数口径），比「最新上架」更像真商城
       api.get('/mall/spus', { params: { pageNo: 1, pageSize: 20, sort: 'sales' } }),
       // 运营位是锦上添花：单独兜住异常，别拖累分类和商品
       api.get('/mall/banners').catch(() => []),
+      api.get('/mall/flash-sales').catch(() => []),
     ])
     categories.value = cats || []
     goods.value = list?.records || []
     banners.value = normalizeBanners(bannerList)
+    flashSales.value = sales || []
     if (activeBanner.value >= banners.value.length) activeBanner.value = 0
   } finally {
     loading.value = false
@@ -67,7 +84,13 @@ function catGradient(i: number): string {
 function search() {
   router.push({ path: '/search', query: keyword.value ? { q: keyword.value } : {} })
 }
-onMounted(loadData)
+onMounted(() => {
+  loadData()
+  flashClock = setInterval(() => (flashNow.value = Date.now()), 1000)
+})
+onUnmounted(() => {
+  if (flashClock) clearInterval(flashClock)
+})
 </script>
 
 <template>
@@ -105,6 +128,23 @@ onMounted(loadData)
             :class="{ on: i === activeBanner }"
             @click="activeBanner = i"
           ></i>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="flashLines.length" class="flash-strip">
+      <div class="flash-head">
+        <span class="flash-badge">限时折扣</span>
+        <span class="flash-title">{{ flashTitle }}</span>
+        <span class="flash-count">{{ flashCountdown }}</span>
+      </div>
+      <div class="flash-items">
+        <div v-for="l in flashLines" :key="l.skuId" class="flash-item" @click="openFlash(l.spuId)">
+          <div class="flash-name">{{ l.spuName || l.skuName }}</div>
+          <div class="flash-price">
+            <span class="now">¥{{ formatPrice(l.promoPrice) }}</span>
+            <span class="was">¥{{ formatPrice(l.originPrice) }}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -257,5 +297,76 @@ onMounted(loadData)
   grid-template-columns: repeat(2, 1fr);
   gap: 10px;
   padding: 0 14px;
+}
+.flash-strip {
+  margin: 12px 14px 0;
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: linear-gradient(135deg, #fff1e8, #ffe4e6);
+  border: 1px solid #ffd9c7;
+}
+.flash-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.flash-badge {
+  background: linear-gradient(135deg, #f97316, #ef4444);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+.flash-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #7c2d12;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flash-count {
+  font-size: 11px;
+  color: #ea580c;
+  white-space: nowrap;
+}
+.flash-items {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.flash-item {
+  flex: 0 0 116px;
+  background: #fff;
+  border-radius: 10px;
+  padding: 8px;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.08);
+}
+.flash-name {
+  font-size: 12px;
+  color: #3f4254;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flash-price {
+  margin-top: 4px;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.flash-price .now {
+  color: #ef4444;
+  font-weight: 700;
+  font-size: 14px;
+}
+.flash-price .was {
+  color: #a3a8b8;
+  font-size: 11px;
+  text-decoration: line-through;
 }
 </style>

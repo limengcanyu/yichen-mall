@@ -27,6 +27,18 @@ const estimate = (patch: Partial<EstimateView> = {}): EstimateView => ({
 })
 
 describe('freight 金额行与包邮提示', () => {
+  it('有限时折扣时折扣行在活动行之前', () => {
+    const rows = amountRows(
+      estimate({
+        discountAmount: 200,
+        promotionAmount: 30,
+        promotionRule: { name: '元旦满减', text: '满 200 减 30' },
+      }),
+    )
+    expect(rows.map(r => r.key)).toEqual(['goods', 'flash', 'promotion', 'freight', 'pay'])
+    expect(rows[1]).toMatchObject({ label: '限时折扣', amount: 200, negative: true })
+  })
+
   it('无优惠时三行：商品金额 / 运费 / 实付', () => {
     const rows = amountRows(estimate())
     expect(rows.map(r => r.key)).toEqual(['goods', 'freight', 'pay'])

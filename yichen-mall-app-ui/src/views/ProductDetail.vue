@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showImagePreview, showToast } from 'vant'
 import {
@@ -24,6 +24,7 @@ import {
   type CommentFilter,
 } from '../utils/commentFilter'
 import { favoriteButtonText, favoriteToast } from '../utils/favorite'
+import { countdownText, endingSoon, hasDiscount, savingLabel } from '../utils/flashSale'
 import { formatPrice } from '../utils/money'
 
 const route = useRoute()
@@ -52,6 +53,17 @@ const hasMore = ref(false)
 const loadingComments = ref(false)
 
 const chosenSku = computed(() => goods.value?.skus?.find((s: any) => s.id === skuId.value))
+/** 当前规格成交价与划线原价：SKU 带促销价时以它为准，否则回落到 SPU 最低价 */
+const displayPrice = computed(() => chosenSku.value?.price ?? goods.value?.price)
+const originPrice = computed(() => chosenSku.value?.originPrice ?? goods.value?.originalPrice)
+const flashEnd = computed(() => chosenSku.value?.flashSaleEndTime)
+const flashActive = computed(() => hasDiscount(originPrice.value, displayPrice.value))
+const flashSaving = computed(() => savingLabel(originPrice.value, displayPrice.value))
+/** 每秒推进一次的时钟，驱动倒计时文案 */
+const now = ref(Date.now())
+let clock: ReturnType<typeof setInterval> | null = null
+const countdown = computed(() => (flashActive.value ? countdownText(flashEnd.value, now.value) : ''))
+const flashUrgent = computed(() => flashActive.value && endingSoon(flashEnd.value, now.value))
 const avgScore = computed(() => Number(goods.value?.score || summary.value.score || 0))
 const commentCounts = computed(() => filterCounts(summary.value))
 const filterTabs = COMMENT_FILTER_TABS
@@ -164,7 +176,13 @@ function buyNow() {
   router.push('/checkout')
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  clock = setInterval(() => (now.value = Date.now()), 1000)
+})
+onUnmounted(() => {
+  if (clock) clearInterval(clock)
+})
 </script>
 
 <template>
@@ -183,9 +201,19 @@ onMounted(load)
     </div>
 
     <div class="price-block">
-      <div class="price">
-        <span class="price-symbol">¥</span
-        ><span style="font-size: 28px">{{ formatPrice(goods.price) }}</span>
+      <div class="price-line">
+        <div class="price">
+          <span class="price-symbol">¥</span
+          ><span style="font-size: 28px">{{ formatPrice(displayPrice) }}</span>
+        </div>
+        <span v-if="flashActive" class="origin-price">¥{{ formatPrice(originPrice) }}</span>
+        <span v-if="flashActive" class="flash-tag">限时折扣</span>
+        <span v-if="flashSaving" class="flash-saving">{{ flashSaving }}</span>
+      </div>
+      <div v-if="flashActive" class="flash-count" :class="{ urgent: flashUrgent }">
+        <van-icon name="underway-o" />
+        {{ countdown }}
+        <em v-if="chosenSku?.flashSaleName">{{ chosenSku.flashSaleName }}</em>
       </div>
       <div class="sold muted">
         已售 {{ goods.soldCount || 0 }} · {{ goods.skus?.length || 0 }} 个规格可选
@@ -313,9 +341,16 @@ onMounted(load)
       <div class="sku-popup">
         <div class="sku-popup-head">
           <div>
-            <div class="price">
-              <span class="price-symbol">¥</span
-              ><span style="font-size: 22px">{{ formatPrice(chosenSku?.price) }}</span>
+            <div class="sku-price-line">
+              <div class="price">
+                <span class="price-symbol">¥</span
+                ><span style="font-size: 22px">{{ formatPrice(chosenSku?.price) }}</span>
+              </div>
+              <span
+                v-if="hasDiscount(chosenSku?.originPrice, chosenSku?.price)"
+                class="origin-price small"
+                >¥{{ formatPrice(chosenSku?.originPrice) }}</span
+              >
             </div>
             <div class="muted" style="font-size: 12px">库存 {{ chosenSku?.stock || 0 }} 件</div>
           </div>
@@ -355,12 +390,61 @@ onMounted(load)
   height: 100%;
   object-fit: cover;
 }
+.price-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.origin-price {
+  color: #a3a8b8;
+  font-size: 13px;
+  text-decoration: line-through;
+}
+.origin-price.small {
+  font-size: 12px;
+}
+.flash-tag {
+  background: linear-gradient(135deg, #f97316, #ef4444);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 4px;
+  padding: 2px 6px;
+  line-height: 1.4;
+}
+.flash-saving {
+  color: #ef4444;
+  font-size: 12px;
+}
+.flash-count {
+  margin-top: 6px;
+  color: #f97316;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.flash-count.urgent {
+  color: #ef4444;
+  font-weight: 600;
+}
+.flash-count em {
+  font-style: normal;
+  color: var(--text-weak, #9aa0b4);
+}
+.sku-price-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
 .price-block {
   background: linear-gradient(90deg, #fff1f0, #fff);
   padding: 12px 16px;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 .sold {
   font-size: 12px;

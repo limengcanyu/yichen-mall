@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { api, isMember, usableCoupons } from '../api'
+import { hasDiscount } from '../utils/flashSale'
 import { formatPrice } from '../utils/money'
 import { addToCart, cartLines, loadCart, selectedLines, updateQuantity } from '../stores/cart'
 import { shortText, shortagesOf } from '../utils/stock'
@@ -68,7 +69,11 @@ const promotionTip = computed(
   () => promotionNotice(promotionRule.value, estimate.value?.totalAmount ?? total.value, promotions.value),
 )
 const savedTip = computed(() =>
-  savedTextOf(estimate.value?.promotionAmount, estimate.value?.couponAmount ?? discount.value),
+  savedTextOf(
+    estimate.value?.promotionAmount,
+    estimate.value?.couponAmount ?? discount.value,
+    estimate.value?.discountAmount,
+  ),
 )
 const shortages = computed(() => shortagesOf(lines.value))
 const addressText = computed(() =>
@@ -267,6 +272,9 @@ async function submit() {
           <div class="line-sku muted">{{ line.skuName }}</div>
           <div class="line-meta">
             <span class="price">¥{{ formatPrice(line.price) }}</span>
+            <span v-if="hasDiscount(line.originPrice, line.price)" class="origin-price"
+              >¥{{ formatPrice(line.originPrice) }}</span
+            >
             <span class="muted">× {{ line.quantity }}</span>
           </div>
         </div>
@@ -290,7 +298,7 @@ async function submit() {
         v-for="row in amountViews"
         :key="row.key"
         class="total-row"
-        :class="{ 'discount-row': row.key === 'coupon' || row.key === 'promotion', 'pay-row': row.strong }"
+        :class="{ 'discount-row': row.key === 'coupon' || row.key === 'promotion' || row.key === 'flash', 'pay-row': row.strong }"
       >
         <span>
           {{ row.label }}
@@ -490,6 +498,12 @@ async function submit() {
 .line-sku {
   font-size: 11px;
   margin-top: 2px;
+}
+.origin-price {
+  color: #a3a8b8;
+  font-size: 11px;
+  text-decoration: line-through;
+  margin-left: 4px;
 }
 .line-meta {
   display: flex;

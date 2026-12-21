@@ -92,6 +92,7 @@ const afterSaleNotice = computed(() => afterSaleWindowNotice(order.value))
 /** 运费：>0 才展示行；整单退款后另起一行「运费已退」（M29）。 */
 const freightAmount = computed(() => Number(order.value.freightAmount || 0))
 /** 活动减免：>0 才展示行，金额与活动名都是下单快照（M30）。 */
+const discountAmount = computed(() => Number(order.value.discountAmount || 0))
 const promotionAmount = computed(() => Number(order.value.promotionAmount || 0))
 const refundedFreight = computed(() => refundedFreightText(order.value))
 /** 待收货订单的自动确认提示：让买家知道不点确认也会在 N 天后自动完成。 */
@@ -558,6 +559,11 @@ onMounted(async () => {
           <div class="item-sku muted">{{ it.skuName }}</div>
           <div class="item-meta">
             <span class="price">¥{{ formatPrice(it.skuPrice) }}</span>
+            <span
+              v-if="Number(it.originPrice) > Number(it.skuPrice)"
+              class="origin-price"
+              >¥{{ formatPrice(it.originPrice) }}</span
+            >
             <span class="muted">× {{ it.quantity }}</span>
           </div>
         </div>
@@ -565,6 +571,10 @@ onMounted(async () => {
       <div class="amount-row sub">
         <span>商品总额</span>
         <span class="muted">¥{{ formatPrice(order.totalAmount) }}</span>
+      </div>
+      <div v-if="discountAmount > 0" class="amount-row sub">
+        <span>限时折扣</span>
+        <span class="coupon-cut">-¥{{ formatPrice(discountAmount) }}</span>
       </div>
       <div v-if="promotionAmount > 0" class="amount-row sub">
         <span>活动优惠{{ order.promotionName ? '（' + order.promotionName + '）' : '' }}</span>
@@ -1156,6 +1166,11 @@ onMounted(async () => {
 .item-sku {
   font-size: 11px;
   margin-top: 2px;
+}
+.origin-price {
+  color: #a3a8b8;
+  font-size: 11px;
+  text-decoration: line-through;
 }
 .item-meta {
   display: flex;

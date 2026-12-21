@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
+import { hasDiscount } from '../utils/flashSale'
 import { formatPrice } from '../utils/money'
 import { type ShortageLine, shortText, shortagesOf } from '../utils/stock'
 import { api } from '../api'
@@ -88,9 +89,17 @@ onMounted(async () => {
           <div class="item-name">{{ line.spuName || line.skuName }}</div>
           <div class="item-sku muted">{{ line.skuName }}</div>
           <div class="item-bottom">
-            <span class="price"
-              ><span class="price-symbol">¥</span>{{ formatPrice(line.price) }}</span
-            >
+            <span class="price-wrap">
+              <span class="price"
+                ><span class="price-symbol">¥</span>{{ formatPrice(line.price) }}</span
+              >
+              <span v-if="hasDiscount(line.originPrice, line.price)" class="origin-price"
+                >¥{{ formatPrice(line.originPrice) }}</span
+              >
+              <span v-if="hasDiscount(line.originPrice, line.price)" class="flash-tag">{{
+                line.flashSaleName || '限时折扣'
+              }}</span>
+            </span>
             <van-stepper
               :model-value="line.quantity"
               :min="1"
@@ -212,6 +221,25 @@ onMounted(async () => {
 }
 .stock-note-body {
   flex: 1;
+}
+.price-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.origin-price {
+  color: #a3a8b8;
+  font-size: 12px;
+  text-decoration: line-through;
+}
+.flash-tag {
+  background: linear-gradient(135deg, #f97316, #ef4444);
+  color: #fff;
+  font-size: 10px;
+  border-radius: 4px;
+  padding: 1px 5px;
+  line-height: 1.5;
 }
 .item-bottom {
   display: flex;

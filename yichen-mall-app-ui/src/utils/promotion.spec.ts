@@ -63,6 +63,8 @@ describe('savedTextOf', () => {
   it('活动与券合计减免', () => {
     expect(savedTextOf(30, 10)).toBe('已省 ¥40')
     expect(savedTextOf('80.00', null)).toBe('已省 ¥80')
+    expect(savedTextOf(30, 10, 20)).toBe('已省 ¥60')
+    expect(savedTextOf(0, 0, 200)).toBe('已省 ¥200')
     expect(savedTextOf(0, 0)).toBe('')
   })
 })
