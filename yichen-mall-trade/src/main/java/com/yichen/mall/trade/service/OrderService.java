@@ -10,6 +10,7 @@ import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SpuMapper;
+import com.yichen.mall.product.service.FlashSaleService;
 import com.yichen.mall.product.service.StockLogService;
 import com.yichen.mall.trade.dto.CartItemRequest;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
@@ -85,6 +86,7 @@ public class OrderService {
     private final CouponService couponService;
     private final FreightRuleService freightRuleService;
     private final PromotionService promotionService;
+    private final FlashSaleService flashSaleService;
     /** 发货后自动确认收货天数：<=0 关闭自动确认 */
     private final int autoConfirmDays;
     /** 待支付订单超时分钟数：与 OrderTimeoutTask 同一个配置项，读接口据此算倒计时 */
@@ -97,6 +99,7 @@ public class OrderService {
                         StockLogService stockLogService, RefundMapper refundMapper,
                         AfterSaleWindow afterSaleWindow, CouponService couponService,
                         FreightRuleService freightRuleService, PromotionService promotionService,
+                        FlashSaleService flashSaleService,
                         @Value("${yichen.mall.order.auto-confirm-days:10}") int autoConfirmDays,
                         @Value("${yichen.mall.order.timeout-minutes:30}") int timeoutMinutes) {
         this.orderMapper = orderMapper;
@@ -112,6 +115,7 @@ public class OrderService {
         this.couponService = couponService;
         this.freightRuleService = freightRuleService;
         this.promotionService = promotionService;
+        this.flashSaleService = flashSaleService;
         this.autoConfirmDays = autoConfirmDays;
         this.timeoutMinutes = timeoutMinutes;
     }
@@ -127,6 +131,8 @@ public class OrderService {
         // 按 skuId 升序加锁：两个请求买同一批 SKU 时加锁顺序一致，不会互相等待成环
         List<Long> lockOrder = new ArrayList<>(skuIds);
         lockOrder.sort(Long::compareTo);
+        // 限时折扣（M31）：先一次性取全部 SKU 的成交价，循环里只查库存锁，不再逐个补价
+        Map<Long, FlashSaleService.FlashPrice> flashPrices = flashPricesOf(skuIds);
         for (Long skuId : lockOrder) {
             int quantity = cartService.getQuantity(userId, skuId);
             Sku sku = skuMapper.selectById(skuId);
@@ -137,13 +143,20 @@ public class OrderService {
                 // 余量取自上面的 SKU 快照，仅作提示；真实判定由条件 UPDATE 决定（并发下可能偏大）
                 throw new BizException("库存不足：「" + sku.getName() + "」仅剩 " + sku.getStock() + " 件");
             }
+            FlashSaleService.FlashPrice flash = flashPrices.get(skuId);
+            BigDecimal price = flash == null ? sku.getPrice() : flash.price();
             OrderItem item = new OrderItem();
             item.setSkuId(skuId);
             item.setSpuId(sku.getSpuId());
             item.setSkuName(sku.getName());
-            item.setSkuPrice(sku.getPrice());
+            item.setSkuPrice(price);
+            item.setOriginPrice(sku.getPrice());
+            if (flash != null && flash.active()) {
+                item.setFlashSaleId(flash.saleId());
+                item.setFlashSaleName(flash.saleName());
+            }
             item.setQuantity(quantity);
-            item.setTotalAmount(sku.getPrice().multiply(BigDecimal.valueOf(quantity)));
+            item.setTotalAmount(price.multiply(BigDecimal.valueOf(quantity)));
             items.add(item);
             totalAmount = totalAmount.add(item.getTotalAmount());
         }
@@ -196,6 +209,7 @@ public class OrderService {
                 ? BigDecimal.ZERO : order.getPromotionAmount());
         result.put("couponAmount", order.getCouponAmount() == null ? BigDecimal.ZERO : order.getCouponAmount());
         result.put("freightAmount", order.getFreightAmount() == null ? BigDecimal.ZERO : order.getFreightAmount());
+        result.put("discountAmount", discountOf(items));
         result.put("status", OrderStatus.UNPAID.getCode());
         return result;
     }
@@ -210,7 +224,9 @@ public class OrderService {
         List<Long> skuIds = checkedSkuIds(request.getSkuIds());
         List<Long> sorted = new ArrayList<>(skuIds);
         sorted.sort(Long::compareTo);
+        Map<Long, FlashSaleService.FlashPrice> flashPrices = flashPricesOf(skuIds);
         BigDecimal totalAmount = BigDecimal.ZERO;
+        BigDecimal discountAmount = BigDecimal.ZERO;
         for (Long skuId : sorted) {
             int quantity = cartService.getQuantity(userId, skuId);
             Sku sku = skuMapper.selectById(skuId);
@@ -223,7 +239,14 @@ public class OrderService {
             if (quantity > available) {
                 throw new BizException("库存不足：「" + sku.getName() + "」仅剩 " + available + " 件");
             }
-            totalAmount = totalAmount.add(sku.getPrice().multiply(BigDecimal.valueOf(quantity)));
+            FlashSaleService.FlashPrice flash = flashPrices.get(skuId);
+            BigDecimal price = flash == null ? sku.getPrice() : flash.price();
+            BigDecimal line = price.multiply(BigDecimal.valueOf(quantity));
+            totalAmount = totalAmount.add(line);
+            if (flash != null && flash.active()) {
+                discountAmount = discountAmount.add(
+                        sku.getPrice().subtract(price).multiply(BigDecimal.valueOf(quantity)));
+            }
         }
         PromotionService.PromotionHit hit = promotionService.hit(totalAmount);
         CouponService.CouponUse couponUse = request.getUserCouponId() == null ? null
@@ -233,6 +256,7 @@ public class OrderService {
         Map<String, Object> rule = freightRuleService.described(totalAmount);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("totalAmount", totalAmount.setScale(AMOUNT_SCALE, RoundingMode.HALF_UP));
+        result.put("discountAmount", discountAmount.setScale(AMOUNT_SCALE, RoundingMode.HALF_UP));
         result.put("promotionId", hit == null ? null : hit.promotionId());
         result.put("promotionName", hit == null ? null : hit.name());
         result.put("promotionAmount", amounts.promotion());
@@ -265,6 +289,32 @@ public class OrderService {
         BigDecimal pay = totalAmount.subtract(promotion).subtract(coupon).add(freight)
                 .setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
         return new Amounts(promotion, coupon, freight, pay);
+    }
+
+    /** 批量取生效价：入参 SKU 先取原价，再交给 {@code FlashSaleService}（唯一取价入口）。 */
+    private Map<Long, FlashSaleService.FlashPrice> flashPricesOf(List<Long> skuIds) {
+        if (skuIds == null || skuIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, BigDecimal> originPrices = new HashMap<>();
+        skuMapper.selectBatchIds(skuIds).forEach(sku -> originPrices.put(sku.getId(), sku.getPrice()));
+        return flashSaleService.pricesOf(originPrices);
+    }
+
+    /** 限时折扣省额：Σ (原价 − 成交价) × 件数，历史单（未落原价）按 0 处理。 */
+    private BigDecimal discountOf(List<OrderItem> items) {
+        BigDecimal discount = BigDecimal.ZERO;
+        for (OrderItem item : items) {
+            if (item.getSkuPrice() == null || item.getQuantity() == null) {
+                continue;
+            }
+            BigDecimal origin = item.getOriginPrice() == null ? item.getSkuPrice() : item.getOriginPrice();
+            BigDecimal line = origin.subtract(item.getSkuPrice()).multiply(BigDecimal.valueOf(item.getQuantity()));
+            if (line.signum() > 0) {
+                discount = discount.add(line);
+            }
+        }
+        return discount.setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
     }
 
     /** 金额四元组：活动减免 / 券额 / 运费 / 实付，同样出现在试算与落库两条路径。 */
@@ -795,6 +845,7 @@ public class OrderService {
         decorateAfterSaleWindow(result, order);
         decorateAutoConfirm(result, order);
         decoratePackages(result, order, items);
+        result.put("discountAmount", discountOf(items));
         result.put("items", items.stream().map(it -> {
             Map<String, Object> map = itemToMap(it);
             Spu spu = spuMap.get(it.getSpuId());
@@ -1007,6 +1058,9 @@ public class OrderService {
         map.put("spuId", item.getSpuId());
         map.put("skuName", item.getSkuName());
         map.put("skuPrice", item.getSkuPrice());
+        map.put("originPrice", item.getOriginPrice() == null ? item.getSkuPrice() : item.getOriginPrice());
+        map.put("flashSaleId", item.getFlashSaleId());
+        map.put("flashSaleName", item.getFlashSaleName());
         map.put("quantity", item.getQuantity());
         map.put("totalAmount", item.getTotalAmount());
         return map;

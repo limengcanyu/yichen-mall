@@ -51,7 +51,10 @@ class CartServiceTest {
         hashOps = mock(HashOperations.class);
         skuMapper = mock(SkuMapper.class);
         when(redisTemplate.opsForHash()).thenReturn(hashOps);
-        service = new CartService(redisTemplate, skuMapper, mock(SpuMapper.class));
+        com.yichen.mall.product.service.FlashSaleService flashSaleService =
+                mock(com.yichen.mall.product.service.FlashSaleService.class);
+        when(flashSaleService.pricesOf(org.mockito.ArgumentMatchers.any())).thenReturn(java.util.Map.of());
+        service = new CartService(redisTemplate, skuMapper, mock(SpuMapper.class), flashSaleService);
     }
 
     private CartItemRequest request(Long skuId, int quantity) {

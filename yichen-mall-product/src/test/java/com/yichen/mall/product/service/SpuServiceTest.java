@@ -22,6 +22,7 @@ import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.time.LocalDateTime;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,6 +45,7 @@ class SpuServiceTest {
     private SkuMapper skuMapper;
     private CategoryMapper categoryMapper;
     private SkuReferenceChecker skuReferenceChecker;
+    private FlashSaleService flashSaleService;
     private SpuService service;
 
     @BeforeAll
@@ -60,7 +62,12 @@ class SpuServiceTest {
         skuMapper = mock(SkuMapper.class);
         categoryMapper = mock(CategoryMapper.class);
         skuReferenceChecker = mock(SkuReferenceChecker.class);
-        service = new SpuService(spuMapper, skuMapper, categoryMapper, skuReferenceChecker);
+        flashSaleService = mock(FlashSaleService.class);
+        // 默认没有限时折扣命中：M31 之前的用例都按「SKU 原价即展示价」验证
+        org.mockito.Mockito.when(flashSaleService.pricesOf(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(java.util.Map.of());
+        service = new SpuService(spuMapper, skuMapper, categoryMapper, skuReferenceChecker,
+                flashSaleService);
     }
 
     @Test
@@ -225,7 +232,9 @@ class SpuServiceTest {
 
         LambdaQueryWrapper<Spu> wrapper = captureMallWrapper();
         String sql = wrapper.getSqlSegment();
-        assertTrue(sql.contains("MIN(s.price)"), sql);
+        // 价格筛选与排序共用「最低成交价」表达式（M31 起含限时折扣子查询）
+        assertTrue(sql.contains("MIN(LEAST(s.price"), sql);
+        assertTrue(sql.contains("mkt_flash_sale_item"), sql);
         assertTrue(sql.contains(">="), sql);
         assertTrue(wrapper.getParamNameValuePairs().values().contains(new BigDecimal("100")));
     }
@@ -271,7 +280,7 @@ class SpuServiceTest {
         String sql = captureMallWrapper().getSqlSegment();
         assertTrue(sql.contains("ORDER BY"), sql);
         assertTrue(sql.contains("ASC"), sql);
-        assertTrue(sql.indexOf("MIN(s.price)") < sql.lastIndexOf("id DESC"), sql);
+        assertTrue(sql.indexOf("MIN(LEAST(s.price") < sql.lastIndexOf("id DESC"), sql);
     }
 
     @Test
@@ -283,7 +292,7 @@ class SpuServiceTest {
         String sql = captureMallWrapper().getSqlSegment();
         assertTrue(sql.contains("ORDER BY"), sql);
         assertTrue(sql.contains("id DESC"), sql);
-        assertTrue(!sql.contains("MIN(s.price)"), sql);
+        assertTrue(!sql.contains("MIN(LEAST(s.price"), sql);
     }
 
     private void stubEmptyMallPage() {
@@ -317,6 +326,49 @@ class SpuServiceTest {
         Map<String, Object> detail = service.mallDetail(200L);
 
         assertEquals(new BigDecimal("29.00"), detail.get("price"));
+    }
+
+    @Test
+    void mallPageCarriesOriginalPriceAndPromotionFlag() {
+        Page<Spu> page = new Page<>();
+        page.setRecords(List.of(spu(200L, 1)));
+        page.setTotal(1);
+        when(spuMapper.selectPage(any(Page.class), any())).thenReturn(page);
+        when(skuMapper.selectList(any())).thenReturn(List.of(
+                sku(1023L, 200L, "39.00"), sku(1024L, 200L, "69.00")));
+        when(flashSaleService.pricesOf(any())).thenReturn(Map.of(1023L, new FlashSaleService.FlashPrice(
+                1023L, 9L, "周末闪促", LocalDateTime.now().minusHours(1), LocalDateTime.now().plusHours(5),
+                new BigDecimal("39.00"), new BigDecimal("29.00"), new BigDecimal("29.00"))));
+
+        Map<String, Object> record = service.mallPage(1, 20, null, null, "newest").getRecords().get(0);
+
+        // 成交价取命中 SKU 的促销价，原价仍按最低 SKU 原价，角标由 promotionActive 驱动
+        assertEquals(new BigDecimal("29.00"), record.get("price"));
+        assertEquals(new BigDecimal("39.00"), record.get("originalPrice"));
+        assertEquals(true, record.get("promotionActive"));
+    }
+
+    @Test
+    void mallDetailExposesPromoPriceAndCountdown() {
+        when(spuMapper.selectById(200L)).thenReturn(spu(200L, 1));
+        LocalDateTime end = LocalDateTime.now().plusHours(6);
+        when(skuMapper.selectList(any())).thenReturn(List.of(sku(1023L, 200L, "39.00")));
+        when(flashSaleService.pricesOf(any())).thenReturn(Map.of(1023L, new FlashSaleService.FlashPrice(
+                1023L, 9L, "周末闪促", LocalDateTime.now().minusHours(1), end,
+                new BigDecimal("39.00"), new BigDecimal("29.00"), new BigDecimal("29.00"))));
+
+        Map<String, Object> detail = service.mallDetail(200L);
+
+        assertEquals(new BigDecimal("29.00"), detail.get("price"));
+        assertEquals(new BigDecimal("39.00"), detail.get("originalPrice"));
+        assertEquals(true, detail.get("promotionActive"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> skus = (List<Map<String, Object>>) detail.get("skus");
+        assertEquals(new BigDecimal("29.00"), skus.get(0).get("price"));
+        assertEquals(new BigDecimal("39.00"), skus.get(0).get("originPrice"));
+        assertEquals(new BigDecimal("29.00"), skus.get(0).get("promoPrice"));
+        assertEquals(end, skus.get(0).get("flashSaleEndTime"));
+        assertEquals("周末闪促", skus.get(0).get("flashSaleName"));
     }
 
     @Test

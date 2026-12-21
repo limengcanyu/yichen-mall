@@ -68,14 +68,20 @@ public interface SkuMapper extends BaseMapper<Sku> {
     long countLowStock(@Param("threshold") int threshold);
 
     /**
-     * 批量取多个 SPU 的最低 SKU 价，口径与 {@code SpuService.MIN_PRICE_SQL} 一致（同 SPU 最低价）。
+     * 批量取多个 SPU 的最低<b>成交价</b>，口径与 {@code SpuService.MIN_PRICE_SQL} 一致：
+     * 单 SKU 取 {@code MIN(生效促销价, 原价)}（M31 限时折扣），同 SPU 再取最低。
      *
      * <p>调用方必须保证 {@code spuIds} 非空，空集合会拼出非法 SQL。
      */
-    @Select("<script>SELECT spu_id AS spuId, MIN(price) AS minPrice FROM pms_sku "
-            + "WHERE deleted = 0 AND tenant_id = #{tenantId} AND spu_id IN "
+    @Select("<script>SELECT s.spu_id AS spuId, MIN(LEAST(s.price, COALESCE(("
+            + "SELECT MIN(i.promo_price) FROM mkt_flash_sale_item i"
+            + " JOIN mkt_flash_sale f ON f.id = i.sale_id"
+            + " WHERE i.sku_id = s.id AND i.deleted = 0 AND f.deleted = 0 AND f.enabled = 1"
+            + " AND f.start_time &lt;= NOW() AND f.end_time &gt; NOW()"
+            + " AND i.tenant_id = #{tenantId} AND f.tenant_id = #{tenantId}), s.price))) AS minPrice"
+            + " FROM pms_sku s WHERE s.deleted = 0 AND s.tenant_id = #{tenantId} AND s.spu_id IN "
             + "<foreach collection='spuIds' item='spuId' open='(' separator=',' close=')'>#{spuId}</foreach> "
-            + "GROUP BY spu_id</script>")
+            + "GROUP BY s.spu_id</script>")
     List<SpuMinPrice> selectMinPrices(@Param("spuIds") Collection<Long> spuIds,
                                       @Param("tenantId") Long tenantId);
 }

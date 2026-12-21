@@ -78,6 +78,7 @@ class OrderServiceTest {
     private CouponService couponService;
     private FreightRuleService freightRuleService;
     private PromotionService promotionService;
+    private com.yichen.mall.product.service.FlashSaleService flashSaleService;
     private OrderService service;
 
     @BeforeEach
@@ -94,6 +95,9 @@ class OrderServiceTest {
         couponService = mock(CouponService.class);
         freightRuleService = mock(FreightRuleService.class);
         promotionService = mock(PromotionService.class);
+        flashSaleService = mock(com.yichen.mall.product.service.FlashSaleService.class);
+        // 默认没有限时折扣命中：M31 之前的用例都按「SKU 原价即成交价」验证金额
+        when(flashSaleService.pricesOf(any())).thenReturn(java.util.Map.of());
         // 默认免运费：M29 之前的用例都按「没有运费」验证金额，各自需要运费的用例单独打桩
         when(freightRuleService.freightOf(any())).thenReturn(java.math.BigDecimal.ZERO);
         // 默认没有活动命中：M30 之前的用例都按「没有活动优惠」验证金额
@@ -101,7 +105,8 @@ class OrderServiceTest {
         service = new OrderService(orderMapper, orderItemMapper, orderPackageMapper,
                 orderPackageItemMapper, skuMapper, spuMapper, cartService,
                 mock(com.yichen.mall.product.service.StockLogService.class), refundMapper,
-                afterSaleWindow, couponService, freightRuleService, promotionService, 10, 30);
+                afterSaleWindow, couponService, freightRuleService, promotionService, flashSaleService,
+                10, 30);
     }
 
     private OrderCreateRequest request(Long... skuIds) {
@@ -338,6 +343,85 @@ class OrderServiceTest {
         // 优惠只打商品额：39.80 − 10.00 + 8.00 = 37.80，运费没被券折掉
         assertEquals(new BigDecimal("37.80"), result.get("payAmount"));
         assertEquals(new BigDecimal("8.00"), result.get("freightAmount"));
+    }
+
+    // ---------- M31 限时折扣 ----------
+
+    private com.yichen.mall.product.service.FlashSaleService.FlashPrice flashPrice(long skuId, String origin,
+                                                                                  String promo) {
+        return new com.yichen.mall.product.service.FlashSaleService.FlashPrice(skuId, 9L, "周末闪促",
+                java.time.LocalDateTime.now().minusHours(1), java.time.LocalDateTime.now().plusHours(5),
+                new BigDecimal(origin), new BigDecimal(promo), new BigDecimal(promo));
+    }
+
+    @Test
+    void createUsesFlashPriceAndSnapshotsOriginPrice() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(2);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "149.00"));
+        when(skuMapper.lockStock(11L, 2)).thenReturn(1);
+        when(flashSaleService.pricesOf(any())).thenReturn(Map.of(11L, flashPrice(11L, "149.00", "99.00")));
+        when(orderMapper.insert(any(Order.class))).thenAnswer(invocation -> {
+            invocation.getArgument(0, Order.class).setId(ORDER_ID);
+            return 1;
+        });
+
+        Map<String, Object> result = service.create(USER_ID, request(11L));
+
+        // 成交价 99 × 2 = 198，原价 149 × 2 = 298，折扣省 100
+        assertEquals(new BigDecimal("198.00"), result.get("payAmount"));
+        assertEquals(new BigDecimal("100.00"), result.get("discountAmount"));
+        verify(orderItemMapper).insert(argThat((OrderItem it) -> it.getSkuPrice().compareTo(new BigDecimal("99.00")) == 0
+                && it.getOriginPrice().compareTo(new BigDecimal("149.00")) == 0
+                && it.getTotalAmount().compareTo(new BigDecimal("198.00")) == 0
+                && Long.valueOf(9L).equals(it.getFlashSaleId())
+                && "周末闪促".equals(it.getFlashSaleName())));
+    }
+
+    @Test
+    void estimateReportsFlashDiscountAndDiscountPriceTotal() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(2);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "149.00"));
+        when(flashSaleService.pricesOf(any())).thenReturn(Map.of(11L, flashPrice(11L, "149.00", "99.00")));
+        when(freightRuleService.described(new BigDecimal("198.00"))).thenAnswer(invocation -> Map.of());
+
+        OrderEstimateRequest request = new OrderEstimateRequest();
+        request.setSkuIds(List.of(11L));
+        Map<String, Object> result = service.estimate(USER_ID, request);
+
+        assertEquals(new BigDecimal("198.00"), result.get("totalAmount"));
+        assertEquals(new BigDecimal("100.00"), result.get("discountAmount"));
+        assertEquals(new BigDecimal("198.00"), result.get("payAmount"));
+        verify(skuMapper, never()).lockStock(anyLong(), anyInt());
+    }
+
+    @Test
+    void detailReturnsItemOriginPriceAndOrderDiscount() {
+        Order order = order(ORDER_ID, 1, USER_ID);
+        order.setTotalAmount(new BigDecimal("198.00"));
+        order.setPayAmount(new BigDecimal("198.00"));
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+        OrderItem item = new OrderItem();
+        item.setId(1L);
+        item.setOrderId(ORDER_ID);
+        item.setSkuId(11L);
+        item.setSpuId(1L);
+        item.setSkuName("星辰 A3 青春版");
+        item.setSkuPrice(new BigDecimal("99.00"));
+        item.setOriginPrice(new BigDecimal("149.00"));
+        item.setFlashSaleId(9L);
+        item.setFlashSaleName("周末闪促");
+        item.setQuantity(2);
+        item.setTotalAmount(new BigDecimal("198.00"));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item));
+        when(orderPackageMapper.selectList(any())).thenReturn(List.of());
+
+        Map<String, Object> detail = service.detail(USER_ID, ORDER_ID);
+
+        assertEquals(new BigDecimal("100.00"), detail.get("discountAmount"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) detail.get("items");
+        assertEquals(new BigDecimal("149.00"), items.get(0).get("originPrice"));
+        assertEquals("周末闪促", items.get(0).get("flashSaleName"));
     }
 
     // ---------- M30 满减活动 ----------

@@ -37,22 +37,38 @@ public class SpuService {
     private static final long DEFAULT_ADMIN_PAGE_SIZE = 10L;
     private static final long DEFAULT_MALL_PAGE_SIZE = 20L;
     private static final int MAX_KEYWORD_LENGTH = 32;
-    /** 每个 SPU 的最低 SKU 价：价格筛选与价格排序共用同一口径，保证与列表展示价一致。 */
+    /**
+     * 单个 SKU 的成交价表达式（M31）：{@code MIN(生效促销价, SKU 原价)}，促销价不低于原价时自然回落到原价。
+     *
+     * <p>只认「启用 + 时间窗内」的活动，与 {@code FlashSaleService} 的取价口径一致；这是 SQL 侧的同一口径副本，
+     * 用于价格筛选、价格排序与收藏/足迹列表（Java 侧取价一律走 {@code FlashSaleService}）。
+     */
+    private static final String EFFECTIVE_SKU_PRICE_SQL =
+            "LEAST(s.price, COALESCE((SELECT MIN(i.promo_price) FROM mkt_flash_sale_item i"
+                    + " JOIN mkt_flash_sale f ON f.id = i.sale_id"
+                    + " WHERE i.sku_id = s.id AND i.deleted = 0 AND f.deleted = 0 AND f.enabled = 1"
+                    + " AND f.start_time <= NOW() AND f.end_time > NOW()"
+                    + " AND i.tenant_id = " + DEFAULT_TENANT_ID + " AND f.tenant_id = " + DEFAULT_TENANT_ID
+                    + "), s.price))";
+
+    /** 每个 SPU 的最低<b>成交价</b>：价格筛选与价格排序共用同一口径，保证与列表展示价一致。 */
     private static final String MIN_PRICE_SQL =
-            "(SELECT MIN(s.price) FROM pms_sku s WHERE s.spu_id = pms_spu.id"
+            "(SELECT MIN(" + EFFECTIVE_SKU_PRICE_SQL + ") FROM pms_sku s WHERE s.spu_id = pms_spu.id"
                     + " AND s.deleted = 0 AND s.tenant_id = " + DEFAULT_TENANT_ID + ")";
 
     private final SpuMapper spuMapper;
     private final SkuMapper skuMapper;
     private final CategoryMapper categoryMapper;
     private final SkuReferenceChecker skuReferenceChecker;
+    private final FlashSaleService flashSaleService;
 
     public SpuService(SpuMapper spuMapper, SkuMapper skuMapper, CategoryMapper categoryMapper,
-                      SkuReferenceChecker skuReferenceChecker) {
+                      SkuReferenceChecker skuReferenceChecker, FlashSaleService flashSaleService) {
         this.spuMapper = spuMapper;
         this.skuMapper = skuMapper;
         this.categoryMapper = categoryMapper;
         this.skuReferenceChecker = skuReferenceChecker;
+        this.flashSaleService = flashSaleService;
     }
 
     @Transactional
@@ -163,9 +179,10 @@ public class SpuService {
             throw new BizException("商品不存在");
         }
         Map<String, Object> result = toMap(spu);
+        // 管理端详情看主数据原价（活动价只在买家侧生效），故不传限时折扣
         List<Map<String, Object>> skus = skuMapper.selectList(new LambdaQueryWrapper<Sku>()
                         .eq(Sku::getSpuId, id)).stream()
-                .map(this::skuToMap)
+                .map(sku -> skuToMap(sku, null))
                 .toList();
         result.put("skus", skus);
         return result;
@@ -222,10 +239,13 @@ public class SpuService {
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_MALL_PAGE_SIZE)),
                 wrapper);
         List<Spu> spus = page.getRecords();
-        Map<Long, BigDecimal> minPrices = minPriceBySpuIds(spus.stream().map(Spu::getId).toList());
+        Map<Long, SpuPrice> prices = pricesBySpuIds(spus.stream().map(Spu::getId).toList());
         List<Map<String, Object>> records = spus.stream().map(spu -> {
             Map<String, Object> map = toMap(spu);
-            map.put("price", minPrices.getOrDefault(spu.getId(), BigDecimal.ZERO));
+            SpuPrice price = prices.getOrDefault(spu.getId(), SpuPrice.EMPTY);
+            map.put("price", price.price());
+            map.put("originalPrice", price.originalPrice());
+            map.put("promotionActive", price.promotionActive());
             return map;
         }).toList();
         return PageResult.of(page.getTotal(), records);
@@ -300,29 +320,67 @@ public class SpuService {
             throw new BizException("商品不存在或已下架");
         }
         Map<String, Object> result = toMap(spu);
-        List<Map<String, Object>> skus = skuMapper.selectList(new LambdaQueryWrapper<Sku>()
-                        .eq(Sku::getSpuId, id)
-                        .eq(Sku::getStatus, 1)
-                        .orderByAsc(Sku::getPrice)).stream()
-                .map(this::skuToMap)
+        List<Sku> skuList = skuMapper.selectList(new LambdaQueryWrapper<Sku>()
+                .eq(Sku::getSpuId, id)
+                .eq(Sku::getStatus, 1)
+                .orderByAsc(Sku::getPrice));
+        Map<Long, BigDecimal> originPrices = new HashMap<>();
+        skuList.forEach(sku -> originPrices.put(sku.getId(), sku.getPrice()));
+        Map<Long, FlashSaleService.FlashPrice> flashPrices = flashSaleService.pricesOf(originPrices);
+        List<Map<String, Object>> skus = skuList.stream()
+                .map(sku -> skuToMap(sku, flashPrices.get(sku.getId())))
+                .sorted((a, b) -> ((BigDecimal) a.get("price")).compareTo((BigDecimal) b.get("price")))
                 .toList();
         result.put("skus", skus);
-        result.put("price", skus.isEmpty() ? BigDecimal.ZERO : skus.get(0).get("price"));
+        SpuPrice price = summarize(skuList, flashPrices);
+        result.put("price", price.price());
+        result.put("originalPrice", price.originalPrice());
+        result.put("promotionActive", price.promotionActive());
         return result;
     }
 
-    private Map<Long, BigDecimal> minPriceBySpuIds(List<Long> spuIds) {
+    /** 一个 SPU 的价格摘要：成交价取最低成交价，原价取最低原价，有任一 SKU 命中活动即 promotionActive。 */
+    private record SpuPrice(BigDecimal price, BigDecimal originalPrice, boolean promotionActive) {
+
+        static final SpuPrice EMPTY = new SpuPrice(BigDecimal.ZERO, BigDecimal.ZERO, false);
+    }
+
+    private Map<Long, SpuPrice> pricesBySpuIds(List<Long> spuIds) {
         if (spuIds.isEmpty()) {
             return Map.of();
         }
         List<Sku> skus = skuMapper.selectList(new LambdaQueryWrapper<Sku>()
                 .in(Sku::getSpuId, spuIds)
                 .eq(Sku::getStatus, 1));
-        Map<Long, BigDecimal> result = new HashMap<>();
-        for (Sku sku : skus) {
-            result.merge(sku.getSpuId(), sku.getPrice(), (a, b) -> a.compareTo(b) <= 0 ? a : b);
-        }
+        Map<Long, BigDecimal> originPrices = new HashMap<>();
+        skus.forEach(sku -> originPrices.put(sku.getId(), sku.getPrice()));
+        Map<Long, FlashSaleService.FlashPrice> flashPrices = flashSaleService.pricesOf(originPrices);
+        Map<Long, List<Sku>> bySpu = new HashMap<>();
+        skus.forEach(sku -> bySpu.computeIfAbsent(sku.getSpuId(), k -> new ArrayList<>()).add(sku));
+        Map<Long, SpuPrice> result = new HashMap<>();
+        bySpu.forEach((spuId, list) -> result.put(spuId, summarize(list, flashPrices)));
         return result;
+    }
+
+    private SpuPrice summarize(List<Sku> skus, Map<Long, FlashSaleService.FlashPrice> flashPrices) {
+        BigDecimal price = null;
+        BigDecimal originalPrice = null;
+        boolean active = false;
+        for (Sku sku : skus) {
+            FlashSaleService.FlashPrice flash = flashPrices.get(sku.getId());
+            BigDecimal effective = flash == null ? sku.getPrice() : flash.price();
+            if (price == null || effective.compareTo(price) < 0) {
+                price = effective;
+            }
+            if (originalPrice == null || sku.getPrice().compareTo(originalPrice) < 0) {
+                originalPrice = sku.getPrice();
+            }
+            active = active || (flash != null && flash.active());
+        }
+        if (price == null) {
+            return SpuPrice.EMPTY;
+        }
+        return new SpuPrice(price, originalPrice, active);
     }
 
     public void updateStatus(Long id, int status) {
@@ -352,12 +410,19 @@ public class SpuService {
         return map;
     }
 
-    private Map<String, Object> skuToMap(Sku sku) {
+    private Map<String, Object> skuToMap(Sku sku, FlashSaleService.FlashPrice flash) {
         Map<String, Object> map = new HashMap<>();
         map.put("id", sku.getId());
         map.put("name", sku.getName());
-        map.put("price", sku.getPrice());
+        map.put("originPrice", sku.getPrice());
+        map.put("price", flash == null ? sku.getPrice() : flash.price());
         map.put("stock", sku.getStock());
+        if (flash != null && flash.active()) {
+            map.put("promoPrice", flash.promoPrice());
+            map.put("flashSaleId", flash.saleId());
+            map.put("flashSaleName", flash.saleName());
+            map.put("flashSaleEndTime", flash.endTime());
+        }
         return map;
     }
 }

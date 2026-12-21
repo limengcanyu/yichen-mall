@@ -5,6 +5,7 @@ import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
+import com.yichen.mall.product.service.FlashSaleService;
 import com.yichen.mall.trade.dto.CartItemRequest;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -33,11 +34,14 @@ public class CartService {
     private final StringRedisTemplate redisTemplate;
     private final SkuMapper skuMapper;
     private final SpuMapper spuMapper;
+    private final FlashSaleService flashSaleService;
 
-    public CartService(StringRedisTemplate redisTemplate, SkuMapper skuMapper, SpuMapper spuMapper) {
+    public CartService(StringRedisTemplate redisTemplate, SkuMapper skuMapper, SpuMapper spuMapper,
+                       FlashSaleService flashSaleService) {
         this.redisTemplate = redisTemplate;
         this.skuMapper = skuMapper;
         this.spuMapper = spuMapper;
+        this.flashSaleService = flashSaleService;
     }
 
     public void add(Long userId, CartItemRequest request) {
@@ -106,6 +110,9 @@ public class CartService {
                 : skuMapper.selectBatchIds(skuIds).stream()
                 .collect(Collectors.toMap(Sku::getId, Function.identity(), (a, b) -> a));
         Map<Long, Spu> spuMap = loadSpus(new ArrayList<>(skuMap.values()));
+        Map<Long, BigDecimal> originPrices = new java.util.HashMap<>();
+        skuMap.values().forEach(sku -> originPrices.put(sku.getId(), sku.getPrice()));
+        Map<Long, FlashSaleService.FlashPrice> flashPrices = flashSaleService.pricesOf(originPrices);
         List<Map<String, Object>> result = new ArrayList<>();
         for (Long skuId : skuIds) {
             Sku sku = skuMap.get(skuId);
@@ -131,9 +138,17 @@ public class CartService {
             line.put("skuName", sku.getName());
             line.put("spuName", spu == null ? null : spu.getName());
             line.put("mainImage", spu == null ? null : spu.getMainImage());
-            line.put("price", sku.getPrice());
+            FlashSaleService.FlashPrice flash = flashPrices.get(skuId);
+            BigDecimal price = flash == null ? sku.getPrice() : flash.price();
+            line.put("originPrice", sku.getPrice());
+            line.put("price", price);
             line.put("stock", sku.getStock());
-            line.put("subtotal", sku.getPrice().multiply(BigDecimal.valueOf(quantity)));
+            line.put("subtotal", price.multiply(BigDecimal.valueOf(quantity)));
+            if (flash != null && flash.active()) {
+                line.put("flashSaleId", flash.saleId());
+                line.put("flashSaleName", flash.saleName());
+                line.put("flashSaleEndTime", flash.endTime());
+            }
             boolean offline = sku.getStatus() == null || sku.getStatus() != 1;
             line.put("invalid", offline);
             if (offline) {

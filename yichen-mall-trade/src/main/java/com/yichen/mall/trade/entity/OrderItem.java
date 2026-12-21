@@ -27,6 +27,15 @@ public class OrderItem {
 
     private BigDecimal skuPrice;
 
+    /** 原单价快照（M31）：未命中限时折扣时等于 skuPrice，用于划线价与「已省」 */
+    private BigDecimal originPrice;
+
+    /** 命中的限时折扣活动 ID（未命中为空） */
+    private Long flashSaleId;
+
+    /** 限时折扣活动名快照（改名不会回刷历史订单） */
+    private String flashSaleName;
+
     private Integer quantity;
 
     private BigDecimal totalAmount;
@@ -84,6 +93,30 @@ public class OrderItem {
 
     public void setSkuPrice(BigDecimal skuPrice) {
         this.skuPrice = skuPrice;
+    }
+
+    public BigDecimal getOriginPrice() {
+        return originPrice;
+    }
+
+    public void setOriginPrice(BigDecimal originPrice) {
+        this.originPrice = originPrice;
+    }
+
+    public Long getFlashSaleId() {
+        return flashSaleId;
+    }
+
+    public void setFlashSaleId(Long flashSaleId) {
+        this.flashSaleId = flashSaleId;
+    }
+
+    public String getFlashSaleName() {
+        return flashSaleName;
+    }
+
+    public void setFlashSaleName(String flashSaleName) {
+        this.flashSaleName = flashSaleName;
     }
 
     public Integer getQuantity() {
