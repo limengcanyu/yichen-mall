@@ -11,6 +11,80 @@
       <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
     </div>
 
+    <!-- 售后原因运营（M28） -->
+    <div class="reason-panel">
+      <div class="reason-panel-head">
+        <div>
+          <h2>售后原因分布</h2>
+          <p>按申请时间统计，点条形可直接筛选；汇总永远是全店口径，不随下方列表变化</p>
+        </div>
+        <div class="reason-panel-actions">
+          <el-button
+            v-if="query.reasonCode"
+            link
+            type="primary"
+            :icon="Close"
+            @click="pickReason(query.reasonCode)"
+            >清除原因筛选</el-button
+          >
+          <el-radio-group v-model="summaryDays" size="small" @change="loadSummary">
+            <el-radio-button :value="7">近 7 天</el-radio-button>
+            <el-radio-button :value="30">近 30 天</el-radio-button>
+          </el-radio-group>
+        </div>
+      </div>
+
+      <div class="reason-cards">
+        <div class="reason-card">
+          <span>售后单数</span>
+          <strong>{{ summaryCard.count }}</strong>
+          <small>{{ summaryCard.typeText }}</small>
+        </div>
+        <div class="reason-card">
+          <span>申请件数</span>
+          <strong>{{ summaryCard.quantity }}</strong>
+          <small>按明细件数求和</small>
+        </div>
+        <div class="reason-card">
+          <span>申请金额</span>
+          <strong class="amount">¥{{ formatAmount(summaryCard.amount) }}</strong>
+          <small>换货恒为 0</small>
+        </div>
+        <div class="reason-card">
+          <span>未分类</span>
+          <strong>{{ summaryCard.unclassifiedCount }}</strong>
+          <small>字典上线前的自由文本单</small>
+        </div>
+      </div>
+
+      <div v-if="reasonBars.length" class="reason-bars">
+        <button
+          v-for="row in reasonBars"
+          :key="row.code || row.name"
+          class="reason-bar"
+          :class="{ active: query.reasonCode === row.code }"
+          @click="pickReason(row.code)"
+        >
+          <span class="bar-label" :title="row.name">{{ row.name }}</span>
+          <span class="bar-track"><i :style="{ width: row.width }" /></span>
+          <span class="bar-meta">{{ row.count }} 单 · {{ formatShare(row.share) }}</span>
+        </button>
+        <button
+          v-if="summaryCard.unclassifiedCount > 0"
+          class="reason-bar"
+          :class="{ active: query.reasonCode === UNCLASSIFIED_CODE }"
+          @click="pickReason(UNCLASSIFIED_CODE)"
+        >
+          <span class="bar-label muted-label">未分类（历史单）</span>
+          <span class="bar-track"
+            ><i class="unclassified" :style="{ width: unclassifiedWidth }"
+          /></span>
+          <span class="bar-meta">{{ summaryCard.unclassifiedCount }} 单</span>
+        </button>
+      </div>
+      <p v-else class="reason-empty">近 {{ summaryDays }} 天没有售后单，条形图暂时是空的</p>
+    </div>
+
     <!-- 概览 -->
     <div class="stat-grid">
       <div
@@ -56,6 +130,21 @@
             <el-option label="仅退款" :value="1" />
             <el-option label="退货退款" :value="2" />
             <el-option label="换货" :value="3" />
+          </el-select>
+          <el-select
+            v-model="query.reasonCode"
+            placeholder="全部原因"
+            clearable
+            filterable
+            class="reason-select"
+            @change="doSearch"
+          >
+            <el-option
+              v-for="opt in reasonOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
           </el-select>
           <el-input
             v-model="query.orderNo"
@@ -103,7 +192,9 @@
             <template #default="{ row }">
               <div v-if="isExchangeRefund(row.type)" class="cell-stack">
                 <span class="muted">换货 · 0 元</span>
-                <small v-if="row.diffAmount" :class="row.diffDirection === 2 ? 'supplement' : 'diff'"
+                <small
+                  v-if="row.diffAmount"
+                  :class="row.diffDirection === 2 ? 'supplement' : 'diff'"
                   >{{ row.diffDirection === 2 ? '补' : '退' }}差价 ¥{{
                     formatAmount(row.diffAmount)
                   }}</small
@@ -116,6 +207,7 @@
             <template #default="{ row }">
               <div class="cell-stack">
                 <span>{{ row.reason }}</span>
+                <small v-if="row.reasonCode" class="yc-mono">{{ row.reasonCode }}</small>
                 <small v-if="row.description" class="clamp">{{ row.description }}</small>
               </div>
             </template>
@@ -195,9 +287,12 @@
           <el-descriptions-item label="商品件数">
             {{ detail.itemCount || 0 }} 种 · {{ detail.quantityTotal || 0 }} 件
           </el-descriptions-item>
-          <el-descriptions-item label="售后原因" :span="2">{{
-            detail.reason
-          }}</el-descriptions-item>
+          <el-descriptions-item label="售后原因" :span="2">
+            {{ detail.reason }}
+            <span v-if="detail.reasonCode" class="yc-mono reason-code">{{
+              detail.reasonCode
+            }}</span>
+          </el-descriptions-item>
           <el-descriptions-item label="补充说明" :span="2">
             {{ detail.description || '—' }}
           </el-descriptions-item>
@@ -391,8 +486,7 @@
         本次补发：<b>{{ reshipSummary(reshipTarget?.items) }}</b
         >。确认已收到买家退回的商品后填写补发物流，提交即完成换货；库存按补发规格扣减。
         <template v-if="reshipDiffText(reshipTarget?.items, reshipTarget?.diffDirection)">
-          <br /><span
-            :class="reshipTarget?.diffDirection === 2 ? 'supplement' : 'diff'"
+          <br /><span :class="reshipTarget?.diffDirection === 2 ? 'supplement' : 'diff'"
             >{{ reshipDiffText(reshipTarget?.items, reshipTarget?.diffDirection)
             }}{{
               reshipTarget?.diffDirection === 2
@@ -421,7 +515,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -434,6 +528,7 @@ import {
   Checked,
   Box,
   Van,
+  Close,
 } from '@element-plus/icons-vue'
 import { api } from '../api'
 import { formatAmount } from '../utils/money'
@@ -457,6 +552,13 @@ import {
   refundStatusText,
   refundTypeText,
 } from '../utils/refundStatus'
+import {
+  UNCLASSIFIED_CODE,
+  buildReasonOptions,
+  formatShare,
+  reasonBarRows,
+  summaryCards,
+} from '../utils/refundReason'
 
 /** 补发常用快递，和买家端退货物流保持同一套。 */
 const RESHIP_COMPANIES = [
@@ -483,7 +585,21 @@ const query = reactive({
   pageSize: 10,
   status: undefined as number | undefined,
   type: undefined as number | undefined,
+  reasonCode: undefined as string | undefined,
   orderNo: initialOrderNo,
+})
+/** 原因区间汇总：默认近 30 天，切换只重拉汇总不动列表。 */
+const summaryDays = ref(30)
+const summary = ref<any>(null)
+const reasonOptions = ref<{ label: string; value: string }[]>(buildReasonOptions([]))
+const summaryCard = computed(() => summaryCards(summary.value))
+const reasonBars = computed(() => reasonBarRows(summary.value?.byReason, 5))
+/** 未分类条形的宽度：用它在总件数里的占比，避免与原因条视觉错位。 */
+const unclassifiedWidth = computed(() => {
+  const total = summaryCard.value.quantity
+  if (!total) return '0%'
+  const percent = (summaryCard.value.unclassifiedCount / total) * 100
+  return `${Math.min(100, percent).toFixed(1)}%`
 })
 const tabStatus = ref(-1)
 const overview = ref<any[]>([])
@@ -534,11 +650,13 @@ async function load() {
         pageSize: query.pageSize,
         status: query.status,
         type: query.type,
+        reasonCode: query.reasonCode || undefined,
         orderNo: query.orderNo.trim() || undefined,
       },
     })
     records.value = data.records || []
     total.value = Number(data.total || 0)
+    await Promise.all([loadSummary(), loadReasonOptions()])
 
     const counts = await Promise.all([
       countOf(),
@@ -602,7 +720,7 @@ async function doReceive(row: any) {
       ? '确认已收到买家退回的商品？换的是更贵规格，确认后转入「待买家补款」，买家补完差价再补发。'
       : isExchange
         ? '确认已收到买家退回的商品？确认后转入「待商家补发」，库存按明细回补，随后请填写补发物流。'
-      : `确认已收到退货并退款 ¥${formatAmount(row.amount)}？确认后立即退款并回补库存，不可撤销。`,
+        : `确认已收到退货并退款 ¥${formatAmount(row.amount)}？确认后立即退款并回补库存，不可撤销。`,
     '确认收货',
     {
       type: 'warning',
@@ -712,10 +830,172 @@ async function doReject(row: any) {
   await load()
 }
 
+/** 区间汇总：与列表解耦，切天数只重拉这一块。 */
+async function loadSummary() {
+  try {
+    summary.value = await api.get('/admin/refunds/summary', { params: { days: summaryDays.value } })
+  } catch {
+    // 汇总失败不阻塞列表：卡片保持上一次的值
+  }
+}
+
+/** 原因下拉：字典含停用项也无妨，筛选历史单时仍需要它们。 */
+async function loadReasonOptions() {
+  try {
+    const data: any = await api.get('/admin/refund-reasons')
+    reasonOptions.value = buildReasonOptions(data)
+  } catch {
+    reasonOptions.value = buildReasonOptions([])
+  }
+}
+
+/** 点条形筛选：再点同一条即取消。 */
+function pickReason(code: string) {
+  query.reasonCode = query.reasonCode === code ? undefined : code
+  query.pageNo = 1
+  load()
+}
+
 onMounted(load)
 </script>
 
 <style scoped>
+.reason-panel {
+  margin-bottom: 18px;
+  padding: 18px 20px 16px;
+  background: #fff;
+  border: 1px solid var(--yc-border);
+  border-radius: 12px;
+  box-shadow: var(--yc-shadow);
+}
+.reason-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.reason-panel-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: #111827;
+}
+.reason-panel-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #9ca3af;
+}
+.reason-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.reason-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0 4px;
+}
+@media (max-width: 1100px) {
+  .reason-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.reason-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  background: linear-gradient(180deg, #fafaff 0%, #fff 100%);
+  border: 1px solid #eef0f6;
+  border-radius: 10px;
+}
+.reason-card span {
+  font-size: 12px;
+  color: #9ca3af;
+}
+.reason-card strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  color: #111827;
+}
+.reason-card small {
+  font-size: 11px;
+  color: #b0b6c5;
+}
+.reason-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.reason-bar {
+  display: grid;
+  grid-template-columns: 200px 1fr 130px;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 6px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease;
+}
+.reason-bar:hover {
+  background: #f8f7ff;
+}
+.reason-bar.active {
+  background: #f3f0ff;
+  border-color: #d9d2fb;
+}
+.bar-label {
+  overflow: hidden;
+  font-size: 12px;
+  color: #374151;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.muted-label {
+  color: #9ca3af;
+}
+.bar-track {
+  height: 8px;
+  overflow: hidden;
+  background: #f0f1f6;
+  border-radius: 999px;
+}
+.bar-track i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #8b5cf6, #6d28d9);
+  border-radius: 999px;
+}
+.bar-track i.unclassified {
+  background: linear-gradient(90deg, #d1d5db, #9ca3af);
+}
+.bar-meta {
+  font-size: 11px;
+  color: #9ca3af;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.reason-empty {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  color: #9ca3af;
+}
+.reason-code {
+  margin-left: 8px;
+  font-size: 11px;
+  color: #b0b6c5;
+}
+.reason-select {
+  width: 160px;
+}
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

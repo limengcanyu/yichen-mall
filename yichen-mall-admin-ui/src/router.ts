@@ -41,6 +41,11 @@ const router = createRouter({
           meta: { title: '售后与退款' },
         },
         {
+          path: 'refund-reasons',
+          component: () => import('./views/RefundReasons.vue'),
+          meta: { title: '售后原因' },
+        },
+        {
           path: 'banners',
           component: () => import('./views/Banners.vue'),
           meta: { title: '首页运营位' },
