@@ -1,9 +1,14 @@
 package com.yichen.mall.product.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.yichen.mall.product.dto.SpuMinPrice;
 import com.yichen.mall.product.entity.Sku;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
+
+import java.util.Collection;
+import java.util.List;
 
 /**
  * 商品 SKU Mapper。库存操作均为条件原子更新，返回受影响行数。
@@ -43,4 +48,16 @@ public interface SkuMapper extends BaseMapper<Sku> {
     @Update("UPDATE pms_sku SET stock = stock + #{qty}, locked_stock = locked_stock - #{qty} "
             + "WHERE id = #{skuId} AND deleted = 0 AND locked_stock >= #{qty}")
     int unlockReplenish(@Param("skuId") Long skuId, @Param("qty") Integer qty);
+
+    /**
+     * 批量取多个 SPU 的最低 SKU 价，口径与 {@code SpuService.MIN_PRICE_SQL} 一致（同 SPU 最低价）。
+     *
+     * <p>调用方必须保证 {@code spuIds} 非空，空集合会拼出非法 SQL。
+     */
+    @Select("<script>SELECT spu_id AS spuId, MIN(price) AS minPrice FROM pms_sku "
+            + "WHERE deleted = 0 AND tenant_id = #{tenantId} AND spu_id IN "
+            + "<foreach collection='spuIds' item='spuId' open='(' separator=',' close=')'>#{spuId}</foreach> "
+            + "GROUP BY spu_id</script>")
+    List<SpuMinPrice> selectMinPrices(@Param("spuIds") Collection<Long> spuIds,
+                                      @Param("tenantId") Long tenantId);
 }
