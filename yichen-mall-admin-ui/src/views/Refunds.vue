@@ -16,7 +16,7 @@
       <div class="reason-panel-head">
         <div>
           <h2>售后原因分布</h2>
-          <p>按申请时间统计，点条形可直接筛选；汇总永远是全店口径，不随下方列表变化</p>
+          <p>按申请时间统计，条形宽度为件数占比；点条形可直接筛选，汇总永远是全店口径</p>
         </div>
         <div class="reason-panel-actions">
           <el-button
@@ -67,7 +67,7 @@
         >
           <span class="bar-label" :title="row.name">{{ row.name }}</span>
           <span class="bar-track"><i :style="{ width: row.width }" /></span>
-          <span class="bar-meta">{{ row.count }} 单 · {{ formatShare(row.share) }}</span>
+          <span class="bar-meta">{{ row.count }} 单 · 占比 {{ formatShare(row.share) }}</span>
         </button>
         <button
           v-if="summaryCard.unclassifiedCount > 0"

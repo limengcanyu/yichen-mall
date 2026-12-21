@@ -5,6 +5,16 @@ import { showConfirmDialog, showToast } from 'vant'
 import { api, orderCommentState, orderTraces } from '../api'
 import { formatPrice } from '../utils/money'
 import {
+  defaultReasonCode,
+  keepReasonCode,
+  reasonChoices,
+  reasonPayload,
+  reasonRequiredNotice,
+  selectedReason,
+  type RefundReasonChoice,
+  type RefundReasonOption,
+} from '../utils/refundReason'
+import {
   countdownFrom,
   countdownText,
   countdownUrgent,
@@ -17,7 +27,6 @@ import {
   shipRemaining,
 } from '../utils/orderStatus'
 import {
-  REFUND_REASONS,
   afterSaleWindowNotice,
   canApplyAfterSale,
   REFUND_TYPE_EXCHANGE,
@@ -35,7 +44,6 @@ import {
   refundTimeline,
   refundTypeLabel,
   refundableItems,
-  refundReasonsFor,
   refundTypeAllowed,
   exchangeDiffLabel,
   exchangeSelectionDiff,
@@ -108,7 +116,14 @@ const totalItemCount = computed(() =>
 const refundVisible = ref(false)
 const refundType = ref(REFUND_TYPE_ONLY)
 const selection = ref<Record<number, number>>({})
-const refundReason = ref(REFUND_REASONS[0])
+/** 售后原因字典（M28）：进弹层按当前类型拉一次，接口挂了退回本地话术。 */
+const reasonDict = ref<RefundReasonOption[]>([])
+const reasonCode = ref('')
+/** 当前类型可选的原因：字典优先，没有就本地兜底。 */
+const reasonChoicesList = computed(() => reasonChoices(reasonDict.value, refundType.value))
+const pickedReason = computed(() => selectedReason(reasonChoicesList.value, reasonCode.value))
+/** 单选态：字典项用 code，兜底项用话术名，保证视觉上总有一条是选中。 */
+const pickedReasonKey = computed(() => pickedReason.value?.code || pickedReason.value?.name || '')
 const refundDesc = ref('')
 const submitting = ref(false)
 
@@ -118,8 +133,7 @@ const availableTypes = computed(() =>
 )
 /** 换货不退钱：表单里不展示金额条，改展示补发说明。 */
 const isExchange = computed(() => isExchangeRefund(refundType.value))
-/** 换货时去掉「缺货 / 迟迟未发货」这类未发货话术。 */
-const reasonOptions = computed(() => refundReasonsFor(refundType.value))
+const reasonOptions = computed(() => reasonChoicesList.value)
 const selectedAmount = computed(() => refundSelectionAmount(refundItems.value, selection.value))
 const selectedCount = computed(() => refundSelectionCount(selection.value))
 const coverAll = computed(() => selectionCoversOrder(refundItems.value, selection.value))
@@ -274,13 +288,37 @@ async function confirmReceive() {
 }
 
 function openRefund() {
+  reasonDict.value = []
   refundType.value = REFUND_TYPE_ONLY
   selection.value = defaultRefundSelection(refundItems.value)
   exchangeTargets.value = {}
-  refundReason.value = REFUND_REASONS[0]
+  reasonCode.value = defaultReasonCode(reasonChoicesList.value)
   refundDesc.value = ''
   refundVisible.value = true
+  loadReasons()
 }
+
+/** 拉当前类型的可选原因；失败不阻断申请，自动退回本地话术。 */
+async function loadReasons() {
+  try {
+    const list: any = await api.get('/mall/refund-reasons', { params: { type: refundType.value } })
+    reasonDict.value = Array.isArray(list) ? list : []
+  } catch {
+    reasonDict.value = []
+  }
+  reasonCode.value = keepReasonCode(reasonCode.value, reasonChoicesList.value)
+}
+
+/** 点某条原因：字典项记 code，兜底项记空串（提交时按 name 落自由文本）。 */
+function pickReason(choice: RefundReasonChoice) {
+  reasonCode.value = choice.code
+}
+
+// 切类型后重新拉一份可用原因；原选择仍属于新类型就保留，不属于则回到第一条
+watch(refundType, () => {
+  if (!refundVisible.value) return
+  loadReasons()
+})
 
 function toggleItem(item: { id: number; remain: number }, checked: boolean) {
   selection.value = { ...selection.value, [item.id]: checked ? item.remain : 0 }
@@ -305,10 +343,15 @@ async function submitRefund() {
         targets[Number(id)] = target.skuId
       }
     }
+    const reasonField = reasonPayload(reasonOptions.value, reasonCode.value)
+    if (!reasonField) {
+      showToast(reasonRequiredNotice(refundType.value))
+      return
+    }
     await api.post(`/orders/${route.params.id}/refunds`, {
       type: refundType.value,
       items: toRefundPayload(selection.value, targets),
-      reason: refundReason.value,
+      ...reasonField,
       description: refundDesc.value || undefined,
     })
     refundVisible.value = false
@@ -897,17 +940,17 @@ onMounted(async () => {
       </div>
 
       <div class="section-label">申请原因</div>
-      <van-radio-group v-model="refundReason" class="refund-reasons">
+      <van-radio-group :model-value="pickedReasonKey" class="refund-reasons">
         <van-cell-group inset>
           <van-cell
-            v-for="reason in reasonOptions"
-            :key="reason"
-            :title="reason"
+            v-for="opt in reasonOptions"
+            :key="opt.code || opt.name"
+            :title="opt.name"
             clickable
-            @click="refundReason = reason"
+            @click="pickReason(opt)"
           >
             <template #right-icon>
-              <van-radio :name="reason" />
+              <van-radio :name="opt.code || opt.name" />
             </template>
           </van-cell>
         </van-cell-group>
