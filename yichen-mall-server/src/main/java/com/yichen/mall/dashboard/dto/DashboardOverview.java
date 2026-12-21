@@ -100,6 +100,7 @@ public record DashboardOverview(
             @Schema(description = "待审核退款数", example = "2") long pendingRefund,
             @Schema(description = "待商家补发（换货）数", example = "1") long pendingReship,
             @Schema(description = "待买家补差价数", example = "0") long pendingDiffPay,
+            @Schema(description = "待回复评价数（显示中且回复为空）", example = "6") long pendingReplyComments,
             @Schema(description = "低库存 SKU 总数（不限前 10）", example = "4") long lowStockCount) {
     }
 }

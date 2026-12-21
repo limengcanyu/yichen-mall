@@ -5,6 +5,8 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import com.yichen.mall.comment.dto.CommentCreateRequest;
+import com.yichen.mall.comment.dto.CommentQuery;
+import com.yichen.mall.comment.dto.CommentShopSummary;
 import com.yichen.mall.comment.entity.Comment;
 import com.yichen.mall.comment.mapper.CommentMapper;
 import com.yichen.mall.framework.storage.StorageProperties;
@@ -27,6 +29,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -510,7 +514,169 @@ class CommentServiceTest {
         verify(spuMapper, never()).updateById(any(Spu.class));
     }
 
+    // ------------------------------------------------------------------ 店铺级汇总（M27）
+
+    @Test
+    void shopSummaryEmptyReturnsZeroScale() {
+        when(commentMapper.selectShopSummary(any())).thenReturn(new HashMap<>());
+
+        CommentShopSummary summary = service.summaryOfShop();
+
+        assertEquals(0L, summary.total());
+        assertEquals(new BigDecimal("0.0"), summary.avgScore());
+        assertEquals(new BigDecimal("0.0"), summary.positiveRate());
+        assertEquals(0L, summary.dist().get("star5"));
+        assertEquals(0L, summary.dist().get("star1"));
+        assertEquals(5, summary.dist().size());
+    }
+
+    @Test
+    void shopSummaryComputesAveragePositiveRateAndDistribution() {
+        // 显示中 10 条：5★6、4★3、3★1，已回复 2、待回复 8；另 2 条隐藏
+        Map<String, Object> row = new HashMap<>();
+        row.put("total", 12L);
+        row.put("visible", 10L);
+        row.put("hidden", 2L);
+        row.put("replied", 2L);
+        row.put("pending_reply", 8L);
+        row.put("with_image", 4L);
+        row.put("score_sum", 45L);
+        row.put("positive", 9L);
+        row.put("star5", 6L);
+        row.put("star4", 3L);
+        row.put("star3", 1L);
+        row.put("star2", 0L);
+        row.put("star1", 0L);
+        row.put("last7", 5L);
+        when(commentMapper.selectShopSummary(any())).thenReturn(row);
+
+        CommentShopSummary summary = service.summaryOfShop();
+
+        assertEquals(12L, summary.total());
+        assertEquals(10L, summary.visible());
+        assertEquals(2L, summary.hidden());
+        assertEquals(8L, summary.pendingReply());
+        assertEquals(4L, summary.withImage());
+        assertEquals(new BigDecimal("4.5"), summary.avgScore());
+        assertEquals(new BigDecimal("90.0"), summary.positiveRate());
+        assertEquals(6L, summary.dist().get("star5"));
+        assertEquals(5L, summary.last7Days());
+    }
+
+    // ------------------------------------------------------------------ 管理端筛选（M27）
+
+    @Test
+    void adminPageRejectsReversedDateRange() {
+        CommentQuery query = new CommentQuery();
+        query.setFrom(LocalDate.of(2026, 12, 21));
+        query.setTo(LocalDate.of(2026, 12, 1));
+
+        BizException ex = assertThrows(BizException.class, () -> service.adminPage(1, 10, query));
+        assertEquals("开始日期不能晚于结束日期", ex.getMessage());
+    }
+
+    @Test
+    void adminPageRejectsIllegalScore() {
+        CommentQuery query = new CommentQuery();
+        query.setScore(6);
+
+        BizException ex = assertThrows(BizException.class, () -> service.adminPage(1, 10, query));
+        assertEquals("评分只能是 1~5", ex.getMessage());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void adminPageAppliesRepliedScoreAndDateFilters() {
+        stubEmptyPage();
+        CommentQuery query = new CommentQuery();
+        query.setScore(1);
+        query.setReplied(false);
+        query.setWithImage(true);
+        query.setFrom(LocalDate.of(2026, 12, 1));
+        query.setTo(LocalDate.of(2026, 12, 21));
+
+        service.adminPage(1, 10, query);
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<Comment>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(commentMapper).selectPage(any(), captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        assertTrue(sql.contains("score"), sql);
+        assertTrue(sql.contains("reply IS NULL"), sql);
+        assertTrue(sql.contains("images"), sql);
+        assertTrue(sql.contains("created_at"), sql);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void adminPageOnlyRepliedUsesNotEmptyReply() {
+        stubEmptyPage();
+        CommentQuery query = new CommentQuery();
+        query.setReplied(true);
+
+        service.adminPage(1, 10, query);
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<Comment>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(commentMapper).selectPage(any(), captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        assertTrue(sql.contains("reply IS NOT NULL"), sql);
+        assertTrue(sql.contains("<>"), sql);
+        assertFalse(sql.contains("reply IS NULL"), sql);
+    }
+
+    // ------------------------------------------------------------------ 买家端筛选（M27）
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void mallPageNegativeFiltersLowScores() {
+        stubEmptyPage();
+
+        service.mallPage(200L, 1, 10, false, "Negative");
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<Comment>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(commentMapper).selectPage(any(), captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        assertTrue(sql.contains("score <="), sql);
+        assertFalse(sql.contains("images"), sql);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void mallPagePositiveFiltersHighScores() {
+        stubEmptyPage();
+
+        service.mallPage(200L, 1, 10, false, "positive");
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<Comment>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(commentMapper).selectPage(any(), captor.capture());
+        assertTrue(captor.getValue().getSqlSegment().contains("score >="));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void mallPageUnknownFilterFallsBackToAll() {
+        stubEmptyPage();
+
+        service.mallPage(200L, 1, 10, false, "bogus");
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<Comment>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(commentMapper).selectPage(any(), captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        assertFalse(sql.contains("score"), sql);
+        assertFalse(sql.contains("images"), sql);
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    /** 空分页：让 selectPage 返回 0 条，只关心 wrapper 拼出的条件。 */
+    @SuppressWarnings("unchecked")
+    private void stubEmptyPage() {
+        when(commentMapper.selectPage(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+    }
 
     /** 准备一笔已完成订单及其明细，返回可复用的占位对象。 */
     private Comment prepareCompletedOrder(Long userId) {

@@ -3,6 +3,8 @@ package com.yichen.mall.comment.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.comment.dto.CommentCreateRequest;
+import com.yichen.mall.comment.dto.CommentQuery;
+import com.yichen.mall.comment.dto.CommentShopSummary;
 import com.yichen.mall.comment.entity.Comment;
 import com.yichen.mall.comment.mapper.CommentMapper;
 import com.yichen.mall.common.api.PageQuery;
@@ -24,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -53,6 +56,10 @@ public class CommentService {
     private static final String ANONYMOUS_NAME = "匿名用户";
     private static final String GUEST_NAME = "游客用户";
     private static final int CONTENT_MAX = 500;
+    /** 买家端评价筛选：有图 / 好评(>=4) / 差评(<=2)，其它值等于全部。 */
+    private static final String FILTER_IMAGE = "image";
+    private static final String FILTER_POSITIVE = "positive";
+    private static final String FILTER_NEGATIVE = "negative";
     private static final int IMAGE_MAX = 3;
 
     private final CommentMapper commentMapper;
@@ -135,11 +142,24 @@ public class CommentService {
      * @param withImage 只看有图评价
      */
     public PageResult<Map<String, Object>> mallPage(Long spuId, long pageNo, long pageSize, boolean withImage) {
+        return mallPage(spuId, pageNo, pageSize, withImage, null);
+    }
+
+    /**
+     * 买家端评价分页（M27）：{@code filter} 支持 all / image / positive（>=4 星）/ negative（<=2 星），
+     * 非法值回落 all 不报错；旧的 {@code withImage=true} 仍然优先，等价于 image。
+     */
+    public PageResult<Map<String, Object>> mallPage(Long spuId, long pageNo, long pageSize,
+                                                    boolean withImage, String filter) {
+        String key = filter == null ? "" : filter.trim().toLowerCase();
+        boolean imageOnly = withImage || FILTER_IMAGE.equals(key);
         LambdaQueryWrapper<Comment> wrapper = new LambdaQueryWrapper<Comment>()
                 .eq(Comment::getSpuId, spuId)
                 .eq(Comment::getStatus, STATUS_VISIBLE)
-                .isNotNull(withImage, Comment::getImages)
-                .ne(withImage, Comment::getImages, "")
+                .isNotNull(imageOnly, Comment::getImages)
+                .ne(imageOnly, Comment::getImages, "")
+                .ge(FILTER_POSITIVE.equals(key), Comment::getScore, 4)
+                .le(FILTER_NEGATIVE.equals(key), Comment::getScore, 2)
                 .orderByDesc(Comment::getId);
         Page<Comment> page = commentMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
@@ -188,6 +208,47 @@ public class CommentService {
     }
 
     /**
+     * 店铺级评价汇总（M27）。口径见 {@code docs/设计_M27-评价运营闭环.md} §3：
+     * 均分 / 好评率 / 星级分布 / 待回复只算显示中，总数 / 有图 / 近 7 天新增含隐藏，
+     * 全部一次聚合现算，不落冗余计数列。
+     */
+    public CommentShopSummary summaryOfShop() {
+        LocalDateTime since = LocalDate.now().minusDays(6).atStartOfDay();
+        Map<String, Object> row = commentMapper.selectShopSummary(since);
+        long visible = countOf(row, "visible");
+        long scoreSum = countOf(row, "score_sum");
+        Map<String, Long> dist = new LinkedHashMap<>();
+        for (int star = 5; star >= 1; star--) {
+            dist.put("star" + star, countOf(row, "star" + star));
+        }
+        BigDecimal avgScore = visible == 0 ? BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP)
+                : BigDecimal.valueOf(scoreSum).divide(BigDecimal.valueOf(visible), 1, RoundingMode.HALF_UP);
+        BigDecimal positiveRate = visible == 0 ? BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP)
+                : BigDecimal.valueOf(countOf(row, "positive")).multiply(BigDecimal.valueOf(100))
+                        .divide(BigDecimal.valueOf(visible), 1, RoundingMode.HALF_UP);
+        return new CommentShopSummary(
+                countOf(row, "total"),
+                visible,
+                countOf(row, "hidden"),
+                countOf(row, "replied"),
+                countOf(row, "pending_reply"),
+                countOf(row, "with_image"),
+                avgScore,
+                positiveRate,
+                dist,
+                countOf(row, "last7"));
+    }
+
+    /** 聚合结果取数：MySQL 的 COUNT/SUM 回来是 BigDecimal，统一转 long。 */
+    private static long countOf(Map<String, Object> row, String key) {
+        Object value = row == null ? null : row.get(key);
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        return value == null ? 0L : Long.parseLong(String.valueOf(value));
+    }
+
+    /**
      * 某订单下各明细的评价状态，用于订单页按钮显示「去评价 / 已评价」。
      */
     public List<Map<String, Object>> listByOrder(Long userId, Long orderId) {
@@ -220,14 +281,51 @@ public class CommentService {
     // ------------------------------------------------------------------ 管理端
 
     /**
-     * 管理端评价分页。keyword 同时匹配评价内容、昵称与商品名。
+     * 管理端评价分页（旧签名，等价于只按状态 / 商品 / 关键词筛选）。
      */
     public PageResult<Map<String, Object>> adminPage(long pageNo, long pageSize, Integer status,
                                                     Long spuId, String keyword) {
+        CommentQuery query = new CommentQuery();
+        query.setStatus(status);
+        query.setSpuId(spuId);
+        query.setKeyword(keyword);
+        return adminPage(pageNo, pageSize, query);
+    }
+
+    /**
+     * 管理端评价分页（M27）：状态 / 商品 / 关键词 / 评分 / 回复状态 / 有图 / 创建日期区间，条件之间 AND。
+     *
+     * <p>「未回复」判定统一 {@code reply IS NULL OR reply = ''}：历史数据两种写法都可能存在，
+     * 只判 NULL 会漏掉空串。日期区间按自然日左闭右开（{@code to} 取次日 00:00）。
+     */
+    public PageResult<Map<String, Object>> adminPage(long pageNo, long pageSize, CommentQuery query) {
+        CommentQuery q = query == null ? new CommentQuery() : query;
+        if (q.getFrom() != null && q.getTo() != null && q.getFrom().isAfter(q.getTo())) {
+            throw new BizException("开始日期不能晚于结束日期");
+        }
+        if (q.getScore() != null && (q.getScore() < 1 || q.getScore() > 5)) {
+            throw new BizException("评分只能是 1~5");
+        }
         LambdaQueryWrapper<Comment> wrapper = new LambdaQueryWrapper<Comment>()
-                .eq(status != null, Comment::getStatus, status)
-                .eq(spuId != null, Comment::getSpuId, spuId)
+                .eq(q.getStatus() != null, Comment::getStatus, q.getStatus())
+                .eq(q.getSpuId() != null, Comment::getSpuId, q.getSpuId())
+                .eq(q.getScore() != null, Comment::getScore, q.getScore())
+                .ge(q.getFrom() != null, Comment::getCreatedAt,
+                        q.getFrom() == null ? null : q.getFrom().atStartOfDay())
+                .lt(q.getTo() != null, Comment::getCreatedAt,
+                        q.getTo() == null ? null : q.getTo().plusDays(1).atStartOfDay())
                 .orderByDesc(Comment::getId);
+        if (Boolean.TRUE.equals(q.getWithImage())) {
+            wrapper.isNotNull(Comment::getImages).ne(Comment::getImages, "");
+        }
+        if (q.getReplied() != null) {
+            if (q.getReplied()) {
+                wrapper.isNotNull(Comment::getReply).ne(Comment::getReply, "");
+            } else {
+                wrapper.and(w -> w.isNull(Comment::getReply).or().eq(Comment::getReply, ""));
+            }
+        }
+        String keyword = q.getKeyword();
         if (keyword != null && !keyword.isBlank()) {
             List<Long> matchedSpuIds = spuMapper.selectList(new LambdaQueryWrapper<Spu>()
                             .select(Spu::getId)

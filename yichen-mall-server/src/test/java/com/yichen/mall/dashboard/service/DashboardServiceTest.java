@@ -4,6 +4,7 @@ import com.yichen.mall.dashboard.dto.DashboardOverview;
 import com.yichen.mall.member.mapper.MemberMapper;
 import com.yichen.mall.product.mapper.FavoriteMapper;
 import com.yichen.mall.product.mapper.FootprintMapper;
+import com.yichen.mall.comment.mapper.CommentMapper;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
@@ -62,12 +63,15 @@ class DashboardServiceTest {
     @Mock
     private SkuMapper skuMapper;
 
+    @Mock
+    private CommentMapper commentMapper;
+
     private DashboardService service;
 
     @BeforeEach
     void setUp() {
         service = new DashboardService(orderMapper, orderItemMapper, refundMapper, memberMapper,
-                favoriteMapper, footprintMapper, skuMapper, 10);
+                favoriteMapper, footprintMapper, skuMapper, commentMapper, 10);
         when(orderMapper.sumPayAmountBetween(any(), any())).thenReturn(BigDecimal.ZERO);
         when(orderMapper.countCreatedBetween(any(), any())).thenReturn(0L);
         when(orderMapper.countPaidBetween(any(), any())).thenReturn(0L);
@@ -229,7 +233,7 @@ class DashboardServiceTest {
     @Test
     void negativeThresholdDisablesLowStock() {
         DashboardService disabled = new DashboardService(orderMapper, orderItemMapper, refundMapper, memberMapper,
-                favoriteMapper, footprintMapper, skuMapper, -1);
+                favoriteMapper, footprintMapper, skuMapper, commentMapper, -1);
 
         DashboardOverview overview = disabled.overview(7);
 
@@ -248,6 +252,7 @@ class DashboardServiceTest {
         when(refundMapper.countByStatus(6)).thenReturn(1L);
         when(refundMapper.countByStatus(8)).thenReturn(3L);
         when(skuMapper.countLowStock(10)).thenReturn(4L);
+        when(commentMapper.countPendingReply()).thenReturn(6L);
 
         DashboardOverview.Todos todos = service.overview(7).todos();
 
@@ -255,6 +260,7 @@ class DashboardServiceTest {
         assertEquals(2L, todos.pendingRefund());
         assertEquals(1L, todos.pendingReship());
         assertEquals(3L, todos.pendingDiffPay());
+        assertEquals(6L, todos.pendingReplyComments());
         assertEquals(4L, todos.lowStockCount());
         // 三档待办各查一次，次数不能随区间变化
         verify(refundMapper, times(1)).countByStatus(0);

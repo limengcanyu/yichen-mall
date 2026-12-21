@@ -1,5 +1,6 @@
 package com.yichen.mall.dashboard.service;
 
+import com.yichen.mall.comment.mapper.CommentMapper;
 import com.yichen.mall.dashboard.dto.DashboardOverview;
 import com.yichen.mall.member.mapper.MemberMapper;
 import com.yichen.mall.product.mapper.FavoriteMapper;
@@ -63,6 +64,7 @@ public class DashboardService {
     private final FavoriteMapper favoriteMapper;
     private final FootprintMapper footprintMapper;
     private final SkuMapper skuMapper;
+    private final CommentMapper commentMapper;
     private final int lowStockThreshold;
 
     public DashboardService(OrderMapper orderMapper,
@@ -72,6 +74,7 @@ public class DashboardService {
                             FavoriteMapper favoriteMapper,
                             FootprintMapper footprintMapper,
                             SkuMapper skuMapper,
+                            CommentMapper commentMapper,
                             @Value("${yichen.mall.dashboard.low-stock-threshold:10}") int lowStockThreshold) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
@@ -80,6 +83,7 @@ public class DashboardService {
         this.favoriteMapper = favoriteMapper;
         this.footprintMapper = footprintMapper;
         this.skuMapper = skuMapper;
+        this.commentMapper = commentMapper;
         this.lowStockThreshold = lowStockThreshold;
     }
 
@@ -127,6 +131,7 @@ public class DashboardService {
                         refundMapper.countByStatus(REFUND_PENDING),
                         refundMapper.countByStatus(REFUND_WAIT_RESHIP),
                         refundMapper.countByStatus(REFUND_WAIT_DIFF_PAY),
+                        commentMapper.countPendingReply(),
                         lowStockEnabled() ? skuMapper.countLowStock(lowStockThreshold) : 0L),
                 orderTotal,
                 statusCounts,
