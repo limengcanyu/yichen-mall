@@ -128,9 +128,23 @@ VALUES (1, '易用的电商底座', '简易 · 变易 · 不易', NULL, 'NONE', 
        (2, '新品上架', '星辰 X5 Pro 首发', NULL, 'PRODUCT', 100, 2, 1, 0),
        (3, '数码电子', '手机 · 平板 · 智能穿戴', NULL, 'CATEGORY', 100, 3, 1, 0);
 
+-- ---------- 8. 优惠券（M22） ----------
+-- 有效期用相对时间，保证任何时间导入的演示库都能领；issued_count 与实际发放同步
+DELETE FROM mkt_user_coupon WHERE coupon_id BETWEEN 1 AND 9;
+DELETE FROM mkt_coupon WHERE id BETWEEN 1 AND 9;
+INSERT INTO mkt_coupon (id, name, type, threshold_amount, discount_amount, discount_rate, discount_cap,
+                        total_count, issued_count, per_user_limit, start_time, end_time, status, tenant_id)
+VALUES (1, '新人无门槛券', 1, 0.00, 5.00, NULL, NULL, 200, 0, 1,
+        DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_ADD(NOW(), INTERVAL 60 DAY), 1, 0),
+       (2, '满 100 减 10', 1, 100.00, 10.00, NULL, NULL, 100, 0, 1,
+        DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_ADD(NOW(), INTERVAL 60 DAY), 1, 0),
+       (3, '全场 85 折（最高减 100）', 2, 0.00, NULL, 0.85, 100.00, 50, 0, 1,
+        DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_ADD(NOW(), INTERVAL 30 DAY), 1, 0);
+
 SELECT '演示数据已就绪' AS msg,
        (SELECT COUNT(*) FROM pms_spu WHERE id BETWEEN 100 AND 199) AS demo_spu,
        (SELECT COUNT(*) FROM pms_sku WHERE id BETWEEN 1000 AND 1999) AS demo_sku,
        (SELECT COUNT(*) FROM pms_category WHERE id BETWEEN 100 AND 199) AS demo_cat,
        (SELECT COUNT(*) FROM pms_comment WHERE id BETWEEN 500 AND 599) AS demo_comment,
-       (SELECT COUNT(*) FROM sys_banner WHERE id BETWEEN 1 AND 9) AS demo_banner;
+       (SELECT COUNT(*) FROM sys_banner WHERE id BETWEEN 1 AND 9) AS demo_banner,
+       (SELECT COUNT(*) FROM mkt_coupon WHERE id BETWEEN 1 AND 9) AS demo_coupon;
