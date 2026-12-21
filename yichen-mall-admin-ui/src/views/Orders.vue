@@ -65,6 +65,9 @@
           <el-table-column label="实付金额" width="130">
             <template #default="{ row }">
               <strong class="amount">¥{{ formatAmount(row.payAmount) }}</strong>
+              <small v-if="Number(row.promotionAmount) > 0" class="freight-note promo-note">
+                活动 −¥{{ formatAmount(row.promotionAmount) }}
+              </small>
               <small v-if="Number(row.freightAmount) > 0" class="freight-note">
                 含运费 ¥{{ formatAmount(row.freightAmount) }}
               </small>
@@ -190,6 +193,12 @@
             <small v-if="Number(detail.refundedFreight) > 0" class="freight-refunded">
               （已退 ¥{{ formatAmount(detail.refundedFreight) }}）
             </small>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="Number(detail.promotionAmount) > 0" label="活动优惠">
+            <span class="promo-detail">
+              −¥{{ formatAmount(detail.promotionAmount) }}
+              <small v-if="detail.promotionName">（{{ detail.promotionName }}）</small>
+            </span>
           </el-descriptions-item>
           <el-descriptions-item label="支付方式">{{
             detail.status === 0 ? '待支付' : '模拟支付'
@@ -661,6 +670,15 @@ onMounted(() => {
   font-size: 11px;
   color: #909399;
   margin-top: 2px;
+}
+
+.promo-note,
+.promo-detail {
+  color: #6d28d9;
+}
+
+.promo-detail small {
+  color: #909399;
 }
 
 .freight-zero {

@@ -245,5 +245,7 @@ body {
   }
 }
 .yc-fade {
-  animation: yc-fade 0.35s ease both;
+  /* 不用 fill-mode: both ——动画结束后 transform 会保留为 identity matrix，
+     成为 fixed 子元素（Element Plus 的抽屉/弹窗遮罩）的包含块，抽屉会被压成半屏。 */
+  animation: yc-fade 0.35s ease;
 }

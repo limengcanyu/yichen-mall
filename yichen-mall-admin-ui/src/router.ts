@@ -36,6 +36,11 @@ const router = createRouter({
           meta: { title: '优惠券' },
         },
         {
+          path: 'promotions',
+          component: () => import('./views/Promotions.vue'),
+          meta: { title: '满减活动' },
+        },
+        {
           path: 'freight',
           component: () => import('./views/FreightRule.vue'),
           meta: { title: '运费规则' },
