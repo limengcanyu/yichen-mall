@@ -8,7 +8,7 @@
 #   1. docker compose up -d --build mysql redis s3 app
 #   2. 轮询 /api/ping 等待后端就绪（表结构由后端启动时的 Flyway 迁移建好）
 #   3. 导入演示数据（空库首启时必需）
-#   4. 依次运行 mall / member / comment / payment / refund / refund-v2 六套回归（任一失败即整体失败）
+#   4. 依次运行 mall / member / comment / payment / refund / refund-v2 / coupon 七套回归（任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
 # 退出码：与首个失败的回归脚本一致；全部通过为 0。
@@ -70,12 +70,13 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 6 套端到端回归 …\n'
+printf '\n[e2e] 开始 7 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
 run "支付并发"   scripts/payment_concurrency_e2e.py
 run "售后退款"   scripts/refund_e2e.py
 run "售后 v2"   scripts/refund_v2_e2e.py
+run "优惠券"     scripts/coupon_e2e.py
 
 printf '\n[e2e] 全部回归通过 ✅\n'

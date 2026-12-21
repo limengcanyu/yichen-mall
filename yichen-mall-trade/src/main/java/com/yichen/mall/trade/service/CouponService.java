@@ -56,11 +56,12 @@ public class CouponService {
 
     // ---------- 买家 ----------
 
-    /** 领券中心：启用且未到期的模板，带「是否已领」与余量。 */
+    /** 领券中心：启用且处在发放期内的模板，带「是否已领」与余量。 */
     public List<Map<String, Object>> mallList(Long userId) {
         LocalDateTime now = LocalDateTime.now();
         List<Coupon> coupons = couponMapper.selectList(new LambdaQueryWrapper<Coupon>()
                 .eq(Coupon::getStatus, Coupon.STATUS_ENABLED)
+                .le(Coupon::getStartTime, now)
                 .gt(Coupon::getEndTime, now)
                 .orderByAsc(Coupon::getThresholdAmount)
                 .orderByDesc(Coupon::getId));
