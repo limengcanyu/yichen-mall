@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api, orderCommentState } from '../api'
 import { formatPrice } from '../utils/money'
-import { autoConfirmNotice, orderPackages, orderStatusMeta, shipRemaining } from '../utils/orderStatus'
+import {
+  countdownFrom,
+  countdownText,
+  countdownUrgent,
+  deadlineFromRemain,
+} from '../utils/orderCenter'
+import {
+  autoConfirmNotice,
+  orderPackages,
+  orderStatusMeta,
+  shipRemaining,
+} from '../utils/orderStatus'
 import {
   REFUND_REASONS,
   afterSaleWindowNotice,
@@ -62,6 +73,14 @@ const afterSaleNotice = computed(() => afterSaleWindowNotice(order.value))
 /** 待收货订单的自动确认提示：让买家知道不点确认也会在 N 天后自动完成。 */
 const autoConfirmTip = computed(() => autoConfirmNotice(order.value))
 const packages = computed(() => orderPackages(order.value))
+/** 待支付倒计时：加载时把 payRemainSeconds 折算成本地截止时间戳，之后每秒自减 */
+const payDeadlineMs = ref<number | null>(null)
+const nowMs = ref(Date.now())
+let payTicker: number | undefined
+const payRemain = computed(() =>
+  payDeadlineMs.value == null ? null : countdownFrom(payDeadlineMs.value, nowMs.value),
+)
+const payUrgent = computed(() => payRemain.value != null && countdownUrgent(payRemain.value))
 const remainingCount = computed(() => shipRemaining(order.value))
 const shippedCount = computed(() => Number(order.value?.shippedItemCount) || 0)
 const totalItemCount = computed(() =>
@@ -199,6 +218,12 @@ const returning = ref(false)
 
 async function load() {
   order.value = await api.get(`/orders/${route.params.id}`)
+  // 只有待支付单带 payRemainSeconds；折算成本地截止时间戳后由 ticker 每秒自减
+  payDeadlineMs.value =
+    order.value?.payRemainSeconds == null
+      ? null
+      : deadlineFromRemain(order.value.payRemainSeconds, Date.now())
+  nowMs.value = Date.now()
   refunds.value = ((await api.get(`/orders/${route.params.id}/refunds`)) as any[]) || []
   // 已完成订单额外查一次评价状态，用于把按钮切成「已评价」
   commentStates.value =
@@ -360,7 +385,14 @@ watch(
   },
 )
 
+onUnmounted(() => {
+  if (payTicker) window.clearInterval(payTicker)
+})
+
 onMounted(async () => {
+  payTicker = window.setInterval(() => {
+    nowMs.value = Date.now()
+  }, 1000)
   await load()
   // 从订单列表点「申请售后」带 ?refund=1 过来时直接弹表单
   if (route.query.refund === '1' && canApplyNow.value) openRefund()
@@ -372,7 +404,17 @@ onMounted(async () => {
     <van-nav-bar title="订单详情" left-arrow @click-left="router.push('/orders')" />
     <div class="status-hero" :style="{ background: orderStatusMeta(order.status).color }">
       <div class="status-label">{{ orderStatusMeta(order.status).label }}</div>
-      <div class="status-tip">{{ orderStatusMeta(order.status).tip }}</div>
+      <div v-if="!(order.status === 0 && payRemain !== null)" class="status-tip">
+        {{ orderStatusMeta(order.status).tip }}
+      </div>
+      <div v-if="order.status === 0 && payRemain !== null" class="status-countdown">
+        <template v-if="payRemain > 0">
+          请在
+          <b :class="{ urgent: payUrgent }">{{ countdownText(payRemain) }}</b>
+          内完成支付，超时自动关闭
+        </template>
+        <template v-else>已超时，订单即将自动关闭；如仍可支付请尽快完成</template>
+      </div>
     </div>
 
     <div v-if="autoConfirmTip" class="card auto-confirm-notice">
@@ -382,7 +424,9 @@ onMounted(async () => {
     <div v-if="packages.length" class="card logistics-card">
       <div class="card-title">
         物流信息
-        <span v-if="packages.length > 1" class="package-count">共 {{ packages.length }} 个包裹</span>
+        <span v-if="packages.length > 1" class="package-count"
+          >共 {{ packages.length }} 个包裹</span
+        >
       </div>
       <div v-for="pack in packages" :key="pack.seq" class="package-block">
         <div class="logistics-row">
@@ -496,17 +540,11 @@ onMounted(async () => {
         <span>换货</span>
         <span>{{ r.exchangeSummary || '补发同款同数量，无退款' }}</span>
       </div>
-      <div
-        v-if="isExchangeRefund(r.type) && r.diffAmount && r.diffDirection !== 2"
-        class="kv"
-      >
+      <div v-if="isExchangeRefund(r.type) && r.diffAmount && r.diffDirection !== 2" class="kv">
         <span>退差价</span>
         <span class="price">¥{{ formatPrice(r.diffAmount) }}</span>
       </div>
-      <div
-        v-if="isExchangeRefund(r.type) && r.diffAmount && r.diffDirection !== 2"
-        class="kv"
-      >
+      <div v-if="isExchangeRefund(r.type) && r.diffAmount && r.diffDirection !== 2" class="kv">
         <span>差价退款</span>
         <span v-if="r.diffRefundNo">已原路退回 · {{ r.diffRefundNo }}</span>
         <span v-else class="muted">补发完成后自动退回</span>
@@ -518,7 +556,9 @@ onMounted(async () => {
       <div v-if="isExchangeRefund(r.type) && r.diffDirection === 2 && r.diffAmount" class="kv">
         <span>补款状态</span>
         <span v-if="r.diffPay?.status === 1"
-          >已到账<template v-if="r.diffPay.payTime"> · {{ timeText(r.diffPay.payTime) }}</template></span
+          >已到账<template v-if="r.diffPay.payTime">
+            · {{ timeText(r.diffPay.payTime) }}</template
+          ></span
         >
         <span v-else class="muted">{{ diffPayStatusText(r.diffPay) }}</span>
       </div>
@@ -565,7 +605,9 @@ onMounted(async () => {
           待补差价 <b class="supplement-text">¥{{ formatPrice(r.diffAmount) }}</b>
         </div>
         <div v-if="diffDeadline(r)" class="diff-pay-deadline">{{ diffDeadline(r) }}</div>
-        <div class="muted diff-pay-note">补款到账后商家立即补发所选规格；补款只补差价，不动订单金额</div>
+        <div class="muted diff-pay-note">
+          补款到账后商家立即补发所选规格；补款只补差价，不动订单金额
+        </div>
       </div>
       <div class="refund-tip">{{ refundStatusMeta(r.status).tip }}</div>
       <div
@@ -911,6 +953,21 @@ onMounted(async () => {
   font-size: 13px;
   opacity: 0.9;
   margin-top: 6px;
+}
+.status-countdown {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 12.5px;
+}
+.status-countdown b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.status-countdown b.urgent {
+  color: #ffe08a;
 }
 .steps-card {
   background: #fff;

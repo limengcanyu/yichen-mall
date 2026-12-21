@@ -1,16 +1,34 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api } from '../api'
 import { formatPrice } from '../utils/money'
 import { canApplyRefund, orderStatusMeta } from '../utils/orderStatus'
+import {
+  countdownExpired,
+  countdownFrom,
+  countdownText,
+  countdownUrgent,
+  deadlineFromRemain,
+  keywordValid,
+  normalizeKeyword,
+  reorderSummary,
+  skippedLines,
+} from '../utils/orderCenter'
 import { refundStatusMeta } from '../utils/refund'
 
 const router = useRouter()
 const active = ref(0)
 const orders = ref<any[]>([])
 const loading = ref(false)
+/** 搜索框输入值；appliedKeyword 才是这一页真正生效的关键词（清空即恢复全部） */
+const keyword = ref('')
+const appliedKeyword = ref('')
+/** 倒计时基准：加载时刻与每秒刷新的 now，二者都取自本地时钟，不受服务端时区影响 */
+const loadedAt = ref(Date.now())
+const now = ref(Date.now())
+let ticker: number | undefined
 
 interface OrderTab {
   name: string
@@ -38,11 +56,62 @@ async function load() {
         pageSize: 50,
         status: tab.afterSale ? undefined : tab.status,
         afterSale: tab.afterSale ? 1 : undefined,
+        keyword: appliedKeyword.value || undefined,
       },
     })
-    orders.value = data?.records || []
+    loadedAt.value = Date.now()
+    now.value = loadedAt.value
+    orders.value = (data?.records || []).map((o: any) => ({
+      ...o,
+      // 待支付单折算成本地截止时间戳，避免每秒回后端算剩余
+      deadlineMs:
+        o.payRemainSeconds == null ? null : deadlineFromRemain(o.payRemainSeconds, loadedAt.value),
+    }))
   } finally {
     loading.value = false
+  }
+}
+
+/** 待支付剩余秒数（本地换算，按状态与后端是否给过倒计时为准） */
+function payRemain(o: any): number {
+  return o?.deadlineMs ? countdownFrom(o.deadlineMs, now.value) : 0
+}
+
+function onSearch(value: string) {
+  const kw = normalizeKeyword(value)
+  if (kw && !keywordValid(kw)) {
+    showToast('搜索关键词最多 32 字')
+    return
+  }
+  keyword.value = kw
+  appliedKeyword.value = kw
+  load()
+}
+
+function onClearSearch() {
+  keyword.value = ''
+  appliedKeyword.value = ''
+  load()
+}
+
+async function reorder(o: any) {
+  const result: any = await api.post(`/orders/${o.id}/reorder`)
+  const summary = reorderSummary(result)
+  const skipped = skippedLines(result)
+  if (Number(result?.added) > 0) {
+    try {
+      await showConfirmDialog({
+        title: '已加入购物车',
+        message: skipped.length ? `${summary}\n${skipped.join('\n')}` : summary,
+        confirmButtonText: '去购物车',
+        cancelButtonText: '继续看看',
+      })
+      router.push('/cart')
+    } catch {
+      // 选择「继续看看」：留在列表
+    }
+  } else {
+    showToast(summary)
   }
 }
 
@@ -72,12 +141,28 @@ function changeTab(i: number) {
   load()
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  ticker = window.setInterval(() => {
+    now.value = Date.now()
+  }, 1000)
+})
+
+onUnmounted(() => {
+  if (ticker) window.clearInterval(ticker)
+})
 </script>
 
 <template>
   <div class="page orders">
     <van-nav-bar title="我的订单" left-arrow @click-left="router.push('/mine')" />
+    <van-search
+      v-model="keyword"
+      placeholder="搜订单号 / 商品名"
+      background="#f6f7fb"
+      @search="onSearch"
+      @clear="onClearSearch"
+    />
     <van-tabs
       v-model:active="active"
       sticky
@@ -108,6 +193,18 @@ onMounted(load)
             <span class="price" style="font-size: 18px">¥{{ formatPrice(o.payAmount) }}</span>
           </div>
           <span class="muted" style="font-size: 12px">{{ o.createdAt?.replace('T', ' ') }}</span>
+        </div>
+        <div
+          v-if="o.status === 0 && o.deadlineMs"
+          class="countdown"
+          :class="{ urgent: countdownExpired(payRemain(o)) || countdownUrgent(payRemain(o)) }"
+        >
+          <template v-if="countdownExpired(payRemain(o))">
+            订单已自动关闭，<span class="countdown-link" @click.stop="load">刷新</span>
+          </template>
+          <template v-else>
+            剩余 <b>{{ countdownText(payRemain(o)) }}</b> 自动关闭，请尽快支付
+          </template>
         </div>
         <div class="order-actions">
           <van-button
@@ -153,13 +250,7 @@ onMounted(load)
             @click.stop="router.push(`/order/${o.id}?refund=1`)"
             >申请售后</van-button
           >
-          <van-button
-            v-if="o.status === 4"
-            size="small"
-            round
-            plain
-            type="danger"
-            @click.stop="router.push('/home')"
+          <van-button size="small" round plain type="default" @click.stop="reorder(o)"
             >再来一单</van-button
           >
         </div>
@@ -167,7 +258,9 @@ onMounted(load)
     </div>
     <div v-else class="empty-tip">
       <van-icon name="orders-o" size="46" color="#d8dbe6" />
-      <div style="margin-top: 12px">暂无相关订单</div>
+      <div style="margin-top: 12px">
+        {{ appliedKeyword ? '没有匹配的订单，换个关键词试试' : '暂无相关订单' }}
+      </div>
     </div>
   </div>
 </template>
@@ -208,7 +301,24 @@ onMounted(load)
   align-items: flex-end;
   margin: 12px 0;
 }
+.countdown {
+  font-size: 12px;
+  color: #ff8f1f;
+  background: #fff7ed;
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+}
+.countdown.urgent {
+  color: #e5484d;
+  background: #fef2f2;
+}
+.countdown-link {
+  color: var(--brand);
+  text-decoration: underline;
+}
 .order-actions {
+  flex-wrap: wrap;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
