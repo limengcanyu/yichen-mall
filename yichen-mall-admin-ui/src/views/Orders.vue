@@ -246,6 +246,9 @@
                 <span>{{ pack.company }}</span>
                 <span class="yc-mono">{{ pack.trackingNo }}</span>
                 <span class="muted">{{ pack.itemCount }} 件 · {{ pack.shipTime || '—' }}</span>
+                <el-button link type="primary" size="small" @click="openTrace(pack.seq)"
+                  >轨迹</el-button
+                >
               </div>
               <div class="package-items">
                 <span v-for="row in pack.items || []" :key="row.orderItemId" class="package-item">
@@ -256,6 +259,60 @@
           </div>
         </template>
       </template>
+    </el-dialog>
+
+    <!-- 物流轨迹 -->
+    <el-dialog v-model="traceVisible" title="物流轨迹" width="520px" append-to-body>
+      <div v-if="traceLoading" class="trace-loading">正在加载轨迹…</div>
+      <template v-else-if="currentTrace">
+        <div class="trace-head">
+          <div class="trace-head-main">
+            <span class="trace-company">{{ currentTrace.company }}</span>
+            <span class="yc-mono">{{ currentTrace.trackingNo }}</span>
+            <span class="muted">{{ traceOrderNo }}</span>
+          </div>
+          <div class="trace-head-actions">
+            <span class="trace-pill" :class="currentTrace.statusCode?.toLowerCase()">{{
+              currentTrace.statusText || '已发货'
+            }}</span>
+            <el-button
+              size="small"
+              :loading="traceSyncing"
+              :disabled="currentTrace.signed || currentTrace.legacy"
+              @click="syncTraces"
+              >刷新轨迹</el-button
+            >
+          </div>
+        </div>
+        <div v-if="currentTrace.nodes && currentTrace.nodes.length" class="trace-timeline">
+          <div
+            v-for="(node, i) in currentTrace.nodes"
+            :key="node.nodeTime + node.statusCode"
+            class="trace-node"
+            :class="{ latest: i === 0 }"
+          >
+            <span class="trace-dot"></span>
+            <div class="trace-node-body">
+              <div class="trace-node-desc">{{ node.description }}</div>
+              <div class="trace-node-meta">
+                <span>{{ traceTime(node.nodeTime) }}</span>
+                <span v-if="node.location">{{ node.location }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p v-else class="trace-loading">
+          {{ currentTrace.legacy ? '历史订单暂无轨迹记录' : '暂无轨迹，揽收后会自动更新' }}
+        </p>
+        <p class="trace-hint">
+          {{
+            currentTrace.signed
+              ? '包裹已签收，轨迹不再更新'
+              : '读轨迹会自动同步，10 分钟内不重复拉取渠道'
+          }}
+        </p>
+      </template>
+      <p v-else class="trace-loading">该订单还没有包裹</p>
     </el-dialog>
 
     <!-- 发货登记物流 -->
@@ -338,7 +395,7 @@ import {
   CircleCheck,
   RefreshLeft,
 } from '@element-plus/icons-vue'
-import { api } from '../api'
+import { api, adminOrderTraces, adminSyncOrderTraces } from '../api'
 import { formatAmount } from '../utils/money'
 import {
   SHIP_COMPANIES,
@@ -368,6 +425,18 @@ const tabStatus = ref(-1)
 const overview = ref<any[]>([])
 const detailVisible = ref(false)
 const detail = ref<any>(null)
+
+/** 物流轨迹弹层：与买家端分开实现，管理端多一个「刷新轨迹」。 */
+const traceVisible = ref(false)
+const traceLoading = ref(false)
+const traceSyncing = ref(false)
+const tracePackages = ref<any[]>([])
+const traceSeq = ref(1)
+const traceOrderNo = ref('')
+const currentTrace = computed<any>(() => {
+  const list = tracePackages.value
+  return list.find((p: any) => Number(p.seq) === Number(traceSeq.value)) ?? list[0] ?? null
+})
 
 const shipVisible = ref(false)
 const shipSubmitting = ref(false)
@@ -460,6 +529,42 @@ function timeline(d: any) {
     },
     { text: '交易完成', time: s === 3 ? d.finishTime || '—' : '-', done: s === 3 },
   ]
+}
+
+function traceTime(value?: string | null): string {
+  if (!value) return ''
+  const text = String(value).replace('T', ' ')
+  const m = text.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})/)
+  return m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}` : text
+}
+
+async function loadTraces(orderId: number) {
+  traceLoading.value = true
+  try {
+    const data: any = await adminOrderTraces(orderId)
+    tracePackages.value = data?.packages || []
+    traceOrderNo.value = data?.orderNo || ''
+  } finally {
+    traceLoading.value = false
+  }
+}
+
+async function openTrace(seq: number) {
+  traceSeq.value = seq
+  traceVisible.value = true
+  await loadTraces(detail.value.id)
+}
+
+async function syncTraces() {
+  if (!detail.value) return
+  traceSyncing.value = true
+  try {
+    const data: any = await adminSyncOrderTraces(detail.value.id)
+    tracePackages.value = data?.packages || []
+    ElMessage.success(`已同步，新增 ${Number(data?.added) || 0} 个节点`)
+  } finally {
+    traceSyncing.value = false
+  }
 }
 
 async function openDetail(id: number) {
@@ -805,6 +910,124 @@ onMounted(() => {
 .package-item {
   font-size: 11px;
   color: #6b7280;
+}
+.trace-loading {
+  padding: 20px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--yc-muted);
+}
+.trace-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e0e7ff;
+  border-radius: 8px;
+  background: #f8faff;
+}
+.trace-head-main,
+.trace-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.trace-company {
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e1b4b;
+}
+.trace-pill {
+  flex: none;
+  white-space: nowrap;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 11px;
+  font-weight: 600;
+}
+.trace-pill.signed {
+  background: #dcfce7;
+  color: #15803d;
+}
+.trace-pill.delivering {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.trace-pill.transit {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+.trace-pill.picked,
+.trace-pill.null,
+.trace-pill.undefined {
+  background: #f1f5f9;
+  color: #64748b;
+}
+.trace-timeline {
+  margin-top: 14px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.trace-node {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+.trace-node::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 12px;
+  bottom: 0;
+  width: 1px;
+  background: #e5e7eb;
+}
+.trace-node:last-child {
+  padding-bottom: 0;
+}
+.trace-node:last-child::before {
+  display: none;
+}
+.trace-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #d1d5db;
+}
+.trace-node.latest .trace-dot {
+  background: #6d28d9;
+  box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.14);
+}
+.trace-node-desc {
+  font-size: 12px;
+  color: #6b7280;
+  line-height: 1.5;
+}
+.trace-node.latest .trace-node-desc {
+  color: #1e1b4b;
+  font-weight: 600;
+}
+.trace-node-meta {
+  display: flex;
+  gap: 10px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--yc-muted);
+}
+.trace-hint {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px dashed #e5e7eb;
+  font-size: 11px;
+  color: var(--yc-muted);
+  text-align: center;
 }
 @media (max-width: 1100px) {
   .stat-grid {

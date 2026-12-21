@@ -59,6 +59,16 @@ export function isLoggedIn(): boolean {
   return true
 }
 
+/** 订单物流轨迹（管理端视角，读时懒同步）。 */
+export function adminOrderTraces(orderId: number | string): Promise<any> {
+  return api.get(`/admin/orders/${orderId}/traces`) as any
+}
+
+/** 强制同步订单全部包裹的轨迹，返回 added（本次新增节点数）。 */
+export function adminSyncOrderTraces(orderId: number | string): Promise<any> {
+  return api.post(`/admin/orders/${orderId}/traces/sync`) as any
+}
+
 export function logout() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)

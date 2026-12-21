@@ -302,3 +302,40 @@ export function myFootprints(pageNo = 1, pageSize = 20): Promise<any> {
 export function clearFootprints(): Promise<any> {
   return api.delete('/footprints') as any
 }
+
+/* ---------------- 物流轨迹 ---------------- */
+
+export interface OrderTraceNode {
+  nodeTime: string
+  statusCode: string
+  description: string
+  location?: string | null
+}
+
+export interface OrderPackageTrace {
+  packageId?: number | null
+  packageNo?: string | null
+  seq: number
+  company: string
+  trackingNo: string
+  shipTime?: string | null
+  itemCount?: number | null
+  legacy?: boolean
+  signed?: boolean
+  syncedAt?: string | null
+  statusCode?: string | null
+  statusText?: string | null
+  nodes: OrderTraceNode[]
+}
+
+export interface OrderTraces {
+  orderId: number
+  orderNo: string
+  packages: OrderPackageTrace[]
+  added?: number
+}
+
+/** 订单物流轨迹：按包裹返回节点（最新在前），服务端读时懒同步。 */
+export function orderTraces(orderId: number | string): Promise<OrderTraces> {
+  return api.get(`/orders/${orderId}/traces`) as any
+}

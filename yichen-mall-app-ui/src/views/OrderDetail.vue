@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
-import { api, orderCommentState } from '../api'
+import { api, orderCommentState, orderTraces } from '../api'
 import { formatPrice } from '../utils/money'
 import {
   countdownFrom,
@@ -49,6 +49,16 @@ import {
   selectionCoversOrder,
   toRefundPayload,
 } from '../utils/refund'
+import {
+  packageTraceOf,
+  traceEmptyText,
+  traceHint,
+  traceNodes,
+  traceSummary,
+  traceSummaryClass,
+  traceTimeText,
+} from '../utils/shipTrace'
+import type { PackageTrace } from '../utils/shipTrace'
 import type { ExchangeTargetOption } from '../utils/refund'
 
 const route = useRoute()
@@ -73,6 +83,14 @@ const afterSaleNotice = computed(() => afterSaleWindowNotice(order.value))
 /** 待收货订单的自动确认提示：让买家知道不点确认也会在 N 天后自动完成。 */
 const autoConfirmTip = computed(() => autoConfirmNotice(order.value))
 const packages = computed(() => orderPackages(order.value))
+/** 物流轨迹弹层：按包裹序号展示，进弹层时拉一次（服务端已做 10 分钟节流）。 */
+const traceVisible = ref(false)
+const traceLoading = ref(false)
+const traceError = ref('')
+const tracePackages = ref<PackageTrace[]>([])
+const traceSeq = ref(1)
+const currentTrace = computed(() => packageTraceOf(tracePackages.value, traceSeq.value))
+const traceNodeList = computed(() => traceNodes(currentTrace.value?.nodes ?? []))
 /** 待支付倒计时：加载时把 payRemainSeconds 折算成本地截止时间戳，之后每秒自减 */
 const payDeadlineMs = ref<number | null>(null)
 const nowMs = ref(Date.now())
@@ -370,6 +388,22 @@ async function copyTracking(no: string) {
   showToast(copied ? '运单号已复制' : '请长按单号手动复制')
 }
 
+async function openTrace(seq: number) {
+  traceSeq.value = seq
+  traceVisible.value = true
+  traceLoading.value = true
+  traceError.value = ''
+  try {
+    const data = await orderTraces(route.params.id as string)
+    tracePackages.value = data.packages || []
+  } catch (e: any) {
+    traceError.value = e?.msg || '轨迹加载失败，请稍后重试'
+    tracePackages.value = []
+  } finally {
+    traceLoading.value = false
+  }
+}
+
 function timeText(value?: string): string {
   return value ? value.replace('T', ' ') : ''
 }
@@ -381,6 +415,8 @@ watch(
     // 切到另一张单时先收起上一张单的弹层，避免残留的勾选/物流表单串单
     refundVisible.value = false
     returnVisible.value = false
+    traceVisible.value = false
+    tracePackages.value = []
     load()
   },
 )
@@ -441,6 +477,9 @@ onMounted(async () => {
             {{ pack.shipTime ? ' · ' : '' }}本次 {{ pack.itemCount }} 件
           </span>
         </div>
+        <button class="trace-btn" @click="openTrace(pack.seq)">
+          查看物流轨迹<span class="trace-arrow">›</span>
+        </button>
       </div>
       <div v-if="remainingCount > 0" class="package-remaining">
         商家已发出 {{ shippedCount }}/{{ totalItemCount }} 件，剩余商品将尽快发出
@@ -721,6 +760,50 @@ onMounted(async () => {
         >继续逛逛</van-button
       >
     </div>
+
+    <van-popup
+      v-model:show="traceVisible"
+      position="bottom"
+      round
+      closeable
+      :style="{ padding: '18px 16px 24px', maxHeight: '82vh', overflowY: 'auto' }"
+    >
+      <div class="trace-title">物流轨迹</div>
+      <div v-if="traceLoading" class="trace-loading">正在加载轨迹…</div>
+      <div v-else-if="traceError" class="trace-loading">{{ traceError }}</div>
+      <template v-else-if="currentTrace">
+        <div class="trace-head">
+          <div class="trace-head-main">
+            <span class="trace-company">{{ currentTrace.company }}</span>
+            <span class="trace-no">{{ currentTrace.trackingNo }}</span>
+            <button class="copy-btn" @click="copyTracking(currentTrace.trackingNo)">复制</button>
+          </div>
+          <span class="trace-pill" :class="traceSummaryClass(currentTrace)">{{
+            traceSummary(currentTrace)
+          }}</span>
+        </div>
+        <div v-if="traceNodeList.length" class="trace-timeline">
+          <div
+            v-for="(node, i) in traceNodeList"
+            :key="node.nodeTime + node.statusCode"
+            class="trace-node"
+            :class="{ latest: i === 0 }"
+          >
+            <span class="trace-dot"></span>
+            <div class="trace-node-body">
+              <div class="trace-node-desc">{{ node.description }}</div>
+              <div class="trace-node-meta">
+                <span>{{ traceTimeText(node.nodeTime) }}</span>
+                <span v-if="node.location" class="trace-node-loc">{{ node.location }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div v-else class="trace-loading">{{ traceEmptyText(currentTrace) }}</div>
+        <div class="trace-hint">{{ traceHint(currentTrace) }}</div>
+      </template>
+      <div v-else class="trace-loading">暂无物流轨迹</div>
+    </van-popup>
 
     <van-popup
       v-model:show="refundVisible"
@@ -1205,6 +1288,159 @@ onMounted(async () => {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px dashed #c7d2fe;
+}
+.trace-btn {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #4f46e5;
+  font-size: 12px;
+  font-weight: 600;
+}
+.trace-btn:active {
+  opacity: 0.7;
+}
+.trace-arrow {
+  font-size: 14px;
+  line-height: 1;
+}
+.trace-title {
+  margin-bottom: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1e1b4b;
+}
+.trace-loading {
+  padding: 22px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.trace-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #f8faff, #eef2ff);
+  border: 1px solid #e0e7ff;
+}
+.trace-head-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.trace-company {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e1b4b;
+  white-space: nowrap;
+}
+.trace-no {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: #312e81;
+  word-break: break-all;
+}
+.trace-pill {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #eef2ff;
+  color: #4f46e5;
+}
+.trace-pill.signed {
+  background: #dcfce7;
+  color: #15803d;
+}
+.trace-pill.delivering {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.trace-pill.transit {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+.trace-pill.picked,
+.trace-pill.waiting {
+  background: #f1f5f9;
+  color: #64748b;
+}
+.trace-pill.exception {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.trace-timeline {
+  margin-top: 16px;
+}
+.trace-node {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding-bottom: 16px;
+}
+.trace-node::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 12px;
+  bottom: 0;
+  width: 1px;
+  background: #e5e7eb;
+}
+.trace-node:last-child {
+  padding-bottom: 0;
+}
+.trace-node:last-child::before {
+  display: none;
+}
+.trace-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #d1d5db;
+}
+.trace-node.latest .trace-dot {
+  background: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.16);
+}
+.trace-node-body {
+  flex: 1;
+  min-width: 0;
+}
+.trace-node-desc {
+  font-size: 13px;
+  color: #6b7280;
+  line-height: 1.5;
+}
+.trace-node.latest .trace-node-desc {
+  color: #1e1b4b;
+  font-weight: 600;
+}
+.trace-node-meta {
+  display: flex;
+  gap: 10px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.trace-hint {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dashed #e5e7eb;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
 }
 .package-count {
   float: right;
