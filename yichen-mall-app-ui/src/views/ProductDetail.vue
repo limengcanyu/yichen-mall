@@ -1,9 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { showImagePreview, showToast } from 'vant'
-import { api, spuCommentSummary, spuComments, type CommentSummary, type SpuComment } from '../api'
+import { showConfirmDialog, showImagePreview, showToast } from 'vant'
+import {
+  addFavorite,
+  api,
+  favoriteStatus,
+  isMember,
+  recordFootprint,
+  removeFavorite,
+  spuCommentSummary,
+  spuComments,
+  type CommentSummary,
+  type SpuComment,
+} from '../api'
 import { addToCart } from '../stores/cart'
+import { favoriteButtonText, favoriteToast } from '../utils/favorite'
 import { formatPrice } from '../utils/money'
 
 const route = useRoute()
@@ -14,6 +26,8 @@ const skuId = ref<number | null>(null)
 const quantity = ref(1)
 const showSku = ref(false)
 const imgFailed = ref(false)
+const favorited = ref(false)
+const favoriteBusy = ref(false)
 
 const summary = ref<CommentSummary>({
   total: 0,
@@ -38,6 +52,8 @@ async function load() {
       skuId.value = goods.value.skus[0].id
     }
     loadComments(true)
+    loadFavorite()
+    reportFootprint()
   } catch {
     showToast('商品不存在或已下架')
   }
@@ -70,6 +86,47 @@ async function loadMore() {
 async function toggleImage() {
   onlyImage.value = !onlyImage.value
   await loadComments(true)
+}
+
+/** 会员才查收藏状态；游客不请求，避免 401 触发降级提示 */
+async function loadFavorite() {
+  if (!isMember()) return
+  try {
+    const data = await favoriteStatus(spuId)
+    favorited.value = !!data?.favorited
+  } catch {
+    /* 收藏状态失败不影响浏览 */
+  }
+}
+
+/** 足迹上报是 fire-and-forget：失败静默，不打断浏览 */
+function reportFootprint() {
+  if (!isMember()) return
+  recordFootprint(spuId).catch(() => {})
+}
+
+async function toggleFavorite() {
+  if (!isMember()) {
+    showConfirmDialog({
+      title: '登录后收藏',
+      message: '收藏只对登录会员开放，现在去登录？',
+      confirmButtonText: '去登录',
+    })
+      .then(() => router.push('/login'))
+      .catch(() => {})
+    return
+  }
+  if (favoriteBusy.value) return
+  favoriteBusy.value = true
+  try {
+    const data = favorited.value ? await removeFavorite(spuId) : await addFavorite(spuId)
+    favorited.value = !!data?.favorited
+    showToast(favoriteToast(favorited.value))
+  } catch {
+    /* 失败提示已由拦截器统一 toast */
+  } finally {
+    favoriteBusy.value = false
+  }
 }
 
 function preview(url: string) {
@@ -220,6 +277,10 @@ onMounted(load)
 
     <div style="height: 70px"></div>
     <div class="action-bar">
+      <div class="action-icon" :class="{ active: favorited }" @click="toggleFavorite">
+        <van-icon :name="favorited ? 'like' : 'like-o'" size="20" />
+        <span>{{ favoriteButtonText(favorited) }}</span>
+      </div>
       <div class="action-icon" @click="router.push('/cart')">
         <van-icon name="cart-o" size="20" />
         <span>购物车</span>
@@ -341,10 +402,12 @@ onMounted(load)
   border-radius: 10px;
 }
 .action-bar {
-  position: absolute;
+  position: fixed;
   bottom: 0;
-  left: 0;
-  right: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 430px;
   background: #fff;
   border-top: 1px solid var(--line);
   display: flex;
@@ -360,6 +423,9 @@ onMounted(load)
   font-size: 10px;
   color: var(--muted);
   min-width: 42px;
+}
+.action-icon.active {
+  color: var(--price);
 }
 .btn-cart {
   flex: 1;

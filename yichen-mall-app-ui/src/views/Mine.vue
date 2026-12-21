@@ -28,6 +28,8 @@ const entries = [
 
 const tools = [
   { label: '全部订单', icon: 'orders-o', path: '/orders' },
+  { label: '我的收藏', icon: 'like-o', path: '/favorites' },
+  { label: '浏览足迹', icon: 'clock-o', path: '/footprints' },
   { label: '我的优惠券', icon: 'coupon-o', path: '/coupons' },
   { label: '收货地址', icon: 'location-o', path: '/addresses' },
   { label: '购物车', icon: 'cart-o', path: '/cart' },

@@ -265,3 +265,40 @@ export function myCoupons(status?: number): Promise<any[]> {
 export function usableCoupons(amount: number): Promise<any[]> {
   return api.get('/coupons/usable', { params: { amount } }) as any
 }
+
+/* ---------------- 收藏与浏览足迹（M24） ---------------- */
+
+/** 收藏状态：返回 { spuId, favorited, favoriteCount }，仅会员可调。 */
+export function favoriteStatus(spuId: number | string): Promise<any> {
+  return api.get('/favorites/status', { params: { spuId } }) as any
+}
+
+/** 加入收藏（幂等）。 */
+export function addFavorite(spuId: number | string): Promise<any> {
+  return api.post(`/favorites/${spuId}`) as any
+}
+
+/** 取消收藏。 */
+export function removeFavorite(spuId: number | string): Promise<any> {
+  return api.delete(`/favorites/${spuId}`) as any
+}
+
+/** 我的收藏分页；每项带 price（最低 SKU 价）与 onSale。 */
+export function myFavorites(pageNo = 1, pageSize = 20): Promise<any> {
+  return api.get('/favorites', { params: { pageNo, pageSize } }) as any
+}
+
+/** 记录一次浏览；下架商品返回 recorded=false，不抛错。 */
+export function recordFootprint(spuId: number | string): Promise<any> {
+  return api.post(`/footprints/${spuId}`) as any
+}
+
+/** 我的足迹分页；按最近浏览时间倒序。 */
+export function myFootprints(pageNo = 1, pageSize = 20): Promise<any> {
+  return api.get('/footprints', { params: { pageNo, pageSize } }) as any
+}
+
+/** 清空足迹，返回 { cleared }。 */
+export function clearFootprints(): Promise<any> {
+  return api.delete('/footprints') as any
+}
