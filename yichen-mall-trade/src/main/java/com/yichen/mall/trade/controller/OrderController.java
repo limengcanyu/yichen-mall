@@ -5,6 +5,9 @@ import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
 import com.yichen.mall.trade.service.OrderService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,6 +25,7 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/orders")
+@Tag(name = "订单", description = "买家下单、支付、取消、确认收货、再来一单与售后入口")
 public class OrderController {
 
     private final OrderService orderService;
@@ -35,18 +39,32 @@ public class OrderController {
         return R.ok(orderService.create(LoginContext.getUserId(), request));
     }
 
+    @Operation(summary = "我的订单分页",
+            description = "支持按状态、是否有售后记录与关键词过滤；关键词同时匹配订单号与明细商品名（≤32 字）。"
+                    + "待支付订单返回 payDeadline / payRemainSeconds 供倒计时，口径与自动关单一致")
     @GetMapping
     public R<PageResult<Map<String, Object>>> page(
-            @RequestParam(defaultValue = "1") long pageNo,
-            @RequestParam(defaultValue = "10") long pageSize,
+            @Parameter(description = "页码，从 1 开始") @RequestParam(defaultValue = "1") long pageNo,
+            @Parameter(description = "每页条数，默认 10") @RequestParam(defaultValue = "10") long pageSize,
+            @Parameter(description = "订单状态：0 待支付 1 待发货 2 待收货 3 已完成 4 已取消 5 退款中 6 已退款")
             @RequestParam(required = false) Integer status,
-            @RequestParam(defaultValue = "false") boolean afterSale) {
-        return R.ok(orderService.page(LoginContext.getUserId(), pageNo, pageSize, status, afterSale));
+            @Parameter(description = "只看有售后记录的订单") @RequestParam(defaultValue = "false") boolean afterSale,
+            @Parameter(description = "搜索关键词：订单号或商品名，≤32 字") @RequestParam(required = false)
+            String keyword) {
+        return R.ok(orderService.page(LoginContext.getUserId(), pageNo, pageSize, status, afterSale, keyword));
     }
 
+    @Operation(summary = "订单详情", description = "含明细、包裹、售后与优惠券信息；另返回 timeoutMinutes（待支付超时分钟数）")
     @GetMapping("/{id}")
-    public R<Map<String, Object>> detail(@PathVariable Long id) {
+    public R<Map<String, Object>> detail(@Parameter(description = "订单 ID") @PathVariable Long id) {
         return R.ok(orderService.detail(LoginContext.getUserId(), id));
+    }
+
+    @Operation(summary = "再来一单", description = "把该订单明细加回购物车：下架/无库存的明细跳过并回报原因，"
+            + "原数量超过可用库存时按可用库存加入；只写购物车，不锁库存、不建单、不用券")
+    @PostMapping("/{id}/reorder")
+    public R<Map<String, Object>> reorder(@Parameter(description = "订单 ID") @PathVariable Long id) {
+        return R.ok(orderService.reorder(LoginContext.getUserId(), id));
     }
 
     @PutMapping("/{id}/cancel")

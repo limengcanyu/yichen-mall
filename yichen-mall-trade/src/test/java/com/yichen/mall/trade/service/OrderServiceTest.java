@@ -35,6 +35,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -90,7 +92,7 @@ class OrderServiceTest {
         service = new OrderService(orderMapper, orderItemMapper, orderPackageMapper,
                 orderPackageItemMapper, skuMapper, spuMapper, cartService,
                 mock(com.yichen.mall.product.service.StockLogService.class), refundMapper,
-                afterSaleWindow, couponService, 10);
+                afterSaleWindow, couponService, 10, 30);
     }
 
     private OrderCreateRequest request(Long... skuIds) {
@@ -108,6 +110,95 @@ class OrderServiceTest {
         order.setTotalAmount(new BigDecimal("39.80"));
         order.setPayAmount(new BigDecimal("39.80"));
         return order;
+    }
+
+
+    // ---------- M23 订单中心：倒计时 / 关键词 / 再来一单 ----------
+
+    @Test
+    void pageExposesPayDeadlineForUnpaidOrder() {
+        Order order = order(ORDER_ID, OrderStatus.UNPAID.getCode(), USER_ID);
+        order.setCreatedAt(java.time.LocalDateTime.now().minusMinutes(5));
+        Page<Order> page = new Page<>();
+        page.setRecords(List.of(order));
+        page.setTotal(1);
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        Map<String, Object> row = service.page(USER_ID, 1, 10, null, false, null).getRecords().get(0);
+
+        assertNotNull(row.get("payDeadline"));
+        long remain = ((Number) row.get("payRemainSeconds")).longValue();
+        assertTrue(remain > 0 && remain <= 25 * 60, "剩余秒数应在 (0, 1500]，实际 " + remain);
+    }
+
+    @Test
+    void pageHidesPayDeadlineForPaidOrder() {
+        Order order = order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID);
+        order.setCreatedAt(java.time.LocalDateTime.now().minusMinutes(5));
+        Page<Order> page = new Page<>();
+        page.setRecords(List.of(order));
+        page.setTotal(1);
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        Map<String, Object> row = service.page(USER_ID, 1, 10, 1, false, null).getRecords().get(0);
+
+        assertNull(row.get("payDeadline"));
+        assertNull(row.get("payRemainSeconds"));
+    }
+
+    @Test
+    void pageRejectsTooLongKeyword() {
+        BizException e = assertThrows(BizException.class,
+                () -> service.page(USER_ID, 1, 10, null, false, "x".repeat(33)));
+
+        assertTrue(e.getMessage().contains("32"));
+        verify(orderMapper, never()).selectPage(any(Page.class), any());
+    }
+
+    @Test
+    void reorderAddsAvailableItemsAndReportsSkipped() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(1L, 11L, 2), orderItem(2L, 12L, 3)));
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(skuMapper.selectById(12L)).thenReturn(offlineSku(12L));
+
+        Map<String, Object> result = service.reorder(USER_ID, ORDER_ID);
+
+        assertEquals(1, result.get("added"));
+        assertEquals(2, result.get("addedQty"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> skipped = (List<Map<String, Object>>) result.get("skipped");
+        assertEquals(1, skipped.size());
+        assertEquals(12L, skipped.get(0).get("skuId"));
+        assertEquals("商品已下架", skipped.get(0).get("reason"));
+        verify(cartService).add(eq(USER_ID), any());
+    }
+
+    @Test
+    void reorderCapsQuantityByAvailableStock() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(1L, 11L, 5)));
+        Sku limited = sku(11L, "19.90");
+        limited.setStock(1);
+        limited.setLockedStock(0);
+        when(skuMapper.selectById(11L)).thenReturn(limited);
+
+        Map<String, Object> result = service.reorder(USER_ID, ORDER_ID);
+
+        assertEquals(1, result.get("added"));
+        assertEquals(1, result.get("addedQty"));
+        ArgumentCaptor<com.yichen.mall.trade.dto.CartItemRequest> captor =
+                ArgumentCaptor.forClass(com.yichen.mall.trade.dto.CartItemRequest.class);
+        verify(cartService).add(eq(USER_ID), captor.capture());
+        assertEquals(1, captor.getValue().getQuantity());
+    }
+
+    @Test
+    void reorderRejectsForeignOrder() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(ORDER_ID, 1, USER_ID + 1));
+
+        assertThrows(BizException.class, () -> service.reorder(USER_ID, ORDER_ID));
+        verify(cartService, never()).add(any(), any());
     }
 
     private OrderItem item(long skuId, int quantity) {
@@ -133,7 +224,15 @@ class OrderServiceTest {
         sku.setSpuId(200L);
         sku.setName("SKU-" + id);
         sku.setPrice(new BigDecimal(price));
+        sku.setStock(50);
+        sku.setLockedStock(0);
         sku.setStatus(1);
+        return sku;
+    }
+
+    private Sku offlineSku(long id) {
+        Sku sku = sku(id, "19.90");
+        sku.setStatus(0);
         return sku;
     }
 
@@ -225,7 +324,7 @@ class OrderServiceTest {
     void pageClampsPageNoAndPageSize() {
         when(orderMapper.selectPage(any(Page.class), any())).thenReturn(new Page<>());
 
-        service.page(USER_ID, -5, 100_000, null, false);
+        service.page(USER_ID, -5, 100_000, null, false, null);
 
         ArgumentCaptor<Page<Order>> captor = ArgumentCaptor.forClass(Page.class);
         verify(orderMapper).selectPage(captor.capture(), any());
@@ -238,7 +337,7 @@ class OrderServiceTest {
         when(refundMapper.listOrderIdsByUser(USER_ID)).thenReturn(List.of(3L, 5L));
         when(orderMapper.selectPage(any(Page.class), any())).thenReturn(new Page<>());
 
-        service.page(USER_ID, 1, 10, null, true);
+        service.page(USER_ID, 1, 10, null, true, null);
 
         // 售后页签先查该用户有售后的订单 id，再把 id 集合拼进订单查询（SQL 形态由真实库冒烟兜底）
         verify(refundMapper).listOrderIdsByUser(USER_ID);
@@ -262,7 +361,7 @@ class OrderServiceTest {
         refund.setQuantityTotal(2);
         when(refundMapper.listByOrderIds(List.of(ORDER_ID))).thenReturn(List.of(refund));
 
-        Map<String, Object> row = service.page(USER_ID, 1, 10, null, false).getRecords().get(0);
+        Map<String, Object> row = service.page(USER_ID, 1, 10, null, false, null).getRecords().get(0);
 
         assertEquals(Boolean.TRUE, row.get("afterSaleInProgress"));
         assertEquals(4, row.get("afterSaleStatus"));
@@ -274,7 +373,7 @@ class OrderServiceTest {
     void pageSkipsQueryWhenNoAfterSaleOrder() {
         when(refundMapper.listOrderIdsByUser(USER_ID)).thenReturn(List.of());
 
-        var result = service.page(USER_ID, 1, 10, null, true);
+        var result = service.page(USER_ID, 1, 10, null, true, null);
 
         assertEquals(0L, result.getTotal());
         assertTrue(result.getRecords().isEmpty());

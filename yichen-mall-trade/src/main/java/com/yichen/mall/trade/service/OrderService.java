@@ -11,6 +11,7 @@ import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.product.service.StockLogService;
+import com.yichen.mall.trade.dto.CartItemRequest;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
 import com.yichen.mall.trade.dto.ShipItemRequest;
 import com.yichen.mall.trade.dto.ShipRequest;
@@ -34,6 +35,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -63,6 +65,8 @@ public class OrderService {
     private static final int AUTO_CONFIRM_BATCH_SIZE = 200;
     /** 单订单包裹数上限，防止刷单式拆分 */
     private static final int MAX_PACKAGES = 20;
+    /** 订单搜索关键词长度上限，与商品搜索口径一致 */
+    private static final int MAX_KEYWORD_LENGTH = 32;
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -77,6 +81,8 @@ public class OrderService {
     private final CouponService couponService;
     /** 发货后自动确认收货天数：<=0 关闭自动确认 */
     private final int autoConfirmDays;
+    /** 待支付订单超时分钟数：与 OrderTimeoutTask 同一个配置项，读接口据此算倒计时 */
+    private final int timeoutMinutes;
 
     public OrderService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                         OrderPackageMapper orderPackageMapper,
@@ -84,7 +90,8 @@ public class OrderService {
                         SkuMapper skuMapper, SpuMapper spuMapper, CartService cartService,
                         StockLogService stockLogService, RefundMapper refundMapper,
                         AfterSaleWindow afterSaleWindow, CouponService couponService,
-                        @Value("${yichen.mall.order.auto-confirm-days:10}") int autoConfirmDays) {
+                        @Value("${yichen.mall.order.auto-confirm-days:10}") int autoConfirmDays,
+                        @Value("${yichen.mall.order.timeout-minutes:30}") int timeoutMinutes) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.orderPackageMapper = orderPackageMapper;
@@ -97,6 +104,7 @@ public class OrderService {
         this.afterSaleWindow = afterSaleWindow;
         this.couponService = couponService;
         this.autoConfirmDays = autoConfirmDays;
+        this.timeoutMinutes = timeoutMinutes;
     }
 
     /**
@@ -469,15 +477,27 @@ public class OrderService {
     /**
      * 买家订单分页。
      *
+     * <p>{@code keyword} 同时匹配订单号与明细商品名（trim、≤32 字，超长报业务错误）。
+     *
      * <p>{@code afterSale=true} 时只返回有售后记录（任意状态）的订单：部分退款不改订单状态，
      * 光按 status=5/6 过滤会把「退了一件、订单仍是待发货」的订单漏掉。
      */
     public PageResult<Map<String, Object>> page(Long userId, long pageNo, long pageSize, Integer status,
-                                                boolean afterSale) {
+                                                boolean afterSale, String keyword) {
+        String kw = trimToNull(keyword);
+        if (kw != null && kw.length() > MAX_KEYWORD_LENGTH) {
+            throw new BizException("搜索关键词过长，最多 " + MAX_KEYWORD_LENGTH + " 字");
+        }
         LambdaQueryWrapper<Order> wrapper = new LambdaQueryWrapper<Order>()
                 .eq(Order::getUserId, userId)
                 .eq(status != null, Order::getStatus, status)
                 .orderByDesc(Order::getId);
+        if (kw != null) {
+            // 订单号或明细商品名命中（EXISTS 走 oms_order_item.idx_order），三个条件 AND 叠加
+            wrapper.and(w -> w.like(Order::getOrderNo, kw).or()
+                    .apply("EXISTS (SELECT 1 FROM oms_order_item i WHERE i.order_id = oms_order.id"
+                            + " AND i.sku_name LIKE CONCAT('%', {0}, '%'))", kw));
+        }
         if (afterSale) {
             List<Long> orderIds = refundMapper.listOrderIdsByUser(userId);
             if (orderIds.isEmpty()) {
@@ -600,6 +620,57 @@ public class OrderService {
         }
     }
 
+    /**
+     * 再来一单：把订单明细逐行加回购物车。
+     *
+     * <p>逐行判定、能加就加：下架或可用库存（{@code stock - locked_stock}）为 0 的明细跳过并回报原因；
+     * 原数量超过可用库存时按可用库存加入。只写购物车，不锁库存、不建单、不用券。
+     *
+     * @return {@code added} 成功加入的 SKU 数、{@code addedQty} 加入的件数、{@code skipped} 跳过明细
+     */
+    public Map<String, Object> reorder(Long userId, Long orderId) {
+        Order order = requireOwnedOrder(userId, orderId);
+        List<OrderItem> items = listItems(order.getId());
+        int added = 0;
+        int addedQty = 0;
+        List<Map<String, Object>> skipped = new ArrayList<>();
+        for (OrderItem item : items) {
+            Sku sku = skuMapper.selectById(item.getSkuId());
+            if (sku == null || sku.getStatus() == null || sku.getStatus() != 1) {
+                skipped.add(skipItem(item, "商品已下架"));
+                continue;
+            }
+            int stock = sku.getStock() == null ? 0 : sku.getStock();
+            int locked = sku.getLockedStock() == null ? 0 : sku.getLockedStock();
+            int available = stock - locked;
+            if (available <= 0) {
+                skipped.add(skipItem(item, "库存不足"));
+                continue;
+            }
+            int quantity = item.getQuantity() == null ? 1 : item.getQuantity();
+            int addQty = Math.min(quantity, available);
+            CartItemRequest request = new CartItemRequest();
+            request.setSkuId(item.getSkuId());
+            request.setQuantity(addQty);
+            cartService.add(userId, request);
+            added++;
+            addedQty += addQty;
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("added", added);
+        result.put("addedQty", addedQty);
+        result.put("skipped", skipped);
+        return result;
+    }
+
+    private Map<String, Object> skipItem(OrderItem item, String reason) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("skuId", item.getSkuId());
+        map.put("skuName", item.getSkuName());
+        map.put("reason", reason);
+        return map;
+    }
+
     public Map<String, Object> detail(Long userId, Long orderId) {
         Order order = requireOwnedOrder(userId, orderId);
         return decorateDetail(order);
@@ -618,6 +689,7 @@ public class OrderService {
     private Map<String, Object> decorateDetail(Order order) {
         Long orderId = order.getId();
         Map<String, Object> result = toMap(order);
+        result.put("timeoutMinutes", timeoutMinutes);
         List<OrderItem> items = listItems(orderId);
         Map<Long, Spu> spuMap = loadSpus(items.stream().map(OrderItem::getSpuId).distinct().toList());
         decorateAfterSale(List.of(result));
@@ -792,7 +864,26 @@ public class OrderService {
         map.put("shipCompany", order.getShipCompany());
         map.put("shipNo", order.getShipNo());
         map.put("createdAt", order.getCreatedAt());
+        decoratePayDeadline(map, order);
         return map;
+    }
+
+    /**
+     * 待支付倒计时：截止时间 = 下单时间 + {@code timeout-minutes}，与 OrderTimeoutTask 关单口径完全一致。
+     *
+     * <p>只有待支付订单返回；剩余秒数不为负，任务还没扫到超时单时返回 0，由前端提示「即将关闭」。
+     */
+    private void decoratePayDeadline(Map<String, Object> map, Order order) {
+        boolean unpaid = order.getStatus() != null && order.getStatus() == OrderStatus.UNPAID.getCode();
+        if (!unpaid || order.getCreatedAt() == null || timeoutMinutes <= 0) {
+            map.put("payDeadline", null);
+            map.put("payRemainSeconds", null);
+            return;
+        }
+        LocalDateTime deadline = order.getCreatedAt().plusMinutes(timeoutMinutes);
+        long remain = Duration.between(LocalDateTime.now(), deadline).getSeconds();
+        map.put("payDeadline", deadline);
+        map.put("payRemainSeconds", Math.max(0, remain));
     }
 
     /** 空串归一为 null，避免订单里存空收货信息。 */
