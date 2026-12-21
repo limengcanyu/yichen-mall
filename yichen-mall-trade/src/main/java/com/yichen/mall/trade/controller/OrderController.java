@@ -4,6 +4,7 @@ import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
+import com.yichen.mall.trade.dto.OrderEstimateRequest;
 import com.yichen.mall.trade.service.LogisticsTraceService;
 import com.yichen.mall.trade.service.OrderService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,6 +41,14 @@ public class OrderController {
     @PostMapping
     public R<Map<String, Object>> create(@Valid @RequestBody OrderCreateRequest request) {
         return R.ok(orderService.create(LoginContext.getUserId(), request));
+    }
+
+    @Operation(summary = "结算试算",
+            description = "与下单同一套校验与算价，返回 totalAmount / couponAmount / freightAmount / payAmount "
+                    + "与 freightRule（含买家可见文案）；只读，不锁库存、不落库、不锁券。游客须带会话令牌")
+    @PostMapping("/estimate")
+    public R<Map<String, Object>> estimate(@Valid @RequestBody OrderEstimateRequest request) {
+        return R.ok(orderService.estimate(LoginContext.getUserId(), request));
     }
 
     @Operation(summary = "我的订单分页",

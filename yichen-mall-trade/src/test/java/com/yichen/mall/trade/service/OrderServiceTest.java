@@ -7,6 +7,7 @@ import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
+import com.yichen.mall.trade.dto.OrderEstimateRequest;
 import com.yichen.mall.trade.dto.ShipItemRequest;
 import com.yichen.mall.trade.dto.ShipRequest;
 import com.yichen.mall.trade.entity.Order;
@@ -75,6 +76,7 @@ class OrderServiceTest {
     private RefundMapper refundMapper;
     private AfterSaleWindow afterSaleWindow;
     private CouponService couponService;
+    private FreightRuleService freightRuleService;
     private OrderService service;
 
     @BeforeEach
@@ -89,10 +91,13 @@ class OrderServiceTest {
         refundMapper = mock(RefundMapper.class);
         afterSaleWindow = new AfterSaleWindow(15);
         couponService = mock(CouponService.class);
+        freightRuleService = mock(FreightRuleService.class);
+        // 默认免运费：M29 之前的用例都按「没有运费」验证金额，各自需要运费的用例单独打桩
+        when(freightRuleService.freightOf(any())).thenReturn(java.math.BigDecimal.ZERO);
         service = new OrderService(orderMapper, orderItemMapper, orderPackageMapper,
                 orderPackageItemMapper, skuMapper, spuMapper, cartService,
                 mock(com.yichen.mall.product.service.StockLogService.class), refundMapper,
-                afterSaleWindow, couponService, 10, 30);
+                afterSaleWindow, couponService, freightRuleService, 10, 30);
     }
 
     private OrderCreateRequest request(Long... skuIds) {
@@ -284,6 +289,95 @@ class OrderServiceTest {
                 && o.getCouponAmount().compareTo(new BigDecimal("10.00")) == 0
                 && o.getPayAmount().compareTo(new BigDecimal("29.80")) == 0));
         verify(couponService).lockToOrder(USER_ID, 300L, ORDER_ID);
+    }
+
+    // ---------- M29 运费 ----------
+
+    @Test
+    void createAddsFreightToPayAmount() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(2);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(skuMapper.lockStock(11L, 2)).thenReturn(1);
+        when(orderMapper.insert(any(Order.class))).thenAnswer(invocation -> {
+            invocation.getArgument(0, Order.class).setId(ORDER_ID);
+            return 1;
+        });
+        when(freightRuleService.freightOf(new BigDecimal("39.80"))).thenReturn(new BigDecimal("8.00"));
+
+        Map<String, Object> result = service.create(USER_ID, request(11L));
+
+        assertEquals(new BigDecimal("8.00"), result.get("freightAmount"));
+        assertEquals(new BigDecimal("47.80"), result.get("payAmount"));
+        verify(orderMapper).insert(argThat((Order o) ->
+                o.getFreightAmount().compareTo(new BigDecimal("8.00")) == 0
+                        && o.getTotalAmount().compareTo(new BigDecimal("39.80")) == 0
+                        && o.getPayAmount().compareTo(new BigDecimal("47.80")) == 0));
+    }
+
+    @Test
+    void createKeepsCouponDiscountOnlyOnGoodsAndStillChargesFreight() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(2);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(skuMapper.lockStock(11L, 2)).thenReturn(1);
+        when(orderMapper.insert(any(Order.class))).thenAnswer(invocation -> {
+            invocation.getArgument(0, Order.class).setId(ORDER_ID);
+            return 1;
+        });
+        when(freightRuleService.freightOf(new BigDecimal("39.80"))).thenReturn(new BigDecimal("8.00"));
+        when(couponService.prepare(USER_ID, 300L, new BigDecimal("39.80")))
+                .thenReturn(new CouponService.CouponUse(30L, 300L, "双十二满减券", new BigDecimal("10.00")));
+
+        OrderCreateRequest request = request(11L);
+        request.setUserCouponId(300L);
+        Map<String, Object> result = service.create(USER_ID, request);
+
+        // 优惠只打商品额：39.80 − 10.00 + 8.00 = 37.80，运费没被券折掉
+        assertEquals(new BigDecimal("37.80"), result.get("payAmount"));
+        assertEquals(new BigDecimal("8.00"), result.get("freightAmount"));
+    }
+
+    @Test
+    void estimateUsesSameAmountsAsCreate() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(2);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(freightRuleService.freightOf(new BigDecimal("39.80"))).thenReturn(new BigDecimal("8.00"));
+        when(freightRuleService.described(new BigDecimal("39.80"))).thenAnswer(invocation -> {
+            Map<String, Object> view = new java.util.LinkedHashMap<>();
+            view.put("freightAmount", new BigDecimal("8.00"));
+            view.put("freeShipping", false);
+            view.put("freightText", "满 99 元包邮，未满收 8 元运费");
+            return view;
+        });
+
+        OrderEstimateRequest request = new OrderEstimateRequest();
+        request.setSkuIds(List.of(11L));
+        Map<String, Object> result = service.estimate(USER_ID, request);
+
+        assertEquals(new BigDecimal("39.80"), result.get("totalAmount"));
+        assertEquals(new BigDecimal("8.00"), result.get("freightAmount"));
+        assertEquals(new BigDecimal("47.80"), result.get("payAmount"));
+        assertEquals(new BigDecimal("0.00"), result.get("couponAmount"));
+        assertNotNull(result.get("freightRule"));
+        // 试算只读：不锁库存、不建单、不动购物车
+        verify(skuMapper, never()).lockStock(anyLong(), anyInt());
+        verify(orderMapper, never()).insert(any(Order.class));
+        verify(cartService, never()).removeItems(anyLong(), any());
+    }
+
+    @Test
+    void estimateRejectsWhenAvailableStockIsShort() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(5);
+        Sku sku = sku(11L, "19.90");
+        sku.setStock(3);
+        sku.setLockedStock(0);
+        when(skuMapper.selectById(11L)).thenReturn(sku);
+
+        OrderEstimateRequest request = new OrderEstimateRequest();
+        request.setSkuIds(List.of(11L));
+
+        BizException ex = assertThrows(BizException.class, () -> service.estimate(USER_ID, request));
+        assertTrue(ex.getMessage().contains("库存不足"));
+        verify(skuMapper, never()).lockStock(anyLong(), anyInt());
     }
 
     @Test

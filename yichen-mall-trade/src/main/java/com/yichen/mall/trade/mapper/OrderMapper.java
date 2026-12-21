@@ -146,8 +146,21 @@ public interface OrderMapper extends BaseMapper<Order> {
      * 后到的那次看到的是已累加的值，不会再退第二遍。
      */
     @Update("UPDATE oms_order SET refunded_amount = refunded_amount + #{amount} "
-            + "WHERE id = #{orderId} AND deleted = 0 AND refunded_amount + #{amount} <= pay_amount")
+            + "WHERE id = #{orderId} AND deleted = 0 "
+            + "AND refunded_amount + #{amount} <= pay_amount - freight_amount")
     int reserveRefundAmount(@Param("orderId") Long orderId, @Param("amount") BigDecimal amount);
+
+    /**
+     * 退回运费（M29）：整单退款时一次性把运费记为已退。
+     *
+     * <p>{@code refunded_freight = 0} 是幂等条件：重复调用（重试、并发两笔同时走到整单退款）
+     * 只有第一次生效，不会把运费退两遍；金额取订单自己的快照，不依赖调用方传参。
+     *
+     * @return 受影响行数；0 表示已经退过或订单不存在
+     */
+    @Update("UPDATE oms_order SET refunded_freight = freight_amount "
+            + "WHERE id = #{orderId} AND deleted = 0 AND refunded_freight = 0")
+    int markRefundedFreight(@Param("orderId") Long orderId);
 
     /** 释放退款额度：拒绝/撤销时把申请占用的金额退回，GREATEST 兜底不出现负数。 */
     @Update("UPDATE oms_order SET refunded_amount = GREATEST(refunded_amount - #{amount}, 0) "

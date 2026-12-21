@@ -132,6 +132,71 @@ class RefundServiceTest {
         verify(refundItemMapper, times(2)).insert(any(RefundItem.class));
     }
 
+    // ---------- M29 运费 ----------
+
+    @Test
+    void applyWholeOrderExcludesFreightFromRefundAmount() {
+        Order order = order(OrderStatus.PAID.getCode());
+        order.setFreightAmount(new BigDecimal("8.00"));
+        order.setPayAmount(new BigDecimal("107.00"));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(
+                item(11L, "30.00", 2), item(12L, "39.00", 1)));
+        // 运费不进退款单：只占 99.00 的商品额度
+        when(orderMapper.reserveRefundAmount(ORDER_ID, new BigDecimal("99.00"))).thenReturn(1);
+        when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
+                eq(OrderStatus.REFUNDING.getCode()), isNull(), isNull())).thenReturn(1);
+
+        Map<String, Object> result = service.apply(USER_ID, ORDER_ID, applyRequest());
+
+        assertEquals(new BigDecimal("99.00"), result.get("amount"));
+        verify(orderMapper).reserveRefundAmount(ORDER_ID, new BigDecimal("99.00"));
+    }
+
+    @Test
+    void applyByItemsRejectsAmountBeyondGoodsPayable() {
+        Order order = order(OrderStatus.SHIPPED.getCode());
+        order.setFreightAmount(new BigDecimal("8.00"));
+        order.setPayAmount(new BigDecimal("107.00"));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "100.00", 1)));
+
+        BizException ex = assertThrows(BizException.class, () -> service.applyByItems(USER_ID, ORDER_ID,
+                itemRequest(1, 11L, 1)));
+
+        // 可退上限是「实付 − 运费」= 99，100 元明细超限，不能把运费算进商品额度
+        assertTrue(ex.getMessage().contains("超出可退金额"));
+        verify(orderMapper, never()).reserveRefundAmount(anyLong(), any());
+    }
+
+    @Test
+    void approveWholeOrderMarksFreightRefundedOnce() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.PENDING.getCode(), OrderStatus.PAID.getCode(), 1));
+        when(refundMapper.transitStatus(eq(REFUND_ID), eq(RefundStatus.PENDING.getCode()),
+                eq(RefundStatus.REFUNDED.getCode()), isNull(), eq("admin"),
+                any(), any(), isNull(), isNull())).thenReturn(1);
+        when(gateway.refund(ORDER_ID, "RF20261218000001", new BigDecimal("99.00")))
+                .thenReturn(new RefundGateway.RefundResult("mock", "MRFP20261218001"));
+        when(refundItemMapper.selectByRefundId(REFUND_ID)).thenReturn(List.of(
+                refundItem(11L, "30.00", 2), refundItem(12L, "39.00", 1)));
+        when(skuMapper.adjustStock(anyLong(), anyInt())).thenReturn(1);
+        Order settled = order(OrderStatus.PAID.getCode());
+        settled.setFreightAmount(new BigDecimal("8.00"));
+        settled.setPayAmount(new BigDecimal("107.00"));
+        settled.setRefundedAmount(new BigDecimal("99.00"));
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(settled);
+        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.PAID.getCode(),
+                OrderStatus.REFUNDED.getCode(), null, null)).thenReturn(1);
+
+        service.approve(REFUND_ID, "admin");
+
+        // 商品部分退完即整单退款：订单转已退款 + 运费单独标记已退（幂等条件更新由 SQL 保证）
+        verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.PAID.getCode(),
+                OrderStatus.REFUNDED.getCode(), null, null);
+        verify(orderMapper).markRefundedFreight(ORDER_ID);
+    }
+
     @Test
     void applyWholeOrderRejectsWhenPartiallyRefundedAlready() {
         Order order = order(OrderStatus.PAID.getCode());

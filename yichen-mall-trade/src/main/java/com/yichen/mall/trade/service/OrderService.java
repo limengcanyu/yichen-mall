@@ -13,6 +13,7 @@ import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.product.service.StockLogService;
 import com.yichen.mall.trade.dto.CartItemRequest;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
+import com.yichen.mall.trade.dto.OrderEstimateRequest;
 import com.yichen.mall.trade.dto.ShipItemRequest;
 import com.yichen.mall.trade.dto.ShipRequest;
 import com.yichen.mall.trade.entity.Order;
@@ -35,6 +36,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -67,6 +69,8 @@ public class OrderService {
     private static final int MAX_PACKAGES = 20;
     /** 订单搜索关键词长度上限，与商品搜索口径一致 */
     private static final int MAX_KEYWORD_LENGTH = 32;
+    /** 金额小数位：落库与返回统一 2 位 */
+    private static final int AMOUNT_SCALE = 2;
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -79,6 +83,7 @@ public class OrderService {
     private final RefundMapper refundMapper;
     private final AfterSaleWindow afterSaleWindow;
     private final CouponService couponService;
+    private final FreightRuleService freightRuleService;
     /** 发货后自动确认收货天数：<=0 关闭自动确认 */
     private final int autoConfirmDays;
     /** 待支付订单超时分钟数：与 OrderTimeoutTask 同一个配置项，读接口据此算倒计时 */
@@ -90,6 +95,7 @@ public class OrderService {
                         SkuMapper skuMapper, SpuMapper spuMapper, CartService cartService,
                         StockLogService stockLogService, RefundMapper refundMapper,
                         AfterSaleWindow afterSaleWindow, CouponService couponService,
+                        FreightRuleService freightRuleService,
                         @Value("${yichen.mall.order.auto-confirm-days:10}") int autoConfirmDays,
                         @Value("${yichen.mall.order.timeout-minutes:30}") int timeoutMinutes) {
         this.orderMapper = orderMapper;
@@ -103,6 +109,7 @@ public class OrderService {
         this.refundMapper = refundMapper;
         this.afterSaleWindow = afterSaleWindow;
         this.couponService = couponService;
+        this.freightRuleService = freightRuleService;
         this.autoConfirmDays = autoConfirmDays;
         this.timeoutMinutes = timeoutMinutes;
     }
@@ -112,16 +119,7 @@ public class OrderService {
      */
     @Transactional
     public Map<String, Object> create(Long userId, OrderCreateRequest request) {
-        List<Long> skuIds = request.getSkuIds();
-        if (new HashSet<>(skuIds).size() < skuIds.size()) {
-            throw new BizException("结算商品不能重复");
-        }
-        if (skuIds.size() > MAX_SETTLE_SKUS) {
-            throw new BizException("一次最多结算 " + MAX_SETTLE_SKUS + " 种商品");
-        }
-        if (skuIds.stream().anyMatch(Objects::isNull)) {
-            throw new BizException("结算商品不能包含空值");
-        }
+        List<Long> skuIds = checkedSkuIds(request.getSkuIds());
         List<OrderItem> items = new ArrayList<>();
         BigDecimal totalAmount = BigDecimal.ZERO;
         // 按 skuId 升序加锁：两个请求买同一批 SKU 时加锁顺序一致，不会互相等待成环
@@ -156,8 +154,11 @@ public class OrderService {
                 : couponService.prepare(userId, request.getUserCouponId(), totalAmount);
         order.setCouponId(couponUse == null ? null : couponUse.couponId());
         order.setUserCouponId(couponUse == null ? null : couponUse.userCouponId());
-        order.setCouponAmount(couponUse == null ? BigDecimal.ZERO : couponUse.discount());
-        order.setPayAmount(totalAmount.subtract(order.getCouponAmount()));
+        // 金额口径（M29）：优惠只打商品额，运费按商品额判定包邮后另加
+        Amounts amounts = amounts(totalAmount, couponUse);
+        order.setCouponAmount(amounts.coupon());
+        order.setFreightAmount(amounts.freight());
+        order.setPayAmount(amounts.pay());
         order.setStatus(OrderStatus.UNPAID.getCode());
         order.setRemark(request.getRemark());
         order.setReceiverName(trimToNull(request.getReceiverName()));
@@ -184,8 +185,78 @@ public class OrderService {
         result.put("orderNo", order.getOrderNo());
         result.put("payAmount", order.getPayAmount());
         result.put("couponAmount", order.getCouponAmount() == null ? BigDecimal.ZERO : order.getCouponAmount());
+        result.put("freightAmount", order.getFreightAmount() == null ? BigDecimal.ZERO : order.getFreightAmount());
         result.put("status", OrderStatus.UNPAID.getCode());
         return result;
+    }
+
+    /**
+     * 结算试算（M29）：与下单同一套 SKU 校验与算价，只读——不锁库存、不落库、不锁券。
+     *
+     * <p>H5 结算页的商品额 / 优惠 / 运费 / 实付四行全部来自这里，前端不再有本地金额公式，
+     * 避免「页面显示 8 元、后端算出 0 元」的错位。
+     */
+    public Map<String, Object> estimate(Long userId, OrderEstimateRequest request) {
+        List<Long> skuIds = checkedSkuIds(request.getSkuIds());
+        List<Long> sorted = new ArrayList<>(skuIds);
+        sorted.sort(Long::compareTo);
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        for (Long skuId : sorted) {
+            int quantity = cartService.getQuantity(userId, skuId);
+            Sku sku = skuMapper.selectById(skuId);
+            if (sku == null || sku.getStatus() == null || sku.getStatus() != 1) {
+                throw new BizException("商品不存在或已下架：" + skuId);
+            }
+            int stock = sku.getStock() == null ? 0 : sku.getStock();
+            int locked = sku.getLockedStock() == null ? 0 : sku.getLockedStock();
+            int available = Math.max(0, stock - locked);
+            if (quantity > available) {
+                throw new BizException("库存不足：「" + sku.getName() + "」仅剩 " + available + " 件");
+            }
+            totalAmount = totalAmount.add(sku.getPrice().multiply(BigDecimal.valueOf(quantity)));
+        }
+        CouponService.CouponUse couponUse = request.getUserCouponId() == null ? null
+                : couponService.prepare(userId, request.getUserCouponId(), totalAmount);
+        Amounts amounts = amounts(totalAmount, couponUse);
+        Map<String, Object> rule = freightRuleService.described(totalAmount);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("totalAmount", totalAmount.setScale(AMOUNT_SCALE, RoundingMode.HALF_UP));
+        result.put("couponId", couponUse == null ? null : couponUse.couponId());
+        result.put("userCouponId", couponUse == null ? null : couponUse.userCouponId());
+        result.put("couponName", couponUse == null ? null : couponUse.couponName());
+        result.put("couponAmount", amounts.coupon());
+        result.put("freightAmount", amounts.freight());
+        result.put("payAmount", amounts.pay());
+        result.put("freightRule", rule);
+        return result;
+    }
+
+    /** 下单与试算共用的金额组装：实付 = 商品额 − 优惠 + 运费。 */
+    private Amounts amounts(BigDecimal totalAmount, CouponService.CouponUse couponUse) {
+        BigDecimal coupon = couponUse == null ? BigDecimal.ZERO.setScale(AMOUNT_SCALE)
+                : couponUse.discount().setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
+        BigDecimal freight = freightRuleService.freightOf(totalAmount);
+        BigDecimal pay = totalAmount.subtract(coupon).add(freight).setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
+        return new Amounts(coupon, freight, pay);
+    }
+
+    /** 金额三元组：优惠 / 运费 / 实付，同样出现在试算与落库两条路径。 */
+    private record Amounts(BigDecimal coupon, BigDecimal freight, BigDecimal pay) {
+    }
+
+    /** 结算商品参数校验：去重、上限、空值，下单与试算共用。 */
+    private List<Long> checkedSkuIds(List<Long> raw) {
+        List<Long> skuIds = raw == null ? new ArrayList<>() : new ArrayList<>(raw);
+        if (new HashSet<>(skuIds).size() < skuIds.size()) {
+            throw new BizException("结算商品不能重复");
+        }
+        if (skuIds.size() > MAX_SETTLE_SKUS) {
+            throw new BizException("一次最多结算 " + MAX_SETTLE_SKUS + " 种商品");
+        }
+        if (skuIds.stream().anyMatch(Objects::isNull)) {
+            throw new BizException("结算商品不能包含空值");
+        }
+        return skuIds;
     }
 
     /**
@@ -852,6 +923,9 @@ public class OrderService {
         map.put("couponId", order.getCouponId());
         map.put("userCouponId", order.getUserCouponId());
         map.put("couponAmount", order.getCouponAmount() == null ? BigDecimal.ZERO : order.getCouponAmount());
+        map.put("freightAmount", order.getFreightAmount() == null ? BigDecimal.ZERO : order.getFreightAmount());
+        map.put("refundedFreight", order.getRefundedFreight() == null
+                ? BigDecimal.ZERO : order.getRefundedFreight());
         map.put("receiverName", order.getReceiverName());
         map.put("receiverPhone", order.getReceiverPhone());
         map.put("receiverAddress", order.getReceiverAddress());

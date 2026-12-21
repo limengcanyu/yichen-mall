@@ -25,8 +25,14 @@ public class Order {
 
     private BigDecimal payAmount;
 
-    /** 已占用退款金额（含进行中售后单；拒绝/撤销时释放） */
+    /** 已占用退款金额（含进行中售后单；拒绝/撤销时释放）。只装商品额，不含运费 */
     private BigDecimal refundedAmount;
+
+    /** 已退运费：整单退款时一次性写入，不占售后退款额度（M29） */
+    private BigDecimal refundedFreight;
+
+    /** 运费（下单快照）：后台改规则不影响历史单（M29） */
+    private BigDecimal freightAmount;
 
     /** 使用的优惠券模板 ID（未用券为空） */
     private Long couponId;
@@ -34,7 +40,7 @@ public class Order {
     /** 使用的用户券 ID（未用券为空；取消/超时/整单退款时按它退券） */
     private Long userCouponId;
 
-    /** 优惠金额：payAmount = totalAmount - couponAmount */
+    /** 优惠金额：payAmount = totalAmount - couponAmount + freightAmount */
     private BigDecimal couponAmount;
 
     /** 收货人快照（下单时写入，后续地址修改不影响历史订单） */
@@ -240,6 +246,35 @@ public class Order {
 
     public void setRefundedAmount(BigDecimal refundedAmount) {
         this.refundedAmount = refundedAmount;
+    }
+
+    public BigDecimal getRefundedFreight() {
+        return refundedFreight;
+    }
+
+    public void setRefundedFreight(BigDecimal refundedFreight) {
+        this.refundedFreight = refundedFreight;
+    }
+
+    public BigDecimal getFreightAmount() {
+        return freightAmount;
+    }
+
+    public void setFreightAmount(BigDecimal freightAmount) {
+        this.freightAmount = freightAmount;
+    }
+
+    /**
+     * 可退商品额 = 实付 − 运费。
+     *
+     * <p>售后额度、整单退款判定都只针对商品部分：运费单独走 {@code refunded_freight}，
+     * 参与这里就会多退一份运费，也会让「运费占额度」这种口径泄漏到退款逻辑里。
+     */
+    public BigDecimal goodsPayable() {
+        BigDecimal pay = payAmount == null ? BigDecimal.ZERO : payAmount;
+        BigDecimal freight = freightAmount == null ? BigDecimal.ZERO : freightAmount;
+        BigDecimal goods = pay.subtract(freight);
+        return goods.signum() < 0 ? BigDecimal.ZERO : goods;
     }
 
     public Long getCouponId() {

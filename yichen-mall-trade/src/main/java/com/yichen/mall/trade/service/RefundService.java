@@ -131,7 +131,8 @@ public class RefundService {
         for (OrderItem item : itemsOf(orderId)) {
             lines.add(new Line(item, item.getQuantity()));
         }
-        BigDecimal amount = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
+        // 金额只算商品部分：运费不参与售后金额，整单退款时由 finishOrderIfFullyRefunded 单独退回（M29）
+        BigDecimal amount = order.goodsPayable();
         return create(order, lines, TYPE_ONLY_REFUND, amount, request.getReason(), null,
                 request.getDescription(), userId);
     }
@@ -665,10 +666,11 @@ public class RefundService {
             if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new BizException("退款金额不正确，请刷新后重试");
             }
-            BigDecimal payAmount = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
+            // 额度只看商品额（实付 − 运费），运费在 oms_order 里由 refunded_freight 单独记（M29）
+            BigDecimal goodsPayable = order.goodsPayable();
             BigDecimal refunded = order.getRefundedAmount() == null
                     ? BigDecimal.ZERO : order.getRefundedAmount();
-            if (amount.compareTo(payAmount.subtract(refunded)) > 0) {
+            if (amount.compareTo(goodsPayable.subtract(refunded)) > 0) {
                 throw new BizException("超出可退金额，请刷新后重试");
             }
             if (orderMapper.reserveRefundAmount(order.getId(), amount) == 0) {
@@ -786,10 +788,11 @@ public class RefundService {
         if (order == null) {
             return;
         }
-        BigDecimal pay = order.getPayAmount() == null ? BigDecimal.ZERO : order.getPayAmount();
+        // 商品部分退完才算整单退款：pay_amount 里含运费，直接比会把运费当成商品额（M29）
+        BigDecimal goodsPayable = order.goodsPayable();
         BigDecimal refunded = order.getRefundedAmount() == null
                 ? BigDecimal.ZERO : order.getRefundedAmount();
-        if (refunded.compareTo(pay) < 0) {
+        if (refunded.compareTo(goodsPayable) < 0) {
             return;
         }
         OrderStatus current = OrderStatus.of(order.getStatus());
@@ -801,6 +804,8 @@ public class RefundService {
                 OrderStatus.REFUNDED.getCode(), null, null) == 0) {
             throw new BizException("订单状态已变更，请刷新后重试");
         }
+        // 运费随整单退款一并退回：refunded_freight = 0 条件更新保证只写一次，且不算进退款额度（M29）
+        orderMapper.markRefundedFreight(orderId);
         // 整单退完才退券：部分退款订单仍可继续用券，换货不涉及券
         couponService.releaseByOrder(orderId);
     }
