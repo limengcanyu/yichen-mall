@@ -79,6 +79,7 @@ class OrderServiceTest {
     private FreightRuleService freightRuleService;
     private PromotionService promotionService;
     private com.yichen.mall.product.service.FlashSaleService flashSaleService;
+    private PointService pointService;
     private OrderService service;
 
     @BeforeEach
@@ -96,6 +97,7 @@ class OrderServiceTest {
         freightRuleService = mock(FreightRuleService.class);
         promotionService = mock(PromotionService.class);
         flashSaleService = mock(com.yichen.mall.product.service.FlashSaleService.class);
+        pointService = mock(PointService.class);
         // 默认没有限时折扣命中：M31 之前的用例都按「SKU 原价即成交价」验证金额
         when(flashSaleService.pricesOf(any())).thenReturn(java.util.Map.of());
         // 默认免运费：M29 之前的用例都按「没有运费」验证金额，各自需要运费的用例单独打桩
@@ -106,7 +108,7 @@ class OrderServiceTest {
                 orderPackageItemMapper, skuMapper, spuMapper, cartService,
                 mock(com.yichen.mall.product.service.StockLogService.class), refundMapper,
                 afterSaleWindow, couponService, freightRuleService, promotionService, flashSaleService,
-                10, 30);
+                pointService, 10, 30);
     }
 
     private OrderCreateRequest request(Long... skuIds) {
@@ -508,6 +510,93 @@ class OrderServiceTest {
         verify(skuMapper, never()).lockStock(anyLong(), anyInt());
         verify(orderMapper, never()).insert(any(Order.class));
         verify(cartService, never()).removeItems(anyLong(), any());
+    }
+
+    @Test
+    void estimateAppliesPointsAfterCouponAndBeforeFreight() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(2);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(freightRuleService.freightOf(new BigDecimal("39.80"))).thenReturn(new BigDecimal("8.00"));
+        when(freightRuleService.described(any())).thenReturn(Map.of());
+        when(pointService.normalizeUsed(eq(USER_ID), any(), eq(2000))).thenReturn(2000L);
+        when(pointService.amountOf(2000L)).thenReturn(new BigDecimal("20.00"));
+        when(pointService.available(USER_ID)).thenReturn(2600L);
+        when(pointService.maxPoints(eq(USER_ID), any())).thenReturn(3900L);
+
+        OrderEstimateRequest request = new OrderEstimateRequest();
+        request.setSkuIds(List.of(11L));
+        request.setPointsUsed(2000);
+        Map<String, Object> result = service.estimate(USER_ID, request);
+
+        // 39.80 − 20.00 积分 + 8.00 运费 = 27.80
+        assertEquals(Integer.valueOf(2000), result.get("pointsUsed"));
+        assertEquals(new BigDecimal("20.00"), result.get("pointsAmount"));
+        assertEquals(new BigDecimal("27.80"), result.get("payAmount"));
+        assertEquals(Integer.valueOf(2600), result.get("availablePoints"));
+        assertEquals(Integer.valueOf(3900), result.get("maxPoints"));
+        // 试算不动账户、不落单
+        verify(pointService, never()).freeze(anyLong(), anyLong());
+        verify(pointService, never()).settle(any(Order.class));
+    }
+
+    @Test
+    void createFreezesPointsAndSnapshotsUsedAmount() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(2);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(skuMapper.lockStock(11L, 2)).thenReturn(1);
+        when(freightRuleService.freightOf(new BigDecimal("39.80"))).thenReturn(BigDecimal.ZERO);
+        when(pointService.normalizeUsed(eq(USER_ID), any(), eq(1000))).thenReturn(1000L);
+        when(pointService.amountOf(1000L)).thenReturn(new BigDecimal("10.00"));
+        when(orderMapper.insert(any(Order.class))).thenAnswer(invocation -> {
+            Order saved = invocation.getArgument(0);
+            saved.setId(ORDER_ID);
+            return 1;
+        });
+
+        OrderCreateRequest request = request(11L);
+        request.setPointsUsed(1000);
+        Map<String, Object> result = service.create(USER_ID, request);
+
+        // 39.80 − 10.00 = 29.80
+        assertEquals(new BigDecimal("29.80"), result.get("payAmount"));
+        assertEquals(Integer.valueOf(1000), result.get("pointsUsed"));
+        assertEquals(new BigDecimal("10.00"), result.get("pointsAmount"));
+        ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
+        verify(orderMapper).insert(captor.capture());
+        assertEquals(Integer.valueOf(1000), captor.getValue().getPointsUsed());
+        assertEquals(new BigDecimal("10.00"), captor.getValue().getPointsAmount());
+        verify(pointService).freeze(USER_ID, 1000L);
+    }
+
+    @Test
+    void createSkipsFreezeWhenNoPointsUsed() {
+        when(cartService.getQuantity(USER_ID, 11L)).thenReturn(1);
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, "19.90"));
+        when(skuMapper.lockStock(11L, 1)).thenReturn(1);
+        when(freightRuleService.freightOf(any())).thenReturn(BigDecimal.ZERO);
+        when(orderMapper.insert(any(Order.class))).thenAnswer(invocation -> {
+            Order saved = invocation.getArgument(0);
+            saved.setId(ORDER_ID);
+            return 1;
+        });
+
+        service.create(USER_ID, request(11L));
+
+        verify(pointService, never()).freeze(anyLong(), anyLong());
+    }
+
+    @Test
+    void cancelReleasesFrozenPoints() {
+        Order order = order(ORDER_ID, OrderStatus.UNPAID.getCode(), USER_ID);
+        order.setPointsUsed(500);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order);
+        when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.CANCELLED.getCode()), isNull(), any())).thenReturn(1);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, 2)));
+
+        service.cancel(USER_ID, ORDER_ID);
+
+        verify(pointService).release(order);
     }
 
     @Test

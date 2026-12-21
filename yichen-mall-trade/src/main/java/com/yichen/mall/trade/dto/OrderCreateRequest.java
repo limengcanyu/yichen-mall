@@ -32,6 +32,9 @@ public class OrderCreateRequest {
     /** 要使用的用户券 ID（{@code /api/coupons/mine} 返回的 userCouponId），空表示不用券 */
     private Long userCouponId;
 
+    /** 要使用的积分数量（100 的整数倍，M32）：超过可用或上限时服务端向下收敛，游客传非 0 报错 */
+    private Integer pointsUsed;
+
     public List<Long> getSkuIds() {
         return skuIds;
     }
@@ -78,5 +81,13 @@ public class OrderCreateRequest {
 
     public void setUserCouponId(Long userCouponId) {
         this.userCouponId = userCouponId;
+    }
+
+    public Integer getPointsUsed() {
+        return pointsUsed;
+    }
+
+    public void setPointsUsed(Integer pointsUsed) {
+        this.pointsUsed = pointsUsed;
     }
 }

@@ -24,6 +24,9 @@ public class OrderEstimateRequest {
     @Schema(description = "试算使用的用户券 ID，空表示不用券", example = "21")
     private Long userCouponId;
 
+    @Schema(description = "试算使用的积分数量（100 的整数倍），超过可用或上限时按上限回显", example = "500")
+    private Integer pointsUsed;
+
     public List<Long> getSkuIds() {
         return skuIds;
     }
@@ -38,5 +41,13 @@ public class OrderEstimateRequest {
 
     public void setUserCouponId(Long userCouponId) {
         this.userCouponId = userCouponId;
+    }
+
+    public Integer getPointsUsed() {
+        return pointsUsed;
+    }
+
+    public void setPointsUsed(Integer pointsUsed) {
+        this.pointsUsed = pointsUsed;
     }
 }

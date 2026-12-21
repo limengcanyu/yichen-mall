@@ -162,6 +162,10 @@ public interface OrderMapper extends BaseMapper<Order> {
             + "WHERE id = #{orderId} AND deleted = 0 AND refunded_freight = 0")
     int markRefundedFreight(@Param("orderId") Long orderId);
 
+    /** 写入本单获得的积分（M32）：支付成功时由积分服务回写，重放也只覆盖同一个值。 */
+    @Update("UPDATE oms_order SET earned_points = #{earnedPoints} WHERE id = #{orderId} AND deleted = 0")
+    int markEarnedPoints(@Param("orderId") Long orderId, @Param("earnedPoints") int earnedPoints);
+
     /** 释放退款额度：拒绝/撤销时把申请占用的金额退回，GREATEST 兜底不出现负数。 */
     @Update("UPDATE oms_order SET refunded_amount = GREATEST(refunded_amount - #{amount}, 0) "
             + "WHERE id = #{orderId} AND deleted = 0")

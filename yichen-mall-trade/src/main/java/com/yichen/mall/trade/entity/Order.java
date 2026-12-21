@@ -52,6 +52,15 @@ public class Order {
     /** 优惠金额：payAmount = totalAmount − promotionAmount − couponAmount + freightAmount */
     private BigDecimal couponAmount;
 
+    /** 本单使用的积分数量（100 的整数倍，M32） */
+    private Integer pointsUsed;
+
+    /** 积分抵扣金额：pointsUsed / 100（M32） */
+    private BigDecimal pointsAmount;
+
+    /** 本单获得的积分（支付成功时写入，整单退款按它扣回，M32） */
+    private Integer earnedPoints;
+
     /** 收货人快照（下单时写入，后续地址修改不影响历史订单） */
     private String receiverName;
 
@@ -332,5 +341,29 @@ public class Order {
 
     public void setPromotionAmount(BigDecimal promotionAmount) {
         this.promotionAmount = promotionAmount;
+    }
+
+    public Integer getPointsUsed() {
+        return pointsUsed;
+    }
+
+    public void setPointsUsed(Integer pointsUsed) {
+        this.pointsUsed = pointsUsed;
+    }
+
+    public BigDecimal getPointsAmount() {
+        return pointsAmount;
+    }
+
+    public void setPointsAmount(BigDecimal pointsAmount) {
+        this.pointsAmount = pointsAmount;
+    }
+
+    public Integer getEarnedPoints() {
+        return earnedPoints;
+    }
+
+    public void setEarnedPoints(Integer earnedPoints) {
+        this.earnedPoints = earnedPoints;
     }
 }

@@ -17,6 +17,7 @@ import com.yichen.mall.trade.entity.OrderItem;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.service.PointService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,19 +50,21 @@ public class PaymentService {
     private final SkuMapper skuMapper;
     private final SpuMapper spuMapper;
     private final StockLogService stockLogService;
+    private final PointService pointService;
     private final NotifyReplayGuard replayGuard;
     private final Map<String, PaymentChannel> channels;
 
     public PaymentService(PayRecordMapper payRecordMapper, OrderMapper orderMapper,
                           OrderItemMapper orderItemMapper, SkuMapper skuMapper, SpuMapper spuMapper,
-                          StockLogService stockLogService, NotifyReplayGuard replayGuard,
-                          List<PaymentChannel> channelList) {
+                          StockLogService stockLogService, PointService pointService,
+                          NotifyReplayGuard replayGuard, List<PaymentChannel> channelList) {
         this.payRecordMapper = payRecordMapper;
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.skuMapper = skuMapper;
         this.spuMapper = spuMapper;
         this.stockLogService = stockLogService;
+        this.pointService = pointService;
         this.replayGuard = replayGuard;
         this.channels = channelList.stream()
                 .collect(Collectors.toMap(PaymentChannel::getType, Function.identity()));
@@ -202,6 +205,8 @@ public class PaymentService {
         payRecordMapper.updateById(record);
 
         deductLockedStock(order);
+        // 积分结算（M32）：冻结转扣减 + 按「实付 − 运费」× 等级倍率发放；内部只 warn，不影响支付结果
+        pointService.settle(order);
         return resultOf(record);
     }
 

@@ -75,6 +75,7 @@ class RefundServiceTest {
     private RefundDiffPayService refundDiffPayService;
     private CouponService couponService;
     private RefundReasonService refundReasonService;
+    private PointService pointService;
     private RefundService service;
 
     @BeforeEach
@@ -91,6 +92,7 @@ class RefundServiceTest {
         refundDiffPayService = mock(RefundDiffPayService.class);
         couponService = mock(CouponService.class);
         refundReasonService = mock(RefundReasonService.class);
+        pointService = mock(PointService.class);
         when(refundReasonService.resolveForApply(anyInt(), any(), any()))
                 .thenAnswer(inv -> new String[]{null, inv.getArgument(2)});
         when(gatewayProvider.getIfAvailable()).thenReturn(gateway);
@@ -102,7 +104,7 @@ class RefundServiceTest {
         when(refundItemMapper.insert(any(RefundItem.class))).thenReturn(1);
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
                 skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(15),
-                refundDiffPayService, couponService, refundReasonService);
+                refundDiffPayService, couponService, refundReasonService, pointService);
     }
 
     // ---------- 申请 ----------
@@ -154,17 +156,37 @@ class RefundServiceTest {
     }
 
     @Test
-    void applyByItemsRejectsAmountBeyondGoodsPayable() {
+    void applyByItemsCapsWholeOrderRefundToGoodsPayable() {
         Order order = order(OrderStatus.SHIPPED.getCode());
         order.setFreightAmount(new BigDecimal("8.00"));
         order.setPayAmount(new BigDecimal("107.00"));
         when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
         when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "100.00", 1)));
+        when(orderMapper.reserveRefundAmount(ORDER_ID, new BigDecimal("99.00"))).thenReturn(1);
+        when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.SHIPPED.getCode()),
+                eq(OrderStatus.REFUNDING.getCode()), isNull(), isNull())).thenReturn(1);
 
+        Map<String, Object> result = service.applyByItems(USER_ID, ORDER_ID, itemRequest(1, 11L, 1));
+
+        // 可退上限是「实付 − 运费」= 99：明细 100 元在覆盖全部件数时被收敛到 99，运费不进额度
+        assertEquals(new BigDecimal("99.00"), result.get("amount"));
+        verify(orderMapper).reserveRefundAmount(ORDER_ID, new BigDecimal("99.00"));
+    }
+
+    @Test
+    void applyByItemsRejectsPartialRefundBeyondRemainingAmount() {
+        Order order = order(OrderStatus.SHIPPED.getCode());
+        order.setPayAmount(new BigDecimal("100.00"));
+        // 已经退过 50 元，剩余额度只够 50
+        order.setRefundedAmount(new BigDecimal("50.00"));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(
+                item(11L, "100.00", 1), item(12L, "100.00", 1)));
+
+        // 只退其中一件（不覆盖剩余全部件数）时不允许吞掉优惠差额，仍按单价×件数校验
         BizException ex = assertThrows(BizException.class, () -> service.applyByItems(USER_ID, ORDER_ID,
-                itemRequest(1, 11L, 1)));
+                itemRequest(1, 12L, 1)));
 
-        // 可退上限是「实付 − 运费」= 99，100 元明细超限，不能把运费算进商品额度
         assertTrue(ex.getMessage().contains("超出可退金额"));
         verify(orderMapper, never()).reserveRefundAmount(anyLong(), any());
     }
@@ -198,14 +220,20 @@ class RefundServiceTest {
     }
 
     @Test
-    void applyWholeOrderRejectsWhenPartiallyRefundedAlready() {
+    void applyWholeOrderCapsToRemainingAmountAfterPartialRefund() {
         Order order = order(OrderStatus.PAID.getCode());
         order.setRefundedAmount(new BigDecimal("30.00"));
         when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
-        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(12L, "39.00", 1)));
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(12L, "39.00", 3)));
+        when(orderMapper.reserveRefundAmount(ORDER_ID, new BigDecimal("69.00"))).thenReturn(1);
+        when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.PAID.getCode()),
+                eq(OrderStatus.REFUNDING.getCode()), isNull(), isNull())).thenReturn(1);
 
-        assertThrows(BizException.class, () -> service.apply(USER_ID, ORDER_ID, applyRequest()));
-        verify(orderMapper, never()).reserveRefundAmount(anyLong(), any());
+        Map<String, Object> result = service.apply(USER_ID, ORDER_ID, applyRequest());
+
+        // 实付 99 已退 30，剩余 69；明细 39×3=117 超额度，整单退款收敛到 69
+        assertEquals(new BigDecimal("69.00"), result.get("amount"));
+        verify(orderMapper).reserveRefundAmount(ORDER_ID, new BigDecimal("69.00"));
     }
 
     @Test
@@ -345,7 +373,7 @@ class RefundServiceTest {
     void windowZeroDisablesAfterSaleLimit() {
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
                 skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(0),
-                refundDiffPayService, couponService, refundReasonService);
+                refundDiffPayService, couponService, refundReasonService, pointService);
         Order order = order(OrderStatus.COMPLETED.getCode());
         order.setFinishTime(LocalDateTime.now().minusDays(365));
         when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
@@ -414,15 +442,35 @@ class RefundServiceTest {
     }
 
     @Test
-    void applyByItemsRejectsWhenAmountExceedsQuota() {
+    void applyByItemsCapsToRemainingQuotaAfterPartialRefund() {
+        Order order = order(OrderStatus.SHIPPED.getCode());
+        // 实付 99 已退 80，剩余额度 19，明细单价 30：覆盖剩余全部件数时收敛到 19，总额才不会超过实付
+        order.setRefundedAmount(new BigDecimal("80.00"));
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 1)));
+        when(orderMapper.reserveRefundAmount(ORDER_ID, new BigDecimal("19.00"))).thenReturn(1);
+        when(orderMapper.transitStatus(eq(ORDER_ID), eq(OrderStatus.SHIPPED.getCode()),
+                eq(OrderStatus.REFUNDING.getCode()), isNull(), isNull())).thenReturn(1);
+
+        Map<String, Object> result = service.applyByItems(USER_ID, ORDER_ID, itemRequest(1, 11L, 1));
+
+        assertEquals(new BigDecimal("19.00"), result.get("amount"));
+        verify(orderMapper).reserveRefundAmount(ORDER_ID, new BigDecimal("19.00"));
+    }
+
+    @Test
+    void applyByItemsRejectsWhenReserveLosesRace() {
         Order order = order(OrderStatus.SHIPPED.getCode());
         order.setRefundedAmount(new BigDecimal("80.00"));
         when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
         when(orderItemMapper.selectList(any())).thenReturn(List.of(item(11L, "30.00", 1)));
+        // 并发抢额度失败（条件更新 0 行）仍要报错，不能落一张超额度的售后单
+        when(orderMapper.reserveRefundAmount(ORDER_ID, new BigDecimal("19.00"))).thenReturn(0);
 
-        assertThrows(BizException.class, () -> service.applyByItems(USER_ID, ORDER_ID,
+        BizException ex = assertThrows(BizException.class, () -> service.applyByItems(USER_ID, ORDER_ID,
                 itemRequest(1, 11L, 1)));
-        verify(orderMapper, never()).reserveRefundAmount(anyLong(), any());
+
+        assertTrue(ex.getMessage().contains("超出可退金额"));
     }
 
     @Test

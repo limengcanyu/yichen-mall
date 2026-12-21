@@ -57,6 +57,7 @@ class PaymentConfirmTest {
     private SkuMapper skuMapper;
     private com.yichen.mall.product.mapper.SpuMapper spuMapper;
     private com.yichen.mall.product.service.StockLogService stockLogService;
+    private com.yichen.mall.trade.service.PointService pointService;
     private PaymentService service;
 
     @BeforeEach
@@ -67,12 +68,13 @@ class PaymentConfirmTest {
         skuMapper = mock(SkuMapper.class);
         spuMapper = mock(com.yichen.mall.product.mapper.SpuMapper.class);
         stockLogService = mock(com.yichen.mall.product.service.StockLogService.class);
+        pointService = mock(com.yichen.mall.trade.service.PointService.class);
         // 这里只测确认流程分支，关闭 MOCK 验签以免干扰；验签由 MockPaymentChannelTest 单独覆盖
         MockPaymentProperties properties = new MockPaymentProperties();
         properties.setVerifySign(false);
         List<PaymentChannel> channels = List.of(new MockPaymentChannel(properties), new StubAlipayChannel());
         service = new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper,
-                spuMapper, stockLogService, new NotifyReplayGuard(null), channels);
+                spuMapper, stockLogService, pointService, new NotifyReplayGuard(null), channels);
     }
 
     /** 仅用于验证「回调渠道与支付单渠道不一致」分支，不实现真实支付。 */
@@ -299,7 +301,7 @@ class PaymentConfirmTest {
 
     private PaymentService serviceWith(PaymentChannel channel, NotifyReplayGuard guard) {
         return new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper,
-                spuMapper, stockLogService, guard, List.of(channel));
+                spuMapper, stockLogService, pointService, guard, List.of(channel));
     }
 
     @Test

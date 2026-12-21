@@ -87,6 +87,7 @@ public class OrderService {
     private final FreightRuleService freightRuleService;
     private final PromotionService promotionService;
     private final FlashSaleService flashSaleService;
+    private final PointService pointService;
     /** 发货后自动确认收货天数：<=0 关闭自动确认 */
     private final int autoConfirmDays;
     /** 待支付订单超时分钟数：与 OrderTimeoutTask 同一个配置项，读接口据此算倒计时 */
@@ -99,7 +100,7 @@ public class OrderService {
                         StockLogService stockLogService, RefundMapper refundMapper,
                         AfterSaleWindow afterSaleWindow, CouponService couponService,
                         FreightRuleService freightRuleService, PromotionService promotionService,
-                        FlashSaleService flashSaleService,
+                        FlashSaleService flashSaleService, PointService pointService,
                         @Value("${yichen.mall.order.auto-confirm-days:10}") int autoConfirmDays,
                         @Value("${yichen.mall.order.timeout-minutes:30}") int timeoutMinutes) {
         this.orderMapper = orderMapper;
@@ -116,6 +117,7 @@ public class OrderService {
         this.freightRuleService = freightRuleService;
         this.promotionService = promotionService;
         this.flashSaleService = flashSaleService;
+        this.pointService = pointService;
         this.autoConfirmDays = autoConfirmDays;
         this.timeoutMinutes = timeoutMinutes;
     }
@@ -174,10 +176,19 @@ public class OrderService {
                         hit == null ? BigDecimal.ZERO : hit.discount());
         order.setCouponId(couponUse == null ? null : couponUse.couponId());
         order.setUserCouponId(couponUse == null ? null : couponUse.userCouponId());
-        // 金额口径（M29/M30）：活动与券都只打商品额，运费按商品额判定包邮后另加
-        Amounts amounts = amounts(totalAmount, hit, couponUse);
+        // 积分抵扣（M32）：插在券之后、运费之前，上限 = 商品额 − 活动 − 券 − 0.01，且必须是 rate 的整数倍
+        BigDecimal pointBase = totalAmount
+                .subtract(hit == null ? BigDecimal.ZERO : hit.discount())
+                .subtract(couponUse == null ? BigDecimal.ZERO : couponUse.discount());
+        long pointsUsed = pointService.normalizeUsed(userId, pointBase, request.getPointsUsed());
+        BigDecimal pointsAmount = pointsUsed > 0 ? pointService.amountOf(pointsUsed) : BigDecimal.ZERO;
+        // 金额口径（M29/M30/M32）：活动、券、积分都只打商品额，运费按商品额判定包邮后另加
+        Amounts amounts = amounts(totalAmount, hit, couponUse, pointsAmount);
         order.setPromotionAmount(amounts.promotion());
         order.setCouponAmount(amounts.coupon());
+        order.setPointsUsed((int) pointsUsed);
+        order.setPointsAmount(amounts.points());
+        order.setEarnedPoints(0);
         order.setFreightAmount(amounts.freight());
         order.setPayAmount(amounts.pay());
         order.setStatus(OrderStatus.UNPAID.getCode());
@@ -190,6 +201,10 @@ public class OrderService {
         if (couponUse != null) {
             // 0→1 条件更新：并发下同一张券只会绑上一个订单，失败抛错让整单回滚（库存/订单/明细一起撤）
             couponService.lockToOrder(userId, couponUse.userCouponId(), order.getId());
+        }
+        if (pointsUsed > 0) {
+            // 条件更新冻结：可用不足直接抛错，整单（库存/订单/明细/券）一起回滚
+            pointService.freeze(userId, pointsUsed);
         }
 
         for (OrderItem item : items) {
@@ -208,6 +223,9 @@ public class OrderService {
         result.put("promotionAmount", order.getPromotionAmount() == null
                 ? BigDecimal.ZERO : order.getPromotionAmount());
         result.put("couponAmount", order.getCouponAmount() == null ? BigDecimal.ZERO : order.getCouponAmount());
+        result.put("pointsUsed", order.getPointsUsed() == null ? 0 : order.getPointsUsed());
+        result.put("pointsAmount", order.getPointsAmount() == null
+                ? BigDecimal.ZERO : order.getPointsAmount());
         result.put("freightAmount", order.getFreightAmount() == null ? BigDecimal.ZERO : order.getFreightAmount());
         result.put("discountAmount", discountOf(items));
         result.put("status", OrderStatus.UNPAID.getCode());
@@ -252,7 +270,12 @@ public class OrderService {
         CouponService.CouponUse couponUse = request.getUserCouponId() == null ? null
                 : couponService.prepare(userId, request.getUserCouponId(), totalAmount,
                         hit == null ? BigDecimal.ZERO : hit.discount());
-        Amounts amounts = amounts(totalAmount, hit, couponUse);
+        BigDecimal pointBase = totalAmount
+                .subtract(hit == null ? BigDecimal.ZERO : hit.discount())
+                .subtract(couponUse == null ? BigDecimal.ZERO : couponUse.discount());
+        long pointsUsed = pointService.normalizeUsed(userId, pointBase, request.getPointsUsed());
+        BigDecimal pointsAmount = pointsUsed > 0 ? pointService.amountOf(pointsUsed) : BigDecimal.ZERO;
+        Amounts amounts = amounts(totalAmount, hit, couponUse, pointsAmount);
         Map<String, Object> rule = freightRuleService.described(totalAmount);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("totalAmount", totalAmount.setScale(AMOUNT_SCALE, RoundingMode.HALF_UP));
@@ -270,6 +293,11 @@ public class OrderService {
         result.put("userCouponId", couponUse == null ? null : couponUse.userCouponId());
         result.put("couponName", couponUse == null ? null : couponUse.couponName());
         result.put("couponAmount", amounts.coupon());
+        // 与落库口径一致统一用 int，避免同一字段在试算/下单两侧一个是 Long 一个是 Integer
+        result.put("pointsUsed", (int) pointsUsed);
+        result.put("pointsAmount", amounts.points());
+        result.put("availablePoints", (int) pointService.available(userId));
+        result.put("maxPoints", (int) pointService.maxPoints(userId, pointBase));
         result.put("freightAmount", amounts.freight());
         result.put("payAmount", amounts.pay());
         result.put("freightRule", rule);
@@ -280,15 +308,17 @@ public class OrderService {
      * 下单与试算共用的金额组装：实付 = 商品额 − 活动减免 − 券额 + 运费（M30 先活动、后券）。
      */
     private Amounts amounts(BigDecimal totalAmount, PromotionService.PromotionHit hit,
-                            CouponService.CouponUse couponUse) {
+                            CouponService.CouponUse couponUse, BigDecimal pointsAmount) {
         BigDecimal promotion = hit == null ? BigDecimal.ZERO.setScale(AMOUNT_SCALE)
                 : hit.discount().setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
         BigDecimal coupon = couponUse == null ? BigDecimal.ZERO.setScale(AMOUNT_SCALE)
                 : couponUse.discount().setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
+        BigDecimal points = pointsAmount == null ? BigDecimal.ZERO.setScale(AMOUNT_SCALE)
+                : pointsAmount.setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
         BigDecimal freight = freightRuleService.freightOf(totalAmount);
-        BigDecimal pay = totalAmount.subtract(promotion).subtract(coupon).add(freight)
+        BigDecimal pay = totalAmount.subtract(promotion).subtract(coupon).subtract(points).add(freight)
                 .setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
-        return new Amounts(promotion, coupon, freight, pay);
+        return new Amounts(promotion, coupon, points, freight, pay);
     }
 
     /** 批量取生效价：入参 SKU 先取原价，再交给 {@code FlashSaleService}（唯一取价入口）。 */
@@ -318,7 +348,8 @@ public class OrderService {
     }
 
     /** 金额四元组：活动减免 / 券额 / 运费 / 实付，同样出现在试算与落库两条路径。 */
-    private record Amounts(BigDecimal promotion, BigDecimal coupon, BigDecimal freight, BigDecimal pay) {
+    private record Amounts(BigDecimal promotion, BigDecimal coupon, BigDecimal points,
+                           BigDecimal freight, BigDecimal pay) {
     }
 
     /** 结算商品参数校验：去重、上限、空值，下单与试算共用。 */
@@ -370,6 +401,8 @@ public class OrderService {
         replenish(order, listItems(order.getId()), operator);
         // 订单作废退券：已用券回退为未使用（已过期则置过期），与库存回补同一事务
         couponService.releaseByOrder(order.getId());
+        // 作废订单释放冻结积分（未支付过，只解冻不扣减，M32）
+        pointService.release(order);
     }
 
     /**
@@ -617,6 +650,7 @@ public class OrderService {
             }
             replenish(order, listItems(order.getId()), "system:timeout");
             couponService.releaseByOrder(order.getId());
+            pointService.release(order);
             cancelled++;
         }
         return cancelled;
@@ -1005,6 +1039,9 @@ public class OrderService {
         map.put("promotionName", order.getPromotionName());
         map.put("promotionAmount", order.getPromotionAmount() == null
                 ? BigDecimal.ZERO : order.getPromotionAmount());
+        map.put("pointsUsed", order.getPointsUsed() == null ? 0 : order.getPointsUsed());
+        map.put("pointsAmount", order.getPointsAmount() == null ? BigDecimal.ZERO : order.getPointsAmount());
+        map.put("earnedPoints", order.getEarnedPoints() == null ? 0 : order.getEarnedPoints());
         map.put("freightAmount", order.getFreightAmount() == null ? BigDecimal.ZERO : order.getFreightAmount());
         map.put("refundedFreight", order.getRefundedFreight() == null
                 ? BigDecimal.ZERO : order.getRefundedFreight());

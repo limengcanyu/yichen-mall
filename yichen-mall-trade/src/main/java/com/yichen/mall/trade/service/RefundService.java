@@ -97,6 +97,7 @@ public class RefundService {
     private final RefundDiffPayService refundDiffPayService;
     private final CouponService couponService;
     private final RefundReasonService refundReasonService;
+    private final PointService pointService;
 
     public RefundService(RefundMapper refundMapper, RefundItemMapper refundItemMapper,
                          OrderMapper orderMapper, OrderItemMapper orderItemMapper,
@@ -105,7 +106,8 @@ public class RefundService {
                          AfterSaleWindow afterSaleWindow,
                          RefundDiffPayService refundDiffPayService,
                          CouponService couponService,
-                         RefundReasonService refundReasonService) {
+                         RefundReasonService refundReasonService,
+                         PointService pointService) {
         this.refundMapper = refundMapper;
         this.refundItemMapper = refundItemMapper;
         this.orderMapper = orderMapper;
@@ -117,6 +119,7 @@ public class RefundService {
         this.refundDiffPayService = refundDiffPayService;
         this.couponService = couponService;
         this.refundReasonService = refundReasonService;
+        this.pointService = pointService;
     }
 
     /**
@@ -670,8 +673,17 @@ public class RefundService {
             BigDecimal goodsPayable = order.goodsPayable();
             BigDecimal refunded = order.getRefundedAmount() == null
                     ? BigDecimal.ZERO : order.getRefundedAmount();
-            if (amount.compareTo(goodsPayable.subtract(refunded)) > 0) {
+            BigDecimal remain = goodsPayable.subtract(refunded);
+            if (remain.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new BizException("超出可退金额，请刷新后重试");
+            }
+            if (amount.compareTo(remain) > 0) {
+                // 满减/券/积分抵扣是整单优惠，不摊到明细单价里：覆盖剩余全部件数时由这笔退款吸收差额，
+                // 否则用户永远退不掉一张带优惠的订单；只退一部分时仍按单价×件数校验，超额继续拒绝
+                if (!coversWholeOrder(order, lines)) {
+                    throw new BizException("超出可退金额，请刷新后重试");
+                }
+                amount = remain;
             }
             if (orderMapper.reserveRefundAmount(order.getId(), amount) == 0) {
                 throw new BizException("超出可退金额，请刷新后重试");
@@ -808,6 +820,8 @@ public class RefundService {
         orderMapper.markRefundedFreight(orderId);
         // 整单退完才退券：部分退款订单仍可继续用券，换货不涉及券
         couponService.releaseByOrder(orderId);
+        // 整单退款回退积分（M32）：退回本单抵扣的、扣回本单获得的，部分退款与换货不动
+        pointService.onFullRefund(order);
     }
 
     private void releaseQuota(Refund refund) {
