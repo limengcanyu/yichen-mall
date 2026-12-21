@@ -107,7 +107,8 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 10. **e2e/py 脚本的助手函数一律放文件前部**：`refund_v2_e2e.py` 曾把 `ship_order()` 定义在 K 段之后、却在 C 段就调用，单测与冒烟都发现不了，只有跑 e2e 才 `NameError`；新助手紧跟公共工具函数，别插在流程中间
 9. **事务内抛异常会回滚之前的更新**：需要"先落中间状态再抛业务异常"时（如订单已取消 → 支付单落已关闭并拒绝），必须 `@Transactional(noRollbackFor = BizException.class)`，否则更新被回滚、状态丢失（M3 实测踩坑）
 10. **回归脚本**：改代码后按需运行 `functest.py` / `mall_e2e.py` / `member_e2e.py` / `comment_e2e.py`（需先 `./scripts/dev.sh start` 并 `export YICHEN_ADMIN_PASSWORD=...`）；想一次跑全四套用 `bash scripts/ci-e2e.sh`（自管启停与清卷，跑完要重新 `dev.sh start` 才能继续开发）
-11. **状态流转必须用条件更新**：先 `selectById` 再 `updateById` 会整行覆盖，支付与超时关单并发时互相覆盖状态、重复回补库存。订单状态一律走 `OrderMapper.transitStatus(orderId, fromStatus, toStatus, payTime, cancelTime)`，受影响行数为 0 即放弃并抛业务异常；库存回补只在抢到流转权后执行（M2 遗留问题，2026-12-15 修复）
+11. **改已应用的 Flyway 迁移要先清历史**：迁移文件执行过一次后再改内容，Flyway 启动会因 checksum 不一致直接失败。本地处理：`DROP` 掉该迁移加的索引/列 → `DELETE FROM flyway_schema_history WHERE version='N'` → 重建 app 让它以新内容重跑。CI 每次全新卷不受影响
+12. **状态流转必须用条件更新**：先 `selectById` 再 `updateById` 会整行覆盖，支付与超时关单并发时互相覆盖状态、重复回补库存。订单状态一律走 `OrderMapper.transitStatus(orderId, fromStatus, toStatus, payTime, cancelTime)`，受影响行数为 0 即放弃并抛业务异常；库存回补只在抢到流转权后执行（M2 遗留问题，2026-12-15 修复）
 
 ## AI 工具须知
 

@@ -116,6 +116,29 @@ public interface OrderMapper extends BaseMapper<Order> {
             + "WHERE deleted = 0 AND created_at >= #{since} GROUP BY DATE(created_at)")
     List<Map<String, Object>> countDailySince(@Param("since") LocalDateTime since);
 
+    /** 区间 GMV：支付时间落在 [start, end) 的订单实付合计（含之后退款的单）。 */
+    @Select("SELECT COALESCE(SUM(pay_amount), 0) AS amount FROM oms_order "
+            + "WHERE deleted = 0 AND pay_time >= #{start} AND pay_time < #{end}")
+    BigDecimal sumPayAmountBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    /** 区间下单数：创建时间落在 [start, end) 的订单数。 */
+    @Select("SELECT COUNT(*) FROM oms_order "
+            + "WHERE deleted = 0 AND created_at >= #{start} AND created_at < #{end}")
+    long countCreatedBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    /** 区间付款单数：支付时间落在 [start, end) 的订单数。 */
+    @Select("SELECT COUNT(*) FROM oms_order "
+            + "WHERE deleted = 0 AND pay_time >= #{start} AND pay_time < #{end}")
+    long countPaidBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    /** 按支付自然日聚合付款单数与 GMV，供看板双序列趋势使用。 */
+    @Select("SELECT DATE(pay_time) AS day_key, COUNT(*) AS order_count, "
+            + "COALESCE(SUM(pay_amount), 0) AS pay_sum FROM oms_order "
+            + "WHERE deleted = 0 AND pay_time >= #{start} AND pay_time < #{end} "
+            + "GROUP BY DATE(pay_time)")
+    List<Map<String, Object>> countDailyPaidBetween(@Param("start") LocalDateTime start,
+                                                    @Param("end") LocalDateTime end);
+
     /**
      * 占用退款额度：申请售后时累加 refunded_amount，超过实付金额直接 0 行。
      *

@@ -9,6 +9,7 @@ import org.apache.ibatis.annotations.Update;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 商品 SKU Mapper。库存操作均为条件原子更新，返回受影响行数。
@@ -48,6 +49,23 @@ public interface SkuMapper extends BaseMapper<Sku> {
     @Update("UPDATE pms_sku SET stock = stock + #{qty}, locked_stock = locked_stock - #{qty} "
             + "WHERE id = #{skuId} AND deleted = 0 AND locked_stock >= #{qty}")
     int unlockReplenish(@Param("skuId") Long skuId, @Param("qty") Integer qty);
+
+    /**
+     * 低库存 SKU：可售库存（stock - locked_stock）小于等于阈值，按可售升序、ID 升序取前 limit 条。
+     *
+     * <p>阈值 &lt; 0 时由服务层直接返回空，不发 SQL；禁用 SKU 不参与。
+     */
+    @Select("SELECT k.id AS id, k.name AS sku_name, k.stock AS stock, k.locked_stock AS locked_stock, "
+            + "COALESCE(s.name, '商品已删除') AS spu_name "
+            + "FROM pms_sku k LEFT JOIN pms_spu s ON s.id = k.spu_id "
+            + "WHERE k.deleted = 0 AND k.status = 1 AND k.stock - k.locked_stock <= #{threshold} "
+            + "ORDER BY (k.stock - k.locked_stock) ASC, k.id ASC LIMIT #{limit}")
+    List<Map<String, Object>> selectLowStock(@Param("threshold") int threshold, @Param("limit") int limit);
+
+    /** 低库存 SKU 总数（不限前 10），看板待办用。 */
+    @Select("SELECT COUNT(*) FROM pms_sku "
+            + "WHERE deleted = 0 AND status = 1 AND stock - locked_stock <= #{threshold}")
+    long countLowStock(@Param("threshold") int threshold);
 
     /**
      * 批量取多个 SPU 的最低 SKU 价，口径与 {@code SpuService.MIN_PRICE_SQL} 一致（同 SPU 最低价）。

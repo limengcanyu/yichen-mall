@@ -4,7 +4,10 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yichen.mall.product.entity.Footprint;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
+
+import java.time.LocalDateTime;
 
 /**
  * 商品浏览足迹 Mapper。
@@ -23,6 +26,11 @@ public interface FootprintMapper extends BaseMapper<Footprint> {
             + "VALUES (#{userId}, #{spuId}, NOW(), 1, #{tenantId}, 0) "
             + "ON DUPLICATE KEY UPDATE viewed_at = NOW(), view_count = view_count + 1")
     int upsert(@Param("userId") Long userId, @Param("spuId") Long spuId, @Param("tenantId") Long tenantId);
+
+    /** 区间浏览人数（按会员去重，看板 KPI）。 */
+    @Select("SELECT COUNT(DISTINCT user_id) FROM pms_footprint "
+            + "WHERE deleted = 0 AND viewed_at >= #{start} AND viewed_at < #{end}")
+    long countDistinctUsersBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 
     /**
      * 写时裁剪：每个会员只保留最近 {@code keep} 条足迹，多出来的逻辑删除。

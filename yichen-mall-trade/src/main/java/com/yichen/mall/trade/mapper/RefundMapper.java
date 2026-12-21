@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -33,6 +34,12 @@ public interface RefundMapper extends BaseMapper<Refund> {
 
     @Select("SELECT COUNT(*) FROM oms_refund WHERE status = #{status} AND deleted = 0")
     long countByStatus(@Param("status") int status);
+
+    /** 区间退款金额：退款到账（status=1）且退款时间落在 [start, end) 的合计。 */
+    @Select("SELECT COALESCE(SUM(amount), 0) FROM oms_refund "
+            + "WHERE deleted = 0 AND status = 1 AND refund_time >= #{start} AND refund_time < #{end}")
+    BigDecimal sumRefundedBetween(@Param("start") LocalDateTime start,
+                                            @Param("end") LocalDateTime end);
 
     /** 批量取若干订单的售后单（倒序），供列表页聚合「售后中 / 售后 N 件」标签。 */
     @Select("<script>SELECT * FROM oms_refund WHERE deleted = 0 AND order_id IN "

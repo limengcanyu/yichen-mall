@@ -57,6 +57,9 @@ yichen:
       window-days: ${AFTER_SALE_WINDOW_DAYS:15}
       # 换货补收差价的支付时限（小时）：只用于展示截止时间，不自动关单；<=0 不展示
       diff-pay-timeout-hours: ${DIFF_PAY_TIMEOUT_HOURS:72}
+    dashboard:
+      # 工作台低库存阈值：可售（stock - locked_stock）<= 该值计入；<0 关闭低库存模块
+      low-stock-threshold: ${DASHBOARD_LOW_STOCK_THRESHOLD:10}
     storage:
       # 文件存储：local=本地磁盘（默认，零依赖）；minio=S3 兼容对象存储（RustFS/MinIO/OSS/COS 通用）
       type: ${STORAGE_TYPE:local}
