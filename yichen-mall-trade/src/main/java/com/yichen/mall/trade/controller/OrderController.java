@@ -4,6 +4,7 @@ import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
+import com.yichen.mall.trade.service.LogisticsTraceService;
 import com.yichen.mall.trade.service.OrderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -29,9 +30,11 @@ import java.util.Map;
 public class OrderController {
 
     private final OrderService orderService;
+    private final LogisticsTraceService logisticsTraceService;
 
-    public OrderController(OrderService orderService) {
+    public OrderController(OrderService orderService, LogisticsTraceService logisticsTraceService) {
         this.orderService = orderService;
+        this.logisticsTraceService = logisticsTraceService;
     }
 
     @PostMapping
@@ -65,6 +68,14 @@ public class OrderController {
     @PostMapping("/{id}/reorder")
     public R<Map<String, Object>> reorder(@Parameter(description = "订单 ID") @PathVariable Long id) {
         return R.ok(orderService.reorder(LoginContext.getUserId(), id));
+    }
+
+    @Operation(summary = "订单物流轨迹",
+            description = "按包裹返回节点（最新在前）；读时懒同步，10 分钟内不重复拉渠道，已签收包裹不再拉。"
+                    + "未发货返回空数组，历史订单（无包裹行）返回 legacy 占位包裹与空节点")
+    @GetMapping("/{id}/traces")
+    public R<Map<String, Object>> traces(@Parameter(description = "订单 ID") @PathVariable Long id) {
+        return R.ok(logisticsTraceService.buyerTraces(LoginContext.getUserId(), id));
     }
 
     @PutMapping("/{id}/cancel")

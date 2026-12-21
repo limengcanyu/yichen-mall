@@ -45,6 +45,9 @@ public class OrderPackage {
 
     private LocalDateTime updatedAt;
 
+    /** 最近一次物流轨迹同步时间；空 = 从未同步（读时懒同步的节流依据）。 */
+    private LocalDateTime traceSyncedAt;
+
     @TableLogic
     private Integer deleted;
 
@@ -166,5 +169,13 @@ public class OrderPackage {
 
     public void setDeleted(Integer deleted) {
         this.deleted = deleted;
+    }
+
+    public LocalDateTime getTraceSyncedAt() {
+        return traceSyncedAt;
+    }
+
+    public void setTraceSyncedAt(LocalDateTime traceSyncedAt) {
+        this.traceSyncedAt = traceSyncedAt;
     }
 }
