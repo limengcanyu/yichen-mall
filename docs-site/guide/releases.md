@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.17.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.17.0.md)（2026-12-21 · 当前）
+- [v0.18.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.18.0.md)（2026-12-21 · 当前）
+- [v0.17.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.17.0.md)（2026-12-21）
 - [v0.16.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.16.0.md)（2026-12-21）
 - [v0.15.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.15.0.md)（2026-12-21）
 - [v0.14.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.14.0.md)（2026-12-20）
@@ -19,6 +20,17 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.18.0 · 物流轨迹：发货之后不再黑盒
+
+发布日期：2026-12-21 · Tag：`v0.18.0`
+
+- **按包裹看节点**：`GET /api/orders/{id}/traces`（买家，本人订单）与 `GET /api/admin/orders/{id}/traces`（管理端）；节点按时间倒序、同时间按 签收 > 派送中 > 运输中 > 已揽收 > 异常 兜底，历史订单返回 `legacy` 占位包裹 + 空节点。
+- **懒同步 + 终态不拉**：包裹未同步或超过 10 分钟（`yichen.mall.logistics.refresh-minutes`，`<=0` 关闭）才调渠道；已有「已签收」节点不再拉，接近真实渠道按次计费的口径。
+- **幂等落库**：`oms_ship_trace` 唯一键 `(package_id, node_time, status_code)`，节点一律 `INSERT IGNORE`，重复查询/重复同步都不膨胀。
+- **渠道可替换**：`LogisticsChannel` 接口 + `MockLogisticsChannel`（按发货时间 +0/6/18/30/36h），接顺丰/快递鸟只换实现，上层落库与节流逻辑不动。
+- **两端展示**：H5 包裹卡「查看物流轨迹」弹层（状态胶囊 + 时间线 + 复制单号）；管理端包裹行「轨迹」+「刷新轨迹」，同步后提示新增节点数。
+- **兼容性**：新增 Flyway `V19`（一列 + 一张表）；三个新接口均为增量；`/api/ping` 返回 v0.18.0。验证：433 后端单测 + 211 前端单测 + 10 套 e2e（`logistics_e2e.py` 35 项）全绿。
 
 ## v0.17.0 · 收藏与浏览足迹：把「想买没买」接回来
 

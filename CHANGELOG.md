@@ -3,6 +3,18 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.18.0] - 2026-12-21
+
+### Added
+
+- **物流轨迹查询（M25）**
+  - 数据：`V19__ship_trace.sql` 给 `oms_order_package` 加 `trace_synced_at`，新建 `oms_ship_trace`（`package_id`、`package_no`、`node_time`、`status_code`、`description`、`location`，唯一键 `uk_trace_node(package_id, node_time, status_code)` + `idx_trace_package`）。
+  - 渠道：交易域声明 `LogisticsChannel` 接口，`MockLogisticsChannel` 按发货时间 `+0h/6h/18h/30h/36h` 生成「已揽收/运输中/运输中/派送中/已签收」确定性节点并只返回已发生的；发货时间晚于应用时钟时夹到当前时间，保证发货后首查就有「已揽收」。
+  - 同步：读时懒同步，包裹未同步或超过 `yichen.mall.logistics.refresh-minutes`（默认 10，`<=0` 关闭）才拉渠道；已有 `SIGNED` 的包裹为终态不再拉；节点 `INSERT IGNORE` 幂等；渠道返回空或异常时只 warn、不写同步时间、返回已有缓存（旁路口径，不影响订单详情）。
+  - 接口：`GET /api/orders/{id}/traces`（买家本人，未发货空数组，他人订单「订单不存在」）、`GET /api/admin/orders/{id}/traces`、`POST /api/admin/orders/{id}/traces/sync`（忽略节流，返回 `added`）；节点按时间倒序、同时间按 `SIGNED > DELIVERING > TRANSIT > PICKED > EXCEPTION` 兜底；历史订单（无包裹行）返回 `legacy=true` 占位包裹 + 空节点，列表接口不带轨迹。
+  - 前端：买家 H5 包裹卡加「查看物流轨迹 ›」，底部弹层展示承运商 + 单号（可复制）、状态胶囊与节点时间线（最新高亮），新增 `utils/shipTrace.ts`（13 项）纯函数；管理端包裹行「轨迹」按钮、轨迹弹层与「刷新轨迹」（已签收/历史包裹禁用，同步后 toast 新增节点数）。
+  - 回归：后端单测 414 → 433，H5 136 → 149，管理端 62；新增 `scripts/logistics_e2e.py` 35 项（SQL 前移 `ship_time` 验节点递增、已签收终态不拉、拆包裹独立轨迹、legacy 占位），`ci-e2e.sh` 扩到 10 套。设计见 `docs/设计_M25-物流轨迹查询.md`。
+
 ## [0.17.0] - 2026-12-21
 
 ### Added

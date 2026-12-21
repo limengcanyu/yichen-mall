@@ -22,7 +22,7 @@ class PingControllerTest {
         mockMvc.perform(get("/api/ping"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data").value("pong @ yichen-mall v0.17.0"));
+                .andExpect(jsonPath("$.data").value("pong @ yichen-mall v0.18.0"));
     }
 
     @Test

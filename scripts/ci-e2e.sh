@@ -70,7 +70,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 9 套端到端回归 …\n'
+printf '\n[e2e] 开始 10 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -80,5 +80,6 @@ run "售后 v2"   scripts/refund_v2_e2e.py
 run "优惠券"     scripts/coupon_e2e.py
 run "订单中心"   scripts/order_center_e2e.py
 run "收藏足迹"   scripts/favorite_e2e.py
+run "物流轨迹"   scripts/logistics_e2e.py
 
 printf '\n[e2e] 全部回归通过 ✅\n'

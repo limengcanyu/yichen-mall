@@ -282,6 +282,19 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - 下架与删除：SPU 下架时行照常返回并带 `onSale=false`（前端置灰、不可进详情）；SPU 被逻辑删除时返回「商品已失效」占位行，前端仍可取消收藏。
 - 不做：降价/到货提醒、收藏分组与分享、足迹筛选报表、管理端收藏页、游客本地收藏、跨设备合并。
 
+## 物流轨迹（/api/orders/{id}/traces、/api/admin/orders/{id}/traces，M25）
+
+按包裹返回节点，读时懒同步：包裹 `trace_synced_at` 为空或早于 10 分钟（`yichen.mall.logistics.refresh-minutes`）才调渠道，已有 `SIGNED` 的包裹不再拉；节点唯一键 `(package_id, node_time, status_code)` 保证重复同步不膨胀。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/orders/{id}/traces | 登录本人订单 | 返回 `{orderId, orderNo, packages:[...], added}`；每个包裹含 `packageId/packageNo/seq/company/trackingNo/shipTime/itemCount/legacy/signed/syncedAt/statusCode/statusText/nodes[]`，`nodes` 按时间倒序、同时间按 `SIGNED > DELIVERING > TRANSIT > PICKED > EXCEPTION` 兜底；未发货返回空数组，他人订单报「订单不存在」，历史订单（无包裹行）返回 `legacy=true` 占位包裹与空节点 |
+| GET | /api/admin/orders/{id}/traces | ADMIN | 同结构，不限买家归属 |
+| POST | /api/admin/orders/{id}/traces/sync | ADMIN | 忽略 10 分钟节流强制同步，已签收包裹仍跳过；`added` 为本次新增节点数 |
+
+- 节点状态只有 `PICKED / TRANSIT / DELIVERING / SIGNED / EXCEPTION`；`statusText` 对应 已揽收 / 运输中 / 派送中 / 已签收 / 异常，无节点时按 `shipTime` 给「已发货，等待揽收」。
+- 只展示、不改订单状态：签收不触发自动确认（仍由 `AutoConfirmTask` 发货满 N 天负责）；订单列表不返回轨迹。
+
 ## 订单状态机
 
 ```
