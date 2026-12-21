@@ -117,8 +117,9 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 |------|------|------|
 | POST | / | 购物车结算下单 `{skuIds:[], remark?, userCouponId?}` → 锁定库存 → 用券算价（`payAmount = totalAmount - couponAmount`）→ 待支付订单，并移除已购购物项；券在订单落库后 `lockToOrder` 条件更新，失败整单回滚 |
 
-| GET | /?pageNo=&pageSize=&status=&afterSale= | 我的订单分页；`afterSale=1` 只看有售后单的订单（买家 H5「售后」页签），列表行带 `afterSaleCount/afterSaleQuantity/afterSaleInProgress/afterSaleStatus` |
-| GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照；含 `couponId/userCouponId/couponAmount/couponName`）；另返回 `packages[{seq,company,trackingNo,shipTime,itemCount,legacy,items[{orderItemId,skuId,skuName,quantity}]}]`、`shippedItemCount/allShipped`（包裹与发货进度，历史无包裹行时合成 `legacy` 包裹）与 `shipTime/shipCompany/shipNo/autoConfirmDays/autoConfirmAt`（首包裹摘要与自动确认）与 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired`（售后期限） |
+| GET | /?pageNo=&pageSize=&status=&afterSale=&keyword= | 我的订单分页；`afterSale=1` 只看有售后单的订单（买家 H5「售后」页签），列表行带 `afterSaleCount/afterSaleQuantity/afterSaleInProgress/afterSaleStatus`；`keyword` 同时模糊订单号与明细商品名（trim、≤32 字，超长报业务错误），与 `status/afterSale` AND 叠加；待支付行另带 `payDeadline = createdAt + timeout-minutes` 与 `payRemainSeconds`（不为负，其余状态为 null） |
+| GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照；含 `couponId/userCouponId/couponAmount/couponName`）；另返回 `packages[{seq,company,trackingNo,shipTime,itemCount,legacy,items[{orderItemId,skuId,skuName,quantity}]}]`、`shippedItemCount/allShipped`（包裹与发货进度，历史无包裹行时合成 `legacy` 包裹）与 `shipTime/shipCompany/shipNo/autoConfirmDays/autoConfirmAt`（首包裹摘要与自动确认）与 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired`（售后期限）、`payDeadline/payRemainSeconds`（待支付倒计时）与 `timeoutMinutes`（超时分钟数，默认 30） |
+| POST | /{id}/reorder | 再来一单：把该订单明细加回购物车，返回 `{added, addedQty, skipped:[{skuId,skuName,reason}]}`；下架（`sku.status!=1`）或可用库存（`stock - locked_stock`）≤0 的明细跳过，原数量超过可用库存时按可用库存加入；只写购物车，不锁库存、不建单、不用券；任意状态（含已取消/已退款）都可用 |
 | PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
 | PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
 | PUT | /{id}/confirm | 确认收货：已发货→已完成，同一 UPDATE 写入 `finish_time`（售后期限锚点） |

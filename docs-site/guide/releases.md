@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.15.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.15.0.md)（2026-12-21 · 当前）
+- [v0.16.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.16.0.md)（2026-12-21 · 当前）
+- [v0.15.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.15.0.md)（2026-12-21）
 - [v0.14.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.14.0.md)（2026-12-20）
 - [v0.13.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.13.0.md)（2026-12-20）
 - [v0.12.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.12.0.md)（2026-12-20）
@@ -17,6 +18,16 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.16.0 · 订单中心增强：待付款倒计时、订单搜索、再来一单
+
+发布日期：2026-12-21 · Tag：`v0.16.0`
+
+- **待付款倒计时**：待支付订单在列表与详情返回 `payDeadline`（下单时间 + `timeout-minutes`，默认 30 分钟）与 `payRemainSeconds`，与 `OrderTimeoutTask` 自动关单同一口径，不在前端另算一套；非待支付订单为 `null`。
+- **订单搜索**：`GET /api/orders?keyword=` 同时模糊订单号与明细商品名（`EXISTS` 子查询），≤32 字，与状态、售后页签条件叠加。
+- **再来一单**：`POST /api/orders/{id}/reorder` 把明细逐行加回购物车，可用库存封顶、下架/售罄逐行跳过并回报原因；只写购物车，不锁库存、不建单、不用券。
+- **买家 H5**：订单列表顶部搜索条与卡片倒计时（≤5 分钟转红、归零提示刷新）、任意状态可再来一单并经弹层直达购物车；详情页待支付状态头内嵌倒计时横幅。
+- **兼容性**：无数据库变更（沿用 `timeout-minutes` 配置）；不传 `keyword` 行为不变；`/api/ping` 返回 v0.16.0。验证：401 后端单测 + 184 前端单测 + 8 套 e2e（`order_center_e2e.py` 36 项）全绿。
 
 ## v0.15.0 · 优惠券：满减 + 折扣，领取、用券与退券
 

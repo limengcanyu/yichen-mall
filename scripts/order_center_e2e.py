@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""M23 订单中心增强全链路验证（接口层，模拟买家 H5 的订单列表、详情与再来一单）。
+
+覆盖：
+  倒计时 —— 待支付订单列表/详情带 payDeadline 与 payRemainSeconds、payDeadline = createdAt + timeoutMinutes、
+            支付后不再返回倒计时、timeoutMinutes 口径透出
+  搜索   —— 订单号精确/后缀命中、商品名命中、叠加 status 过滤、超长关键词被拒（≤32）、关键词 trim
+  再来一单 —— 正常加入并累加、库存置 0 跳过且原因正确、SKU 下架跳过、他人订单被拒、已取消订单也能加
+  超时关单 —— SQL 前移 created_at 31 分钟后等 OrderTimeoutTask 关单，订单转已取消且不再返回倒计时
+
+前置：
+    ./scripts/dev.sh start                      # 后端 8081 与 MySQL/Redis 就绪
+    export YICHEN_ADMIN_PASSWORD=...            # 初始管理员密码（不写入仓库）
+可选：
+    export YICHEN_API=http://localhost:8081
+    export YICHEN_MYSQL_CONTAINER=yichen-mall-mysql-1（超时关单与下架用例查库校验用，缺 docker 时跳过该组）
+"""
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+BASE = os.environ.get("YICHEN_API", "http://localhost:8081")
+ADMIN_USER = os.environ.get("YICHEN_ADMIN_USER", "admin")
+ADMIN_PASSWORD = os.environ.get("YICHEN_ADMIN_PASSWORD")
+MYSQL_CONTAINER = os.environ.get("YICHEN_MYSQL_CONTAINER", "yichen-mall-mysql-1")
+if not ADMIN_PASSWORD:
+    sys.exit("请设置环境变量 YICHEN_ADMIN_PASSWORD（初始管理员密码）")
+
+RESULTS = []
+TAG = "OC%d" % random.randint(1000, 9999)
+
+
+def call(method, path, body=None, token=None):
+    req = urllib.request.Request(BASE + path, method=method)
+    req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    payload = json.dumps(body).encode() if body is not None else None
+    try:
+        with urllib.request.urlopen(req, payload, timeout=30) as r:
+            raw = r.read()
+            try:
+                return r.status, json.loads(raw)
+            except Exception:
+                return r.status, {"raw": raw.decode()[:200]}
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, {"raw": raw.decode()[:200]}
+
+
+def check(name, cond, extra=""):
+    RESULTS.append(bool(cond))
+    print(f"[{'PASS' if cond else 'FAIL'}] {name}" + ("" if cond else f"  << {extra}"))
+
+
+def code(r):
+    return r.get("code") if isinstance(r, dict) else None
+
+
+def data(r):
+    return r.get("data") if isinstance(r, dict) else None
+
+
+def msg(r):
+    return (r.get("msg") if isinstance(r, dict) else "") or ""
+
+
+def dec(v):
+    return Decimal(str(v)) if v is not None else Decimal("0")
+
+
+def db_query(sql):
+    """执行 SQL 并返回首行（制表符分隔），连不上容器返回 None。"""
+    if not MYSQL_CONTAINER:
+        return None
+    try:
+        out = subprocess.run(
+            ["docker", "exec", MYSQL_CONTAINER, "mysql", "-uroot", "-N", "-B", "-e", sql],
+            capture_output=True, text=True, timeout=20)
+        if out.returncode != 0:
+            return None
+        return out.stdout.strip()
+    except Exception:
+        return None
+
+
+def pick_sku(min_price=Decimal("300")):
+    """挑演示 SPU（100–199）里库存充足、价格 ≥ min_price 的 SKU。"""
+    _, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=100")
+    spus = (data(r) or {}).get("records") or []
+    picked = None
+    for spu in spus:
+        _, d = call("GET", f"/api/mall/spus/{spu['id']}")
+        for sku in (data(d) or {}).get("skus") or []:
+            if (sku.get("stock") or 0) < 5:
+                continue
+            price = dec(sku.get("price"))
+            if price < min_price:
+                continue
+            demo = 100 <= spu["id"] <= 199
+            if picked is None or (demo and not picked[3]) or (demo == picked[3] and price < picked[2]):
+                picked = (spu["id"], sku["id"], price, demo, sku.get("name"), sku.get("stock"))
+    if not picked:
+        raise SystemExit("找不到价格 ≥ ¥%s 且库存充足的演示商品，请先 ./scripts/dev.sh demo" % min_price)
+    return picked
+
+
+def member(nick):
+    phone = "139%08d" % random.randint(0, 99999999)
+    _, r = call("POST", "/api/member/auth/register",
+                {"phone": phone, "password": "abc12345", "nickname": nick})
+    return (data(r) or {}).get("accessToken")
+
+
+def new_order(token, sku_id, quantity=1):
+    """下单：先清空购物车，保证数量可控（下单失败会回滚移除购物项）。"""
+    call("DELETE", "/api/cart/clear", token=token)
+    call("POST", "/api/cart/items", {"skuId": sku_id, "quantity": quantity}, token)
+    _, r = call("POST", "/api/orders", {"skuIds": [sku_id]}, token)
+    return r
+
+
+def cart_quantity(token, sku_id):
+    _, r = call("GET", "/api/cart", None, token)
+    for line in data(r) or []:
+        if line.get("skuId") == sku_id:
+            return int(line.get("quantity") or 0)
+    return 0
+
+
+def find_order(token, order_id, status=None, keyword=None):
+    params = "pageNo=1&pageSize=50"
+    if status is not None:
+        params += f"&status={status}"
+    if keyword:
+        from urllib.parse import quote
+        params += "&keyword=" + quote(keyword)
+    _, r = call("GET", f"/api/orders?{params}", None, token)
+    for row in (data(r) or {}).get("records") or []:
+        if row.get("id") == order_id:
+            return row
+    return None
+
+
+def parse_time(value):
+    return datetime.fromisoformat(value) if value else None
+
+
+print("=" * 56)
+print("易宸商城 · M23 订单中心增强验证（%s）" % TAG)
+print("=" * 56)
+
+# ---------- 准备 ----------
+_, r = call("POST", "/api/auth/login", {"username": ADMIN_USER, "password": ADMIN_PASSWORD})
+ADMIN = (data(r) or {}).get("accessToken")
+check("管理员登录成功", bool(ADMIN), str(r)[:140])
+if not ADMIN:
+    sys.exit(1)
+
+SPU_ID, SKU_ID, SKU_PRICE, _, SKU_NAME, SKU_STOCK = pick_sku()
+print(f"    演示商品：SPU {SPU_ID} / SKU {SKU_ID} / ¥{SKU_PRICE} / 库存 {SKU_STOCK} / {SKU_NAME}")
+
+A = member("订单中心A")
+B = member("订单中心B")
+check("会员 A 注册成功", bool(A))
+check("会员 B 注册成功", bool(B))
+
+# 待支付单（order1）与已支付单（order2），各 2 件
+r = new_order(A, SKU_ID, 2)
+ORDER1 = (data(r) or {}).get("orderId")
+ORDER1_NO = (data(r) or {}).get("orderNo")
+check("下单成功（待支付）", code(r) == 0 and bool(ORDER1), str(r)[:160])
+r = new_order(A, SKU_ID, 2)
+ORDER2 = (data(r) or {}).get("orderId")
+ORDER2_NO = (data(r) or {}).get("orderNo")
+check("第二单下单成功", code(r) == 0 and bool(ORDER2), str(r)[:160])
+_, r = call("PUT", f"/api/orders/{ORDER2}/pay", None, A)
+check("第二单支付成功（转待发货）", code(r) == 0, str(r)[:160])
+
+# ---------- 1. 待付款倒计时 ----------
+row = find_order(A, ORDER1)
+check("待支付订单在列表里带 payDeadline", bool(row and row.get("payDeadline")), str(row)[:180])
+check("待支付订单 payRemainSeconds 在 (0, 1800]",
+      bool(row) and 0 < int(row.get("payRemainSeconds") or -1) <= 1800,
+      f"remain={row.get('payRemainSeconds') if row else None}")
+if row and row.get("payDeadline") and row.get("createdAt"):
+    expect = parse_time(row["createdAt"]) + timedelta(minutes=30)
+    check("payDeadline = createdAt + 30 分钟（与 timeout-minutes 一致）",
+          parse_time(row["payDeadline"]) == expect,
+          f"{row['payDeadline']} vs {expect.isoformat()}")
+
+_, r = call("GET", f"/api/orders/{ORDER1}", None, A)
+d1 = data(r) or {}
+check("详情返回 timeoutMinutes=30", d1.get("timeoutMinutes") == 30, str(d1.get("timeoutMinutes")))
+check("详情返回 payDeadline 与 payRemainSeconds",
+      bool(d1.get("payDeadline")) and 0 < int(d1.get("payRemainSeconds") or -1) <= 1800,
+      f"{d1.get('payDeadline')} / {d1.get('payRemainSeconds')}")
+
+row2 = find_order(A, ORDER2, status=1)
+check("已支付订单不再返回倒计时（列表）",
+      bool(row2) and row2.get("payDeadline") is None and row2.get("payRemainSeconds") is None,
+      str(row2)[:160])
+_, r = call("GET", f"/api/orders/{ORDER2}", None, A)
+d2 = data(r) or {}
+check("已支付订单不再返回倒计时（详情）",
+      d2.get("payDeadline") is None and d2.get("payRemainSeconds") is None,
+      f"{d2.get('payDeadline')} / {d2.get('payRemainSeconds')}")
+
+# ---------- 2. 订单搜索 ----------
+_, r = call("GET", f"/api/orders?pageNo=1&pageSize=50&keyword={ORDER1_NO}", None, A)
+records = (data(r) or {}).get("records") or []
+check("按完整订单号搜索命中唯一订单",
+      code(r) == 0 and len(records) == 1 and records[0]["id"] == ORDER1, str(r)[:160])
+
+_, r = call("GET", f"/api/orders?pageNo=1&pageSize=50&keyword={ORDER1_NO[-6:]}", None, A)
+ids = [x["id"] for x in (data(r) or {}).get("records") or []]
+check("按订单号后 6 位搜索命中", ORDER1 in ids, str(ids)[:120])
+
+fragment = SKU_NAME[:2]
+from urllib.parse import quote
+_, r = call("GET", f"/api/orders?pageNo=1&pageSize=50&keyword={quote(fragment)}", None, A)
+ids = [x["id"] for x in (data(r) or {}).get("records") or []]
+check(f"按商品名片段「{fragment}」搜索命中两单", ORDER1 in ids and ORDER2 in ids, str(ids)[:120])
+
+_, r = call("GET", f"/api/orders?pageNo=1&pageSize=50&status=1&keyword={ORDER1_NO}", None, A)
+check("关键词与 status 叠加：待支付单号 + status=1 无结果",
+      code(r) == 0 and ((data(r) or {}).get("total") or 0) == 0, str(r)[:160])
+
+_, r = call("GET", f"/api/orders?pageNo=1&pageSize=50&status=1&keyword={ORDER2_NO}", None, A)
+check("关键词与 status 叠加：已支付单号 + status=1 命中 1 条",
+      code(r) == 0 and ((data(r) or {}).get("total") or 0) == 1, str(r)[:160])
+
+_, r = call("GET", f"/api/orders?pageNo=1&pageSize=50&keyword={quote('  ' + ORDER1_NO + '  ')}", None, A)
+check("关键词自动 trim 前后空格",
+      code(r) == 0 and ((data(r) or {}).get("total") or 0) == 1, str(r)[:160])
+
+_, r = call("GET", f"/api/orders?pageNo=1&pageSize=50&keyword={'x' * 33}", None, A)
+check("33 字关键词被拒（≤32 字）", code(r) != 0 and "32" in msg(r), str(r)[:160])
+
+_, r = call("GET", f"/api/orders?pageNo=1&pageSize=50&keyword={quote('不存在的商品ZQ')}", None, A)
+check("无关关键词返回 0 条", code(r) == 0 and ((data(r) or {}).get("total") or 0) == 0, str(r)[:160])
+
+# ---------- 3. 再来一单 ----------
+call("DELETE", "/api/cart/clear", token=A)
+_, r = call("POST", f"/api/orders/{ORDER2}/reorder", None, A)
+res = data(r) or {}
+check("再来一单（已支付单）加入 1 个 SKU / 2 件",
+      code(r) == 0 and res.get("added") == 1 and res.get("addedQty") == 2 and not res.get("skipped"),
+      str(r)[:180])
+check("购物车里数量为 2", cart_quantity(A, SKU_ID) == 2, str(cart_quantity(A, SKU_ID)))
+
+_, r = call("POST", f"/api/orders/{ORDER2}/reorder", None, A)
+check("重复再来一单按件累加（4 件）", code(r) == 0 and cart_quantity(A, SKU_ID) == 4,
+      str(cart_quantity(A, SKU_ID)))
+
+# 库存不足：后台把可售库存置 0，reorder 应跳过并给原因，然后恢复
+_, r = call("PUT", f"/api/admin/skus/{SKU_ID}/stock", {"mode": "SET", "value": 0}, ADMIN)
+check("后台把可售库存置 0", code(r) == 0, str(r)[:160])
+call("DELETE", "/api/cart/clear", token=A)
+_, r = call("POST", f"/api/orders/{ORDER2}/reorder", None, A)
+res = data(r) or {}
+skipped = res.get("skipped") or []
+check("库存不足时再来一单跳过并说明原因",
+      code(r) == 0 and res.get("added") == 0
+      and len(skipped) == 1 and skipped[0].get("reason") == "库存不足",
+      str(r)[:180])
+check("库存不足时购物车未写入", cart_quantity(A, SKU_ID) == 0, str(cart_quantity(A, SKU_ID)))
+_, r = call("PUT", f"/api/admin/skus/{SKU_ID}/stock", {"mode": "SET", "value": SKU_STOCK}, ADMIN)
+check("恢复可售库存", code(r) == 0, str(r)[:160])
+
+# SKU 下架：直接改库（管理端只有 SPU 上下架），reorder 应跳过
+offline_row = db_query(f"UPDATE yichen_mall.pms_sku SET status=0 WHERE id={SKU_ID};")
+if offline_row is None:
+    print("[SKIP] 未连上 MySQL 容器，跳过 SKU 下架用例")
+else:
+    call("DELETE", "/api/cart/clear", token=A)
+    _, r = call("POST", f"/api/orders/{ORDER2}/reorder", None, A)
+    res = data(r) or {}
+    skipped = res.get("skipped") or []
+    check("SKU 下架时再来一单跳过并说明「商品已下架」",
+          code(r) == 0 and res.get("added") == 0
+          and len(skipped) == 1 and skipped[0].get("reason") == "商品已下架",
+          str(r)[:180])
+    db_query(f"UPDATE yichen_mall.pms_sku SET status=1 WHERE id={SKU_ID};")
+    _, r = call("GET", f"/api/mall/spus/{SPU_ID}")
+    online = any(s["id"] == SKU_ID for s in (data(r) or {}).get("skus") or [])
+    check("恢复 SKU 上下架状态", online, str(r)[:120])
+
+# 他人订单：B 不能对 A 的订单再来一单
+_, r = call("POST", f"/api/orders/{ORDER2}/reorder", None, B)
+check("他人订单再来一单被拒", code(r) != 0, str(r)[:160])
+
+# 已取消订单也可以再来一单
+r = new_order(A, SKU_ID, 1)
+ORDER3 = (data(r) or {}).get("orderId")
+_, r = call("PUT", f"/api/orders/{ORDER3}/cancel", None, A)
+check("第三单创建并取消", code(r) == 0, str(r)[:160])
+call("DELETE", "/api/cart/clear", token=A)
+_, r = call("POST", f"/api/orders/{ORDER3}/reorder", None, A)
+res = data(r) or {}
+check("已取消订单也能再来一单", code(r) == 0 and res.get("addedQty") == 1, str(r)[:180])
+
+# ---------- 4. 超时关单 ----------
+moved = db_query(f"UPDATE yichen_mall.oms_order SET created_at = NOW() - INTERVAL 31 MINUTE "
+                 f"WHERE id={ORDER1} AND status=0;")
+if moved is None:
+    print("[SKIP] 未连上 MySQL 容器，跳过超时关单用例")
+else:
+    canceled = False
+    for _ in range(80):
+        status_row = db_query(f"SELECT status FROM yichen_mall.oms_order WHERE id={ORDER1};")
+        if status_row == "4":
+            canceled = True
+            break
+        time.sleep(1)
+    check("下单时间前移 31 分钟后 OrderTimeoutTask 自动关单（status=4）", canceled, str(status_row))
+    _, r = call("GET", f"/api/orders/{ORDER1}", None, A)
+    d = data(r) or {}
+    check("超时关闭的订单状态为 4 且不再返回倒计时",
+          d.get("status") == 4 and d.get("payRemainSeconds") is None and d.get("payDeadline") is None,
+          f"status={d.get('status')} remain={d.get('payRemainSeconds')}")
+    _, r = call("GET", f"/api/orders?pageNo=1&pageSize=50&keyword={ORDER1_NO}", None, A)
+    records = (data(r) or {}).get("records") or []
+    check("关闭后仍可按订单号搜到，且列表无倒计时",
+          len(records) == 1 and records[0]["status"] == 4 and records[0].get("payRemainSeconds") is None,
+          str(records)[:180])
+
+total = len(RESULTS)
+passed = sum(RESULTS)
+print()
+print(f"结果：{passed}/{total} 通过")
+if passed != total:
+    print("存在失败用例 ❌")
+    sys.exit(1)
+print("M23 订单中心增强全链路通过 ✅")

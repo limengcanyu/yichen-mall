@@ -3,6 +3,17 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.16.0] - 2026-12-21
+
+### Added
+
+- **订单中心增强：待付款倒计时、订单搜索、再来一单（M23）**
+  - 倒计时：`OrderService` 注入 `yichen.mall.order.timeout-minutes`（默认 30，与 `OrderTimeoutTask` 自动关单同一配置），待支付订单在列表与详情返回 `payDeadline = createdAt + timeoutMinutes` 与 `payRemainSeconds`（不为负），其他状态为 `null`；详情另带 `timeoutMinutes`，前端不硬编码。
+  - 搜索：`GET /api/orders` 新增 `keyword`，同时模糊订单号（`order_no like`）与明细商品名（`EXISTS (SELECT 1 FROM oms_order_item ...)`），trim、≤32 字超长报业务错误，与 `status` / `afterSale` 条件 AND 叠加。
+  - 再来一单：新增 `POST /api/orders/{id}/reorder`，逐行加回购物车并按可用库存（`stock - locked_stock`）封顶，下架/零库存明细跳过并回报 `skipped[{skuId,skuName,reason}]`；已取消、已退款订单也放行；只写购物车，不锁库存、不建单、不用券。
+  - 前端：买家 H5 订单列表新增搜索条（回车搜索、清空恢复、搜索空态文案）、待支付卡片倒计时行（≤5 分钟转红、归零提示「订单已自动关闭，请刷新」）、任意状态「再来一单」与成功弹层直达购物车；订单详情待支付状态头内嵌倒计时横幅并与原状态提示互斥；新增 `utils/orderCenter.ts`（13 项）纯函数与单测。
+  - 回归：后端单测 395 → 401，H5 109 → 122，管理端 62；新增 `scripts/order_center_e2e.py` 36 项（超时用例用 SQL 前移 `created_at`，不 sleep），`ci-e2e.sh` 扩到 8 套。设计见 `docs/设计_M23-订单中心增强.md`。
+
 ## [0.15.0] - 2026-12-21
 
 ### Added
