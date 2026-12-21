@@ -180,7 +180,7 @@ check("概览状态分布之和等于订单总数",
       st == 200 and ok((st, r)) and sum_counts == int(data.get("orderTotal", -2)),
       str(data)[:160])
 trend = data.get("trend") or []
-check("概览趋势返回 7 天", len(trend) == 7 and all("date" in d and "count" in d for d in trend),
+check("概览趋势返回 7 天", len(trend) == 7 and all("date" in d and "orders" in d and "gmv" in d for d in trend),
       str(trend)[:160])
 
 # 修改密码：错误原密码被拒（不改任何状态），游客无权限
@@ -446,7 +446,8 @@ def overview():
 
 
 def trend_map(data):
-    return {d.get("date"): int(d.get("count") or 0) for d in (data.get("trend") or [])}
+    """M26 起趋势按支付时间归集，单量字段从 count 改为 orders。"""
+    return {d.get("date"): int(d.get("orders") or 0) for d in (data.get("trend") or [])}
 
 
 def decimal_of(value):
@@ -470,18 +471,21 @@ for status, count in BULK_STATUS.items():
     for _ in range(count):
         amount = (Decimal(i % 9 + 1) + Decimal("0.50")).quantize(Decimal("0.01"))
         day = i % 7
+        paid = status in (1, 2, 3)
+        paid_at = f"DATE_SUB(CURDATE(), INTERVAL {day} DAY) + INTERVAL 10 HOUR" if paid else "NULL"
         values.append(
             f"('E2EBULK{i + 1:06d}', {900000 + i}, {amount}, {amount}, 0, 'e2e-bulk', "
-            f"DATE_SUB(CURDATE(), INTERVAL {day} DAY) + INTERVAL 10 HOUR, {status})"
+            f"DATE_SUB(CURDATE(), INTERVAL {day} DAY) + INTERVAL 10 HOUR, {status}, {paid_at})"
         )
         expected_counts[status] = expected_counts.get(status, 0) + 1
-        if status in (1, 2, 3):
+        if paid:
             expected_amount += amount
-        seed_per_day[day] = seed_per_day.get(day, 0) + 1
+            # 趋势只统计已付款单（按 pay_time），未付款不进趋势
+            seed_per_day[day] = seed_per_day.get(day, 0) + 1
         i += 1
 
 mysql_exec(
-    "INSERT INTO oms_order (order_no, user_id, total_amount, pay_amount, tenant_id, remark, created_at, status) "
+    "INSERT INTO oms_order (order_no, user_id, total_amount, pay_amount, tenant_id, remark, created_at, status, pay_time) "
     "VALUES " + ", ".join(values)
 )
 try:

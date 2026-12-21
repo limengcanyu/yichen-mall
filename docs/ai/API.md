@@ -164,11 +164,28 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 退差价（M17）：只做「目标更便宜」，差价 = Σ(成交单价 − 目标现价) × 件数，`BigDecimal` 到分；申请时只落 `diff_amount` 不产生资金流，**补发完成（6→7）时**由 `RefundGateway` 原路退回，退款单号 `{refundNo}D` 幂等；差价不占 `oms_order.refunded_amount`、不改订单状态；撤销/拒绝/仅退款不产生差价退款；渠道失败整单回滚、`diff_refund_no` 为空可重试。
 
-## 管理端概览（/api/admin/dashboard）
+## 管理端看板（/api/admin/dashboard，M26）
 
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| GET | / | 返回 `orderTotal`、`statusCounts{0..6}`（含 5 退款中 / 6 已退款）、`pendingShip`（status 1）、`pendingRefund`（退款单待审核数）、`salesAmount`（status 1~3 实付合计）、`trend[{date,count}]`（近 7 天，含今天）；全部为数据库聚合，不受列表分页影响 |
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/admin/dashboard?days=1\|7\|30 | ADMIN | 一次返回区间 KPI、环比、按天趋势、热销 Top 5、低库存 Top 10 与全量待办；`days` 缺省或非 1/7/30 一律回落 7，不报错 |
+
+响应字段：
+
+| 字段 | 口径 |
+|------|------|
+| `range` | `{days, label, startDate, endDate}`，`label` 为 今天 / 近 7 天 / 近 30 天，区间左闭右开且 `endDate` 就是今天 |
+| `metrics` | `{gmv, netGmv, orders, paidOrders, aov, payRate, refundAmount, refundRate, newMembers, favorites, viewUsers, compare}`；GMV 按 `pay_time` 落区间且**含之后退款的单**，`netGmv = gmv - refundAmount`（不小于 0），`refundRate = refundAmount / gmv`，`payRate = paidOrders / orders`，`aov = gmv / paidOrders`；金额 2 位小数、比率 1 位小数 |
+| `metrics.compare` | `{gmv, netGmv, paidOrders, aov}`，`(本期 - 上期) / 上期 * 100`，**上期为 0 返回 `null`**（前端显示「—」） |
+| `prev` | 上一等长区间的指标（无 `compare`），供管理端自行对比 |
+| `trend` | `[{date, orders, gmv}]`，点数等于区间天数、日期升序、末日为今天；两列都按 `pay_time` 归集 |
+| `hotProducts` | `[{spuId, spuName, quantity, amount}]`，区间内已付款明细按 SPU 聚合件数取前 5 |
+| `lowStock` | `[{skuId, skuName, spuName, available, locked}]`，`available = stock - locked_stock ≤ yichen.mall.dashboard.low-stock-threshold`（默认 10，`<0` 关闭），仅上架 SKU，按可售升序取前 10 |
+| `todos` | `{pendingShip, pendingRefund, pendingReship, pendingDiffPay, lowStockCount}`，全量累计值，不随 `days` 变化 |
+| `orderTotal` / `statusCounts` / `salesAmount` | 累计口径，路径与一期一致：状态分布 `{0..6}`（含 5 退款中 / 6 已退款）、累计交易额只算 status 1~3 实付 |
+
+- 聚合整体放在 `yichen-mall-server` 的 `com.yichen.mall.dashboard`：模块依赖是 `member → trade → product`，交易模块反向读会员会成环，一期放在 trade 的 controller/service 已删除。
+- 全部为数据库聚合，不受列表分页影响；不提供自定义日期、导出与推送。
 
 ## 支付（/api/payments，M3）
 

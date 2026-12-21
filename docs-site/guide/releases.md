@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.18.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.18.0.md)（2026-12-21 · 当前）
+- [v0.19.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.19.0.md)（2026-12-21 · 当前）
+- [v0.18.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.18.0.md)（2026-12-21）
 - [v0.17.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.17.0.md)（2026-12-21）
 - [v0.16.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.16.0.md)（2026-12-21）
 - [v0.15.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.15.0.md)（2026-12-21）
@@ -20,6 +21,17 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.19.0 · 运营看板：工作台从「累计」到「区间」
+
+发布日期：2026-12-21 · Tag：`v0.19.0`
+
+- **一次请求拿全**：`GET /api/admin/dashboard?days=1|7|30`（仅 ADMIN）返回区间 KPI、环比、按天趋势、热销 Top 5、低库存 Top 10 与全量待办；`days` 非 1/7/30 回落 7 且不报错。
+- **口径定死**：区间左闭右开、GMV 按 `pay_time` 归集且含之后退款的单，净 GMV 单列扣减；退款率=退款额/GMV、转化率=付款单/下单数、客单价=GMV/付款单数；环比上期为 0 返回 `null`。
+- **低库存按可售**：`可售 = stock − locked_stock`，阈值 `yichen.mall.dashboard.low-stock-threshold`（默认 10、`<0` 关闭），禁用 SKU 不参与。
+- **架构**：聚合放 `yichen-mall-server` 的 `com.yichen.mall.dashboard`，避免交易模块反向依赖会员成环；`V20` 加 5 条读路径索引。
+- **管理端**：待办 5 卡可点击跳转 + 资产行 + KPI 6 卡（前 3 张带环比）+ GMV 趋势柱（不引 echarts，30 天横向滚动）+ 状态分布 + 热销 + 低库存，区间选择记忆到 localStorage。
+- **兼容性**：新增 Flyway `V20`（只加索引）；路径不变、累计字段保留；`/api/ping` 返回 v0.19.0。验证：442 后端单测 + 222 前端单测 + 11 套 e2e（`dashboard_e2e.py` 63 项）全绿。
 
 ## v0.18.0 · 物流轨迹：发货之后不再黑盒
 

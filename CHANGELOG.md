@@ -3,6 +3,20 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.19.0] - 2026-12-21
+
+### Added
+
+- **运营看板（M26，工作台二期）**
+  - 接口：`GET /api/admin/dashboard?days=1|7|30`（仅 ADMIN）一次返回 `range / metrics / prev / trend / hotProducts / lowStock / todos / orderTotal / statusCounts / salesAmount`；`days` 非 1/7/30 回落 7 且不报错，路径与一期一致（旧累计字段保留）。
+  - 口径：区间左闭右开 `[start, endExclusive)`，GMV 按 `pay_time` 归集且含之后退款的单，净 GMV = GMV − 区间已退款（不小于 0），退款率 = 退款额 / GMV，支付转化率 = 付款单数 / 下单数，客单价 = GMV / 付款单数；比率 1 位小数、金额 2 位小数；环比上期为 0 返回 `null`；待办为全量累计值，不随区间变化。
+  - 趋势：按天返回付款单数与 GMV，点数等于区间天数、日期升序、末日为今天，两列同按 `pay_time` 归集。
+  - 热销 Top 5 按已付款件数聚合到 SPU；低库存 Top 10 用「可售 = `stock − locked_stock` ≤ 阈值」（`yichen.mall.dashboard.low-stock-threshold` 默认 10、`<0` 关闭），禁用 SKU 不参与。
+  - 架构：聚合整体放 `yichen-mall-server` 的 `com.yichen.mall.dashboard`（模块依赖 `member → trade → product`，反向读会员会成环），7 个 Mapper 新增区间聚合法，删除交易模块旧看板 controller/service。
+  - 数据：`V20__dashboard_index.sql` 加 5 条读路径索引，退款走 `idx_refund_status_time (status, refund_time)`；EXPLAIN 复核 GMV/趋势走 `idx_pay_time`、会员走 `idx_member_created`、足迹走 `idx_footprint_viewed`。
+  - 管理端：工作台重写为「待办 5 卡 + 资产行 + KPI 6 卡（含环比徽标）+ GMV 趋势柱 + 订单状态分布 + 热销 Top 5 + 低库存」，今天/近 7 天/近 30 天切换记忆到 `localStorage`，柱状图不引 echarts、30 天卡片内横向滚动、日期标签隔 3 天。
+  - 回归：后端单测 433 → 442，管理端 62 → 73；新增 `scripts/dashboard_e2e.py` 63 项，`ci-e2e.sh` 扩到 11 套。设计见 `docs/设计_M26-运营看板.md`。
+
 ## [0.18.0] - 2026-12-21
 
 ### Added
