@@ -243,3 +243,25 @@ export async function uploadCommentImage(file: File): Promise<string> {
   const data: any = await api.post('/files/upload', form)
   return data.url as string
 }
+
+/* ---------------- 优惠券（M22） ---------------- */
+
+/** 领券中心：启用且未到期的券；会员登录后带 claimed（是否已领）。 */
+export function mallCoupons(): Promise<any[]> {
+  return api.get('/mall/coupons') as any
+}
+
+/** 领取优惠券，返回用户券（含 userCouponId、expireAt）。 */
+export function claimCoupon(couponId: number | string): Promise<any> {
+  return api.post(`/coupons/${couponId}/claim`) as any
+}
+
+/** 我的优惠券；status 0 未使用 / 1 已使用 / 2 已过期，留空返回全部。 */
+export function myCoupons(status?: number): Promise<any[]> {
+  return api.get('/coupons/mine', { params: { status } }) as any
+}
+
+/** 结算可用券：带 usable / reason / discount。 */
+export function usableCoupons(amount: number): Promise<any[]> {
+  return api.get('/coupons/usable', { params: { amount } }) as any
+}

@@ -2,15 +2,36 @@ package com.yichen.mall.framework.config;
 
 import com.yichen.mall.framework.security.AuthInterceptor;
 import com.yichen.mall.framework.security.JwtUtil;
+import com.yichen.mall.framework.security.OptionalAuthInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
  * Web MVC 配置：注册 JWT 鉴权拦截器并放行公开接口。
+ *
+ * <p>公开接口额外挂 {@link OptionalAuthInterceptor}：带令牌就解析出身份（领券中心据此返回
+ * 「是否已领」），不带令牌照常放行。两者路径集合互斥，公开接口不会因此获得受保护能力。
  */
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
+
+    /** 公开接口：游客可访问，未登录也返回数据。 */
+    private static final String[] PUBLIC_PATHS = {
+            "/api/auth/login",
+            "/api/ping",
+            "/api/payments/notify/**",
+            // 买家前台公开接口：游客会话 + 商品浏览 + 领券中心（无需登录）
+            "/api/mall/guest",
+            "/api/mall/categories",
+            "/api/mall/banners",
+            "/api/mall/spus",
+            "/api/mall/spus/**",
+            "/api/mall/coupons",
+            // 会员注册与登录（改密码仍需令牌，故不整体放行 /api/member/auth/**）
+            "/api/member/auth/register",
+            "/api/member/auth/login",
+    };
 
     private final JwtUtil jwtUtil;
 
@@ -22,19 +43,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new AuthInterceptor(jwtUtil))
                 .addPathPatterns("/api/**")
-                .excludePathPatterns(
-                        "/api/auth/login",
-                        "/api/ping",
-                        "/api/payments/notify/**",
-                        // 买家前台公开接口：游客会话 + 商品浏览（无需登录）
-                        "/api/mall/guest",
-                        "/api/mall/categories",
-                        "/api/mall/banners",
-                        "/api/mall/spus",
-                        "/api/mall/spus/**",
-                        "/api/mall/coupons",
-                        // 会员注册与登录（改密码仍需令牌，故不整体放行 /api/member/auth/**）
-                        "/api/member/auth/register",
-                        "/api/member/auth/login");
+                .excludePathPatterns(PUBLIC_PATHS);
+        registry.addInterceptor(new OptionalAuthInterceptor(jwtUtil))
+                .addPathPatterns(PUBLIC_PATHS);
     }
 }

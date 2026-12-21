@@ -2,10 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { api, isMember } from '../api'
+import { api, isMember, usableCoupons } from '../api'
 import { formatPrice } from '../utils/money'
 import { addToCart, cartLines, loadCart, selectedLines, updateQuantity } from '../stores/cart'
 import { shortText, shortagesOf } from '../utils/stock'
+import { discountText, expireText, faceOf, payableAmount, ruleOf, sortForCheckout } from '../utils/coupon'
 
 interface Address {
   id: number
@@ -26,6 +27,9 @@ const logged = ref(isMember())
 const addresses = ref<Address[]>([])
 const selected = ref<Address | null>(null)
 const showPicker = ref(false)
+const couponList = ref<any[]>([])
+const couponId = ref<number | null>(null)
+const showCoupon = ref(false)
 const buyNowRaw = sessionStorage.getItem('buyNow')
 const buyNow = buyNowRaw ? JSON.parse(buyNowRaw) : null
 
@@ -33,6 +37,13 @@ const lines = computed(() =>
   buyNow ? cartLines.value.filter(l => l.skuId === buyNow.skuId) : selectedLines.value,
 )
 const total = computed(() => lines.value.reduce((sum, l) => sum + Number(l.subtotal), 0))
+const coupons = computed(() => sortForCheckout(couponList.value))
+const usableCount = computed(() => coupons.value.filter(c => c.usable).length)
+const selectedCoupon = computed(() =>
+  coupons.value.find(c => c.userCouponId === couponId.value) || null,
+)
+const discount = computed(() => Number(selectedCoupon.value?.discount || 0))
+const payable = computed(() => payableAmount(total.value, discount.value))
 const shortages = computed(() => shortagesOf(lines.value))
 const addressText = computed(() =>
   selected.value
@@ -48,6 +59,7 @@ onMounted(async () => {
   }
   await loadCart()
   await loadAddresses()
+  await loadCoupons()
 })
 
 async function loadAddresses() {
@@ -59,6 +71,40 @@ async function loadAddresses() {
   } catch {
     /* ignore */
   }
+}
+
+/**
+ * 结算可用券：金额变化（改数量）后需重算门槛，所以按当前总额现查；
+ * 之前选中的券若已不可用则自动取消选择。
+ */
+async function loadCoupons() {
+  if (!logged.value || !total.value) return
+  try {
+    const list = ((await usableCoupons(total.value)) as any[]) || []
+    couponList.value = list
+    const picked = list.find(c => c.userCouponId === couponId.value)
+    if (!picked || !picked.usable) couponId.value = null
+  } catch {
+    couponList.value = []
+    couponId.value = null
+  }
+}
+
+function openCouponPicker() {
+  if (!logged.value) return router.push('/login')
+  if (!coupons.value.length) return showToast('暂无可用优惠券')
+  showCoupon.value = true
+}
+
+function chooseCoupon(coupon: any) {
+  if (!coupon.usable) return
+  couponId.value = coupon.userCouponId
+  showCoupon.value = false
+}
+
+function clearCoupon() {
+  couponId.value = null
+  showCoupon.value = false
 }
 
 function pickAddress() {
@@ -97,6 +143,7 @@ async function submit() {
       receiverName: selected.value?.receiverName,
       receiverPhone: selected.value?.receiverPhone,
       receiverAddress: addressText.value || undefined,
+      userCouponId: couponId.value || undefined,
     })
     showToast('下单成功，请支付')
     router.replace(`/pay/${order.orderId}`)
@@ -165,9 +212,23 @@ async function submit() {
         <span>订单备注</span>
         <input v-model="remark" placeholder="选填，如配送要求" maxlength="100" />
       </div>
+      <div class="coupon-row" @click="openCouponPicker">
+        <span>优惠券</span>
+        <span v-if="!logged" class="muted">登录后可用 ›</span>
+        <span v-else-if="selectedCoupon" class="coupon-picked">
+          {{ selectedCoupon.name }}
+          <em class="coupon-cut">{{ discountText(discount) }}</em>
+          <van-icon name="arrow" color="#c4c8d4" />
+        </span>
+        <span v-else class="muted">{{ usableCount ? usableCount + ' 张可用' : '暂无可用' }} ›</span>
+      </div>
       <div class="total-row">
-        <span>合计</span>
-        <span class="price" style="font-size: 18px">¥{{ formatPrice(total) }}</span>
+        <span>商品合计</span>
+        <span class="price">¥{{ formatPrice(total) }}</span>
+      </div>
+      <div v-if="discount > 0" class="total-row discount-row">
+        <span>优惠券</span>
+        <span class="coupon-cut">{{ discountText(discount) }}</span>
       </div>
     </div>
 
@@ -175,7 +236,8 @@ async function submit() {
     <div class="submit-bar">
       <div class="submit-total">
         <span class="muted" style="font-size: 12px">实付</span>
-        <span class="price" style="font-size: 20px">¥{{ formatPrice(total) }}</span>
+        <span class="price" style="font-size: 20px">¥{{ formatPrice(payable) }}</span>
+        <span v-if="discount > 0" class="saved">已省 ¥{{ formatPrice(discount) }}</span>
       </div>
       <van-button
         type="primary"
@@ -203,6 +265,35 @@ async function submit() {
           <van-icon v-if="selected?.id === a.id" name="success" color="#4f46e5" />
         </div>
         <div class="picker-add" @click="manageAddresses"><van-icon name="plus" /> 管理收货地址</div>
+      </div>
+    </van-popup>
+
+    <van-popup v-model:show="showCoupon" position="bottom" round>
+      <div class="coupon-sheet">
+        <div class="sheet-title">选择优惠券</div>
+        <div class="sheet-list">
+          <div
+            v-for="c in coupons"
+            :key="c.userCouponId"
+            class="coupon-item"
+            :class="{ disabled: !c.usable, active: c.userCouponId === couponId }"
+            @click="chooseCoupon(c)"
+          >
+            <div class="ci-face">
+              <div class="ci-value">{{ faceOf(c) }}</div>
+              <div class="ci-rule">{{ ruleOf(c) }}</div>
+            </div>
+            <div class="ci-body">
+              <div class="ci-name">{{ c.name }}</div>
+              <div class="ci-meta">{{ c.usable ? expireText(c.expireAt) : c.reason }}</div>
+            </div>
+            <van-icon v-if="c.userCouponId === couponId" name="success" color="#4f46e5" />
+          </div>
+          <div v-if="!coupons.length" class="sheet-empty">暂无可用优惠券</div>
+        </div>
+        <div class="sheet-foot">
+          <div class="sheet-clear" @click="clearCoupon">不使用优惠券</div>
+        </div>
       </div>
     </van-popup>
   </div>
@@ -324,6 +415,32 @@ async function submit() {
   font-size: 12px;
   background: transparent;
 }
+.coupon-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.coupon-picked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--brand);
+  font-weight: 600;
+  font-size: 12px;
+}
+.coupon-cut {
+  color: #e5484d;
+  font-style: normal;
+  font-weight: 700;
+}
+.discount-row {
+  padding-top: 6px;
+  border-top: none;
+  color: #6b7280;
+}
 .total-row {
   display: flex;
   justify-content: flex-end;
@@ -332,6 +449,92 @@ async function submit() {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   font-size: 13px;
+}
+.saved {
+  font-size: 11px;
+  color: #e5484d;
+  background: #fef2f2;
+  border-radius: 4px;
+  padding: 1px 5px;
+  align-self: center;
+}
+.coupon-sheet {
+  padding: 14px 14px 18px;
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+}
+.sheet-title {
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  padding-bottom: 10px;
+}
+.sheet-list {
+  overflow-y: auto;
+  flex: 1;
+}
+.coupon-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: 1px solid #e5e7f2;
+  background: #fff;
+}
+.coupon-item.active {
+  border-color: var(--brand);
+  background: #f7f7ff;
+}
+.coupon-item.disabled {
+  opacity: 0.55;
+}
+.ci-face {
+  width: 78px;
+  flex-shrink: 0;
+  text-align: center;
+  border-right: 1px dashed #e5e7f2;
+}
+.ci-value {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--brand);
+}
+.ci-rule {
+  font-size: 10px;
+  color: #6b7280;
+  margin-top: 2px;
+}
+.ci-body {
+  flex: 1;
+  min-width: 0;
+}
+.ci-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ci-meta {
+  font-size: 11px;
+  color: #6b7280;
+  margin-top: 4px;
+}
+.sheet-empty {
+  text-align: center;
+  color: #9ca3af;
+  font-size: 13px;
+  padding: 30px 0;
+}
+.sheet-foot {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.sheet-clear {
+  font-size: 13px;
+  color: #6b7280;
+  padding: 8px 0;
 }
 .submit-bar {
   position: absolute;

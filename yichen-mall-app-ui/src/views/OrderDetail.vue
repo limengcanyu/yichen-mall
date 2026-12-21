@@ -430,6 +430,14 @@ onMounted(async () => {
           </div>
         </div>
       </div>
+      <div class="amount-row sub">
+        <span>商品总额</span>
+        <span class="muted">¥{{ formatPrice(order.totalAmount) }}</span>
+      </div>
+      <div v-if="Number(order.couponAmount) > 0" class="amount-row sub">
+        <span>优惠券{{ order.couponName ? '（' + order.couponName + '）' : '' }}</span>
+        <span class="coupon-cut">-¥{{ formatPrice(order.couponAmount) }}</span>
+      </div>
       <div class="amount-row">
         <span>实付金额</span>
         <span class="price" style="font-size: 18px">¥{{ formatPrice(order.payAmount) }}</span>
@@ -949,6 +957,16 @@ onMounted(async () => {
   justify-content: space-between;
   margin-top: 8px;
   font-size: 13px;
+}
+.amount-row.sub {
+  border-top: none;
+  padding-top: 4px;
+  margin-top: 0;
+  color: #6b7280;
+}
+.coupon-cut {
+  color: #e5484d;
+  font-weight: 700;
 }
 .amount-row {
   display: flex;
