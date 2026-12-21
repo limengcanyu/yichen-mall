@@ -3,6 +3,18 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.15.0] - 2026-12-21
+
+### Added
+
+- **优惠券：满减 + 折扣、领取、用券与退券（M22）**
+  - 数据：`V17__coupon.sql` 新建 `mkt_coupon`（`name`、`type` 1 满减 / 2 折扣、`threshold_amount`、`discount_amount`、`discount_rate`、`discount_cap`、`total_count`、`issued_count`、`per_user_limit`、`start_time`、`end_time`、`status`）与 `mkt_user_coupon`（`coupon_id`、`user_id`、`status` 0 未使用 / 1 已使用 / 2 已过期、`receive_at`、`expire_at`、`used_at`、`order_id`，唯一键 `uk_user_coupon(user_id, coupon_id)` + `idx_user_status` + `idx_order`）；`oms_order` 加 `coupon_id` / `user_coupon_id` / `coupon_amount`。
+  - 规则：折扣额按「总额 × (1 − 折率)」取整到分、可封顶，最终统一收敛为**实付 ≥ 0.01**；领取校验启用状态、发放期、余量、重复领取（唯一键兜底并发），`expire_at` 领取时固化为模板 `end_time`；未使用券查询时懒过期；下单 `userCouponId` → 算优惠 → 订单落库 → `lockForOrder` 条件更新（0 → 1 绑 `order_id`），失败整单回滚；取消/超时/**整单退款完成**退券（已使用 → 未使用，过期置过期），部分退款与换货不退券。
+  - 接口：`GET /api/mall/coupons`（公开，只出启用且发放期内的模板，带 `claimed/remaining/faceText/ruleText`）、`POST /api/coupons/{id}/claim`（仅 MEMBER）、`GET /api/coupons/mine`、`GET /api/coupons/usable?amount=`（`usable/reason/discount` 逐张试算）；管理端 `GET/POST /api/admin/coupons`、`PUT /{id}`、`PUT /{id}/status`；订单详情与列表补 `couponId/userCouponId/couponAmount/couponName`。
+  - 鉴权：`WebMvcConfig` 抽 `PUBLIC_PATHS` 常量，公开路径在主拦截器 `excludePathPatterns` 后再挂 `OptionalAuthInterceptor`（有合法令牌写 `LoginContext`），修复公开列表下会员 `claimed` 恒为 false。
+  - 前端：买家 H5 新增「领券中心 / 我的券」页（未使用角标、已领/领完状态、去使用跳转），结算页优惠券行 + 选券弹层（不可用置灰带原因、实付与已省实时变化）、订单详情优惠行、我的页入口；管理端新增「优惠券」页（券面卡 + 发放进度 + 有效期状态 + 启用开关 + 名称/状态筛选 + 新建/编辑抽屉 + 买家端券面预览）；新增 `utils/coupon.ts`（11 项）与 `utils/couponAdmin.ts`（10 项）纯函数。
+  - 回归：后端单测 371 → 395，H5 98 → 109，管理端 52 → 62；新增 `scripts/coupon_e2e.py` 71 项，`ci-e2e.sh` 扩到 7 套。设计见 `docs/设计_M22-优惠券.md`。
+
 ## [0.14.0] - 2026-12-20
 
 ### Added

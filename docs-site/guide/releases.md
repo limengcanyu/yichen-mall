@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.14.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.14.0.md)（2026-12-20 · 当前）
+- [v0.15.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.15.0.md)（2026-12-21 · 当前）
+- [v0.14.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.14.0.md)（2026-12-20）
 - [v0.13.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.13.0.md)（2026-12-20）
 - [v0.12.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.12.0.md)（2026-12-20）
 - [v0.11.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.11.0.md)（2026-12-20）
@@ -16,6 +17,16 @@
 - [v0.2.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.2.0.md)（2026-12-13）
 - [v0.1.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.1.0.md)（首个正式版）
 - [完整变更日志 CHANGELOG.md](https://github.com/limengcanyu/yichen-mall/blob/main/CHANGELOG.md)
+
+## v0.15.0 · 优惠券：满减 + 折扣，领取、用券与退券
+
+发布日期：2026-12-21 · Tag：`v0.15.0`
+
+- **两种券面**：满减券（门槛 + 减额）与折扣券（折率 + 可选封顶），折扣额统一收敛到「实付 ≥ 0.01 元」；每人每模板限领 1 张（唯一键兜底并发），库存 `issued_count` 条件自增、不超发；`expire_at` 领取时固化为模板结束时间。
+- **用券与退券**：下单 `userCouponId` → 服务端校验归属/状态/有效期/门槛并算 `coupon_amount`、`pay_amount = total − coupon`，订单落库后条件更新锁券（失败整单回滚）；取消/超时/整单退款完成退券，部分退款与换货不退。
+- **买家 H5**：领券中心（公开可逛，登录后显示已领/已领完）、我的券三态与未使用角标、结算页优惠券行 + 选券弹层（不可用置灰带原因、实付与已省实时变化）、订单详情优惠行。
+- **管理端**：优惠券页（券面卡 + 发放进度 + 有效期状态 + 启用开关 + 名称/状态筛选 + 新建/编辑抽屉 + 买家端券面预览），支持上下架。
+- **兼容性**：新增 Flyway `V17`；不传 `userCouponId` 行为不变；`/api/ping` 返回 v0.15.0。验证：395 后端单测 + 171 前端单测 + 7 套 e2e（`coupon_e2e.py` 71 项）全绿。
 
 ## v0.14.0 · 搜索与筛选：关键词 + 价格区间 + 排序
 

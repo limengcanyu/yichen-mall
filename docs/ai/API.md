@@ -115,10 +115,10 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | / | 购物车结算下单 `{skuIds:[], remark?}` → 锁定库存 → 待支付订单，并移除已购购物项 |
+| POST | / | 购物车结算下单 `{skuIds:[], remark?, userCouponId?}` → 锁定库存 → 用券算价（`payAmount = totalAmount - couponAmount`）→ 待支付订单，并移除已购购物项；券在订单落库后 `lockToOrder` 条件更新，失败整单回滚 |
 
 | GET | /?pageNo=&pageSize=&status=&afterSale= | 我的订单分页；`afterSale=1` 只看有售后单的订单（买家 H5「售后」页签），列表行带 `afterSaleCount/afterSaleQuantity/afterSaleInProgress/afterSaleStatus` |
-| GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照）；另返回 `packages[{seq,company,trackingNo,shipTime,itemCount,legacy,items[{orderItemId,skuId,skuName,quantity}]}]`、`shippedItemCount/allShipped`（包裹与发货进度，历史无包裹行时合成 `legacy` 包裹）与 `shipTime/shipCompany/shipNo/autoConfirmDays/autoConfirmAt`（首包裹摘要与自动确认）与 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired`（售后期限） |
+| GET | /{id} | 订单详情（含明细，SKU 名称/价格为下单快照；含 `couponId/userCouponId/couponAmount/couponName`）；另返回 `packages[{seq,company,trackingNo,shipTime,itemCount,legacy,items[{orderItemId,skuId,skuName,quantity}]}]`、`shippedItemCount/allShipped`（包裹与发货进度，历史无包裹行时合成 `legacy` 包裹）与 `shipTime/shipCompany/shipNo/autoConfirmDays/autoConfirmAt`（首包裹摘要与自动确认）与 `finishTime/afterSaleWindowDays/afterSaleDeadline/afterSaleDaysLeft/afterSaleExpired`（售后期限） |
 | PUT | /{id}/pay | 模拟支付快捷通道：内部走完整支付单流程（创建 mock 支付单+立即确认），返回支付单信息 |
 | PUT | /{id}/cancel | 取消：待支付→已取消，回补库存 |
 | PUT | /{id}/confirm | 确认收货：已发货→已完成，同一 UPDATE 写入 `finish_time`（售后期限锚点） |
@@ -244,6 +244,24 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 - 昵称口径：会员显示昵称、`anonymous=true` 显示「匿名用户」、游客显示「游客用户」。
 - 评分回写：商品详情与列表卡片返回 `score`（均分）与 `commentCount`（评价数），均随审核状态实时重算。
+
+## 优惠券（/api/mall/coupons、/api/coupons、/api/admin/coupons，M22）
+
+两种券：`type=1` 满减（`thresholdAmount` 门槛 + `discountAmount` 减额）、`type=2` 折扣（`discountRate` 如 0.85 + 可选 `discountCap` 封顶）。优惠额取整到分、先封顶再收敛「实付 ≥ 0.01 元」，落在 `oms_order.coupon_amount`。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/mall/coupons | 放行（可选登录） | 领券中心：只返回启用且 `startTime <= now < endTime` 的模板，按门槛升序；每项带 `faceText`（如「¥10」「8.5折」）、`ruleText`（「满 ¥100 可用」/「无门槛」）、`claimed`（登录会员是否已领）、`remaining`（余量） |
+| POST | /api/coupons/{id}/claim | 登录（仅 MEMBER） | 领取：校验启用/发放期/余量/重复领取，成功后 `issuedCount` 自增、`expireAt` 固化为模板 `endTime`；游客提示「请先登录会员后再领取优惠券」 |
+| GET | /api/coupons/mine?status= | 登录 | 我的券，`status`：0 未使用 / 1 已使用 / 2 已过期（留空全部）；查询前先懒过期；含 `userCouponId`、`expireAt`、`orderId` |
+| GET | /api/coupons/usable?amount= | 登录 | 结算可用券：按商品总额逐张给出 `usable`、`reason`（不可用原因）与试算 `discount` |
+| GET | /api/admin/coupons?pageNo=&pageSize=&status=&keyword= | ADMIN | 模板分页（`status` 1 启用 / 0 停用，`keyword` 名称模糊），行带 `issuedCount/remaining/faceText/ruleText` |
+| POST | /api/admin/coupons | ADMIN | 新建 `{name, type, thresholdAmount, discountAmount?|discountRate?, discountCap?, totalCount, startTime, endTime}`；满减额不得高于门槛、折率需 ∈(0,1)、总量 1–100000、结束须晚于开始 |
+| PUT | /api/admin/coupons/{id} | ADMIN | 编辑（类型不可改、总量不能小于已领数；改有效期只影响之后领取） |
+| PUT | /api/admin/coupons/{id}/status | ADMIN | 上下架 `{status:1|0}`；停用后不可领取，已领的券仍可用到到期 |
+
+- 退券口径：取消订单、超时关单、**整单退款完成**退券（已使用 → 未使用，过期的置过期）；部分退款与换货不退券。
+- 反向约束：领券中心与领取都要求券在发放期内，未开始的券不展示也不可领；下单时校验券归属、状态、有效期与门槛，同一张券不能重复使用。
 
 ## 订单状态机
 
