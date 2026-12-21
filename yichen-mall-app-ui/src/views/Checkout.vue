@@ -7,6 +7,7 @@ import { formatPrice } from '../utils/money'
 import { addToCart, cartLines, loadCart, selectedLines, updateQuantity } from '../stores/cart'
 import { shortText, shortagesOf } from '../utils/stock'
 import { discountText, expireText, faceOf, payableAmount, ruleOf, sortForCheckout } from '../utils/coupon'
+import { amountRows } from '../utils/freight'
 
 interface Address {
   id: number
@@ -43,7 +44,22 @@ const selectedCoupon = computed(() =>
   coupons.value.find(c => c.userCouponId === couponId.value) || null,
 )
 const discount = computed(() => Number(selectedCoupon.value?.discount || 0))
-const payable = computed(() => payableAmount(total.value, discount.value))
+/** 服务端试算结果：金额四行与运费口径都来自它，前端不再自己算实付（M29）。 */
+const estimate = ref<Record<string, any> | null>(null)
+const estimateSeq = ref(0)
+const payable = computed(() =>
+  estimate.value ? Number(estimate.value.payAmount) : payableAmount(total.value, discount.value),
+)
+const amountViews = computed(() =>
+  amountRows(
+    estimate.value ?? {
+      totalAmount: total.value,
+      couponAmount: discount.value,
+      freightAmount: 0,
+      payAmount: payable.value,
+    },
+  ),
+)
 const shortages = computed(() => shortagesOf(lines.value))
 const addressText = computed(() =>
   selected.value
@@ -60,6 +76,7 @@ onMounted(async () => {
   await loadCart()
   await loadAddresses()
   await loadCoupons()
+  await refreshEstimate()
 })
 
 async function loadAddresses() {
@@ -90,6 +107,29 @@ async function loadCoupons() {
   }
 }
 
+let estimateTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 改数量 / 选券后重算：防抖 200ms，丢弃过期响应（连点两次只认最后一次）。 */
+function scheduleEstimate() {
+  if (!lines.value.length) return
+  if (estimateTimer) clearTimeout(estimateTimer)
+  estimateTimer = setTimeout(refreshEstimate, 200)
+}
+
+async function refreshEstimate() {
+  const seq = ++estimateSeq.value
+  try {
+    const data = (await api.post('/orders/estimate', {
+      skuIds: lines.value.map(l => l.skuId),
+      userCouponId: couponId.value || undefined,
+    })) as unknown as Record<string, any>
+    if (seq === estimateSeq.value) estimate.value = data
+  } catch {
+    // 试算失败不阻断下单：金额仍以提交时服务端结果为准，这里退回「无运费」保底展示
+    if (seq === estimateSeq.value) estimate.value = null
+  }
+}
+
 function openCouponPicker() {
   if (!logged.value) return router.push('/login')
   if (!coupons.value.length) return showToast('暂无可用优惠券')
@@ -100,11 +140,13 @@ function chooseCoupon(coupon: any) {
   if (!coupon.usable) return
   couponId.value = coupon.userCouponId
   showCoupon.value = false
+  scheduleEstimate()
 }
 
 function clearCoupon() {
   couponId.value = null
   showCoupon.value = false
+  scheduleEstimate()
 }
 
 function pickAddress() {
@@ -222,13 +264,20 @@ async function submit() {
         </span>
         <span v-else class="muted">{{ usableCount ? usableCount + ' 张可用' : '暂无可用' }} ›</span>
       </div>
-      <div class="total-row">
-        <span>商品合计</span>
-        <span class="price">¥{{ formatPrice(total) }}</span>
-      </div>
-      <div v-if="discount > 0" class="total-row discount-row">
-        <span>优惠券</span>
-        <span class="coupon-cut">{{ discountText(discount) }}</span>
+      <div
+        v-for="row in amountViews"
+        :key="row.key"
+        class="total-row"
+        :class="{ 'discount-row': row.key === 'coupon', 'pay-row': row.strong }"
+      >
+        <span>
+          {{ row.label }}
+          <em v-if="row.key === 'freight' && row.hint" class="freight-hint">{{ row.hint }}</em>
+        </span>
+        <span :class="row.strong ? 'price' : row.negative ? 'coupon-cut' : 'price-weak'">
+          <em v-if="row.key === 'freight' && row.amount === 0" class="free-tag">{{ row.tag }}</em>
+          <template v-else>{{ row.negative ? '-' : '' }}¥{{ formatPrice(row.amount) }}</template>
+        </span>
       </div>
     </div>
 
@@ -300,6 +349,33 @@ async function submit() {
 </template>
 
 <style scoped>
+.freight-hint {
+  font-size: 11px;
+  color: #94a3b8;
+  font-style: normal;
+  margin-left: 6px;
+}
+
+.free-tag {
+  font-size: 11px;
+  font-style: normal;
+  color: #047857;
+  background: rgba(16, 185, 129, 0.12);
+  border-radius: 999px;
+  padding: 1px 6px;
+  margin-right: 4px;
+}
+
+.price-weak {
+  color: #334155;
+}
+
+.pay-row {
+  border-top: 1px dashed #eef0f5;
+  padding-top: 10px;
+  margin-top: 4px;
+}
+
 .address-card {
   display: flex;
   align-items: center;

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api, orderCommentState, orderTraces } from '../api'
 import { formatPrice } from '../utils/money'
+import { refundedFreightText } from '../utils/freight'
 import {
   defaultReasonCode,
   keepReasonCode,
@@ -88,6 +89,9 @@ const canApplyNow = computed(
 )
 /** 已完成订单的售后期限提示：临近到期或已超期时用警示色。 */
 const afterSaleNotice = computed(() => afterSaleWindowNotice(order.value))
+/** 运费：>0 才展示行；整单退款后另起一行「运费已退」（M29）。 */
+const freightAmount = computed(() => Number(order.value.freightAmount || 0))
+const refundedFreight = computed(() => refundedFreightText(order.value))
 /** 待收货订单的自动确认提示：让买家知道不点确认也会在 N 天后自动完成。 */
 const autoConfirmTip = computed(() => autoConfirmNotice(order.value))
 const packages = computed(() => orderPackages(order.value))
@@ -564,9 +568,17 @@ onMounted(async () => {
         <span>优惠券{{ order.couponName ? '（' + order.couponName + '）' : '' }}</span>
         <span class="coupon-cut">-¥{{ formatPrice(order.couponAmount) }}</span>
       </div>
+      <div v-if="freightAmount > 0" class="amount-row sub">
+        <span>运费</span>
+        <span class="muted">¥{{ formatPrice(freightAmount) }}</span>
+      </div>
       <div class="amount-row">
         <span>实付金额</span>
         <span class="price" style="font-size: 18px">¥{{ formatPrice(order.payAmount) }}</span>
+      </div>
+      <div v-if="refundedFreight" class="amount-row sub freight-refund">
+        <span>整单退款已退运费</span>
+        <span class="coupon-cut">-¥{{ formatPrice(order.refundedFreight) }}</span>
       </div>
     </div>
 
@@ -1067,6 +1079,10 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.freight-refund {
+  color: #94a3b8;
+}
+
 .status-hero {
   color: #fff;
   padding: 24px 20px;
