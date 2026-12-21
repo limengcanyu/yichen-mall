@@ -3,6 +3,24 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.23.0] - 2026-12-21
+
+### Added
+
+- **阶梯满减活动（M30）**
+  - 数据：`V24__promotion.sql` 建 `mkt_promotion`（`name` / `start_time` / `end_time` / `enabled` / `sort_no`，`idx_promotion_active(enabled,start_time,end_time)`）与 `mkt_promotion_tier`（`promotion_id` / `threshold_amount` / `discount_amount` / `sort_no`，`idx_tier_promotion(promotion_id,threshold_amount)`），种子「演示满减」`200 → 30` / `500 → 80` 且 **`enabled=0`**；`oms_order` 加 `promotion_id`（可空）、`promotion_name`（≤64）、`promotion_amount`（`NOT NULL DEFAULT 0`），历史单不回填。两表都带 `tenant_id` 与 `deleted`，但**不建带 `deleted` 的唯一键**（逻辑删两次同名会撞键），名称与「同活动门槛不重复」由 Service 校验。
+  - 后端：`Promotion` / `PromotionTier` 域（entity / mapper / dto / service / controller）；`PromotionService.hit(totalAmount)` 是唯一算法 —— 候选为「启用且 `start_time <= now < end_time`」，每条活动取门槛不超过商品额的最高档、多档不累加，**一单只命中一条活动的一档**、取减免额最大者、同额按 `sort_no,id`，减免自身以 `total − 0.01` 封顶。
+  - 接口：公开 `GET /api/mall/promotions`（只出进行中，带 `previewText` 与档位，已进 `PUBLIC_PATHS`），管理端 `GET/POST /api/admin/promotions`、`PUT /{id}`、`PUT /{id}/status`；试算与下单返回新增 `promotionId / promotionName / promotionAmount / promotionRule{promotionId,name,tierThreshold,discount,text}`，订单详情与列表同名字段；`/api/coupons/usable` 新增可选 `promotionAmount`。
+  - 金额口径：`payAmount = totalAmount − promotionAmount − couponAmount + freightAmount`；券门槛仍看**原始商品额**，券额上限改为 `totalAmount − promotionAmount − 0.01`；`goodsPayable = payAmount − freightAmount` 天然扣掉活动，**售后侧零新增逻辑**；看板 GMV 口径未变。
+  - 校验：名称 1–32 字且不重名、结束时间晚于开始与当前时间、档位 1~5 条、门槛与减免均 > 0 且减免小于门槛、同活动门槛不重复、`enabled` 只收 0/1。
+  - 管理端：新增「满减活动」页（状态 5 档筛选、档位胶囊、行内启停、抽屉表单 1~5 档增删与行内校验、买家视角预览卡），订单列表「活动 −¥X」小字与详情「活动优惠（活动名）」；`utils/promotion.ts` 12 项纯函数单测。
+  - 买家 H5：结算页金额行插入活动行（带活动文案 hint）、券行下「已享满 500 减 80」/「再买 ¥161 可享「满 200 减 30」」提示条、提交栏「已省」改为活动 + 券合计；订单详情加「活动优惠（活动名）」行；`utils/promotion.ts` 8 项纯函数单测。
+  - 回归：后端单测 482 → 499，管理端 106 → 118，H5 172 → 180；新增 `scripts/promotion_e2e.py` 60 项（公开列表口径、管理端 12 类校验、四态筛选、门槛边界、多活动取最大、下单与快照、券叠加与封顶、改名改档不回刷历史单、清理），`ci-e2e.sh` 扩到 15 套（844 项）。设计见 `docs/设计_M30-满减促销活动.md`。
+
+### Fixed
+
+- **管理端抽屉/弹窗被压成半屏（M22 起潜伏）**：`theme.css` 的 `.yc-fade` 使用 `animation: yc-fade .35s ease both`，动画结束后 identity matrix 的 `transform` 让它成为 `position: fixed` 子元素的包含块，所有抽屉只有半屏高（实测新建活动抽屉 259px、表单被截断）。去掉 `fill-mode` 后恢复全高。
+
 ## [0.22.0] - 2026-12-21
 
 ### Added

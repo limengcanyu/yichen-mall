@@ -11,7 +11,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.22.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.22.0)
+[![Release](https://img.shields.io/badge/release-v0.23.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.23.0)
 
 单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
 
@@ -200,6 +200,7 @@ OpenAPI JSON 在 http://localhost:8081/v3/api-docs 。接口按「管理端 / �
 - [x] M17 换规格退差价：目标更便宜时补发完成自动原路退回差价，`{refundNo}D` 幂等，两端展示凭证
 - [x] M18~M28：换规格补收差价、物流轨迹、运营看板、评价运营、售后原因字典（v0.11.0 ~ v0.21.0）
 - [x] M29 运费与包邮规则：单条规则按商品额判定、结算试算与四行金额、运费不占售后额度、整单退款退运费（v0.22.0）
+- [x] M30 阶梯满减活动：店铺级满 X 减 Y（1~5 档、无需领取）、一单只命中一条活动的最高档、与券「先活动后券」叠加、订单活动快照（v0.23.0）
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质/密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 

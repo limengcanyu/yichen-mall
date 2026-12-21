@@ -341,6 +341,22 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - **售后口径**：额度上限 = `payAmount − freightAmount`（`Order.goodsPayable()`），运费不占额度；部分退款 / 退货退款 / 换货**不退运费**，本次申请覆盖订单剩余全部件数（订单进「已退款」）后由 `markRefundedFreight` 条件更新写 `refunded_freight`（`WHERE refunded_freight = 0`，幂等）；订单详情/列表/下单返回 `freightAmount`、`refundedFreight`。
 - **看板 GMV** 仍按 `SUM(pay_amount)` 归集，因此现在含运费；净 GMV 扣的是区间退款额（商品额部分）。
 
+## 满减活动（M30）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/mall/promotions | 公开 | 只返回进行中的活动（已停用 / 未开始 / 已结束都不出），按 `sort_no, id` 升序；每项 `{id, name, startTime, endTime, previewText, tiers:[{thresholdAmount, discountAmount, text}]}` |
+| GET | /api/admin/promotions?enabled=&state= | ADMIN | 列表含停用项，带 `stateText`（进行中 / 未开始 / 已结束 / 已停用）与档位；`state` 取 `running / upcoming / ended / disabled`，非法值不报错只是筛不出 |
+| POST | /api/admin/promotions | ADMIN | 新建：`{name, startTime, endTime, enabled, sortNo?, tiers:[{thresholdAmount, discountAmount}]}`，返回活动 id |
+| PUT | /api/admin/promotions/{id} | ADMIN | 编辑：档位整组覆盖（旧档位逻辑删后重插），历史订单金额是快照不受影响 |
+| PUT | /api/admin/promotions/{id}/status | ADMIN | 启停：`{enabled: 0|1}`，只停用不删除 |
+
+- **命中规则**：`PromotionService.hit(商品额)` —— 候选是 `enabled=1 且 start_time <= now < end_time`；每条活动取「门槛不超过商品额的最高档」（多档不累加），**一单只命中一条活动的一档**，取减免额最大者，同额按 `sort_no, id` 靠前者；减免额自身以 `total − 0.01` 为上限。没有命中返回 `null`。
+- **金额口径**：`payAmount = totalAmount − promotionAmount − couponAmount + freightAmount`；券门槛仍看**原始商品额**，券额上限改为 `totalAmount − promotionAmount − 0.01`；`goodsPayable = payAmount − freightAmount`，售后侧无新增逻辑。
+- **返回字段**：试算与下单新增 `promotionId / promotionName / promotionAmount / promotionRule{promotionId, name, tierThreshold, discount, text}`，订单详情与列表同样返回；`/api/coupons/usable` 新增可选 `promotionAmount`，用于把券额按「商品额 − 活动」封顶。
+- **校验**：名称 1–32 字且不与其它活动重名、`startTime` 与 `endTime` 必填且结束晚于开始与当前时间、档位 1~5 条、门槛与减免均 > 0 且**减免小于门槛**、同活动门槛不重复、`enabled` 只收 0/1（否则「启停状态不合法」）。
+- **下单快照**：`oms_order.promotion_id / promotion_name / promotion_amount` 是下单当时的快照，活动改名或改档都不回刷历史订单；种子「演示满减」默认 `enabled=0`，不参与任何算价。
+
 ## 订单状态机
 
 ```
