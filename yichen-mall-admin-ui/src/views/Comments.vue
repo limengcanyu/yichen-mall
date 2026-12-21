@@ -3,9 +3,66 @@
     <div class="yc-page-head">
       <div>
         <h1>评价管理</h1>
-        <p>审核买家评价、回复用户反馈，隐藏后商品评分会同步重算</p>
+        <p>
+          一眼看清店铺口碑，按评分 / 回复状态 / 有图 / 日期定位问题评价；隐藏后商品评分会同步重算
+        </p>
       </div>
-      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+    </div>
+
+    <!-- 店铺口碑汇总：口径固定为店铺全量，不随下方列表筛选变化 -->
+    <div v-loading="summaryLoading" class="stats-grid">
+      <div class="stat-card score-card">
+        <span class="stat-label">平均评分</span>
+        <div class="stat-value">{{ formatAvgScore(summary.avgScore) }}<small> / 5</small></div>
+        <el-rate
+          :model-value="Number(summary.avgScore) || 0"
+          disabled
+          allow-half
+          size="small"
+          class="stat-rate"
+        />
+        <span class="stat-foot">
+          {{ summary.visible }} 条显示中 · {{ summary.hidden }} 条已隐藏
+        </span>
+      </div>
+
+      <div class="stat-card">
+        <span class="stat-label">好评率</span>
+        <div class="stat-value">{{ formatPercent(summary.positiveRate) }}</div>
+        <span class="stat-foot">好评 = 4~5 星，只算显示中评价</span>
+      </div>
+
+      <button
+        type="button"
+        class="stat-card actionable"
+        :class="{ on: query.replied === 'no' }"
+        @click="focusPending"
+      >
+        <span class="stat-label">待回复</span>
+        <div class="stat-value">{{ summary.pendingReply }}</div>
+        <span class="stat-foot">
+          {{ query.replied === 'no' ? '正在只看待回复，点此取消' : '点击只看待回复评价' }}
+        </span>
+      </button>
+
+      <div class="stat-card">
+        <span class="stat-label">有图评价</span>
+        <div class="stat-value">{{ summary.withImage }}</div>
+        <span class="stat-foot">近 7 天新增 {{ summary.last7Days }} 条</span>
+      </div>
+
+      <div class="stat-card dist-card">
+        <div class="dist-head">
+          <span class="stat-label">星级分布</span>
+          <span class="stat-foot">共 {{ summary.total }} 条</span>
+        </div>
+        <div v-for="row in starRowsCompact" :key="row.star" class="star-row">
+          <span class="star-name">{{ row.star }} 星</span>
+          <span class="star-track"><i :style="{ width: row.percent }" /></span>
+          <span class="star-count">{{ row.count }}</span>
+        </div>
+      </div>
     </div>
 
     <div class="yc-card">
@@ -16,6 +73,41 @@
             <el-radio-button :value="1">显示中</el-radio-button>
             <el-radio-button :value="2">已隐藏</el-radio-button>
           </el-radio-group>
+
+          <el-select
+            v-model="query.score"
+            class="score-select"
+            placeholder="全部评分"
+            @change="onFilterChange"
+          >
+            <el-option :value="0" label="全部评分" />
+            <el-option v-for="s in [5, 4, 3, 2, 1]" :key="s" :value="s" :label="`${s} 星`" />
+          </el-select>
+
+          <el-select
+            v-model="query.replied"
+            class="reply-select"
+            placeholder="回复状态"
+            @change="onFilterChange"
+          >
+            <el-option value="all" label="全部回复状态" />
+            <el-option value="no" label="仅待回复" />
+            <el-option value="yes" label="仅已回复" />
+          </el-select>
+
+          <el-checkbox v-model="query.withImage" @change="onFilterChange">只看有图</el-checkbox>
+
+          <el-date-picker
+            v-model="dateRange"
+            type="daterange"
+            value-format="YYYY-MM-DD"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            range-separator="至"
+            class="range-picker"
+            @change="onFilterChange"
+          />
+
           <el-input
             v-model="query.keyword"
             placeholder="搜索评价内容 / 昵称 / 商品名"
@@ -25,13 +117,17 @@
             @keyup.enter="onFilterChange"
             @clear="onFilterChange"
           />
+
+          <el-button v-if="activeCount > 0" link type="primary" @click="clearFilters">
+            清除筛选（{{ activeCount }}）
+          </el-button>
         </div>
         <span class="head-note">共 {{ total }} 条</span>
       </div>
 
       <div class="table-body">
         <el-table v-loading="loading" :data="records">
-          <el-table-column label="商品" min-width="230">
+          <el-table-column label="商品" min-width="220">
             <template #default="{ row }">
               <div class="goods-cell">
                 <div class="goods-thumb">
@@ -55,7 +151,10 @@
           <el-table-column label="评价" min-width="320">
             <template #default="{ row }">
               <div class="comment-cell">
-                <el-rate :model-value="row.score" disabled size="small" />
+                <div class="comment-top">
+                  <el-rate :model-value="row.score" disabled size="small" />
+                  <span v-if="replyState(row.reply) === 'pending'" class="rep-badge">待回复</span>
+                </div>
                 <p class="content">{{ row.content || '（仅评分，未填写内容）' }}</p>
                 <div v-if="row.images?.length" class="thumbs">
                   <el-image
@@ -117,7 +216,7 @@
 
         <div v-if="!loading && records.length === 0" class="empty-state">
           <el-icon><ChatDotRound /></el-icon>
-          <p>暂无评价</p>
+          <p>{{ activeCount > 0 ? '当前筛选条件下没有评价' : '暂无评价' }}</p>
         </div>
 
         <div class="pager">
@@ -156,16 +255,43 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ChatDotRound, ChatLineSquare, Hide, Refresh, Search, View } from '@element-plus/icons-vue'
-import { api } from '../api'
+import { api, adminCommentSummary, type CommentShopSummary } from '../api'
+import {
+  activeFilterCount,
+  buildCommentParams,
+  emptyCommentQuery,
+  formatAvgScore,
+  formatPercent,
+  replyState,
+  starRows,
+  type CommentListQuery,
+} from '../utils/commentAdmin'
 
+const route = useRoute()
 const loading = ref(false)
+const summaryLoading = ref(false)
 const saving = ref(false)
 const records = ref<any[]>([])
 const total = ref(0)
-const query = reactive({ pageNo: 1, pageSize: 10, status: -1 as number, keyword: '' })
+const query = reactive<CommentListQuery>(emptyCommentQuery())
+/** 日期区间单独持有：el-date-picker 的值是数组，拼参数时再塞回查询对象 */
+const dateRange = ref<any>(null)
+const summary = ref<CommentShopSummary>({
+  total: 0,
+  visible: 0,
+  hidden: 0,
+  replied: 0,
+  pendingReply: 0,
+  withImage: 0,
+  avgScore: 0,
+  positiveRate: 0,
+  dist: {},
+  last7Days: 0,
+})
 
 const replyVisible = ref(false)
 const replyText = ref('')
@@ -173,16 +299,23 @@ const current = ref<any>(null)
 /** 加载失败的缩略图（相对路径的演示图在管理端不可达） */
 const badThumbs = ref<Record<string, boolean>>({})
 
+const activeCount = computed(() => activeFilterCount(effectiveQuery()))
+const starRowsCompact = computed(() => starRows(summary.value.dist, summary.value.visible))
+
+/** 把日期区间并回查询对象，供参数拼装与筛选计数共用。 */
+function effectiveQuery(): CommentListQuery {
+  return {
+    ...query,
+    range: (dateRange.value as [string, string] | null | undefined) ?? null,
+  }
+}
+
 async function load() {
   loading.value = true
   try {
-    const params: Record<string, unknown> = {
-      pageNo: query.pageNo,
-      pageSize: query.pageSize,
-    }
-    if (query.status !== -1) params.status = query.status
-    if (query.keyword.trim()) params.keyword = query.keyword.trim()
-    const data: any = await api.get('/admin/comments', { params })
+    const data: any = await api.get('/admin/comments', {
+      params: buildCommentParams(effectiveQuery()),
+    })
     records.value = data?.records || []
     total.value = data?.total || 0
   } finally {
@@ -190,9 +323,35 @@ async function load() {
   }
 }
 
+async function loadSummary() {
+  summaryLoading.value = true
+  try {
+    summary.value = await adminCommentSummary()
+  } finally {
+    summaryLoading.value = false
+  }
+}
+
+/** 列表与汇总一起刷：隐藏 / 回复都会改汇总口径。 */
+async function reload() {
+  await Promise.all([load(), loadSummary()])
+}
+
 function onFilterChange() {
   query.pageNo = 1
   load()
+}
+
+/** 汇总卡与工作台待办都走这里：切到「仅待回复」。 */
+function focusPending() {
+  query.replied = query.replied === 'no' ? 'all' : 'no'
+  onFilterChange()
+}
+
+function clearFilters() {
+  Object.assign(query, emptyCommentQuery())
+  dateRange.value = null
+  onFilterChange()
 }
 
 async function toggle(row: any) {
@@ -210,7 +369,7 @@ async function toggle(row: any) {
   }
   await api.put(`/admin/comments/${row.id}/status`, { status: hiding ? 2 : 1 })
   ElMessage.success(hiding ? '已隐藏' : '已显示')
-  load()
+  reload()
 }
 
 function openReply(row: any) {
@@ -229,16 +388,118 @@ async function submitReply() {
     await api.put(`/admin/comments/${current.value.id}/reply`, { reply: replyText.value.trim() })
     ElMessage.success('回复成功')
     replyVisible.value = false
-    load()
+    reload()
   } finally {
     saving.value = false
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  // 工作台「待回复评价」卡直达：/comments?replied=no
+  if (route.query.replied === 'no') query.replied = 'no'
+  reload()
+})
 </script>
 
 <style scoped>
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.35fr);
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 16px 18px;
+  background: #fff;
+  border: 1px solid #eef0f6;
+  border-radius: 14px;
+  text-align: left;
+  font: inherit;
+}
+.stat-card.actionable {
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.stat-card.actionable:hover {
+  border-color: #c7d2fe;
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.08);
+}
+.stat-card.on {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+}
+.stat-label {
+  font-size: 12px;
+  color: #9ca3af;
+}
+.stat-value {
+  font-size: 26px;
+  font-weight: 750;
+  color: #111827;
+  line-height: 1.15;
+}
+.stat-value small {
+  font-size: 13px;
+  font-weight: 500;
+  color: #9ca3af;
+}
+.stat-rate {
+  margin-top: -2px;
+}
+.stat-foot {
+  font-size: 11px;
+  color: #9ca3af;
+  line-height: 1.5;
+}
+.score-card .stat-value {
+  color: #4f46e5;
+}
+.dist-card {
+  gap: 6px;
+}
+.dist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.star-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #6b7280;
+}
+.star-name {
+  width: 30px;
+  flex-shrink: 0;
+}
+.star-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 99px;
+  background: #f1f2f8;
+  overflow: hidden;
+}
+.star-track i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #818cf8, #6366f1);
+}
+.star-count {
+  width: 26px;
+  text-align: right;
+  flex-shrink: 0;
+  color: #9ca3af;
+  font-variant-numeric: tabular-nums;
+}
 .comment-head {
   display: flex;
   align-items: center;
@@ -249,11 +510,18 @@ onMounted(load)
 .filters {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
+.score-select,
+.reply-select {
+  width: 128px;
+}
+.range-picker {
+  width: 232px;
+}
 .search-input {
-  width: 260px;
+  width: 240px;
 }
 .head-note {
   font-size: 12px;
@@ -316,6 +584,20 @@ onMounted(load)
   flex-direction: column;
   gap: 5px;
 }
+.comment-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rep-badge {
+  font-size: 10px;
+  color: #b45309;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  padding: 0 5px;
+  line-height: 16px;
+}
 .content {
   margin: 0;
   font-size: 13px;
@@ -365,5 +647,14 @@ onMounted(load)
   font-size: 13px;
   color: #4b5563;
   line-height: 1.6;
+}
+
+@media (max-width: 1440px) {
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dist-card {
+    grid-column: 1 / -1;
+  }
 }
 </style>

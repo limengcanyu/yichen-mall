@@ -72,6 +72,8 @@ export interface DashboardOverview {
     pendingRefund: number
     pendingReship: number
     pendingDiffPay: number
+    /** 待回复评价：显示中且 reply 为空 */
+    pendingReplyComments: number
     lowStockCount: number
   }
   orderTotal: number
@@ -97,6 +99,25 @@ export interface DashboardMetrics {
     paidOrders: number | null
     aov: number | null
   }
+}
+
+/** 店铺级评价汇总：均分 / 好评率 / 星级分布只算显示中，总数与近 7 天含已隐藏。 */
+export interface CommentShopSummary {
+  total: number
+  visible: number
+  hidden: number
+  replied: number
+  pendingReply: number
+  withImage: number
+  avgScore: number
+  positiveRate: number
+  dist: Record<string, number>
+  last7Days: number
+}
+
+/** 拉店铺级评价汇总。 */
+export function adminCommentSummary(): Promise<CommentShopSummary> {
+  return api.get('/admin/comments/summary') as any
 }
 
 /** 拉看板概览。 */

@@ -39,13 +39,21 @@
     </div>
 
     <div class="asset-line">
-      <span>在库商品 <b>{{ productTotal }}</b> 个</span>
+      <span
+        >在库商品 <b>{{ productTotal }}</b> 个</span
+      >
       <i />
-      <span>分类 <b>{{ categoryTotal }}</b> 个</span>
+      <span
+        >分类 <b>{{ categoryTotal }}</b> 个</span
+      >
       <i />
-      <span>累计订单 <b>{{ overview?.orderTotal || 0 }}</b> 单</span>
+      <span
+        >累计订单 <b>{{ overview?.orderTotal || 0 }}</b> 单</span
+      >
       <i />
-      <span>累计交易额 <b>¥{{ formatAmount(overview?.salesAmount || 0) }}</b></span>
+      <span
+        >累计交易额 <b>¥{{ formatAmount(overview?.salesAmount || 0) }}</b></span
+      >
     </div>
 
     <!-- KPI：区间口径 + 环比 -->
@@ -156,7 +164,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Refresh, Box, Clock, Money, Wallet, Warning } from '@element-plus/icons-vue'
+import { Refresh, Box, ChatDotRound, Clock, Money, Wallet, Warning } from '@element-plus/icons-vue'
 import { adminDashboard, api, currentUsername, type DashboardOverview } from '../api'
 import { formatAmount } from '../utils/money'
 import { ORDER_STATUS_DOT, ORDER_STATUS_TEXT } from '../utils/orderStatus'
@@ -278,6 +286,14 @@ const todoCards = computed(() => {
       tone: 'amber',
     },
     {
+      label: '待回复评价',
+      count: t?.pendingReplyComments ?? 0,
+      // 直达评价页「仅待回复」筛选
+      to: { path: '/comments', query: { replied: 'no' } },
+      icon: ChatDotRound,
+      tone: 'sky',
+    },
+    {
       label: '低库存 SKU',
       count: t?.lowStockCount ?? 0,
       to: '/products',
@@ -364,7 +380,7 @@ onMounted(load)
 /* 待办条 */
 .todo-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 12px;
 }
@@ -418,6 +434,10 @@ onMounted(load)
 .todo-icon.orange {
   background: #fff7ed;
   color: #ea580c;
+}
+.todo-icon.sky {
+  background: #ecfeff;
+  color: #0891b2;
 }
 .todo-body {
   display: flex;
