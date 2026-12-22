@@ -33,7 +33,7 @@ public class StorageConfig implements WebMvcConfigurer {
 
     @Bean
     public FileStorage fileStorage() {
-        String type = properties.getType() == null ? "local" : properties.getType().trim().toLowerCase();
+        String type = isBlank(properties.getType()) ? "local" : properties.getType().trim().toLowerCase();
         switch (type) {
             case "local":
                 log.info("文件存储：本地磁盘 {}", Paths.get(properties.getLocalDir()).toAbsolutePath().normalize());
@@ -53,7 +53,7 @@ public class StorageConfig implements WebMvcConfigurer {
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         // 对象存储的图片由其自身域名直出，无需后端映射静态资源
-        if (!"local".equalsIgnoreCase(properties.getType())) {
+        if (isBlank(properties.getType()) || !"local".equalsIgnoreCase(properties.getType().trim())) {
             return;
         }
         Path root = Paths.get(properties.getLocalDir()).toAbsolutePath().normalize();

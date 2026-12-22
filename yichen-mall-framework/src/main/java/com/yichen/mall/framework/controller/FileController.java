@@ -1,6 +1,7 @@
 package com.yichen.mall.framework.controller;
 
 import com.yichen.mall.common.api.R;
+import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.dto.FileUploadResult;
 import com.yichen.mall.framework.security.LoginContext;
@@ -54,8 +55,11 @@ public class FileController {
                     + "单文件上限取 yichen.mall.storage.max-size-mb；按用户节流，超限抛业务错误；返回可访问 URL")
     @PostMapping("/upload")
     public R<FileUploadResult> upload(
-            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "subDir", defaultValue = "goods") String subDir) {
+        if (file == null || file.isEmpty()) {
+            throw new BizException(ResultCode.PARAM_ERROR.getCode(), "请选择要上传的图片");
+        }
         if (!ALLOWED_SUB_DIRS.contains(subDir)) {
             throw new BizException("不支持的上传目录：" + subDir);
         }
