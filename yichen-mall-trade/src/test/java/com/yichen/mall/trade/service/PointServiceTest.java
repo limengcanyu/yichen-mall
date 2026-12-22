@@ -310,4 +310,37 @@ class PointServiceTest {
     void logsRejectGuest() {
         assertThrows(BizException.class, () -> service.logs(-1L, 1, 20, null));
     }
+
+    @Test
+    void consumeDeductsAndWritesExchangeLog() {
+        when(accountMapper.consume(MEMBER_ID, 500)).thenReturn(1);
+        when(accountMapper.selectByMember(MEMBER_ID)).thenReturn(account(800, 0, 100));
+
+        long balance = service.consume(MEMBER_ID, 500, "兑换「5 元无门槛券」");
+
+        assertEquals(800L, balance);
+        verify(accountMapper).consume(MEMBER_ID, 500);
+        ArgumentCaptor<PointLog> captor = ArgumentCaptor.forClass(PointLog.class);
+        verify(logMapper).insert(captor.capture());
+        assertEquals(PointLog.TYPE_EXCHANGE, captor.getValue().getType());
+        assertEquals(-500L, captor.getValue().getPoints());
+    }
+
+    @Test
+    void consumeRejectsWhenFreezeEatsAvailable() {
+        when(accountMapper.consume(MEMBER_ID, 500)).thenReturn(0);
+        when(accountMapper.selectByMember(MEMBER_ID)).thenReturn(account(800, 600, 100));
+
+        BizException e = assertThrows(BizException.class, () -> service.consume(MEMBER_ID, 500, "兑换"));
+        assertEquals("积分不足，还差 300 分", e.getMessage());
+        verify(logMapper, never()).insert(any(PointLog.class));
+    }
+
+    @Test
+    void consumeRejectsWhenPointsDisabled() {
+        PointService disabled = new PointService(accountMapper, logMapper, orderMapper, memberLevelService, RATE, false);
+        BizException e = assertThrows(BizException.class, () -> disabled.consume(MEMBER_ID, 500, "兑换"));
+        assertEquals("积分功能未开启", e.getMessage());
+        verify(accountMapper, never()).consume(anyLong(), anyLong());
+    }
 }

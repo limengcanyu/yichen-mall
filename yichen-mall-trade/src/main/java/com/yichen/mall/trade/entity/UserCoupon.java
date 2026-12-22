@@ -17,6 +17,11 @@ public class UserCoupon {
     public static final int STATUS_USED = 1;
     public static final int STATUS_EXPIRED = 2;
 
+    /** 来源：领券中心领取（默认，历史数据同此口径） */
+    public static final int SOURCE_CLAIM = 1;
+    /** 来源：积分兑换（M35） */
+    public static final int SOURCE_EXCHANGE = 2;
+
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -26,6 +31,12 @@ public class UserCoupon {
 
     /** 0 未使用 1 已使用 2 已过期 */
     private Integer status;
+
+    /** 来源：1 领取 2 积分兑换（M35 快照，历史数据默认 1） */
+    private Integer source;
+
+    /** 兑换消耗积分快照，仅 source=2 有意义 */
+    private Integer exchangePoints;
 
     /** 使用该券的订单 */
     private Long orderId;
@@ -76,6 +87,22 @@ public class UserCoupon {
 
     public void setStatus(Integer status) {
         this.status = status;
+    }
+
+    public Integer getSource() {
+        return source;
+    }
+
+    public void setSource(Integer source) {
+        this.source = source;
+    }
+
+    public Integer getExchangePoints() {
+        return exchangePoints;
+    }
+
+    public void setExchangePoints(Integer exchangePoints) {
+        this.exchangePoints = exchangePoints;
     }
 
     public Long getOrderId() {

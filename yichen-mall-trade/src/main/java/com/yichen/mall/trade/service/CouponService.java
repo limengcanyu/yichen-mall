@@ -84,6 +84,20 @@ public class CouponService {
     /** 领取：启用、未开始/已过期、领完、重复领取都在这里拦掉。 */
     @Transactional
     public Map<String, Object> claim(Long userId, Long couponId) {
+        return issue(userId, couponId, UserCoupon.SOURCE_CLAIM, 0);
+    }
+
+    /**
+     * 发券主流程（M35 抽取）：领券中心与积分兑换共用同一套校验与发券。
+     *
+     * <p>校验顺序固定为「模板存在 → 启用 → 未开始 → 已过期 → 已持有 → 领完」，
+     * 拿到库存后插入失败一律按「已领取」翻译（唯一键兜底并发双击）。
+     *
+     * @param source         来源：{@link UserCoupon#SOURCE_CLAIM} / {@link UserCoupon#SOURCE_EXCHANGE}
+     * @param exchangePoints 兑换消耗积分快照，领取传 0
+     */
+    @Transactional
+    public Map<String, Object> issue(Long userId, Long couponId, int source, int exchangePoints) {
         Coupon coupon = couponMapper.selectById(couponId);
         if (coupon == null || coupon.getStatus() == null) {
             throw new BizException("优惠券不存在");
@@ -111,6 +125,8 @@ public class CouponService {
         userCoupon.setCouponId(couponId);
         userCoupon.setUserId(userId);
         userCoupon.setStatus(UserCoupon.STATUS_UNUSED);
+        userCoupon.setSource(source);
+        userCoupon.setExchangePoints(Math.max(0, exchangePoints));
         userCoupon.setExpireAt(coupon.getEndTime());
         userCoupon.setReceivedAt(now);
         userCoupon.setTenantId(DEFAULT_TENANT_ID);
@@ -362,6 +378,11 @@ public class CouponService {
         return map;
     }
 
+    /** 券模板视图（M35 供积分兑换复用，口径与领券中心一致：面额/门槛文案同一实现）。 */
+    public Map<String, Object> viewOf(Coupon coupon) {
+        return view(coupon);
+    }
+
     private Map<String, Object> view(Coupon coupon) {
         Map<String, Object> map = new HashMap<>();
         map.put("id", coupon.getId());
@@ -386,6 +407,8 @@ public class CouponService {
         map.put("userCouponId", userCoupon.getId());
         map.put("couponId", userCoupon.getCouponId());
         map.put("userStatus", userCoupon.getStatus());
+        map.put("source", userCoupon.getSource() == null ? UserCoupon.SOURCE_CLAIM : userCoupon.getSource());
+        map.put("exchangePoints", userCoupon.getExchangePoints() == null ? 0 : userCoupon.getExchangePoints());
         map.put("expireAt", userCoupon.getExpireAt());
         map.put("orderId", userCoupon.getOrderId());
         map.put("usedAt", userCoupon.getUsedAt());

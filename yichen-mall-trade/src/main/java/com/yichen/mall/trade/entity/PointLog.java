@@ -28,6 +28,8 @@ public class PointLog {
 
     /** 签到奖励（M34）：只加余额，不加成长值 */
     public static final int TYPE_SIGN_IN = 6;
+    /** 积分兑换优惠券（M35）：扣可用积分换券，points 为负数 */
+    public static final int TYPE_EXCHANGE = 7;
 
     @TableId(type = IdType.AUTO)
     private Long id;

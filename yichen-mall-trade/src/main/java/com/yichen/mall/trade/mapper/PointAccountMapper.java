@@ -54,4 +54,10 @@ public interface PointAccountMapper extends BaseMapper<PointAccount> {
     @Update("UPDATE ums_point_account SET points = points + #{points} "
             + "WHERE member_id = #{memberId} AND deleted = 0")
     int refundBack(@Param("memberId") Long memberId, @Param("points") long points);
+
+    /** 积分兑换扣减（M35）：只扣可用余额，下单冻结的积分不可侵占。 */
+    @Update("UPDATE ums_point_account SET points = points - #{points} "
+            + "WHERE member_id = #{memberId} AND deleted = 0 "
+            + "AND points >= #{points} AND points - locked_points >= #{points}")
+    int consume(@Param("memberId") Long memberId, @Param("points") long points);
 }

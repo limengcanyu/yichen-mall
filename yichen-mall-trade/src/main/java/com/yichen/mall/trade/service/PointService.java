@@ -321,6 +321,33 @@ public class PointService {
         }
     }
 
+    /**
+     * 积分兑换扣减（M35）：扣「可用余额」换券，流水 {@code type=7}，返回扣后可用积分。
+     *
+     * <p>与下单抵扣的区别：不冻结、不结算，一步扣到底；条件 UPDATE 同时要求余额够且
+     * 扣完不低于冻结额度，下单中的冻结分不可被兑换侵占。失败抛 {@link BizException}，
+     * 由调用方事务回滚已发的券。
+     */
+    @Transactional
+    public long consume(Long userId, int points, String remark) {
+        if (!enabled) {
+            throw new BizException("积分功能未开启");
+        }
+        if (userId == null || userId <= 0) {
+            throw new BizException("请先登录会员后再兑换");
+        }
+        if (points <= 0) {
+            throw new BizException("兑换所需积分必须大于 0");
+        }
+        ensureAccount(userId);
+        if (accountMapper.consume(userId, points) == 0) {
+            long available = available(userId);
+            throw new BizException("积分不足，还差 " + Math.max(0L, points - available) + " 分");
+        }
+        writeLog(userId, PointLog.TYPE_EXCHANGE, -points, null, remark);
+        return available(userId);
+    }
+
     /** 会员积分明细分页；{@code type} 非法或为空返回全部。 */
     public PageResult<Map<String, Object>> logs(Long userId, long pageNo, long pageSize, Integer type) {
         if (userId == null || userId <= 0) {
@@ -328,7 +355,7 @@ public class PointService {
         }
         LambdaQueryWrapper<PointLog> wrapper = new LambdaQueryWrapper<PointLog>()
                 .eq(PointLog::getMemberId, userId)
-                .eq(type != null && type >= 1 && type <= 6, PointLog::getType, type)
+                .eq(type != null && type >= 1 && type <= 7, PointLog::getType, type)
                 .orderByDesc(PointLog::getId);
         Page<PointLog> page = logMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
@@ -382,6 +409,7 @@ public class PointService {
             case PointLog.TYPE_CLAWBACK -> "退款扣回";
             case PointLog.TYPE_COMMENT -> "评价奖励";
             case PointLog.TYPE_SIGN_IN -> "签到奖励";
+            case PointLog.TYPE_EXCHANGE -> "积分兑换";
             default -> "变动";
         };
     }
