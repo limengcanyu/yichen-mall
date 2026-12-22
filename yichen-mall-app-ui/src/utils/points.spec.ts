@@ -96,8 +96,16 @@ describe('points 等级与流水', () => {
   it('进账/出账色调与筛选胶囊', () => {
     expect(logTone(1)).toBe('in')
     expect(logTone(3)).toBe('in')
+    expect(logTone(5)).toBe('in')
     expect(logTone(2)).toBe('out')
     expect(logTone(4)).toBe('out')
-    expect(LOG_FILTERS.map(f => f.label)).toEqual(['全部', '获取', '抵扣', '退回', '扣回'])
+    expect(LOG_FILTERS.map(f => f.label)).toEqual([
+      '全部',
+      '获取',
+      '评价奖励',
+      '抵扣',
+      '退回',
+      '扣回',
+    ])
   })
 })

@@ -225,14 +225,33 @@ export function orderCommentState(
 }
 
 /** 提交评价。 */
+export interface CommentCreateResult {
+  id: number
+  /** 本次评价发放的积分（游客 / 规则停用 / 规则为 0 时是 0） */
+  rewardPoints: number
+}
+
 export function submitComment(payload: {
   orderItemId: number
   score: number
   content?: string
   images?: string[]
   anonymous?: boolean
-}): Promise<number> {
+}): Promise<CommentCreateResult> {
   return api.post('/comments', payload) as any
+}
+
+/** 评价奖励规则（M33，公开接口）：只用来展示提示，不影响提交参数。 */
+export interface CommentRewardView {
+  enabled: boolean
+  basePoints: number
+  imagePoints: number
+  maxPoints: number
+  text: string
+}
+
+export function commentReward(): Promise<CommentRewardView> {
+  return api.get('/mall/comment-reward') as any
 }
 
 /** 上传评价图，返回可访问 URL（走与商品图相同的对象存储）。 */

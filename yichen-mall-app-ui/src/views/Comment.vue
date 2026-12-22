@@ -2,7 +2,15 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { api, orderCommentState, submitComment, uploadCommentImage } from '../api'
+import {
+  api,
+  commentReward,
+  orderCommentState,
+  submitComment,
+  uploadCommentImage,
+  type CommentRewardView,
+} from '../api'
+import { imageBonusText, rewardTip, rewardToastText } from '../utils/commentReward'
 
 const route = useRoute()
 const router = useRouter()
@@ -16,6 +24,10 @@ const content = ref('')
 const anonymous = ref(false)
 const fileList = ref<any[]>([])
 const submitting = ref(false)
+/** 评价奖励规则（M33）：拿不到就静默不显示提示，不影响评价流程 */
+const reward = ref<CommentRewardView | null>(null)
+const rewardTipText = computed(() => rewardTip(reward.value))
+const imageBonus = computed(() => imageBonusText(reward.value))
 
 /** 可评价的明细（已评过的不再展示） */
 const pending = computed(() => states.value.filter(s => !s.commented))
@@ -28,6 +40,14 @@ function itemOf(orderItemId: number) {
 async function load() {
   order.value = await api.get(`/orders/${orderId}`)
   states.value = await orderCommentState(orderId)
+  // 规则接口失败不该挡住评价，静默降级为「不显示奖励提示」
+  commentReward()
+    .then(data => {
+      reward.value = data ?? null
+    })
+    .catch(() => {
+      reward.value = null
+    })
   if (pending.value.length === 1) {
     selectedItem.value = pending.value[0].orderItemId
   }
@@ -55,14 +75,14 @@ async function submit() {
   const images = fileList.value.filter(f => f.status === 'done' && f.url).map(f => f.url)
   submitting.value = true
   try {
-    await submitComment({
+    const created = await submitComment({
       orderItemId: selectedItem.value,
       score: score.value,
       content: content.value.trim() || undefined,
       images,
       anonymous: anonymous.value,
     })
-    showToast('评价成功，感谢分享')
+    showToast(rewardToastText(created?.rewardPoints))
     router.replace(`/order/${orderId}`)
   } finally {
     submitting.value = false
@@ -91,6 +111,11 @@ onMounted(load)
     </div>
 
     <template v-else>
+      <div v-if="rewardTipText" class="reward-tip">
+        <van-icon name="gold-coin-o" size="16" />
+        <span>{{ rewardTipText }}</span>
+      </div>
+
       <div class="card">
         <div class="card-title">选择商品</div>
         <div
@@ -140,7 +165,10 @@ onMounted(load)
       </div>
 
       <div class="card">
-        <div class="card-title">上传图片（选填，最多 3 张）</div>
+        <div class="card-title">
+          上传图片（选填，最多 3 张）
+          <span v-if="imageBonus" class="image-bonus">{{ imageBonus }}</span>
+        </div>
         <van-uploader
           v-model="fileList"
           :max-count="3"
@@ -249,6 +277,29 @@ onMounted(load)
 }
 .submit-wrap {
   margin: 18px 12px 0;
+}
+.reward-tip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 12px 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fff7e6, #fff1d6);
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 600;
+}
+.image-bonus {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #fff7e6;
+  color: #d97706;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: 1px;
 }
 .done-tip {
   margin-top: 80px;
