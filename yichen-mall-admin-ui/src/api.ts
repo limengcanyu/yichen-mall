@@ -135,6 +135,16 @@ export function adminSyncOrderTraces(orderId: number | string): Promise<any> {
   return api.post(`/admin/orders/${orderId}/traces/sync`) as any
 }
 
+/** 售后退货物流轨迹（管理端视角，读时懒同步）。 */
+export function adminReturnTraces(refundId: number | string): Promise<any> {
+  return api.get(`/admin/refunds/${refundId}/return-traces`) as any
+}
+
+/** 强制同步售后退货轨迹，返回 added（本次新增节点数）。 */
+export function adminSyncReturnTraces(refundId: number | string): Promise<any> {
+  return api.post(`/admin/refunds/${refundId}/return-traces/sync`) as any
+}
+
 export function logout() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)

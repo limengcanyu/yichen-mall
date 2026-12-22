@@ -226,9 +226,25 @@
               ><span class="muted">{{ dt(row.applyTime) }}</span></template
             >
           </el-table-column>
-          <el-table-column label="操作" width="200" align="right">
+          <el-table-column label="操作" width="248" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+              <el-tooltip
+                v-if="isReturnRefund(row.type)"
+                :disabled="!!row.returnTrackingNo"
+                content="买家未填退货单号"
+                placement="top"
+              >
+                <span class="trace-entry">
+                  <el-button
+                    link
+                    type="primary"
+                    :disabled="!row.returnTrackingNo"
+                    @click="openReturnTrace(row)"
+                    >退货轨迹</el-button
+                  >
+                </span>
+              </el-tooltip>
               <template v-if="canAuditRefund(row.status)">
                 <el-button link type="success" @click="doApprove(row)">同意</el-button>
                 <el-button link type="danger" @click="doReject(row)">拒绝</el-button>
@@ -320,6 +336,14 @@
             <el-descriptions-item label="退货物流" :span="2">
               {{ detail.returnCompany || '—' }}
               <span class="yc-mono">{{ detail.returnTrackingNo || '' }}</span>
+              <el-button
+                v-if="detail.returnTrackingNo"
+                link
+                type="primary"
+                class="trace-inline"
+                @click="openReturnTrace(detail)"
+                >查看退货轨迹</el-button
+              >
             </el-descriptions-item>
             <el-descriptions-item label="买家寄出">{{
               dt(detail.returnTime)
@@ -511,6 +535,63 @@
         <el-button type="success" :loading="reshipSubmitting" @click="doReship">确认补发</el-button>
       </template>
     </el-dialog>
+
+    <!-- 退货物流轨迹（M38） -->
+    <el-dialog v-model="returnTraceVisible" title="退货物流轨迹" width="520px" append-to-body>
+      <div v-if="returnTraceLoading" class="trace-loading">正在加载退货轨迹…</div>
+      <template v-else-if="returnTrace">
+        <div class="trace-head">
+          <div class="trace-head-main">
+            <span class="trace-company">{{ returnTrace.company || '—' }}</span>
+            <span class="yc-mono">{{ returnTrace.trackingNo || '—' }}</span>
+            <span class="muted">{{ returnTrace.refundNo }}</span>
+          </div>
+          <div class="trace-head-actions">
+            <span class="trace-pill" :class="String(returnTrace.statusCode || '').toLowerCase()">{{
+              returnTrace.statusText
+            }}</span>
+            <el-button
+              size="small"
+              :loading="returnTraceSyncing"
+              :disabled="returnTrace.received || !returnTrace.trackable"
+              @click="syncReturnTrace"
+              >刷新轨迹</el-button
+            >
+          </div>
+        </div>
+        <div v-if="returnTrace.nodes && returnTrace.nodes.length" class="trace-timeline">
+          <div
+            v-for="(node, i) in returnTrace.nodes"
+            :key="node.nodeTime + node.statusCode"
+            class="trace-node"
+            :class="{ latest: i === 0 }"
+          >
+            <span class="trace-dot"></span>
+            <div class="trace-node-body">
+              <div class="trace-node-desc">{{ node.description }}</div>
+              <div class="trace-node-meta">
+                <span>{{ dt(node.nodeTime) }}</span>
+                <span v-if="node.location">{{ node.location }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p v-else class="trace-loading">{{ returnTrace.statusText }}</p>
+        <p class="trace-hint">
+          {{
+            returnTrace.received
+              ? '商家已收货，退货轨迹不再更新'
+              : returnTrace.trackable
+                ? '读轨迹会自动同步，10 分钟内不重复拉取渠道'
+                : '买家填写退货单号并寄出后才有轨迹'
+          }}
+        </p>
+        <p class="trace-hint muted">
+          买家寄出 {{ dt(returnTrace.returnTime) }} · 商家收货
+          {{ dt(returnTrace.receiveTime) }}
+        </p>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -530,7 +611,7 @@ import {
   Van,
   Close,
 } from '@element-plus/icons-vue'
-import { api } from '../api'
+import { api, adminReturnTraces, adminSyncReturnTraces } from '../api'
 import { formatAmount } from '../utils/money'
 import { orderStatusText } from '../utils/orderStatus'
 import {
@@ -614,6 +695,38 @@ const offlineVisible = ref(false)
 const offlineTarget = ref<any>(null)
 const offlineNote = ref('')
 const offlineSubmitting = ref(false)
+/** 退货物流轨迹弹层（M38）：读接口自带懒同步，刷新按钮强制拉渠道。 */
+const returnTraceVisible = ref(false)
+const returnTraceLoading = ref(false)
+const returnTraceSyncing = ref(false)
+const returnTrace = ref<any>(null)
+
+async function openReturnTrace(row: any) {
+  returnTrace.value = null
+  returnTraceVisible.value = true
+  returnTraceLoading.value = true
+  try {
+    returnTrace.value = await adminReturnTraces(row.id)
+  } catch {
+    returnTraceVisible.value = false
+  } finally {
+    returnTraceLoading.value = false
+  }
+}
+
+async function syncReturnTrace() {
+  if (!returnTrace.value) return
+  returnTraceSyncing.value = true
+  try {
+    const data: any = await adminSyncReturnTraces(returnTrace.value.refundId)
+    returnTrace.value = data
+    ElMessage.success(data?.added ? `已刷新，新增 ${data.added} 条节点` : '已刷新，暂无新节点')
+  } catch {
+    /* 错误提示由 api 拦截器统一弹出 */
+  } finally {
+    returnTraceSyncing.value = false
+  }
+}
 
 async function countOf(status?: number) {
   const res: any = await api.get('/admin/refunds', {
@@ -1153,5 +1266,126 @@ onMounted(load)
   align-items: center;
   gap: 10px;
   margin-top: 20px;
+}
+/* 退货轨迹入口：tooltip 需要可包裹的行内元素 */
+.trace-entry {
+  display: inline-flex;
+}
+.trace-inline {
+  margin-left: 8px;
+}
+/* 轨迹弹层：与订单页「物流轨迹」保持同一套视觉 */
+.trace-loading {
+  padding: 20px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--yc-muted);
+}
+.trace-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e0e7ff;
+  border-radius: 8px;
+  background: #f8faff;
+}
+.trace-head-main,
+.trace-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.trace-company {
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e1b4b;
+}
+.trace-pill {
+  flex: none;
+  white-space: nowrap;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 11px;
+  font-weight: 600;
+}
+.trace-pill.signed {
+  background: #dcfce7;
+  color: #15803d;
+}
+.trace-pill.delivering {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.trace-pill.transit {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+.trace-pill.picked {
+  background: #f1f5f9;
+  color: #64748b;
+}
+.trace-timeline {
+  margin-top: 14px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.trace-node {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+.trace-node::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 12px;
+  bottom: 0;
+  width: 1px;
+  background: #e5e7eb;
+}
+.trace-node:last-child {
+  padding-bottom: 0;
+}
+.trace-node:last-child::before {
+  display: none;
+}
+.trace-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #d1d5db;
+}
+.trace-node.latest .trace-dot {
+  background: #6d28d9;
+  box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.14);
+}
+.trace-node-desc {
+  font-size: 12px;
+  color: #6b7280;
+  line-height: 1.5;
+}
+.trace-node.latest .trace-node-desc {
+  color: #1e1b4b;
+  font-weight: 600;
+}
+.trace-node-meta {
+  display: flex;
+  gap: 10px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #9ca3af;
+}
+.trace-hint {
+  margin-top: 12px;
+  font-size: 11px;
+  color: #9ca3af;
 }
 </style>
