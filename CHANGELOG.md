@@ -3,6 +3,22 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.25.0] - 2026-12-22
+
+### Added
+
+- **会员等级与积分（M32）**
+  - 数据：`V26__member_points.sql` 建 `ums_member_level`（`code` / `name` / `growth_min` / `point_rate` / `sort_no` / `enabled`，`idx_member_level_sort`）、`ums_point_account`（一人一行，`points` / `locked_points` / `growth`，`uk_point_account_member(member_id)`）与 `ums_point_log`（`type` 1 获取 / 2 抵扣 / 3 退回 / 4 扣回、`points` 带符号、`balance_after`、`order_no`、`remark`）；`oms_order` 加 `points_used` / `points_amount` / `earned_points`（默认 0，历史单不回填）。种子 4 档等级（普通 0 / 1.00、银卡 1000 / 1.20、金卡 5000 / 1.50、钻石 20000 / 2.00），**不预置积分**。
+  - 后端：trade 域新增 `MemberLevel` / `PointAccount` / `PointLog` 与 `MemberLevelService` / `PointService`；member 域新增 `MemberPointsController` / `AdminMemberController`。`MemberLevelService` 按成长值现算等级（启用档位中 `growth_min <= growth` 的最高一档）与下一档，等级不落会员表；`PointService` 是积分唯一实现（`available / normalizeUsed / maxPoints / freeze / settle / release`），所有变动走条件 UPDATE。
+  - 金额口径：`payAmount = totalAmount − promotionAmount − couponAmount − pointsAmount + freightAmount`，100 积分抵 1 元、`points_used` 恒为 rate 整数倍、上限 `min((商品额 − 满减 − 券 − 0.01) 取整, 可用积分)`、抵扣后实付至少 0.01；`goodsPayable = payAmount − freightAmount` 天然扣积分，售后侧零新增逻辑。
+  - 生命周期：下单只冻结（可用不足拒绝并整单回滚，不写流水）；支付成功冻结转扣减并按 `FLOOR((pay − freight) × 当时等级倍率)` 发放积分、`growth += FLOOR(pay − freight)`，回写 `earned_points`；取消/超时释放；整单退款退回 `points_used`、扣回 `earned_points` 与成长值（`GREATEST` 不为负）；部分退款与换货不动积分，积分结算失败只 warn 不阻断支付。
+  - 接口：公开 `GET /api/mall/member-levels`；会员 `GET /api/member/points`（余额/冻结/可用/成长/等级/下一档/进度）与 `GET /api/member/points/logs?page&size&type`；管理端 `GET/POST /api/admin/member-levels`、`PUT /{id}`、`PUT /{id}/status`、`GET /api/admin/members?keyword&levelCode`、`GET /api/admin/members/{id}`；`POST /api/orders/estimate` 与 `POST /api/orders` 新增可选 `pointsUsed`，estimate 返回 `pointsUsed / pointsAmount / availablePoints / maxPoints`。
+  - 校验：编码字母数字下划线且保存转大写、成长门槛不可重复且不可为负、倍率 (0,10]、名称 ≤32 字、`enabled` 只收 0/1；游客带积分试算/下单拒绝并提示登录。
+  - 管理端：新增「会员等级」页（档位阶梯、列表、抽屉表单、买家视角权益预览、启停确认）与「会员」页（关键词/等级筛选、详情抽屉含等级进度与最近 20 条流水）；订单详情补「积分抵扣 −¥X」与「本单获得 N 积分」；`utils/memberLevel.ts` 14 项纯函数单测。
+  - 买家 H5：「我的」页等级徽章 + 积分徽章与「我的积分」入口；新增「我的积分」页（可用/累计/冻结、本档进度与升档缺口、类型筛选、分页流水）；结算页积分抵扣开关（默认关、顶格使用、实付与「已省」随试算刷新、积分不足或金额过低时禁用并给文案）；订单详情积分抵扣行与「本单获得 N 积分」；`utils/points.ts` 10 项纯函数单测。
+  - 修复：带满减/券/积分的订单整单退款永远报「超出可退金额」——改为 `remain = goodsPayable − refunded`，超额度时仅在本次申请覆盖剩余全部件数时收敛为 `remain`（差额为未分摊优惠），部分退款超额度仍拒绝。
+  - 回归：后端 517 → 552，管理端 140 → 154，H5 196 → 206；新增 `scripts/points_e2e.py` 73 项并入 `ci-e2e.sh` 第 17 套（974 项）。设计见 `docs/设计_M32-会员等级与积分.md`。
+
 ## [0.24.0] - 2026-12-21
 
 ### Added

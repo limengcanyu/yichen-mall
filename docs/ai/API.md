@@ -362,6 +362,26 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - **校验**：名称 1–32 字且不与其它活动重名、`startTime` 与 `endTime` 必填且结束晚于开始与当前时间、档位 1~5 条、门槛与减免均 > 0 且**减免小于门槛**、同活动门槛不重复、`enabled` 只收 0/1（否则「启停状态不合法」）。
 - **下单快照**：`oms_order.promotion_id / promotion_name / promotion_amount` 是下单当时的快照，活动改名或改档都不回刷历史订单；种子「演示满减」默认 `enabled=0`，不参与任何算价。
 
+## 会员等级与积分（M32）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/mall/member-levels | 公开 | 只返回启用档位，按 `growthMin` 升序；每项 `{code, name, growthMin, pointRate, text}` |
+| GET | /api/admin/member-levels | ADMIN | 列表含停用项与 `enabled / sortNo / id` |
+| POST | /api/admin/member-levels | ADMIN | 新建：`{code, name, growthMin, pointRate, sortNo?}`，返回 id；code 保存转大写 |
+| PUT | /api/admin/member-levels/{id} | ADMIN | 编辑（不校验 `enabled`，启停走 status 接口） |
+| PUT | /api/admin/member-levels/{id}/status | ADMIN | 启停：`{enabled: 0|1}` |
+| GET | /api/admin/members?keyword=&levelCode=&page=&size= | ADMIN | 会员列表：keyword 模糊手机号与昵称（trim、≤32 字），levelCode 按成长值区间筛（`[本档门槛, 下一档门槛)`），行带 `levelName / growth / points / lockedPoints` |
+| GET | /api/admin/members/{id} | ADMIN | 会员详情：`{profile, points, logs}`（points 同 /api/member/points，logs 最近 20 条） |
+| GET | /api/member/points | MEMBER | 我的积分：`{points, lockedPoints, availablePoints, growth, rate, enabled, levelCode, levelName, pointRate, nextLevelCode, nextLevelName, nextGrowthMin, growthGap, progress}` |
+| GET | /api/member/points/logs?pageNo=&pageSize=&type= | MEMBER | 积分流水，`type` 1 获取 / 2 抵扣 / 3 退回 / 4 扣回（不传为全部）；行 `{id, type, typeText, points, balanceAfter, orderNo, remark, createdAt}` |
+
+- **等级现算**：`MemberLevelService` 取「启用档位中 `growth_min <= growth` 的最高一档」，下一档为 `growth_min > growth` 的最小一档；等级、进度、缺口全部现算，会员表不落等级列。
+- **金额口径**：`payAmount = totalAmount − promotionAmount − couponAmount − pointsAmount + freightAmount`；`pointsAmount = pointsUsed / rate`（默认 100 分抵 1 元）；`pointsUsed` 恒为 `rate` 整数倍，上限 `min((商品额 − 满减 − 券 − 0.01) 取整, 可用积分)`，抵扣后实付至少 0.01；`goodsPayable = payAmount − freightAmount`，售后侧零新增逻辑。
+- **试算与下单**：`POST /api/orders/estimate` 与 `POST /api/orders` 支持可选 `pointsUsed`；estimate 额外返回 `pointsUsed / pointsAmount / availablePoints / maxPoints`（`maxPoints` 已按上限与可用积分取小并取整），服务端会把超限或非整数倍的入参收敛后回写，前端以返回值为准。游客传 `pointsUsed` 直接报「游客暂不支持积分抵扣」。
+- **积分生命周期**：下单只冻结 `locked_points`（可用不足抛「积分可用额度不足」并回滚整单，不写流水）；支付成功冻结转扣减（流水 2，`-pointsUsed`）并按 `FLOOR((pay − freight) × 当时等级倍率)` 发放（流水 1），`growth += FLOOR(pay − freight)`，订单写 `earned_points`；取消/超时释放冻结；整单退款退回 `pointsUsed`（流水 3）并扣回 `earned_points` 与成长值（流水 4，`GREATEST` 不为负）；部分退款与换货不动积分。积分结算失败只 warn，不阻断支付。
+- **校验**：`code` 字母数字下划线（保存转大写）、`name` ≤32 字、`growthMin >= 0` 且不可与其它档重复、`pointRate ∈ (0, 10]`、`enabled` 只收 0/1。
+
 ## 订单状态机
 
 ```
