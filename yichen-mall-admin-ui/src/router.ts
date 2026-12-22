@@ -75,6 +75,16 @@ const router = createRouter({
           component: () => import('./views/Comments.vue'),
           meta: { title: '评价管理' },
         },
+        {
+          path: 'members',
+          component: () => import('./views/Members.vue'),
+          meta: { title: '会员' },
+        },
+        {
+          path: 'member-levels',
+          component: () => import('./views/MemberLevels.vue'),
+          meta: { title: '会员等级' },
+        },
       ],
     },
   ],

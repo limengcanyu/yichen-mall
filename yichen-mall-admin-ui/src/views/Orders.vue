@@ -203,6 +203,16 @@
               <small v-if="detail.promotionName">（{{ detail.promotionName }}）</small>
             </span>
           </el-descriptions-item>
+          <el-descriptions-item v-if="Number(detail.pointsUsed) > 0" label="积分抵扣">
+            <span class="promo-detail">
+              −¥{{ formatAmount(detail.pointsAmount) }}
+              <small>{{ detail.pointsUsed }} 积分</small>
+            </span>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="Number(detail.earnedPoints) > 0" label="本单获得积分">
+            <span class="points-earned">+{{ detail.earnedPoints }}</span>
+            <small class="muted">按倍率发放，退款扣回</small>
+          </el-descriptions-item>
           <el-descriptions-item label="支付方式">{{
             detail.status === 0 ? '待支付' : '模拟支付'
           }}</el-descriptions-item>
@@ -689,6 +699,17 @@ onMounted(() => {
 
 .promo-detail small {
   color: #909399;
+}
+
+.points-earned {
+  color: #059669;
+  font-weight: 600;
+}
+
+.points-earned + small {
+  margin-left: 2px;
+  color: #909399;
+  font-size: 11px;
 }
 
 .freight-zero {

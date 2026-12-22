@@ -130,7 +130,9 @@ import {
   RefreshLeft,
   SwitchButton,
   Ticket,
+  Medal,
   Tickets,
+  User,
   UserFilled,
   Van,
   AlarmClock,
@@ -158,6 +160,8 @@ const menus = [
   { path: '/banners', title: '首页运营位', icon: PictureFilled },
   { path: '/stock-logs', title: '库存流水', icon: Tickets },
   { path: '/comments', title: '评价管理', icon: ChatDotRound },
+  { path: '/members', title: '会员', icon: User },
+  { path: '/member-levels', title: '会员等级', icon: Medal },
 ]
 
 const currentTitle = computed(() => menus.find(m => m.path === route.path)?.title || '工作台')
