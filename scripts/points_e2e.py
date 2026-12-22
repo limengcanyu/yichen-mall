@@ -38,6 +38,7 @@ MYSQL_CONTAINER = os.environ.get("YICHEN_MYSQL_CONTAINER", "yichen-mall-mysql-1"
 
 RESULTS = []
 TAG = f"{int(time.time()) % 100000}{random.randint(10, 99)}"
+_PHONE_SEQ = 0
 
 
 def call(method, path, body=None, token=None):
@@ -125,7 +126,10 @@ def new_guest():
 
 
 def new_member(prefix):
-    phone = f"139{TAG[-6:]}{random.randint(100, 999)}"[:11]
+    """手机号用 TAG 末 6 位 + 2 位自增序号，避免同脚本内撞号（见 sign_in_e2e 说明）。"""
+    global _PHONE_SEQ
+    _PHONE_SEQ += 1
+    phone = f"139{TAG[-6:]}{_PHONE_SEQ:02d}"[:11]
     _, r = call("POST", "/api/member/auth/register",
                 {"phone": phone, "password": "abc123456", "nickname": f"积分{prefix}"})
     data = data_of((0, r)) or {}

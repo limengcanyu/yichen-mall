@@ -38,6 +38,7 @@ MYSQL_CONTAINER = os.environ.get("YICHEN_MYSQL_CONTAINER", "yichen-mall-mysql-1"
 
 RESULTS = []
 TAG = f"{int(time.time()) % 100000}{random.randint(10, 99)}"
+_PHONE_SEQ = 0
 
 
 def call(method, path, body=None, token=None):
@@ -105,7 +106,15 @@ def db_query(sql):
 
 
 def new_member(prefix):
-    phone = f"138{TAG[-6:]}{random.randint(100, 999)}"[:11]
+    """手机号 = 138 + TAG 末 6 位 + 2 位自增序号（正好 11 位）。
+
+    早期写法用 random.randint(100, 999) 拼 12 位再截断，随机位末位被截掉，
+    实际只有 90 种后缀；单脚本注册 8 个会员就有约 27% 概率撞号导致注册失败
+    （CI 上偶发「未签会员 nextPoints 等于基础积分」挂掉即此原因）。
+    """
+    global _PHONE_SEQ
+    _PHONE_SEQ += 1
+    phone = f"138{TAG[-6:]}{_PHONE_SEQ:02d}"[:11]
     _, r = call("POST", "/api/member/auth/register",
                 {"phone": phone, "password": "abc123456", "nickname": f"签到{prefix}"})
     data = data_of((0, r)) or {}
@@ -381,7 +390,8 @@ panel_rule = panel(M1).get("rule") or {}
 check("面板规则与公开规则一致",
       int(panel_rule.get("basePoints") or 0) == BASE_POINTS
       and int(panel_rule.get("cycleBonus") or 0) == CYCLE_BONUS, panel_rule)
-fresh = new_member("新客")[1]
+phone_fresh, fresh, _ = new_member("新客")
+check("未签会员注册成功", bool(fresh), phone_fresh)
 check("未签会员 nextPoints 等于基础积分", int(panel(fresh).get("nextPoints") or 0) == BASE_POINTS, panel(fresh))
 if db_query("select 1") is not None:
     rows = db_query(f"select count(*) from ums_member_sign_in where member_id={MEMBERS['首签']['id']}")
