@@ -6,7 +6,7 @@
 
     <groupId>com.yichen</groupId>
     <artifactId>yichen-mall</artifactId>
-    <version>0.28.0</version>
+    <version>0.29.0</version>
     <packaging>pom</packaging>
     <name>易宸商城 YiChen Mall</name>
     <description>易宸家族的开源电商系统 —— 易用的电商底座</description>

@@ -3,6 +3,32 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.29.0] - 2026-12-22
+
+### Changed
+
+- **性能与依赖收口（M36）** —— 依 `docs/全量体检报告_2026-12-22.md` 的 4 个 P2 与 2 个 P3 推进，不加新功能。
+  - H5 按需引入 Vant：`unplugin-vue-components` + `VantResolver`（`vite.config.ts`，`dts: src/components.d.ts` 入库），`main.ts` 去掉 `app.use(Vant)` 与全量 `vant/lib/index.css`，Toast / Dialog / ImagePreview 三个函数式 API 显式引 `vant/es/*/style`；26 个 `van-*` 组件逐个截图核对无样式缺失。首屏 CSS 199.70 → **78.68 kB**（gzip 53.73 → 35.85，−60.6%）、首屏 JS 384.34 → **195.51 kB**（−49.1%）、gzip 合计 191.60 → **109.72 kB**（−42.7%），dist 940 → 804 KB。
+  - nginx（`docker/nginx.conf`，两端共用）：server 级 `gzip on`（level 6 / min_length 1024 / `gzip_vary` / `proxied any` / JS·CSS·JSON·SVG）、`location ^~ /assets/` 强缓存 `max-age=31536000, immutable`、`location = /index.html` 改 `no-cache`；H5 首屏裸传 **584.0 → 108.9 KB（−81%）**，两处各补齐三条安全头。
+  - 依赖升级：Spring Boot 3.5.7 → **3.5.16**、springdoc 2.10.1 → **2.10.2**、swagger-annotations 2.2.55 → **2.2.56**；axios ^1.22.0、element-plus ^2.14.10、@element-plus/icons-vue ^2.3.2、vant ^4.10.2、vue ^3.5.48、vite ^8.4.5、vue-tsc ^3.4.4、eslint-plugin-vue ^10.14.0、typescript-eslint ^8.77.0、globals ^17.15.1。管理端首屏 JS 256.17 → 261.74 kB（+2%，element-plus 2.14 所致）。
+  - OpenAPI 存量补齐：16 个 Controller 补 `@Tag` / `@Operation`（Ping、File、UserFile、Auth、MallGuest、MemberAuth、Member、MemberAddress、Category、Spu、Pay、Order、Cart、AdminOrder、Comment、AdminComment），覆盖率 **96/143（67.1%）→ 143/143（100%）**；`/v3/api-docs` 实测 `openapi 3.1.0`、47 个 tag、118 path、143 操作全部有 `summary`。
+
+### Fixed
+
+- **支付单状态改条件更新（并发正确性）**：`PayRecordMapper` 新增 `markSuccess(id, payTime, callbackBody)` / `markClosed(id, callbackBody)`（`SET status=? WHERE id=? AND status=0 AND deleted=0`），`PaymentService.doConfirm` / `closeRecord` 改走条件更新，0 行时回查现值——已 SUCCESS 则幂等返回（不重复扣库存、不重复结算积分），其它走 `IllegalStateException` 让订单状态一并回滚；`PaymentConfirmTest` 断言同步改并补 3 条 0 行分支用例（15 条）。
+- **两端路由 404 兜底**：H5 catch-all → `#/home`、管理端 → `#/dashboard`（未登录再被守卫送 `#/login`），手输错 hash 不再白屏。
+- **连接池显式配置**：`spring.datasource.hikari` 写死 max 20 / min 5 / 建连 3s / 校验 2s / idle 10min / lifetime 30min（此前全默认 10 连接、30s 建连超时）。
+
+### Added
+
+- **性能基线重跑**：`docs/性能基线_2026-12-22.md`（分类树 5081 次/秒 P95 16.2ms、热销 874 P95 94.1ms、详情 1894 P95 50.8ms、下单 175 单/秒 P95 178.5ms，四场景失败率 0%；附与 v0.3.0 的对比与归因边界、慢查询 Top5）。旧基线 `docs/性能基线_2026-12-18.md` 保留作对比。
+- **体检与设计文档**：`docs/全量体检报告_2026-12-22.md`、`docs/设计_M36-性能与依赖收口.md`（含 §13.1~§13.5 实施记录）。
+
+### 其他
+
+- 验证：后端 **623** 单测（+3）、e2e **20 套 1197 项**全绿、管理端 **214**、H5 **256**、openapi 143/143、四场景压测失败率 0%。
+- 无数据库变更（schema 停在 V29），无接口破坏性变更。
+
 ## [0.28.0] - 2026-12-22
 
 ### Added
