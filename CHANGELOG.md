@@ -3,6 +3,20 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.27.0] - 2026-12-22
+
+### Added
+
+- **会员签到（M34）**
+  - 数据：`V28__member_sign_in.sql` 建 `mkt_sign_in_rule`（`name` / `base_points` / `cycle_days` / `cycle_bonus` / `sort_no` / `enabled`）与 `ums_member_sign_in`（每人每天一行，唯一键 `uk_sign_in_member_date(tenant_id, member_id, sign_date)`，落 `continuous_days` 与 `base_points` / `bonus_points` / `reward_points` 三个快照）；种子「每日签到 5 / 7 / 20 启用」。
+  - 口径：`reward = basePoints + (continuousDays % cycleDays == 0 ? cycleBonus : 0)`；自然日按 `ZoneId.of("Asia/Shanghai")` 显式指定（配置 `yichen.mall.sign-in.zone`）；连续天数只查昨天一条；**只加积分余额、不加成长值**；重复签到由唯一键兜底；发放失败只 warn、记录保留、快照收敛 0。
+  - 后端：trade 域新增 `SignInRule` / `MemberSignIn` 实体、两个 Mapper、`SignInRuleRequest`、`SignInService`（`current` / `mallView` / `memberView` / `sign` / `adminDetail` / `adminSave` / `rewardOf` / `nextBonusDays` / `textOf`）；`PointLog.TYPE_SIGN_IN=6`、`PointService.grantSignInReward`（只加余额），流水查询放开 `type=6`、文案「签到奖励」；member 域新增 `MallSignInController` / `MemberSignInController` / `AdminSignInRuleController`，`WebMvcConfig.PUBLIC_PATHS` 放行 `/api/mall/sign-in/rule`。
+  - 接口：公开 `GET /api/mall/sign-in/rule`（`{enabled, basePoints, cycleDays, cycleBonus, maxDailyPoints, text}`，停用时各项 0）；会员 `GET /api/member/sign-in`（规则 + `today` / `todaySigned` / `continuousDays` / `totalDays` / `todayPoints` / `nextPoints` / `nextBonusDays` / `monthSignedCount` / `monthDates`）与 `POST /api/member/sign-in`（实得积分 + 新连续天数）；管理端 `GET/PUT /api/admin/sign-in-rule`（含 `maxDailyPoints` / `previewText` / `todayCount`，`enabled` 收 0/1）。
+  - 校验：名称 1~32 字、两项奖励 0~10000 且不可同时为 0、`cycleDays` 1~30、`sortNo` 0~9999；停用时签到报「签到活动已关闭」，重复签到报「今天已经签到过了」。
+  - 管理端：会员页顶部「每日签到」规则卡（启用标签 + 摘要 + 四项 chip + 启停开关 + 编辑抽屉），抽屉含买家视角预览与内联校验；`utils/signIn.ts` 7 项纯函数单测。
+  - 买家 H5：新增 `/sign-in` 页（规则提示条 / 签到大按钮 / 连签进度格 / 本月日历 / 游客引导）与「我的」页入口（右侧显示「今日已签」/「+N 积分」）；「我的积分」流水筛选新增「签到奖励」；`utils/signIn.ts` 8 项纯函数单测，日历与连签按后端 `today` 锚定不吃设备时区。
+  - 回归：后端 578 → 595，管理端 172 → 193，H5 214 → 238；新增 `scripts/sign_in_e2e.py` 77 项并入 `ci-e2e.sh` 第 19 套（19 套 1113 项）。设计见 `docs/设计_M34-会员签到.md`。
+
 ## [0.26.0] - 2026-12-22
 
 ### Added

@@ -11,7 +11,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.26.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.26.0)
+[![Release](https://img.shields.io/badge/release-v0.27.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.27.0)
 
 单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
 
@@ -204,6 +204,7 @@ OpenAPI JSON 在 http://localhost:8081/v3/api-docs 。接口按「管理端 / �
 - [x] M31 限时折扣：单品促销价（活动时间窗 + 规格明细）、成交价取「促销价与原价更低者」、原价划线 + 倒计时 + 已省、与满减及券三层叠加、订单行快照（v0.24.0）
 - [x] M32 会员等级与积分：成长值自动升档、等级倍率发积分、下单积分抵现（冻结 → 扣减 → 发放 → 退款回滚）、等级模板与会员积分页、结算开关与订单积分行（v0.25.0）
 - [x] M33 评价激励：评价即得积分（文字奖励 + 带图额外、不看星级）、只发会员、规则后台一处可改与启停、评价快照 `reward_points`、流水「评价奖励」与三端展示（v0.26.0）
+- [x] M34 会员签到：每日签到与连签进度（`mkt_sign_in_rule` + 每人每天一行的 `ums_member_sign_in`）、第 N 天周期额外奖励、只加积分不加成长值、东八区自然日、规则后台一处可改与启停、H5 签到页与本月日历、流水「签到奖励」（v0.27.0）
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质/密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 

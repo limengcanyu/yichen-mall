@@ -398,6 +398,22 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - **发放时机**：评价落库后 `grantReward` → `PointService.grantCommentReward`（`ensureAccount` → `earn` → 写 `ums_point_log(type=5)`）→ 成功才回写 `pms_comment.reward_points`；发放异常只 warn，不回滚评价、不影响接口返回。
 - **校验**：`name` 1~32 字（保存 trim）、`basePoints` / `imagePoints` 各自 0~10000 且不可同时为 0、`sortNo` 0~9999（留空默认 10）、`enabled` 只收 0/1。
 
+## 会员签到（M34）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/mall/sign-in/rule | 公开 | 规则与文案：`{enabled, basePoints, cycleDays, cycleBonus, maxDailyPoints, text}`；停用时 `enabled:false`、各项 0、`text:""` |
+| GET | /api/member/sign-in | MEMBER | 签到面板：`{rule, today, todaySigned, continuousDays, totalDays, todayPoints, nextPoints, nextBonusDays, monthSignedCount, monthDates[]}` |
+| POST | /api/member/sign-in | MEMBER | 签到：`{points, basePoints, bonusPoints, continuousDays, todaySigned, nextBonusDays, totalDays}`；重复签到报「今天已经签到过了」、停用报「签到活动已关闭」 |
+| GET | /api/admin/sign-in-rule | ADMIN | 规则详情：`{id, name, basePoints, cycleDays, cycleBonus, sortNo, enabled, maxDailyPoints, previewText, todayCount, updatedAt}` |
+| PUT | /api/admin/sign-in-rule | ADMIN | 保存（主数据式 upsert）：`{name, basePoints, cycleDays, cycleBonus, enabled, sortNo?}`，返回同详情结构 |
+
+- **规则单表**：`mkt_sign_in_rule`（`name` / `base_points` / `cycle_days` / `cycle_bonus` / `sort_no` / `enabled`），种子「每日签到 5 / 7 / 20 启用」；`SignInService.current()` 取启用项中 `sort_no, id` 最小者。
+- **签到记录**：`ums_member_sign_in` 每人每天一行，唯一键 `uk_sign_in_member_date(tenant_id, member_id, sign_date)` 兜底重复签到；落 `continuous_days` 与 `base_points` / `bonus_points` / `reward_points` 三个快照。`today` 为东八区自然日字符串（`yichen.mall.sign-in.zone`，默认 `Asia/Shanghai`）。
+- **奖励口径**：`reward = basePoints + (continuousDays % cycleDays == 0 ? cycleBonus : 0)`；连续天数只查昨天一条（有则 `+1`，无则从 1 重新算）；**只加积分余额不加成长值**；发放失败只 warn，记录保留、快照收敛 0。
+- **文案三形态**（后端 `textOf`，管理端预览与 H5 提示同一口径）：双奖励「每天签到 +B 积分，连签 N 天再 +C」/ 只基础「每天签到 +B 积分」/ 只周期「连签 N 天可得 C 积分」；两项皆 0 不允许保存。
+- **校验**：`name` 1~32 字、`basePoints` / `cycleBonus` 各自 0~10000 且不可同时为 0、`cycleDays` 1~30、`sortNo` 0~9999（留空默认 10）、`enabled` 只收 0/1。
+
 ## 订单状态机
 
 ```
