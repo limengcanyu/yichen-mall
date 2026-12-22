@@ -247,8 +247,12 @@ check("31 小时前 4 个节点", len(nodes) == 4, nodes)
 check("最新节点「派送中」", view.get("statusText") == "派送中" and view.get("statusCode") == "DELIVERING", view)
 times = [n["nodeTime"] for n in nodes]
 check("节点按时间倒序", times == sorted(times, reverse=True), times)
-check("节点全部不晚于当前时间",
-      all(str(t) <= time.strftime("%Y-%m-%dT%H:%M:%S") for t in times), times)
+# 上界对齐服务端时钟：容器固定 TZ=Asia/Shanghai，而 CI runner 是 UTC，
+# 直接拿脚本本地时间比较会差 8 小时误判。syncedAt 是本次同步的服务端时刻，最可靠。
+server_now = str(view.get("syncedAt") or "")[:19]
+check("节点全部不晚于服务端当前时间",
+      bool(server_now) and all(str(t) <= server_now for t in times),
+      {"syncedAt": server_now, "times": times})
 
 rewind(REFUND, 40)
 st, r = traces_of(MEMBER, REFUND)

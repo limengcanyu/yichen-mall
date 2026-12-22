@@ -128,7 +128,10 @@ public class ReturnTraceService {
                 row.setLocation(node.location());
                 added += returnTraceMapper.insertIgnore(row);
             }
-            refundMapper.touchReturnTraceSyncedAt(refund.getId(), LocalDateTime.now());
+            // 同步成功才记时间；同时回写内存对象，让本次响应的 syncedAt 就是这次同步的时刻
+            LocalDateTime syncedAt = LocalDateTime.now();
+            refundMapper.touchReturnTraceSyncedAt(refund.getId(), syncedAt);
+            refund.setReturnTraceSyncedAt(syncedAt);
             return added;
         } catch (Exception ex) {
             log.warn("退货轨迹同步失败，沿用已有缓存 refundNo={}", refund.getRefundNo(), ex);
