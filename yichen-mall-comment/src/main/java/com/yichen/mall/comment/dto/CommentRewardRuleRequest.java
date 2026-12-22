@@ -39,6 +39,8 @@ public class CommentRewardRuleRequest {
     private Integer enabled;
 
     @Schema(description = "排序（越小越优先），缺省 10", example = "10")
+    @Min(value = 0, message = "排序不能为负")
+    @Max(value = 9999, message = "排序不能超过 9999")
     private Integer sortNo;
 
     public String getName() {

@@ -374,13 +374,29 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | GET | /api/admin/members?keyword=&levelCode=&page=&size= | ADMIN | 会员列表：keyword 模糊手机号与昵称（trim、≤32 字），levelCode 按成长值区间筛（`[本档门槛, 下一档门槛)`），行带 `levelName / growth / points / lockedPoints` |
 | GET | /api/admin/members/{id} | ADMIN | 会员详情：`{profile, points, logs}`（points 同 /api/member/points，logs 最近 20 条） |
 | GET | /api/member/points | MEMBER | 我的积分：`{points, lockedPoints, availablePoints, growth, rate, enabled, levelCode, levelName, pointRate, nextLevelCode, nextLevelName, nextGrowthMin, growthGap, progress}` |
-| GET | /api/member/points/logs?pageNo=&pageSize=&type= | MEMBER | 积分流水，`type` 1 获取 / 2 抵扣 / 3 退回 / 4 扣回（不传为全部）；行 `{id, type, typeText, points, balanceAfter, orderNo, remark, createdAt}` |
+| GET | /api/member/points/logs?pageNo=&pageSize=&type= | MEMBER | 积分流水，`type` 1 获取 / 2 抵扣 / 3 退回 / 4 扣回 / 5 评价奖励（不传为全部）；行 `{id, type, typeText, points, balanceAfter, orderNo, remark, createdAt}` |
 
 - **等级现算**：`MemberLevelService` 取「启用档位中 `growth_min <= growth` 的最高一档」，下一档为 `growth_min > growth` 的最小一档；等级、进度、缺口全部现算，会员表不落等级列。
 - **金额口径**：`payAmount = totalAmount − promotionAmount − couponAmount − pointsAmount + freightAmount`；`pointsAmount = pointsUsed / rate`（默认 100 分抵 1 元）；`pointsUsed` 恒为 `rate` 整数倍，上限 `min((商品额 − 满减 − 券 − 0.01) 取整, 可用积分)`，抵扣后实付至少 0.01；`goodsPayable = payAmount − freightAmount`，售后侧零新增逻辑。
 - **试算与下单**：`POST /api/orders/estimate` 与 `POST /api/orders` 支持可选 `pointsUsed`；estimate 额外返回 `pointsUsed / pointsAmount / availablePoints / maxPoints`（`maxPoints` 已按上限与可用积分取小并取整），服务端会把超限或非整数倍的入参收敛后回写，前端以返回值为准。游客传 `pointsUsed` 直接报「游客暂不支持积分抵扣」。
 - **积分生命周期**：下单只冻结 `locked_points`（可用不足抛「积分可用额度不足」并回滚整单，不写流水）；支付成功冻结转扣减（流水 2，`-pointsUsed`）并按 `FLOOR((pay − freight) × 当时等级倍率)` 发放（流水 1），`growth += FLOOR(pay − freight)`，订单写 `earned_points`；取消/超时释放冻结；整单退款退回 `pointsUsed`（流水 3）并扣回 `earned_points` 与成长值（流水 4，`GREATEST` 不为负）；部分退款与换货不动积分。积分结算失败只 warn，不阻断支付。
 - **校验**：`code` 字母数字下划线（保存转大写）、`name` ≤32 字、`growthMin >= 0` 且不可与其它档重复、`pointRate ∈ (0, 10]`、`enabled` 只收 0/1。
+
+## 评价激励（M33）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/mall/comment-reward | 公开 | 买家提示：`{enabled, basePoints, imagePoints, maxPoints, text}`；无启用规则或已停用时 `enabled:false`、各项 0、`text:""` |
+| GET | /api/admin/comment-reward-rule | ADMIN | 规则详情（含停用项）：`{id, name, basePoints, imagePoints, sortNo, enabled, maxPoints, previewText, updatedAt}`；无记录 `data: null` |
+| PUT | /api/admin/comment-reward-rule | ADMIN | 保存（主数据式 upsert）：`{name, basePoints, imagePoints, enabled, sortNo?}`，返回同详情结构 |
+| POST | /api/comments | MEMBER / GUEST | 返回体 `{id, rewardPoints}`（M33 由 `id` 改为对象）：会员按规则发放，游客恒 0 |
+| GET | /api/admin/comments | ADMIN | 行新增 `rewardPoints`（该条评价实际发放的积分，0 表示未奖励） |
+
+- **规则单表**：`mkt_comment_reward_rule`（`name` / `base_points` / `image_points` / `sort_no` / `enabled`），种子「评价有礼 10 / 20 启用」；`CommentRewardRuleService.current()` 取启用项中 `sort_no, id` 最小者，`adminDetail()` 取任意一条（便于停用后原样启用）。
+- **奖励口径**：`reward = basePoints + (带图 ? imagePoints : 0)`，**只看有无图、不看星级**；只发给会员（游客评价正常入库，`rewardPoints` 为 0）；一条明细只能评一次，天然幂等；只加余额不加成长值；隐藏 / 删除 / 整单退款都不回收；规则停用即刻不发、买家端不再提示。
+- **文案三形态**（后端 `textOf`，管理端预览与 H5 提示同一口径）：双奖励「评价可得 B 积分，带图再 +I」/ 只文字「评价可得 B 积分」/ 只带图「带图评价可得 I 积分」；两项皆 0 不允许保存。
+- **发放时机**：评价落库后 `grantReward` → `PointService.grantCommentReward`（`ensureAccount` → `earn` → 写 `ums_point_log(type=5)`）→ 成功才回写 `pms_comment.reward_points`；发放异常只 warn，不回滚评价、不影响接口返回。
+- **校验**：`name` 1~32 字（保存 trim）、`basePoints` / `imagePoints` 各自 0~10000 且不可同时为 0、`sortNo` 0~9999（留空默认 10）、`enabled` 只收 0/1。
 
 ## 订单状态机
 

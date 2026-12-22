@@ -166,6 +166,23 @@ class CommentRewardRuleServiceTest {
     }
 
     @Test
+    void adminSaveRejectsNegativeSortNo() {
+        CommentRewardRuleRequest req = request(10, 20);
+        req.setSortNo(-1);
+        BizException ex = assertThrows(BizException.class, () -> service.adminSave(req));
+        assertTrue(ex.getMessage().contains("排序需在 0~9999"));
+    }
+
+    @Test
+    void adminSaveDefaultsSortNoWhenMissing() {
+        when(ruleMapper.selectOne(any())).thenReturn(null);
+        service.adminSave(request(10, 20));
+        ArgumentCaptor<CommentRewardRule> cap = ArgumentCaptor.forClass(CommentRewardRule.class);
+        verify(ruleMapper).insert(cap.capture());
+        assertEquals(10, cap.getValue().getSortNo());
+    }
+
+    @Test
     void adminSaveRejectsIllegalEnabled() {
         CommentRewardRuleRequest req = request(10, 20);
         req.setEnabled(9);

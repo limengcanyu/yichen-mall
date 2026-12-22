@@ -22,6 +22,7 @@ public class CommentRewardRuleService {
 
     private static final long DEFAULT_TENANT_ID = 0L;
     private static final int DEFAULT_SORT_NO = 10;
+    private static final int MAX_SORT_NO = 9999;
     private static final int ENABLED_YES = 1;
     private static final int ENABLED_NO = 0;
     private static final int MAX_POINTS = 10000;
@@ -120,6 +121,10 @@ public class CommentRewardRuleService {
         if (base == 0 && image == 0) {
             throw new BizException("奖励积分至少一项需大于 0");
         }
+        int sortNo = request.getSortNo() == null ? DEFAULT_SORT_NO : request.getSortNo();
+        if (sortNo < 0 || sortNo > MAX_SORT_NO) {
+            throw new BizException("排序需在 0~" + MAX_SORT_NO + " 之间");
+        }
         int enabled = request.getEnabled() == null ? ENABLED_YES : request.getEnabled();
         if (enabled != ENABLED_YES && enabled != ENABLED_NO) {
             throw new BizException("启停状态不合法");
@@ -134,7 +139,7 @@ public class CommentRewardRuleService {
         rule.setBasePoints(base);
         rule.setImagePoints(image);
         rule.setEnabled(enabled);
-        rule.setSortNo(request.getSortNo() == null ? DEFAULT_SORT_NO : request.getSortNo());
+        rule.setSortNo(sortNo);
         if (creating) {
             ruleMapper.insert(rule);
         } else {

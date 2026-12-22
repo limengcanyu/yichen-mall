@@ -86,7 +86,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 17 套端到端回归 …\n'
+printf '\n[e2e] 开始 18 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -103,6 +103,7 @@ run "运费规则"   scripts/freight_e2e.py
 run "满减活动"   scripts/promotion_e2e.py
 run "限时折扣"   scripts/flash_sale_e2e.py
 run "会员积分"   scripts/points_e2e.py
+run "评价激励"   scripts/comment_reward_e2e.py
 # 看板要按「可售库存」取数，前面十套已经买掉不少库存，先复位演示数据保证有货可选
 printf '\n[e2e] 看板回归前复位演示数据 …\n'
 bash scripts/dev.sh demo

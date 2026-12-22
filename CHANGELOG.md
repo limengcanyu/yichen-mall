@@ -3,6 +3,20 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.26.0] - 2026-12-22
+
+### Added
+
+- **评价激励 · 评价送积分（M33）**
+  - 数据：`V27__comment_reward.sql` 建 `mkt_comment_reward_rule`（`name` / `base_points` / `image_points` / `sort_no` / `enabled`）并给 `pms_comment` 加 `reward_points`（默认 0、历史不回填）；种子「评价有礼 10 / 20 启用」。
+  - 口径：`reward = basePoints + (带图 ? imagePoints : 0)`，**只看有无图、不看星级**；只发给会员（游客评价入库但 `rewardPoints` 为 0）；一条明细只能评一次天然幂等；隐藏/删除/整单退款都不回收已发积分；只加余额不加成长值；规则停用即刻不发、买家端不再提示。
+  - 后端：comment 域新增 `CommentRewardRule` / `CommentRewardRuleMapper` / `CommentRewardRuleService` / `CommentRewardRuleRequest` / `CommentCreateResult` 与公开、管理端两个 Controller；`CommentService.create` 落库后 `grantReward`（游客跳过、奖励 ≤0 跳过、`granted > 0` 才写快照），发放异常只 warn 不回滚评价；trade 域 `PointService` 新增 `grantCommentReward`、`PointLog.TYPE_COMMENT = 5`，流水查询放开 `type=5`、文案「评价奖励」。
+  - 接口：公开 `GET /api/mall/comment-reward`（`{enabled, basePoints, imagePoints, maxPoints, text}`，停用时各项 0、`text` 空）；管理端 `GET /api/admin/comment-reward-rule`（无记录 `data: null`）、`PUT /api/admin/comment-reward-rule`（upsert，返回含 `previewText`）；`POST /api/comments` 返回体由 `id` 改为 `{id, rewardPoints}`；`GET /api/admin/comments` 行新增 `rewardPoints`。
+  - 校验：名称 1~32 字（保存 trim）、两项奖励 0~10000 且不可同时为 0、排序 0~9999、`enabled` 只收 0/1。
+  - 管理端：评价页口碑汇总下新增「评价奖励」规则卡（启用标签 + 摘要 + 文字/带图 chip + 买家视角提示 + 启停开关 + 编辑入口）与规则抽屉（名称/文字奖励/带图奖励/排序/启用 + 买家视角预览 + 内联校验）；评价列表新增「奖励」列（`+N` / `—`）；`utils/commentReward.ts` 18 项纯函数单测。
+  - 买家 H5：评价页顶部奖励提示条、上传图片卡标题旁「带图可多 +N 积分」、提交成功 toast 报数；「我的积分」流水筛选新增「评价奖励」并把 `type=5` 归为进账；`utils/commentReward.ts` 8 项纯函数单测。
+  - 回归：后端 552 → 578，管理端 154 → 172，H5 206 → 214；新增 `scripts/comment_reward_e2e.py` 61 项并入 `ci-e2e.sh` 第 18 套（18 套 1035 项）。设计见 `docs/设计_M33-评价激励.md`。
+
 ## [0.25.0] - 2026-12-22
 
 ### Added
