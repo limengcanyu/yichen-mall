@@ -212,19 +212,17 @@ def points_logs(token, type_=7):
         .get("records") or []
 
 
-def pick_sku(min_price="0"):
-    """挑一个库存充足、价格不低于 min_price 的演示商品规格。"""
-    _, r = call("GET", "/api/mall/spus?pageSize=20")
+def pick_sku(min_stock=1):
+    """挑一个还有货、价格最低的商品规格（前面十几套回归会消耗库存，门槛压到 1 件）。"""
+    _, r = call("GET", "/api/mall/spus?pageSize=50")
     spus = (data_of((0, r)) or {}).get("records") or []
     best = None
     for spu in spus:
         _, d = call("GET", f"/api/mall/spus/{spu['id']}")
         for sku in (data_of((0, d)) or {}).get("skus") or []:
-            if (sku.get("stock") or 0) < 5:
+            if (sku.get("stock") or 0) < min_stock:
                 continue
             price = dec(sku.get("price"))
-            if price < dec(min_price):
-                continue
             if best is None or price < best[2]:
                 best = (spu["id"], sku["id"], price)
     return best

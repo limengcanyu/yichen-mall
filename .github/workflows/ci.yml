@@ -78,6 +78,15 @@ jobs:
           set -o pipefail
           bash scripts/ci-e2e.sh 2>&1 | tee /tmp/e2e.log
 
+      # 失败时把失败项与所在套件打到 annotations 上（Annotations 无需登录即可见，便于排查）
+      - name: Summarise e2e failures
+        if: failure()
+        run: |
+          echo "--- 失败的套件 ---"
+          grep -n '^\[e2e\] ====' /tmp/e2e.log | tail -3 || true
+          echo "--- 失败项（最多 40 条）---"
+          grep -n '\[FAIL\]' /tmp/e2e.log | head -40 | sed 's/^/::error::/' || true
+
       # 失败时把完整输出留成 artifact（job 日志 API 需要 admin 权限，artifact 公开可下）
       - name: Upload e2e log
         if: always()
