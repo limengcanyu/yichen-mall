@@ -8,6 +8,7 @@ import com.yichen.mall.trade.dto.RefundApplyRequest;
 import com.yichen.mall.trade.dto.RefundReturnRequest;
 import com.yichen.mall.trade.service.RefundDiffPayService;
 import com.yichen.mall.trade.service.RefundService;
+import com.yichen.mall.trade.service.ReturnTraceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -34,11 +35,14 @@ public class RefundController {
 
     private final RefundService refundService;
     private final RefundDiffPayService refundDiffPayService;
+    private final ReturnTraceService returnTraceService;
 
     public RefundController(RefundService refundService,
-                            RefundDiffPayService refundDiffPayService) {
+                            RefundDiffPayService refundDiffPayService,
+                            ReturnTraceService returnTraceService) {
         this.refundService = refundService;
         this.refundDiffPayService = refundDiffPayService;
+        this.returnTraceService = returnTraceService;
     }
 
     @PostMapping("/api/orders/{id}/refunds")
@@ -131,5 +135,15 @@ public class RefundController {
             @Valid @RequestBody RefundReturnRequest request) {
         refundService.returnShip(LoginContext.getUserId(), id, request);
         return R.ok();
+    }
+
+    @GetMapping("/api/refunds/{id}/return-traces")
+    @Operation(summary = "查看退货物流轨迹",
+            description = "查询本人售后单寄回商品的包裹轨迹（仅退货退款与换货、且已填退货单号时有节点）。"
+                    + "读时懒同步：距上次同步超过 refresh-minutes（默认 10 分钟）才拉渠道；"
+                    + "商家已收货后不再拉取。无单号或无寄出时间时返回空节点与提示文案，不报错。")
+    public R<Map<String, Object>> returnTraces(
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
+        return R.ok(returnTraceService.buyerTraces(LoginContext.getUserId(), id));
     }
 }

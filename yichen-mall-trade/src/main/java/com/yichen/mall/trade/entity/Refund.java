@@ -113,6 +113,9 @@ public class Refund {
     /** 补收差价到账时间（支付成功或商家线下确认） */
     private LocalDateTime diffPayTime;
 
+    /** 退货轨迹最近一次同步时间（M38，空 = 从未同步） */
+    private LocalDateTime returnTraceSyncedAt;
+
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -424,5 +427,13 @@ public class Refund {
 
     public void setDiffPayTime(LocalDateTime diffPayTime) {
         this.diffPayTime = diffPayTime;
+    }
+
+    public LocalDateTime getReturnTraceSyncedAt() {
+        return returnTraceSyncedAt;
+    }
+
+    public void setReturnTraceSyncedAt(LocalDateTime returnTraceSyncedAt) {
+        this.returnTraceSyncedAt = returnTraceSyncedAt;
     }
 }

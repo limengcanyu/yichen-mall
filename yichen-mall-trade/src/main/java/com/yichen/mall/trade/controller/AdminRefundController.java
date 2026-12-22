@@ -8,6 +8,7 @@ import com.yichen.mall.trade.dto.RefundRejectRequest;
 import com.yichen.mall.trade.dto.RefundReturnRequest;
 import com.yichen.mall.trade.service.RefundDiffPayService;
 import com.yichen.mall.trade.service.RefundService;
+import com.yichen.mall.trade.service.ReturnTraceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,11 +33,14 @@ public class AdminRefundController {
 
     private final RefundService refundService;
     private final RefundDiffPayService refundDiffPayService;
+    private final ReturnTraceService returnTraceService;
 
     public AdminRefundController(RefundService refundService,
-                                 RefundDiffPayService refundDiffPayService) {
+                                 RefundDiffPayService refundDiffPayService,
+                                 ReturnTraceService returnTraceService) {
         this.refundService = refundService;
         this.refundDiffPayService = refundDiffPayService;
+        this.returnTraceService = returnTraceService;
     }
 
     @GetMapping
@@ -132,6 +136,24 @@ public class AdminRefundController {
             @Valid @RequestBody RefundReturnRequest request) {
         refundService.reship(id, request, operator());
         return R.ok();
+    }
+
+    @GetMapping("/{id}/return-traces")
+    @Operation(summary = "查看退货物流轨迹",
+            description = "查询售后单寄回商品的包裹轨迹（懒同步，距上次同步超过 refresh-minutes 才拉渠道）。"
+                    + "商家已收货后不再拉取；无退货单号时返回空节点与提示文案，不报错。")
+    public R<Map<String, Object>> returnTraces(
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
+        return R.ok(returnTraceService.adminTraces(id));
+    }
+
+    @PostMapping("/{id}/return-traces/sync")
+    @Operation(summary = "刷新退货物流轨迹",
+            description = "忽略节流窗口强制拉一次渠道；幂等落库，响应 added 为本次新增节点数。"
+                    + "已收货的售后单直接返回缓存。")
+    public R<Map<String, Object>> syncReturnTraces(
+            @Parameter(description = "售后单 ID", example = "1") @PathVariable Long id) {
+        return R.ok(returnTraceService.sync(id));
     }
 
     /** 审核人留痕：优先用户名，取不到时退化为 admin:userId。 */

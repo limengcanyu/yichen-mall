@@ -55,6 +55,15 @@ public interface RefundMapper extends BaseMapper<Refund> {
     Refund selectByIdForUpdate(@Param("id") Long id);
 
     /**
+     * 记录退货轨迹同步时间（M38）：只更新这一列，避免整行覆盖；
+     * 不参与状态机，任何状态的售后单都可以刷新轨迹。
+     */
+    @Update("UPDATE oms_refund SET return_trace_synced_at = #{syncedAt} "
+            + "WHERE id = #{id} AND deleted = 0")
+    int touchReturnTraceSyncedAt(@Param("id") Long id,
+                                 @Param("syncedAt") LocalDateTime syncedAt);
+
+    /**
      * 条件更新状态：只有当前仍是 fromStatus 才能改，返回 0 表示已被他人推进。
      */
     @Update("UPDATE oms_refund SET status = #{toStatus}, "
