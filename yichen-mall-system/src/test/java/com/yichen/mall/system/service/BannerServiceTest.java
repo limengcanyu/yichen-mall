@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -156,5 +157,71 @@ class BannerServiceTest {
         service.delete(5L);
 
         verify(bannerMapper).deleteById(5L);
+    }
+
+    @Test
+    void listAllKeepsStatusAndSortForAdminView() {
+        when(bannerMapper.selectList(any())).thenReturn(List.of(banner(1L, "已下架", 0)));
+
+        List<Map<String, Object>> list = service.listAll();
+
+        assertEquals(0, list.get(0).get("status"));
+        assertEquals(1, list.get(0).get("sort"));
+        assertEquals("已下架", list.get(0).get("title"));
+    }
+
+    @Test
+    void createRejectsCategoryLinkWithoutTarget() {
+        BannerSaveRequest request = request("分类位");
+        request.setLinkType("CATEGORY");
+
+        BizException e = assertThrows(BizException.class, () -> service.create(request));
+
+        assertTrue(e.getMessage().contains("分类"), e.getMessage());
+        verify(bannerMapper, never()).insert(any(SysBanner.class));
+    }
+
+    @Test
+    void createRejectsUnknownLinkType() {
+        BannerSaveRequest request = request("未知跳转");
+        request.setLinkType("ARTICLE");
+
+        BizException e = assertThrows(BizException.class, () -> service.create(request));
+
+        assertTrue(e.getMessage().contains("跳转类型"), e.getMessage());
+    }
+
+    @Test
+    void createRejectsUnknownStatus() {
+        BannerSaveRequest request = request("状态越界");
+        request.setStatus(2);
+
+        BizException e = assertThrows(BizException.class, () -> service.create(request));
+
+        assertTrue(e.getMessage().contains("状态"), e.getMessage());
+    }
+
+    @Test
+    void deleteMissingBannerFails() {
+        when(bannerMapper.selectById(8L)).thenReturn(null);
+
+        BizException e = assertThrows(BizException.class, () -> service.delete(8L));
+
+        assertTrue(e.getMessage().contains("运营位不存在"), e.getMessage());
+        verify(bannerMapper, never()).deleteById(8L);
+    }
+
+    @Test
+    void blankOptionalFieldsAreStoredAsNull() {
+        BannerSaveRequest request = request("空白副标题");
+        request.setSubtitle("   ");
+        request.setImageUrl("");
+
+        service.create(request);
+
+        ArgumentCaptor<SysBanner> captor = ArgumentCaptor.forClass(SysBanner.class);
+        verify(bannerMapper).insert(captor.capture());
+        assertNull(captor.getValue().getSubtitle());
+        assertNull(captor.getValue().getImageUrl());
     }
 }

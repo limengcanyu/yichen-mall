@@ -164,4 +164,12 @@ class AuthServiceTest {
         user.setStatus(1);
         return user;
     }
+
+    @Test
+    void encodePasswordProducesVerifiableHash() {
+        String hash = service().encodePassword("yichen123");
+
+        assertFalse("yichen123".equals(hash));
+        assertTrue(encoder.matches("yichen123", hash));
+    }
 }
