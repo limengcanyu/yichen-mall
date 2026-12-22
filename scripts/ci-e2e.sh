@@ -10,7 +10,7 @@
 #   3. 导入演示数据（空库首启时必需）
 #   4. 依次运行 mall / member / comment / comment-ops / payment / refund / refund-v2 / refund-reason /
 #      coupon / order-center / favorite / logistics / freight / promotion / flash-sale / points /
-#      dashboard / sign-in 十九套回归（任一失败即整体失败）
+#      comment-reward / sign-in / point-exchange / dashboard 二十套回归（任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
 # 退出码：与首个失败的回归脚本一致；全部通过为 0。
@@ -86,7 +86,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 19 套端到端回归 …\n'
+printf '\n[e2e] 开始 20 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -105,6 +105,7 @@ run "限时折扣"   scripts/flash_sale_e2e.py
 run "会员积分"   scripts/points_e2e.py
 run "评价激励"   scripts/comment_reward_e2e.py
 run "会员签到"   scripts/sign_in_e2e.py
+run "积分兑券"   scripts/point_exchange_e2e.py
 # 看板要按「可售库存」取数，前面十套已经买掉不少库存，先复位演示数据保证有货可选
 printf '\n[e2e] 看板回归前复位演示数据 …\n'
 bash scripts/dev.sh demo

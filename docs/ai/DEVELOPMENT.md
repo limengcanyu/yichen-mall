@@ -112,6 +112,10 @@ IDE 里断点调试后端时，先 `docker compose up -d mysql redis s3`，再�
 
 13. **`dev.sh rebuild web|app-ui` 后浏览器可能还在用旧 bundle**：新镜像里 assets 哈希已变，但 `index.html` 被浏览器缓存时仍引用旧文件名，页面看着「样式没生效」（M27 实测：`Comments.vue` 的 `justify-content` 改了但截图没变，浏览器里 `data-v-xxx` 与容器 CSS 里的哈希对不上）。无头截图务必 `Network.setCacheDisabled` + `Page.reload { ignoreCache: true }`；人工排查先强刷、再对比 `document.querySelector('[data-v-...]')` 的哈希。
 
+14. **e2e 断言别用 `int(x or -1)` 兜 0**：`remaining=0`、`exchangePoints=0` 这类合法 0 会被 `or` 判成假、变成 -1，断言直接错（M35 踩到三处）。合法 0 就写 `== 0`，只在需要区分 None 时才判 `is None`。
+15. **几个容易记错的返回/字段名**：`POST /api/admin/coupons` 只返回券 ID（`Long`）不是对象；`GET /api/coupons/mine` 行里持券状态叫 `userStatus`（0 未使用）、持券 ID 叫 `userCouponId`（下单也传这个名）；`POST /api/auth/login` 的令牌在 `data.accessToken`。
+16. **并行改版本号会打断 docker build**：一次改 10 个子模块 pom 的 `<version>` 时，若同时触发 `docker compose build`，构建可能读到「子 pom 已是新版本、根 pom 还是旧版本」的中间态，报 `Non-resolvable parent POM`。改完再构建，或报错后重试即可，不是代码问题。
+
 ## AI 工具须知
 
 - 根目录 `AGENTS.md` 是入口索引；`CLAUDE.md` 只做 `@AGENTS.md` 引用

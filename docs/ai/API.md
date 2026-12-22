@@ -414,6 +414,23 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - **文案三形态**（后端 `textOf`，管理端预览与 H5 提示同一口径）：双奖励「每天签到 +B 积分，连签 N 天再 +C」/ 只基础「每天签到 +B 积分」/ 只周期「连签 N 天可得 C 积分」；两项皆 0 不允许保存。
 - **校验**：`name` 1~32 字、`basePoints` / `cycleBonus` 各自 0~10000 且不可同时为 0、`cycleDays` 1~30、`sortNo` 0~9999（留空默认 10）、`enabled` 只收 0/1。
 
+## 积分兑换优惠券（M35）
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/mall/point-exchanges | 公开 | 兑换列表：只出启用配置且在发放期内的券，含 `id/couponId/couponName/faceText/ruleText/points/remaining/totalCount/issuedCount/expireAt/sortNo/soldOut/status`；登录后多 `owned`（未登录恒 `false`） |
+| POST | /api/point-exchanges/{id}/exchange | MEMBER | 兑换：返回 `{points, balance, couponId, couponName, faceText, ruleText, userCouponId, expireAt}` |
+| GET | /api/admin/point-exchanges | ADMIN | 全部配置（含停用），行带 `couponInvalid`（券已停用/过期/被删） |
+| POST | /api/admin/point-exchanges | ADMIN | 新建：`{couponId, points, sortNo?, enabled?}`；同一张券只能配一次 |
+| PUT | /api/admin/point-exchanges/{id} | ADMIN | 编辑：只改 `points/sortNo/enabled`；传不同 `couponId` 报「不支持更换优惠券，请删除后重新创建」 |
+| PUT | /api/admin/point-exchanges/{id}/status | ADMIN | 启停：body `{enabled: 0|1}` |
+
+- **配置表只管「多少分换哪张券」**：`mkt_point_exchange`（`coupon_id` / `points` / `sort_no` / `enabled`），券的面额、门槛、有效期、发行量仍由 `mkt_coupon` 管；V29 只建表加列、**不预置配置**（V17 未内置券模板）。
+- **兑换顺序**：校验配置 → 校验券（`CouponService.issue`）→ 本人已持有则拒 → `issued_count` 条件自增 → 扣可用积分；同一事务，任一步失败整单回滚（券不发出、库存自增回退、积分不动）。
+- **与领券中心共享额度**：`mkt_user_coupon` 唯一键 `uk_user_coupon(user_id, coupon_id)` 兜底「每人每券 1 张」，领过的不能兑、兑过的不能领；`source` 1 领取 / 2 兑换、`exchange_points` 记兑换花费（领取为 0），`GET /api/coupons/mine` 行输出这两个字段。
+- **积分**：`PointService.consume` 条件 `points >= p AND points - locked_points >= p`（不侵占下单冻结），写 `ums_point_log(type=7)`「积分兑换」；券用掉或过期都不退分。
+- **校验**：`所需积分需在 1–100000 之间`、`排序需在 0–9999 之间`、`请选择要兑换的优惠券`、`该券已配置兑换`；兑换失败 `兑换活动不存在` / `兑换活动已关闭` / `优惠券已停止发放` / `该优惠券已领取` / `优惠券已领完` / `积分不足，还差 N 分` / `请先登录会员后再兑换`。
+
 ## 订单状态机
 
 ```

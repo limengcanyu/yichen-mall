@@ -3,6 +3,20 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.28.0] - 2026-12-22
+
+### Added
+
+- **积分兑换优惠券（M35）**
+  - 数据：`V29__point_exchange.sql` 建 `mkt_point_exchange`（`coupon_id` / `points` / `sort_no` / `enabled`），并给 `mkt_user_coupon` 加 `source`（1 领取 / 2 兑换，默认 1）与 `exchange_points`（兑换花费积分快照，默认 0）；**不预置兑换配置**（V17 未内置券模板，写死 `coupon_id` 会指向不存在的券）。
+  - 口径：`mkt_point_exchange` 只回答「多少分换哪张券」，券的面额/门槛/有效期/发行量仍由 `mkt_coupon` 管；兑换顺序「先校验 → 发券 → 扣分」同事务，失败整单回滚（券不发出、库存自增回退、积分不动）；每人每张券限 1 张，与领券中心**共享** `uk_user_coupon(user_id, coupon_id)` 额度；只扣可用积分（`points - locked_points >= p`，不侵占下单冻结）；券用掉或过期都不退分。
+  - 后端：trade 域新增 `PointExchange` / `PointExchangeMapper` / `PointExchangeRequest` / `PointExchangeStatusRequest` / `PointExchangeService`（`mallList` / `exchange` / `adminList` / `adminCreate` / `adminUpdate` / `adminStatus`）与 `PointExchangeController` / `AdminPointExchangeController`；`UserCoupon` 加 `SOURCE_CLAIM=1` / `SOURCE_EXCHANGE=2` 与 `exchangePoints`，`CouponService` 抽出 `issue(userId, couponId, source, exchangePoints)` 作为领取与兑换共用发券入口、`ownerView` 输出 `source` / `exchangePoints`；`PointLog.TYPE_EXCHANGE=7`、`PointService.consume`（条件 UPDATE）与 `PointAccountMapper.consume`，流水查询放开 `type=7`、文案「积分兑换」；`WebMvcConfig.PUBLIC_PATHS` 放行 `/api/mall/point-exchanges`。
+  - 接口：公开 `GET /api/mall/point-exchanges`（只出启用配置与在发放期内的券，含 `faceText` / `ruleText` / `points` / `remaining` / `totalCount` / `issuedCount` / `expireAt` / `sortNo` / `soldOut`，登录后带 `owned`）；会员 `POST /api/point-exchanges/{id}/exchange`（返回扣减积分、余额、券快照与 `userCouponId`）；管理端 `GET/POST /api/admin/point-exchanges`、`PUT /{id}`、`PUT /{id}/status`（编辑**不允许换券**，`enabled` 收 0/1）。
+  - 校验：`请选择要兑换的优惠券` / `该券已配置兑换` / `不支持更换优惠券，请删除后重新创建` / `所需积分需在 1–100000 之间` / `排序需在 0–9999 之间`；兑换失败 `兑换活动不存在` / `兑换活动已关闭` / `该优惠券已领取` / `优惠券已领完` / `积分不足，还差 N 分` / `请先登录会员后再兑换`。
+  - 管理端：「营销」下新增「积分兑券」页（列表带兑换进度与已兑数、启停开关、460px 抽屉：新建选券 / 编辑锁券 / 所需积分 / 排序 / 启用 / 买家视角预览 / 内联校验；券停用或过期标 `couponInvalid`）；`utils/pointExchange.ts` 21 项纯函数单测。
+  - 买家 H5：「我的积分」余额卡下新增「积分兑券」入口卡（副标题带可用积分）；新增 `/point-exchange` 页（可用积分概览 + 积分明细/我的券快捷入口 + 券卡列表 + 确认弹窗 + 兑换后原地刷新为「已持有」+ 空态 + 游客引导）；「我的券」给兑换来源的券加「积分兑换」角标；流水筛选新增「积分兑换」并归为出账；`utils/pointExchange.ts` 18 项纯函数单测。
+  - 回归：后端 595 → 620，管理端 193 → 214，H5 238 → 256；新增 `scripts/point_exchange_e2e.py` 84 项并入 `ci-e2e.sh` 第 20 套（20 套 1197 项）。设计见 `docs/设计_M35-积分兑换优惠券.md`。
+
 ## [0.27.0] - 2026-12-22
 
 ### Added
