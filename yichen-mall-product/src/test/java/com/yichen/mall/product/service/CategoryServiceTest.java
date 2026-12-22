@@ -3,6 +3,9 @@ package com.yichen.mall.product.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.product.dto.CategoryCreateRequest;
+import com.yichen.mall.product.dto.CategoryTreeNode;
+import com.yichen.mall.product.dto.CategoryUpdateRequest;
 import com.yichen.mall.product.entity.Category;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.CategoryMapper;
@@ -11,8 +14,12 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -73,5 +80,122 @@ class CategoryServiceTest {
         assertDoesNotThrow(() -> service.delete(9L));
 
         verify(categoryMapper).deleteById(9L);
+    }
+
+    @Test
+    void createRejectsMissingParent() {
+        CategoryCreateRequest request = new CategoryCreateRequest();
+        request.setName("茶具");
+        request.setParentId(77L);
+        when(categoryMapper.selectById(77L)).thenReturn(null);
+
+        BizException ex = assertThrows(BizException.class, () -> service.create(request));
+
+        assertTrue(ex.getMessage().contains("父分类不存在"));
+        verify(categoryMapper, never()).insert(any(Category.class));
+    }
+
+    @Test
+    void createUnderRootDefaultsSortAndStatus() {
+        CategoryCreateRequest request = new CategoryCreateRequest();
+        request.setName("茶具");
+        request.setParentId(0L);
+
+        service.create(request);
+
+        ArgumentCaptor<Category> captor = ArgumentCaptor.forClass(Category.class);
+        verify(categoryMapper).insert(captor.capture());
+        Category saved = captor.getValue();
+        assertEquals("茶具", saved.getName());
+        assertEquals(0L, saved.getParentId());
+        assertEquals(0, saved.getSort());
+        assertEquals(1, saved.getStatus());
+    }
+
+    @Test
+    void createUnderChildParentChecksExistence() {
+        CategoryCreateRequest request = new CategoryCreateRequest();
+        request.setName("紫砂");
+        request.setParentId(5L);
+        request.setSort(9);
+        Category parent = new Category();
+        parent.setId(5L);
+        when(categoryMapper.selectById(5L)).thenReturn(parent);
+
+        service.create(request);
+
+        ArgumentCaptor<Category> captor = ArgumentCaptor.forClass(Category.class);
+        verify(categoryMapper).insert(captor.capture());
+        assertEquals(5L, captor.getValue().getParentId());
+        assertEquals(9, captor.getValue().getSort());
+    }
+
+    @Test
+    void updateRejectsMissingCategory() {
+        CategoryUpdateRequest request = new CategoryUpdateRequest();
+        request.setId(9L);
+        request.setName("茶具");
+        when(categoryMapper.selectById(9L)).thenReturn(null);
+
+        BizException ex = assertThrows(BizException.class, () -> service.update(request));
+
+        assertTrue(ex.getMessage().contains("分类不存在"));
+        verify(categoryMapper, never()).updateById(any(Category.class));
+    }
+
+    @Test
+    void updateKeepsSortAndStatusWhenNull() {
+        Category existing = new Category();
+        existing.setId(9L);
+        existing.setName("旧名");
+        existing.setSort(3);
+        existing.setStatus(1);
+        when(categoryMapper.selectById(9L)).thenReturn(existing);
+        CategoryUpdateRequest request = new CategoryUpdateRequest();
+        request.setId(9L);
+        request.setName("新名");
+
+        service.update(request);
+
+        ArgumentCaptor<Category> captor = ArgumentCaptor.forClass(Category.class);
+        verify(categoryMapper).updateById(captor.capture());
+        assertEquals("新名", captor.getValue().getName());
+        assertEquals(3, captor.getValue().getSort());
+        assertEquals(1, captor.getValue().getStatus());
+    }
+
+    @Test
+    void mallTreeNestsChildrenBySort() {
+        Category root = category(1L, "茶具", 0L, 2);
+        Category big = category(3L, "大杯", 1L, 5);
+        Category small = category(2L, "小杯", 1L, 1);
+        when(categoryMapper.selectList(any())).thenReturn(List.of(root, big, small));
+
+        List<CategoryTreeNode> tree = service.mallTree();
+
+        assertEquals(1, tree.size());
+        CategoryTreeNode node = tree.get(0);
+        assertEquals("茶具", node.getName());
+        assertEquals(2, node.getChildren().size());
+        assertEquals("小杯", node.getChildren().get(0).getName());
+        assertEquals("大杯", node.getChildren().get(1).getName());
+    }
+
+    @Test
+    void treeReturnsEmptyWhenNoCategory() {
+        when(categoryMapper.selectList(any())).thenReturn(List.of());
+
+        assertTrue(service.tree().isEmpty());
+        assertTrue(service.mallTree().isEmpty());
+    }
+
+    private static Category category(Long id, String name, Long parentId, int sort) {
+        Category category = new Category();
+        category.setId(id);
+        category.setName(name);
+        category.setParentId(parentId);
+        category.setSort(sort);
+        category.setStatus(1);
+        return category;
     }
 }

@@ -276,4 +276,103 @@ class FlashSaleServiceTest {
         service.updateStatus(5L, 0);
         verify(flashSaleMapper).updateById(any(FlashSale.class));
     }
+
+    // ---------- 列表与编辑（M37-3 补齐） ----------
+
+    @Test
+    void mallListReturnsEmptyWhenNoActiveSale() {
+        assertTrue(service.mallList().isEmpty());
+    }
+
+    @Test
+    void mallListSkipsSaleWithoutItemsAndBuildsViews() {
+        LocalDateTime now = LocalDateTime.now();
+        when(flashSaleMapper.selectList(any())).thenReturn(List.of(
+                sale(1L, "空活动", now.minusHours(1), now.plusHours(1), 1),
+                sale(2L, "有货", now.minusHours(1), now.plusHours(1), 1)));
+        when(itemMapper.selectList(any())).thenReturn(List.of(item(1L, 2L, 1002L, "1299.00")));
+        when(skuMapper.selectBatchIds(any())).thenReturn(List.of(sku(1002L, 101L, "星辰 A3", "1499.00")));
+        Spu spu = new Spu();
+        spu.setId(101L);
+        spu.setName("星辰手机");
+        spu.setStatus(1);
+        when(spuMapper.selectBatchIds(any())).thenReturn(List.of(spu));
+
+        List<Map<String, Object>> list = service.mallList();
+
+        assertEquals(1, list.size());
+        Map<String, Object> sale = list.get(0);
+        assertEquals("有货", sale.get("name"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) sale.get("items");
+        assertEquals("星辰 A3", items.get(0).get("skuName"));
+        assertEquals("星辰手机", items.get(0).get("spuName"));
+        assertEquals(new BigDecimal("1299.00"), items.get(0).get("promoPrice"));
+    }
+
+    @Test
+    void adminListFiltersByState() {
+        LocalDateTime now = LocalDateTime.now();
+        when(flashSaleMapper.selectList(any())).thenReturn(List.of(
+                sale(1L, "进行中", now.minusHours(1), now.plusHours(1), 1),
+                sale(2L, "已停用", now.minusHours(1), now.plusHours(1), 0),
+                sale(3L, "未开始", now.plusDays(1), now.plusDays(2), 1),
+                sale(4L, "已结束", now.minusDays(2), now.minusDays(1), 1)));
+
+        assertEquals(List.of("running"), names(service.adminList(null, "running")));
+        assertEquals(List.of("disabled"), names(service.adminList(null, "disabled")));
+        assertEquals(List.of("upcoming"), names(service.adminList(null, "upcoming")));
+        assertEquals(List.of("ended"), names(service.adminList(null, "ended")));
+        assertEquals(4, service.adminList(null, null).size());
+        assertEquals(4, service.adminList(null, " ").size());
+    }
+
+    @Test
+    void adminListReturnsEmptyWhenNothingConfigured() {
+        assertTrue(service.adminList(1, "running").isEmpty());
+    }
+
+    @Test
+    void updateRejectsMissingSale() {
+        when(flashSaleMapper.selectById(99L)).thenReturn(null);
+        BizException ex = assertThrows(BizException.class, () -> service.update(99L,
+                request("闪促", LocalDateTime.now(), LocalDateTime.now().plusDays(1), 1, 1002L, "1.00")));
+        assertTrue(ex.getMessage().contains("活动不存在"));
+    }
+
+    @Test
+    void updateReplacesItemsInPlace() {
+        LocalDateTime now = LocalDateTime.now();
+        when(flashSaleMapper.selectById(5L)).thenReturn(sale(5L, "旧名", now.minusHours(1), now.plusHours(1), 1));
+        when(skuMapper.selectById(1002L)).thenReturn(sku(1002L, 101L, "星辰 A3", "1499.00"));
+        Spu spu = new Spu();
+        spu.setId(101L);
+        spu.setStatus(1);
+        when(spuMapper.selectById(101L)).thenReturn(spu);
+
+        service.update(5L, request("新名", now.minusHours(1), now.plusDays(1), 0, 1002L, "1299.00"));
+
+        verify(flashSaleMapper).updateById(any(FlashSale.class));
+        verify(itemMapper).delete(any());
+        verify(itemMapper).insert(any(FlashSaleItem.class));
+    }
+
+    @Test
+    void updateStatusRejectsIllegalValue() {
+        assertTrue(assertThrows(BizException.class, () -> service.updateStatus(5L, null))
+                .getMessage().contains("启停状态不合法"));
+        assertTrue(assertThrows(BizException.class, () -> service.updateStatus(5L, 2))
+                .getMessage().contains("启停状态不合法"));
+    }
+
+    @Test
+    void updateStatusRejectsMissingSale() {
+        when(flashSaleMapper.selectById(99L)).thenReturn(null);
+        assertTrue(assertThrows(BizException.class, () -> service.updateStatus(99L, 1))
+                .getMessage().contains("活动不存在"));
+    }
+
+    private static List<Object> names(List<Map<String, Object>> rows) {
+        return rows.stream().map(row -> row.get("state")).toList();
+    }
 }
