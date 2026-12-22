@@ -13,6 +13,45 @@
       </div>
     </div>
 
+    <!-- 签到规则（M34）：不单开菜单，卡在会员列表上方，运营随时能看到「现在一天发几分」 -->
+    <div v-loading="ruleLoading" class="yc-card rule-card">
+      <div class="rule-main">
+        <div class="rule-head">
+          <span class="rule-title">每日签到</span>
+          <el-tag v-if="rule" :type="rule.enabled === 1 ? 'success' : 'info'" effect="light" round>
+            {{ rule.enabled === 1 ? '已启用' : '已停用' }}
+          </el-tag>
+          <el-tag v-else type="info" effect="plain" round>未配置</el-tag>
+        </div>
+        <p class="rule-desc">{{ ruleSummaryText }}</p>
+        <div class="rule-chips">
+          <span class="rule-chip">
+            每日基础 <b>{{ rule?.basePoints ?? 0 }}</b> 积分
+          </span>
+          <span class="rule-chip">
+            连签 <b>{{ rule?.cycleDays ?? 0 }}</b> 天额外 <b>+{{ rule?.cycleBonus ?? 0 }}</b>
+          </span>
+          <span class="rule-chip preview">买家看到：{{ buyerRuleText || '（不显示提示）' }}</span>
+          <span v-if="ruleTodayText" class="rule-chip count">{{ ruleTodayText }}</span>
+        </div>
+        <p class="rule-hint">
+          只加积分余额不加成长值（等级仍只认消费）；每人每天一次，重复签由唯一键兜底；停用后签到入口即关闭
+        </p>
+      </div>
+      <div class="rule-actions">
+        <el-switch
+          v-if="rule"
+          v-model="ruleEnabledSwitch"
+          :loading="ruleSaving"
+          inline-prompt
+          active-text="启用"
+          inactive-text="停用"
+          @change="toggleRule"
+        />
+        <el-button :icon="Setting" @click="openRuleDrawer">编辑规则</el-button>
+      </div>
+    </div>
+
     <div class="yc-card">
       <div class="yc-card-head filter-head">
         <div class="filter-left">
@@ -191,13 +230,90 @@
         </el-table>
       </template>
     </el-drawer>
+
+    <el-drawer v-model="ruleVisible" title="签到规则" size="460px">
+      <el-form label-width="104px" @submit.prevent>
+        <el-form-item label="规则名称">
+          <el-input v-model="ruleForm.name" placeholder="仅后台可见，如 每日签到" maxlength="32" />
+        </el-form-item>
+        <el-form-item label="每日基础">
+          <el-input-number
+            v-model="ruleForm.basePoints"
+            :min="0"
+            :max="10000"
+            :step="1"
+            controls-position="right"
+          />
+          <p class="field-hint">每天签到都发的积分，0 表示只奖励连签达成</p>
+        </el-form-item>
+        <el-form-item label="连签周期">
+          <el-input-number
+            v-model="ruleForm.cycleDays"
+            :min="1"
+            :max="30"
+            :step="1"
+            controls-position="right"
+          />
+          <p class="field-hint">第 N 天、第 2N 天……额外加奖励</p>
+        </el-form-item>
+        <el-form-item label="周期奖励">
+          <el-input-number
+            v-model="ruleForm.cycleBonus"
+            :min="0"
+            :max="10000"
+            :step="5"
+            controls-position="right"
+          />
+          <p class="field-hint">连签满一个周期的额外积分，0 表示没有周期奖励</p>
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="ruleForm.sortNo" :min="0" :max="9999" controls-position="right" />
+          <p class="field-hint">多条规则时取最小者生效，单条规则可忽略</p>
+        </el-form-item>
+        <el-form-item label="启用">
+          <el-switch v-model="ruleForm.enabled" active-text="启用中" inactive-text="已停用" />
+        </el-form-item>
+        <el-form-item label="买家视角">
+          <div class="preview-card">
+            <div class="preview-title">签到页顶部提示</div>
+            <div class="preview-body">
+              {{ previewRuleText || '（不显示提示）' }}
+            </div>
+            <div class="preview-foot">
+              单日最多 {{ previewDailyMax }} 积分 · 连签第 {{ ruleForm.cycleDays || 0 }} 天额外 +{{
+                ruleForm.cycleBonus || 0
+              }}
+            </div>
+          </div>
+        </el-form-item>
+        <p v-for="err in ruleErrors" :key="err" class="preview-error">{{ err }}</p>
+      </el-form>
+      <template #footer>
+        <el-button @click="ruleVisible = false">取消</el-button>
+        <el-button type="primary" :loading="ruleSaving" :disabled="ruleErrors.length > 0" @click="saveRule">
+          保存规则
+        </el-button>
+      </template>
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { Refresh, Search, Setting } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import { api } from '../api'
+import {
+  dailyMax,
+  formOfRule,
+  ruleFormErrors,
+  rulePayload,
+  ruleText,
+  summaryText,
+  todayCountText,
+  type RuleForm,
+  type SignInRule,
+} from '../utils/signIn'
 import {
   growthGapText,
   levelOptions,
@@ -275,13 +391,183 @@ async function openDetail(row: any) {
   }
 }
 
+/* 签到规则（M34）：独立加载，规则接口慢也不挡列表 */
+const rule = ref<SignInRule | null>(null)
+const ruleLoading = ref(false)
+const ruleSaving = ref(false)
+const ruleVisible = ref(false)
+const ruleEnabledSwitch = ref(false)
+const ruleForm = reactive<RuleForm>(formOfRule(null))
+
+const ruleSummaryText = computed(() => summaryText(rule.value))
+const ruleTodayText = computed(() => todayCountText(rule.value))
+const buyerRuleText = computed(() =>
+  rule.value ? ruleText(rule.value.basePoints, rule.value.cycleDays, rule.value.cycleBonus) : '',
+)
+const ruleErrors = computed(() => ruleFormErrors(ruleForm))
+const previewRuleText = computed(() => ruleText(ruleForm.basePoints, ruleForm.cycleDays, ruleForm.cycleBonus))
+const previewDailyMax = computed(() => dailyMax(ruleForm.basePoints, ruleForm.cycleBonus))
+
+async function loadRule() {
+  ruleLoading.value = true
+  try {
+    const data: any = await api.get('/admin/sign-in-rule')
+    rule.value = data ?? null
+    ruleEnabledSwitch.value = Number(data?.enabled ?? 0) === 1
+  } finally {
+    ruleLoading.value = false
+  }
+}
+
+function openRuleDrawer() {
+  Object.assign(ruleForm, formOfRule(rule.value))
+  ruleVisible.value = true
+}
+
+/** 规则卡开关：只改 enabled，其余字段沿用当前规则；失败回滚开关。 */
+async function toggleRule(next: boolean | string | number) {
+  const enabled = next === true
+  ruleSaving.value = true
+  try {
+    await api.put('/admin/sign-in-rule', {
+      name: rule.value?.name || '每日签到',
+      basePoints: Number(rule.value?.basePoints ?? 0),
+      cycleDays: Number(rule.value?.cycleDays ?? 7),
+      cycleBonus: Number(rule.value?.cycleBonus ?? 0),
+      sortNo: Number(rule.value?.sortNo ?? 10),
+      enabled: enabled ? 1 : 0,
+    })
+    ElMessage.success(enabled ? '已启用签到' : '已停用签到')
+    await loadRule()
+  } catch (e) {
+    ruleEnabledSwitch.value = !enabled
+    throw e
+  } finally {
+    ruleSaving.value = false
+  }
+}
+
+async function saveRule() {
+  if (ruleErrors.value.length > 0) {
+    ElMessage.warning(ruleErrors.value[0])
+    return
+  }
+  ruleSaving.value = true
+  try {
+    await api.put('/admin/sign-in-rule', rulePayload(ruleForm))
+    ElMessage.success('规则已保存，对之后的签到生效')
+    ruleVisible.value = false
+    await loadRule()
+  } finally {
+    ruleSaving.value = false
+  }
+}
+
 onMounted(async () => {
   await loadLevels()
   await load()
+  loadRule()
 })
 </script>
 
 <style scoped>
+.rule-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+.rule-main {
+  min-width: 0;
+}
+.rule-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rule-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+}
+.rule-desc {
+  margin: 6px 0 8px;
+  font-size: 13px;
+  color: #4b5563;
+}
+.rule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rule-chip {
+  padding: 3px 9px;
+  font-size: 12px;
+  color: #4b5563;
+  background: #f7f8fc;
+  border: 1px solid #eef0f6;
+  border-radius: 999px;
+}
+.rule-chip b {
+  color: #b45309;
+  font-weight: 600;
+}
+.rule-chip.preview {
+  color: #92400e;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.rule-chip.count {
+  color: #1d4ed8;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.rule-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #9ca3af;
+}
+.rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.field-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #9ca3af;
+  line-height: 1.5;
+}
+.preview-card {
+  width: 100%;
+  padding: 10px 12px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+}
+.preview-title {
+  font-size: 12px;
+  color: #92400e;
+}
+.preview-body {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #78350f;
+}
+.preview-foot {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #a16207;
+}
+.preview-error {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #dc2626;
+}
 .head-actions {
   display: flex;
   gap: 10px;
