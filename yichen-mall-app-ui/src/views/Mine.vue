@@ -33,6 +33,7 @@ const entries = [
 
 const tools = [
   { label: '全部订单', icon: 'orders-o', path: '/orders' },
+  { label: '每日签到', icon: 'calendar-o', path: '/sign-in' },
   { label: '我的收藏', icon: 'like-o', path: '/favorites' },
   { label: '浏览足迹', icon: 'clock-o', path: '/footprints' },
   { label: '我的优惠券', icon: 'coupon-o', path: '/coupons' },
@@ -69,6 +70,22 @@ async function loadPoints() {
   }
 }
 
+/** 每日签到（M34）：菜单右侧显示「今日已签」或「+N 积分」，拉不到就留空。 */
+const signText = ref('')
+
+async function loadSign() {
+  if (!logged.value) {
+    signText.value = ''
+    return
+  }
+  try {
+    const data: any = await api.get('/member/sign-in')
+    signText.value = data?.todaySigned ? '今日已签' : `+${Number(data?.nextPoints ?? 0)} 积分`
+  } catch {
+    signText.value = ''
+  }
+}
+
 async function doLogout() {
   await showConfirmDialog({
     title: '退出登录',
@@ -92,6 +109,7 @@ async function doReset() {
 onMounted(() => {
   loadStats()
   loadPoints()
+  loadSign()
 })
 </script>
 
@@ -147,6 +165,7 @@ onMounted(() => {
       <div v-for="t in tools" :key="t.label" class="menu-item" @click="router.push(t.path)">
         <van-icon :name="t.icon" size="18" color="#4f46e5" />
         <span>{{ t.label }}</span>
+        <span v-if="t.path === '/sign-in' && signText" class="menu-extra">{{ signText }}</span>
         <van-icon name="arrow" color="#c4c8d4" />
       </div>
       <div v-if="logged" class="menu-item" @click="router.push('/points')">

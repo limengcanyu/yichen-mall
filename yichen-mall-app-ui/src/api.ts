@@ -263,6 +263,55 @@ export async function uploadCommentImage(file: File): Promise<string> {
   return data.url as string
 }
 
+/* ---------------- 每日签到（M34） ---------------- */
+
+/** 签到规则（公开）：只用来展示提示，停用时各项为 0、text 为空串。 */
+export interface SignInRuleView {
+  enabled: boolean
+  basePoints: number
+  cycleDays: number
+  cycleBonus: number
+  maxDailyPoints: number
+  text: string
+}
+
+/** 签到面板（会员）。 */
+export interface SignInBoard {
+  rule: SignInRuleView
+  today: string
+  todaySigned: boolean
+  continuousDays: number
+  totalDays: number
+  todayPoints: number
+  nextPoints: number
+  nextBonusDays: number
+  monthSignedCount: number
+  monthDates: string[]
+}
+
+/** 签到结果。 */
+export interface SignInResult {
+  points: number
+  basePoints: number
+  bonusPoints: number
+  continuousDays: number
+  todaySigned: boolean
+  nextBonusDays: number
+  totalDays: number
+}
+
+export function signInRule(): Promise<SignInRuleView> {
+  return api.get('/mall/sign-in/rule') as any
+}
+
+export function signInBoard(): Promise<SignInBoard> {
+  return api.get('/member/sign-in') as any
+}
+
+export function doSignIn(): Promise<SignInResult> {
+  return api.post('/member/sign-in') as any
+}
+
 /* ---------------- 优惠券（M22） ---------------- */
 
 /** 领券中心：启用且未到期的券；会员登录后带 claimed（是否已领）。 */

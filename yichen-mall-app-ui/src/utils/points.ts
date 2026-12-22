@@ -207,12 +207,13 @@ export const LOG_FILTERS: { label: string; value: number | null }[] = [
   { label: '全部', value: null },
   { label: '获取', value: 1 },
   { label: '评价奖励', value: 5 },
+  { label: '签到奖励', value: 6 },
   { label: '抵扣', value: 2 },
   { label: '退回', value: 3 },
   { label: '扣回', value: 4 },
 ]
 
-/** 流水类型对应的色调：获取/退回/评价奖励是进账（绿），抵扣/扣回是出账（红）。 */
+/** 流水类型对应的色调：获取/退回/评价奖励/签到奖励是进账（绿），抵扣/扣回是出账（红）。 */
 export function logTone(type: number | null | undefined): 'in' | 'out' {
-  return type === 1 || type === 3 || type === 5 ? 'in' : 'out'
+  return type === 1 || type === 3 || type === 5 || type === 6 ? 'in' : 'out'
 }
