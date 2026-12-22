@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.29.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.29.0.md)（2026-12-22 · 当前）
+- [v0.30.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.30.0.md)（2026-12-22 · 当前）
+- [v0.29.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.29.0.md)（2026-12-22）
 - [v0.28.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.28.0.md)（2026-12-22）
 - [v0.27.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.27.0.md)（2026-12-22）
 - [v0.26.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.26.0.md)（2026-12-22）

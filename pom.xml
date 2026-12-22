@@ -6,7 +6,7 @@
 
     <groupId>com.yichen</groupId>
     <artifactId>yichen-mall</artifactId>
-    <version>0.29.0</version>
+    <version>0.30.0</version>
     <packaging>pom</packaging>
     <name>易宸商城 YiChen Mall</name>
     <description>易宸家族的开源电商系统 —— 易用的电商底座</description>
@@ -193,6 +193,44 @@
                         <goals>
                             <goal>report</goal>
                         </goals>
+                    </execution>
+                    <!--
+                      check：把 M37 的覆盖率口径固化进构建（行 ≥70% / 分支 ≥55%，逐模块生效）。
+                      排除数据载体（entity/dto/enums）——它们只有 getter/setter，用测试凑数字没有意义，
+                      排除按包路径而非类名，防止改名绕过。haltOnFailure=true 让不达标直接构建失败。
+                    -->
+                    <execution>
+                        <id>check</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <haltOnFailure>true</haltOnFailure>
+                            <rules>
+                                <rule>
+                                    <element>BUNDLE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.70</minimum>
+                                        </limit>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.55</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                            <excludes>
+                                <exclude>**/entity/**</exclude>
+                                <exclude>**/dto/**</exclude>
+                                <exclude>**/enums/**</exclude>
+                                <exclude>net/sf/jsqlparser/**</exclude>
+                            </excludes>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

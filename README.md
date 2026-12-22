@@ -6,12 +6,12 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-623%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/badge/coverage-JaCoCo-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
+[![Tests](https://img.shields.io/badge/tests-818%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/coverage-86.6%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.29.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.29.0)
+[![Release](https://img.shields.io/badge/release-v0.30.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.30.0)
 
 单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
 
@@ -207,6 +207,7 @@ OpenAPI JSON 在 http://localhost:8081/v3/api-docs 。接口按「管理端 / �
 - [x] M34 会员签到：每日签到与连签进度（`mkt_sign_in_rule` + 每人每天一行的 `ums_member_sign_in`）、第 N 天周期额外奖励、只加积分不加成长值、东八区自然日、规则后台一处可改与启停、H5 签到页与本月日历、流水「签到奖励」（v0.27.0）
 - [x] M35 积分兑换优惠券：`mkt_point_exchange` 只配「多少分换哪张券」、券仍由 `mkt_coupon` 管、兑换「先校验 → 发券 → 扣分」同事务失败全回滚、与领券中心共享每人每券 1 张、只扣可用积分、管理端积分兑券页与买家 H5 兑换页（券卡 + 我的积分入口 + 我的券来源角标）（v0.28.0）
 - [x] M36 性能与依赖收口：H5 按需引入 Vant（首屏 CSS −60.6%、JS −49.1%）、nginx gzip 与 `assets` 强缓存（H5 首屏裸传 −81%）、依赖补到 Boot 3.5.16 / element-plus 2.14 / vant 4.10 / vite 8.4.5、支付单状态改条件更新、两端 404 兜底、Hikari 显式配置、OpenAPI 143/143（100%）、压测重跑留新基线（v0.29.0）
+- [x] M37 测试覆盖率补齐：不加功能只补测试，后端单测 623 → 818、整体行覆盖 75.9% → 86.6%（分支 70.7%）、九模块全部达标，并把「行 ≥70% / 分支 ≥55%」写进 `mvn verify` 的 JaCoCo `check`（不达标直接构建失败，排除 entity/dto/enums 载体）（v0.30.0）
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质/密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 

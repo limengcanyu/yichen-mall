@@ -3,6 +3,26 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.30.0] - 2026-12-22
+
+### Added
+
+- **测试覆盖率门槛（M37）** —— 不加业务功能，只补测试与固化口径。
+  - 父 `pom.xml` 的 JaCoCo 新增 `check` execution（`verify` 阶段、`haltOnFailure=true`）：逐模块 **BUNDLE 行 ≥70% / 分支 ≥55%**，排除 `**/entity/**`、`**/dto/**`、`**/enums/**` 数据载体（按包路径排除，改类名无法绕过）与 `net/sf/jsqlparser/**`；CI 的 `build` job 直接继承，无需改 workflow。
+  - 新增测试 28 个文件（common 2、framework 6、member 6、system 6、product 5、payment 3）+ 扩展 5 个：`ApplicationContextRunner` 装配配置、`MockMvcBuilders.standaloneSetup(...).setControllerAdvice(new GlobalExceptionHandler())` 覆盖 Controller；后者不连库、单套件 <1s。
+  - 设计文档 `docs/设计_M37-测试覆盖率补齐.md`（12 节 + §13.1~§13.4 实施记录，含每模块缺口行数、范式结论与坑清单）。
+
+### Fixed
+
+- **`FileController` / `UserFileController` 漏传 file 时 500**：改 `required=false` + 判空抛 `BizException(PARAM_ERROR, "请选择要上传的图片")`，且不消耗上传节流配额（补测时发现）。
+- **`yichen.mall.storage.type=` 显式空串时启动失败**：`StorageConfig` 与 `addResourceHandlers` 统一按 `isBlank` 视作 `local`（补测时发现）。
+
+### 其他
+
+- 验证：后端单测 **623 → 818**（78 个测试类），全量 `mvn clean verify` 通过且门槛生效（反向验证：移走 trade 测试后 `lines covered ratio is 0.04, but expected minimum is 0.70` 直接 BUILD FAILURE）。
+- 覆盖率（排除载体）：整体行 **75.9% → 86.6%**、分支 65.4% → **70.7%**；九模块全部达标 —— product 95.8/76.4、payment 88.3/73.8、trade 81.1/65.9、comment 90.2/78.7、common 90.5/100、framework 89.9/74.3、member 98.8/88.3、system 98.9/90.3、server 93.5/74.6。
+- 无数据库变更（schema 停在 V29），无接口与业务逻辑变更，前端管理端 214 / H5 256 与 e2e 20 套 1197 项不变。
+
 ## [0.29.0] - 2026-12-22
 
 ### Changed
