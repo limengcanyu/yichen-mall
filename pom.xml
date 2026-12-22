@@ -31,7 +31,7 @@
         <spring-boot.version>3.5.16</spring-boot.version>
         <mybatis-plus.version>3.5.19</mybatis-plus.version>
         <jjwt.version>0.13.0</jjwt.version>
-        <minio.version>8.5.17</minio.version>
+        <minio.version>8.6.0</minio.version>
         <jacoco.version>0.8.16</jacoco.version>
         <!-- Spring Boot 3.x 必须配对 springdoc 2.x（3.x 仅支持 Spring Boot 4） -->
         <springdoc.version>2.10.2</springdoc.version>
