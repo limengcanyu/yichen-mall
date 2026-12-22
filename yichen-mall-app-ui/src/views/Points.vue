@@ -13,6 +13,7 @@ import {
   type PointsLog,
   type PointsView,
 } from '../utils/points'
+import { availableSummary } from '../utils/pointExchange'
 
 const router = useRouter()
 const logged = ref(isMember())
@@ -145,6 +146,15 @@ function copyOrderNo(orderNo: string) {
         </div>
       </div>
 
+      <div class="exchange-entry" @click="router.push('/point-exchange')">
+        <div class="entry-face">券</div>
+        <div class="entry-body">
+          <strong>积分兑券</strong>
+          <small>{{ availableSummary(account?.availablePoints) }} · 用积分换券，下单更省</small>
+        </div>
+        <van-icon name="arrow" class="entry-arrow" />
+      </div>
+
       <div class="filter-row">
         <span
           v-for="f in LOG_FILTERS"
@@ -192,6 +202,50 @@ function copyOrderNo(orderNo: string) {
 <style scoped>
 .page.points {
   padding-bottom: 24px;
+}
+
+.exchange-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 12px 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.entry-face {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+  color: #3730a3;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.entry-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.entry-body strong {
+  display: block;
+  font-size: 14px;
+  color: #111827;
+}
+
+.entry-body small {
+  font-size: 11px;
+  color: #8a90a3;
+}
+
+.entry-arrow {
+  color: #c4c8d4;
 }
 
 .balance-card {

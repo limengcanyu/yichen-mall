@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { claimCoupon, isMember, mallCoupons, myCoupons } from '../api'
 import { couponStatusMeta, expireText, faceOf, ruleOf, type CouponLike } from '../utils/coupon'
+import { sourceLabel } from '../utils/pointExchange'
 
 const router = useRouter()
 const logged = ref(isMember())
@@ -158,7 +159,10 @@ function cardRule(coupon: CouponLike): string {
               <div class="face-rule">{{ cardRule(c) }}</div>
             </div>
             <div class="body">
-              <div class="name">{{ c.name }}</div>
+              <div class="name">
+                {{ c.name }}
+                <span v-if="sourceLabel(c.source)" class="source-tag">{{ sourceLabel(c.source) }}</span>
+              </div>
               <div class="meta muted">{{ expireText(c.expireAt) }}</div>
               <div class="meta muted">有效期至 {{ (c.expireAt || '').slice(0, 10) }}</div>
             </div>
@@ -195,6 +199,16 @@ function cardRule(coupon: CouponLike): string {
   padding: 12px 14px 4px;
   font-size: 12px;
   color: #6b7280;
+}
+.source-tag {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4f46e5;
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: middle;
 }
 .coupon-card {
   position: relative;

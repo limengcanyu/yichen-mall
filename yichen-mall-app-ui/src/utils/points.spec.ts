@@ -99,12 +99,14 @@ describe('points 等级与流水', () => {
     expect(logTone(5)).toBe('in')
     expect(logTone(6)).toBe('in')
     expect(logTone(2)).toBe('out')
+    expect(logTone(7)).toBe('out')
     expect(logTone(4)).toBe('out')
     expect(LOG_FILTERS.map(f => f.label)).toEqual([
       '全部',
       '获取',
       '评价奖励',
       '签到奖励',
+      '积分兑换',
       '抵扣',
       '退回',
       '扣回',

@@ -19,7 +19,7 @@ export const router = createRouter({
     { path: '/addresses', component: () => import('./views/Addresses.vue') },
     { path: '/coupons', component: () => import('./views/Coupons.vue') },
     { path: '/points', component: () => import('./views/Points.vue') },
-    { path: '/sign-in', component: () => import('./views/SignIn.vue') },
+    { path: '/point-exchange', component: () => import('./views/PointExchange.vue') },    { path: '/sign-in', component: () => import('./views/SignIn.vue') },
     { path: '/favorites', component: () => import('./views/Favorites.vue') },
     { path: '/footprints', component: () => import('./views/Footprints.vue') },
   ],

@@ -334,6 +334,16 @@ export function usableCoupons(amount: number): Promise<any[]> {
   return api.get('/coupons/usable', { params: { amount } }) as any
 }
 
+/** 积分兑券列表（公开）：带 owned（是否已持有）与 soldOut（券是否领完）。 */
+export function pointExchanges(): Promise<any[]> {
+  return api.get('/mall/point-exchanges') as any
+}
+
+/** 用积分兑换优惠券；失败文案由后端给出（积分不足 / 已领取 / 已领完）。 */
+export function exchangeCoupon(id: number | string): Promise<any> {
+  return api.post(`/point-exchanges/${id}/exchange`) as any
+}
+
 /* ---------------- 收藏与浏览足迹（M24） ---------------- */
 
 /** 收藏状态：返回 { spuId, favorited, favoriteCount }，仅会员可调。 */
