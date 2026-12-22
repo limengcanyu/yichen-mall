@@ -4,11 +4,16 @@ import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api, isMember, logoutMember, memberInfo, resetIdentity } from '../api'
 import { cartCount } from '../stores/cart'
+import type { PointsView } from '../utils/points'
 
 const router = useRouter()
 const member = ref(memberInfo())
 const logged = ref(isMember())
 const stats = ref({ unpaid: 0, paid: 0, shipped: 0, completed: 0 })
+/** 会员积分与等级（M32）：未登录或接口失败时为空，徽标整行隐藏。 */
+const points = ref<PointsView | null>(null)
+const levelText = computed(() => points.value?.levelName || '')
+const pointsText = computed(() => `${points.value?.availablePoints ?? 0} 积分`)
 
 const displayName = computed(() => {
   if (logged.value && member.value) return member.value.nickname || '易宸会员'
@@ -52,6 +57,18 @@ async function loadStats() {
   }
 }
 
+async function loadPoints() {
+  if (!logged.value) {
+    points.value = null
+    return
+  }
+  try {
+    points.value = (await api.get('/member/points')) as unknown as PointsView
+  } catch {
+    points.value = null
+  }
+}
+
 async function doLogout() {
   await showConfirmDialog({
     title: '退出登录',
@@ -72,7 +89,10 @@ async function doReset() {
   setTimeout(() => location.reload(), 400)
 }
 
-onMounted(loadStats)
+onMounted(() => {
+  loadStats()
+  loadPoints()
+})
 </script>
 
 <template>
@@ -82,6 +102,11 @@ onMounted(loadStats)
       <div class="profile-info">
         <div class="profile-name">{{ displayName }}</div>
         <div class="profile-tag">{{ subline }}</div>
+        <div v-if="logged && points" class="profile-badges" @click="router.push('/points')">
+          <span v-if="levelText" class="badge-level">{{ levelText }}</span>
+          <span class="badge-points">{{ pointsText }}</span>
+          <van-icon name="arrow" size="10" />
+        </div>
       </div>
       <van-button v-if="!logged" size="small" round class="login-cta" @click="router.push('/login')"
         >登录 / 注册</van-button
@@ -122,6 +147,12 @@ onMounted(loadStats)
       <div v-for="t in tools" :key="t.label" class="menu-item" @click="router.push(t.path)">
         <van-icon :name="t.icon" size="18" color="#4f46e5" />
         <span>{{ t.label }}</span>
+        <van-icon name="arrow" color="#c4c8d4" />
+      </div>
+      <div v-if="logged" class="menu-item" @click="router.push('/points')">
+        <van-icon name="gold-coin-o" size="18" color="#f59e0b" />
+        <span>我的积分</span>
+        <span class="menu-extra">{{ pointsText }}</span>
         <van-icon name="arrow" color="#c4c8d4" />
       </div>
       <div v-if="logged" class="menu-item" @click="doLogout">
@@ -178,6 +209,36 @@ onMounted(loadStats)
   opacity: 0.85;
   margin-top: 4px;
 }
+.profile-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: #fff;
+}
+
+.badge-level {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+}
+
+.badge-points {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.92);
+  font-weight: 600;
+}
+
+.menu-extra {
+  margin-left: auto;
+  margin-right: 4px;
+  font-size: 12px;
+  color: #f59e0b;
+}
+
 .login-cta {
   background: rgba(255, 255, 255, 0.16);
   border-color: rgba(255, 255, 255, 0.5);

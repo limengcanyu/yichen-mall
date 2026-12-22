@@ -99,12 +99,13 @@ export function promotionNotice(
   return `再买 ¥${trim(next.gap)} 可享「${next.text}」`
 }
 
-/** 提交栏「已省」：限时折扣 + 活动 + 券的合计减免，均为服务端返回值。 */
+/** 提交栏「已省」：限时折扣 + 活动 + 券 + 积分抵扣的合计减免，均为服务端返回值。 */
 export function savedTextOf(
   promotionAmount: number | string | null | undefined,
   couponAmount: number | string | null | undefined,
   discountAmount: number | string | null | undefined = 0,
+  pointsAmount: number | string | null | undefined = 0,
 ): string {
-  const saved = num(promotionAmount) + num(couponAmount) + num(discountAmount)
+  const saved = num(promotionAmount) + num(couponAmount) + num(discountAmount) + num(pointsAmount)
   return saved > 0 ? `已省 ¥${trim(saved)}` : ''
 }

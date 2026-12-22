@@ -94,6 +94,11 @@ const freightAmount = computed(() => Number(order.value.freightAmount || 0))
 /** 活动减免：>0 才展示行，金额与活动名都是下单快照（M30）。 */
 const discountAmount = computed(() => Number(order.value.discountAmount || 0))
 const promotionAmount = computed(() => Number(order.value.promotionAmount || 0))
+/** 积分抵扣（M32）：下单时用了多少分、抵了多少钱，都是订单快照。 */
+const pointsUsed = computed(() => Number(order.value.pointsUsed || 0))
+const pointsAmount = computed(() => Number(order.value.pointsAmount || 0))
+/** 本单获得的积分：支付成功后按等级倍率发放，整单退款会扣回。 */
+const earnedPoints = computed(() => Number(order.value.earnedPoints || 0))
 const refundedFreight = computed(() => refundedFreightText(order.value))
 /** 待收货订单的自动确认提示：让买家知道不点确认也会在 N 天后自动完成。 */
 const autoConfirmTip = computed(() => autoConfirmNotice(order.value))
@@ -542,6 +547,11 @@ onMounted(async () => {
       </van-steps>
     </div>
 
+    <div v-if="earnedPoints > 0 && Number(order.status) !== 6" class="card points-earned">
+      <span>本单获得 <b>{{ earnedPoints }}</b> 积分</span>
+      <span class="muted">按会员等级倍率发放，整单退款将扣回</span>
+    </div>
+
     <div class="card">
       <div class="card-title">商品信息</div>
       <div v-for="it in order.items" :key="it.id" class="item">
@@ -583,6 +593,10 @@ onMounted(async () => {
       <div v-if="Number(order.couponAmount) > 0" class="amount-row sub">
         <span>优惠券{{ order.couponName ? '（' + order.couponName + '）' : '' }}</span>
         <span class="coupon-cut">-¥{{ formatPrice(order.couponAmount) }}</span>
+      </div>
+      <div v-if="pointsAmount > 0" class="amount-row sub">
+        <span>积分抵扣<em v-if="pointsUsed > 0" class="points-used">{{ pointsUsed }} 积分</em></span>
+        <span class="coupon-cut">-¥{{ formatPrice(pointsAmount) }}</span>
       </div>
       <div v-if="freightAmount > 0" class="amount-row sub">
         <span>运费</span>
@@ -1184,6 +1198,29 @@ onMounted(async () => {
   margin-top: 0;
   color: #6b7280;
 }
+.points-used {
+  font-size: 11px;
+  color: #94a3b8;
+  font-style: normal;
+  margin-left: 6px;
+}
+
+.points-earned {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #b45309;
+}
+
+.points-earned b {
+  color: #b45309;
+}
+
+.points-earned .muted {
+  font-size: 11px;
+}
+
 .coupon-cut {
   color: #e5484d;
   font-weight: 700;

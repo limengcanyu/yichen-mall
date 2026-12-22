@@ -26,13 +26,17 @@ export interface EstimateView {
     text?: string | null
   } | null
   couponAmount?: number | string | null
+  /** 积分抵扣金额（M32）：服务端返回值 */
+  pointsAmount?: number | string | null
+  /** 本单使用的积分数 */
+  pointsUsed?: number | null
   freightAmount?: number | string | null
   payAmount?: number | string | null
   freightRule?: FreightRuleView | null
 }
 
 export interface AmountRow {
-  key: 'goods' | 'flash' | 'promotion' | 'coupon' | 'freight' | 'pay'
+  key: 'goods' | 'flash' | 'promotion' | 'coupon' | 'points' | 'freight' | 'pay'
   label: string
   amount: number
   /** 优惠行的展示前缀由页面决定（-¥），这里只给出数值 */
@@ -48,7 +52,7 @@ function num(value: number | string | null | undefined): number {
 }
 
 /**
- * 金额行：商品金额 →（有折扣时）限时折扣 →（有活动时）活动优惠 →（有券时）优惠券 → 运费 → 实付。
+ * 金额行：商品金额 →（有折扣时）限时折扣 →（有活动时）活动优惠 →（有券时）优惠券 →（用了积分时）积分抵扣 → 运费 → 实付。
  *
  * <p>M30 起优惠分成两层：活动是店铺规则（自动命中）、券是用户资产（主动使用），
  * 两者都只打商品额，运费最后另加；前端仍然不自己算实付。
@@ -59,6 +63,7 @@ export function amountRows(estimate: EstimateView | null): AmountRow[] {
   const promotion = num(estimate?.promotionAmount)
   const promotionRule = estimate?.promotionRule ?? null
   const coupon = num(estimate?.couponAmount)
+  const points = num(estimate?.pointsAmount)
   const freight = num(estimate?.freightAmount)
   const rule = estimate?.freightRule ?? null
   const rows: AmountRow[] = [{ key: 'goods', label: '商品金额', amount: total, negative: false, strong: false }]
@@ -77,6 +82,16 @@ export function amountRows(estimate: EstimateView | null): AmountRow[] {
   }
   if (coupon > 0) {
     rows.push({ key: 'coupon', label: '优惠券', amount: coupon, negative: true, strong: false })
+  }
+  if (points > 0) {
+    rows.push({
+      key: 'points',
+      label: '积分抵扣',
+      amount: points,
+      negative: true,
+      strong: false,
+      tag: Number(estimate?.pointsUsed) > 0 ? `${Number(estimate?.pointsUsed)} 积分` : undefined,
+    })
   }
   rows.push({
     key: 'freight',

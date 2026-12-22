@@ -18,6 +18,7 @@ export const router = createRouter({
     { path: '/login', component: () => import('./views/Login.vue') },
     { path: '/addresses', component: () => import('./views/Addresses.vue') },
     { path: '/coupons', component: () => import('./views/Coupons.vue') },
+    { path: '/points', component: () => import('./views/Points.vue') },
     { path: '/favorites', component: () => import('./views/Favorites.vue') },
     { path: '/footprints', component: () => import('./views/Footprints.vue') },
   ],

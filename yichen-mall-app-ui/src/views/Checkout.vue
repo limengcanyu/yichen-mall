@@ -10,6 +10,14 @@ import { shortText, shortagesOf } from '../utils/stock'
 import { discountText, expireText, faceOf, payableAmount, ruleOf, sortForCheckout } from '../utils/coupon'
 import { amountRows } from '../utils/freight'
 import { promotionNotice, savedTextOf, type PromotionView } from '../utils/promotion'
+import {
+  availableShortText,
+  clampPoints,
+  normalizePoints,
+  rateOf,
+  switchTip,
+  type PointsView,
+} from '../utils/points'
 
 interface Address {
   id: number
@@ -32,6 +40,10 @@ const selected = ref<Address | null>(null)
 const showPicker = ref(false)
 const couponList = ref<any[]>([])
 const couponId = ref<number | null>(null)
+/** 会员积分账户（M32）：未登录为空，结算页只在有可用积分时开放抵扣开关。 */
+const pointsAccount = ref<PointsView | null>(null)
+const usePoints = ref(false)
+const pointsUsed = ref(0)
 const showCoupon = ref(false)
 const buyNowRaw = sessionStorage.getItem('buyNow')
 const buyNow = buyNowRaw ? JSON.parse(buyNowRaw) : null
@@ -59,6 +71,7 @@ const amountViews = computed(() =>
     estimate.value ?? {
       totalAmount: total.value,
       couponAmount: discount.value,
+      pointsAmount: 0,
       freightAmount: 0,
       payAmount: payable.value,
     },
@@ -73,8 +86,14 @@ const savedTip = computed(() =>
     estimate.value?.promotionAmount,
     estimate.value?.couponAmount ?? discount.value,
     estimate.value?.discountAmount,
+    estimate.value?.pointsAmount,
   ),
 )
+/** 本单最多可抵扣的积分（服务端已按商品额与可用积分取小并取整）。 */
+const maxPoints = computed(() => Number(estimate.value?.maxPoints ?? 0))
+const pointsRate = computed(() => rateOf(pointsAccount.value))
+const pointsTip = computed(() => switchTip(pointsAccount.value, estimate.value))
+const pointsHint = computed(() => availableShortText(pointsAccount.value))
 const shortages = computed(() => shortagesOf(lines.value))
 const addressText = computed(() =>
   selected.value
@@ -92,6 +111,7 @@ onMounted(async () => {
   await loadAddresses()
   await loadCoupons()
   await loadPromotions()
+  await loadPoints()
   await refreshEstimate()
 })
 
@@ -133,6 +153,18 @@ async function loadPromotions() {
   }
 }
 
+async function loadPoints() {
+  if (!logged.value) {
+    pointsAccount.value = null
+    return
+  }
+  try {
+    pointsAccount.value = (await api.get('/member/points')) as unknown as PointsView
+  } catch {
+    pointsAccount.value = null
+  }
+}
+
 let estimateTimer: ReturnType<typeof setTimeout> | null = null
 
 /** 改数量 / 选券后重算：防抖 200ms，丢弃过期响应（连点两次只认最后一次）。 */
@@ -148,12 +180,36 @@ async function refreshEstimate() {
     const data = (await api.post('/orders/estimate', {
       skuIds: lines.value.map(l => l.skuId),
       userCouponId: couponId.value || undefined,
+      pointsUsed: pointsUsed.value || undefined,
     })) as unknown as Record<string, any>
-    if (seq === estimateSeq.value) estimate.value = data
+    if (seq === estimateSeq.value) {
+      estimate.value = data
+      // 服务端可能把积分数收敛（券后金额变小、库存变动），以返回值为准回写，避免展示与下单不一致
+      const applied = Number(data?.pointsUsed ?? 0)
+      if (usePoints.value) {
+        if (applied > 0) {
+          pointsUsed.value = applied
+        } else {
+          usePoints.value = false
+          pointsUsed.value = 0
+        }
+      }
+    }
   } catch {
     // 试算失败不阻断下单：金额仍以提交时服务端结果为准，这里退回「无运费」保底展示
     if (seq === estimateSeq.value) estimate.value = null
   }
+}
+
+/** 积分抵扣开关：开启时默认顶格使用（服务端已取整到 rate 的整数倍）。 */
+function togglePoints(on: boolean) {
+  if (on && pointsTip.value) {
+    showToast(pointsTip.value)
+    return
+  }
+  usePoints.value = on
+  pointsUsed.value = on ? clampPoints(maxPoints.value, maxPoints.value, pointsRate.value) : 0
+  scheduleEstimate()
 }
 
 function openCouponPicker() {
@@ -212,6 +268,7 @@ async function submit() {
       receiverPhone: selected.value?.receiverPhone,
       receiverAddress: addressText.value || undefined,
       userCouponId: couponId.value || undefined,
+      pointsUsed: usePoints.value ? normalizePoints(pointsUsed.value, pointsRate.value) : undefined,
     })
     showToast('下单成功，请支付')
     router.replace(`/pay/${order.orderId}`)
@@ -293,15 +350,34 @@ async function submit() {
         </span>
         <span v-else class="muted">{{ usableCount ? usableCount + ' 张可用' : '暂无可用' }} ›</span>
       </div>
+      <div class="coupon-row points-row">
+        <span>
+          积分抵扣
+          <em class="points-hint">{{ pointsTip || pointsHint }}</em>
+        </span>
+        <span class="points-switch">
+          <van-switch
+            :model-value="usePoints"
+            size="20px"
+            :disabled="!!pointsTip"
+            @update:model-value="togglePoints"
+          />
+        </span>
+      </div>
       <div v-if="promotionTip" class="promotion-tip">{{ promotionTip }}</div>
       <div
         v-for="row in amountViews"
         :key="row.key"
         class="total-row"
-        :class="{ 'discount-row': row.key === 'coupon' || row.key === 'promotion' || row.key === 'flash', 'pay-row': row.strong }"
+        :class="{
+          'discount-row':
+            row.key === 'coupon' || row.key === 'promotion' || row.key === 'flash' || row.key === 'points',
+          'pay-row': row.strong,
+        }"
       >
         <span>
           {{ row.label }}
+          <em v-if="row.tag" class="freight-hint">{{ row.tag }}</em>
           <em v-if="row.hint" class="freight-hint">{{ row.hint }}</em>
         </span>
         <span :class="row.strong ? 'price' : row.negative ? 'coupon-cut' : 'price-weak'">
@@ -379,6 +455,23 @@ async function submit() {
 </template>
 
 <style scoped>
+.points-row {
+  align-items: center;
+}
+
+.points-hint {
+  font-size: 11px;
+  color: #94a3b8;
+  font-style: normal;
+  margin-left: 6px;
+}
+
+.points-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .freight-hint {
   font-size: 11px;
   color: #94a3b8;
