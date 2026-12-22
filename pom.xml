@@ -34,7 +34,7 @@
         <minio.version>8.5.17</minio.version>
         <jacoco.version>0.8.16</jacoco.version>
         <!-- Spring Boot 3.x 必须配对 springdoc 2.x（3.x 仅支持 Spring Boot 4） -->
-        <springdoc.version>2.10.2</springdoc.version>
+        <springdoc.version>3.3.0</springdoc.version>
         <!-- 与 springdoc 2.10.1 自带的 swagger-core 版本保持一致 -->
         <swagger-annotations.version>2.2.56</swagger-annotations.version>
     </properties>
