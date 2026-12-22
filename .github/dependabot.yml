@@ -23,6 +23,10 @@ updates:
         versions: [">=3.0.0"]
       - dependency-name: "com.puppycrawl.tools:checkstyle"
         versions: [">=10.0.0"]
+      # minio 9 换了底层 HTTP 客户端、移除若干 8.x API；本仓对象存储链路（上传/建桶/公共读策略）
+      # 只能靠真实 S3 端到端验证，等单独立项做，不接自动 PR。
+      - dependency-name: "io.minio:minio"
+        versions: [">=9.0.0"]
 
   - package-ecosystem: npm
     directory: "/yichen-mall-admin-ui"
