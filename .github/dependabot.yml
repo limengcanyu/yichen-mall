@@ -14,6 +14,15 @@ updates:
     labels: [dependencies, java]
     commit-message:
       prefix: "chore(deps-java)"
+    ignore:
+      # 大版本迁移不接受自动 PR：这些升级必须配套改代码（Boot 4 的 Jackson/Actuator 变更、
+      # springdoc 3 仅支持 Boot 4、checkstyle 10+ 改规则引擎），等单独立项做，避免每周红。
+      - dependency-name: "org.springframework.boot:*"
+        versions: [">=4.0.0"]
+      - dependency-name: "org.springdoc:*"
+        versions: [">=3.0.0"]
+      - dependency-name: "com.puppycrawl.tools:checkstyle"
+        versions: [">=10.0.0"]
 
   - package-ecosystem: npm
     directory: "/yichen-mall-admin-ui"
@@ -26,6 +35,13 @@ updates:
     labels: [dependencies, javascript]
     commit-message:
       prefix: "chore(deps-admin)"
+    ignore:
+      # typescript 7 是 Go 重写版编译器（tsgo），typescript-eslint 8.x 的 peer 范围仍限制在 5.x，
+      # 强升会导致 lint 完全跑不起来；vue-router 5 有破坏性 API 变更，需要单独迁移。
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
+      - dependency-name: "vue-router"
+        versions: [">=5.0.0"]
 
   - package-ecosystem: npm
     directory: "/yichen-mall-app-ui"
@@ -38,6 +54,13 @@ updates:
     labels: [dependencies, javascript]
     commit-message:
       prefix: "chore(deps-app)"
+    ignore:
+      # typescript 7 是 Go 重写版编译器（tsgo），typescript-eslint 8.x 的 peer 范围仍限制在 5.x，
+      # 强升会导致 lint 完全跑不起来；vue-router 5 有破坏性 API 变更，需要单独迁移。
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
+      - dependency-name: "vue-router"
+        versions: [">=5.0.0"]
 
   - package-ecosystem: npm
     directory: "/docs-site"
@@ -50,6 +73,9 @@ updates:
     labels: [dependencies, javascript]
     commit-message:
       prefix: "chore(deps-docs)"
+    ignore:
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
 
   - package-ecosystem: github-actions
     directory: "/"
