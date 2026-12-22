@@ -1,10 +1,16 @@
 package com.yichen.mall.framework.tenant;
 
+import java.util.function.Supplier;
+
 /**
- * 租户上下文：单店部署默认租户 0；未来接入多租户时，由登录/网关写入当前租户。
+ * 租户上下文：单店部署默认租户 0；多租户时由登录 / 拦截器 / 定时任务写入当前租户。
  *
  * <p>MyBatis-Plus 的租户插件从这里取值，自动给 SQL 追加 `tenant_id = ?` 条件。
  * 必须在请求结束时调用 {@link #clear()}，避免线程池复用导致租户串号。
+ *
+ * <p>需要在无请求上下文的场景（登录、定时任务、新租户初始化）临时切换租户时，用
+ * {@link #call(long, Supplier)} / {@link #run(long, Runnable)}：它们复原**进入前的值**而不是
+ * 直接清空，因此支持嵌套——例如定时任务逐租户循环里再调用了某个也要切租户的服务。
  */
 public final class TenantContext {
 
@@ -27,5 +33,35 @@ public final class TenantContext {
 
     public static void clear() {
         HOLDER.remove();
+    }
+
+    /** 在指定租户下执行并返回结果，结束后复原进入前的租户（可嵌套）。 */
+    public static <T> T call(long tenantId, Supplier<T> action) {
+        Long previous = HOLDER.get();
+        HOLDER.set(tenantId);
+        try {
+            return action.get();
+        } finally {
+            restore(previous);
+        }
+    }
+
+    /** 在指定租户下执行，结束后复原进入前的租户（可嵌套）。 */
+    public static void run(long tenantId, Runnable action) {
+        Long previous = HOLDER.get();
+        HOLDER.set(tenantId);
+        try {
+            action.run();
+        } finally {
+            restore(previous);
+        }
+    }
+
+    private static void restore(Long previous) {
+        if (previous == null) {
+            HOLDER.remove();
+        } else {
+            HOLDER.set(previous);
+        }
     }
 }

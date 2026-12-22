@@ -12,6 +12,9 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.Locale;
+import java.util.Set;
+
 /**
  * MyBatis-Plus 配置：租户行级隔离 + 分页插件 + Mapper 扫描。
  *
@@ -23,6 +26,12 @@ public class MybatisPlusConfig {
 
     private static final String TENANT_COLUMN = "tenant_id";
 
+    /**
+     * 不属于任何租户的表：租户清单本身与 Flyway 版本表。
+     * 不忽略的话查 `sys_tenant` 会被追加 `tenant_id = 0` 而报未知列。
+     */
+    private static final Set<String> IGNORE_TABLES = Set.of("sys_tenant", "flyway_schema_history");
+
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
@@ -32,7 +41,8 @@ public class MybatisPlusConfig {
     }
 
     /**
-     * 所有业务表都带 tenant_id，统一由插件追加条件；单店部署取默认租户 0。
+     * 所有业务表都带 tenant_id，统一由插件追加条件；当前租户来自 {@link TenantContext}
+     * （单店部署恒为默认租户 0）。
      */
     private TenantLineHandler tenantLineHandler() {
         return new TenantLineHandler() {
@@ -44,6 +54,11 @@ public class MybatisPlusConfig {
             @Override
             public String getTenantIdColumn() {
                 return TENANT_COLUMN;
+            }
+
+            @Override
+            public boolean ignoreTable(String tableName) {
+                return tableName != null && IGNORE_TABLES.contains(tableName.toLowerCase(Locale.ROOT));
             }
         };
     }

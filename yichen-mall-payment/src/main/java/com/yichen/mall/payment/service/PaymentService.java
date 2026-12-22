@@ -1,6 +1,7 @@
 package com.yichen.mall.payment.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.payment.channel.PaymentChannel;
 import com.yichen.mall.payment.channel.PaymentNotify;
@@ -40,7 +41,6 @@ import java.util.stream.Collectors;
 @Service
 public class PaymentService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final DateTimeFormatter PAY_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final Random PAY_NO_RANDOM = new Random();
 
@@ -93,7 +93,7 @@ public class PaymentService {
             record.setChannel(channelType.getCode());
             record.setAmount(order.getPayAmount());
             record.setStatus(PayRecordStatus.PENDING.getCode());
-            record.setTenantId(DEFAULT_TENANT_ID);
+            record.setTenantId(TenantContext.getTenantId());
             payRecordMapper.insert(record);
         }
         return wrapPayResult(record, channels.get(channelType.getCode()).prepay(record));

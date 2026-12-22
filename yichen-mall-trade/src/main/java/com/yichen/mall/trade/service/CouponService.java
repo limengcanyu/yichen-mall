@@ -2,6 +2,7 @@ package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
@@ -34,7 +35,6 @@ import java.util.Set;
 @Service
 public class CouponService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     /** 优惠后最低实付：避免 0 元订单把支付域带进边界分支。 */
     private static final BigDecimal MIN_PAY_AMOUNT = new BigDecimal("0.01");
     private static final int MAX_TOTAL_COUNT = 100000;
@@ -118,7 +118,7 @@ public class CouponService {
         if (owned > 0) {
             throw new BizException("该优惠券已领取");
         }
-        if (couponMapper.claimStock(couponId, DEFAULT_TENANT_ID) == 0) {
+        if (couponMapper.claimStock(couponId, TenantContext.getTenantId()) == 0) {
             throw new BizException("优惠券已领完");
         }
         UserCoupon userCoupon = new UserCoupon();
@@ -129,7 +129,7 @@ public class CouponService {
         userCoupon.setExchangePoints(Math.max(0, exchangePoints));
         userCoupon.setExpireAt(coupon.getEndTime());
         userCoupon.setReceivedAt(now);
-        userCoupon.setTenantId(DEFAULT_TENANT_ID);
+        userCoupon.setTenantId(TenantContext.getTenantId());
         try {
             userCouponMapper.insert(userCoupon);
         } catch (DuplicateKeyException e) {
@@ -314,7 +314,7 @@ public class CouponService {
         coupon.setStartTime(request.getStartTime());
         coupon.setEndTime(request.getEndTime());
         coupon.setStatus(Coupon.STATUS_ENABLED);
-        coupon.setTenantId(DEFAULT_TENANT_ID);
+        coupon.setTenantId(TenantContext.getTenantId());
         couponMapper.insert(coupon);
         return coupon.getId();
     }

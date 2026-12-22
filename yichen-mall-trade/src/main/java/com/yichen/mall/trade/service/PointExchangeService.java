@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.trade.dto.PointExchangeRequest;
 import com.yichen.mall.trade.entity.Coupon;
@@ -33,7 +34,6 @@ import java.util.Set;
 @Service
 public class PointExchangeService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final int MAX_POINTS = 100000;
     private static final int MAX_SORT_NO = 9999;
     private static final int DEFAULT_SORT_NO = 10;
@@ -165,7 +165,7 @@ public class PointExchangeService {
         config.setPoints(points);
         config.setSortNo(requireSortNo(request.getSortNo()));
         config.setEnabled(request.getEnabled() == null ? PointExchange.STATUS_ENABLED : request.getEnabled());
-        config.setTenantId(DEFAULT_TENANT_ID);
+        config.setTenantId(TenantContext.getTenantId());
         exchangeMapper.insert(config);
         Map<String, Object> map = row(config, coupon);
         map.put("couponInvalid", false);

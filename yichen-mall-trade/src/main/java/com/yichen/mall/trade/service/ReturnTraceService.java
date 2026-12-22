@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.trade.entity.Refund;
 import com.yichen.mall.trade.entity.ReturnTrace;
@@ -35,7 +36,6 @@ public class ReturnTraceService {
     private static final Logger log = LoggerFactory.getLogger(ReturnTraceService.class);
 
     /** 单店租户；自定义 INSERT 需要显式带 tenant_id（插件会跳过已含该列的语句）。 */
-    private static final long DEFAULT_TENANT_ID = 0L;
 
     /** 退货退款。 */
     private static final int TYPE_REFUND_RETURN = 2;
@@ -119,7 +119,7 @@ public class ReturnTraceService {
             int added = 0;
             for (LogisticsChannel.TraceNode node : nodes) {
                 ReturnTrace row = new ReturnTrace();
-                row.setTenantId(DEFAULT_TENANT_ID);
+                row.setTenantId(TenantContext.getTenantId());
                 row.setRefundId(refund.getId());
                 row.setRefundNo(refund.getRefundNo());
                 row.setNodeTime(node.time());

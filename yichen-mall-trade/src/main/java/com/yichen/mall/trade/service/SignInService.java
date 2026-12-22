@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.trade.dto.SignInRuleRequest;
 import com.yichen.mall.trade.entity.MemberSignIn;
@@ -36,7 +37,6 @@ public class SignInService {
 
     private static final Logger log = LoggerFactory.getLogger(SignInService.class);
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final int DEFAULT_SORT_NO = 10;
     private static final int MAX_SORT_NO = 9999;
     private static final int DEFAULT_CYCLE_DAYS = 7;
@@ -150,7 +150,7 @@ public class SignInService {
         int cycleDays = nz(rule.getCycleDays());
         int bonus = cycleDays > 0 && continuous % cycleDays == 0 ? nz(rule.getCycleBonus()) : 0;
         MemberSignIn record = new MemberSignIn();
-        record.setTenantId(DEFAULT_TENANT_ID);
+        record.setTenantId(TenantContext.getTenantId());
         record.setMemberId(userId);
         record.setSignDate(today);
         record.setContinuousDays(continuous);
@@ -236,7 +236,7 @@ public class SignInService {
         boolean creating = rule == null;
         if (creating) {
             rule = new SignInRule();
-            rule.setTenantId(DEFAULT_TENANT_ID);
+            rule.setTenantId(TenantContext.getTenantId());
         }
         rule.setName(name);
         rule.setBasePoints(base);

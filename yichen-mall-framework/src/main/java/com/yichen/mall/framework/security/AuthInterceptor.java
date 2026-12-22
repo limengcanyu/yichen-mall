@@ -1,6 +1,7 @@
 package com.yichen.mall.framework.security;
 
 import com.yichen.mall.common.api.ResultCode;
+import com.yichen.mall.framework.tenant.TenantContext;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -80,6 +81,8 @@ public class AuthInterceptor implements HandlerInterceptor {
                 Long.valueOf(claims.getSubject()),
                 String.valueOf(claims.get("username")),
                 role));
+        // 租户随令牌走：后续所有 Mapper 的 tenant_id 条件都由租户插件取这个值
+        TenantContext.setTenantId(JwtUtil.tenantOf(claims));
         return true;
     }
 
@@ -94,5 +97,7 @@ public class AuthInterceptor implements HandlerInterceptor {
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler,
                                 Exception ex) {
         LoginContext.clear();
+        // 线程池复用，必须清理，否则下一个请求可能落到上一个租户
+        TenantContext.clear();
     }
 }

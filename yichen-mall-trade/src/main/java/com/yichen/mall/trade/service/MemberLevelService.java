@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.trade.dto.MemberLevelRequest;
 import com.yichen.mall.trade.entity.MemberLevel;
@@ -24,7 +25,6 @@ import java.util.regex.Pattern;
 @Service
 public class MemberLevelService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final int MAX_NAME_LENGTH = 32;
     private static final int DEFAULT_SORT_NO = 10;
     private static final Pattern CODE_PATTERN = Pattern.compile("^[A-Z0-9_]{1,32}$");
@@ -127,7 +127,7 @@ public class MemberLevelService {
         validateGrowthMin(growthMin, null);
         assertCodeFree(code, null);
         MemberLevel level = new MemberLevel();
-        level.setTenantId(DEFAULT_TENANT_ID);
+        level.setTenantId(TenantContext.getTenantId());
         level.setCode(code);
         level.setName(name);
         level.setGrowthMin(growthMin);

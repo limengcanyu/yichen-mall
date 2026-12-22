@@ -1,6 +1,7 @@
 package com.yichen.mall.system.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.system.dto.BannerSaveRequest;
 import com.yichen.mall.system.entity.SysBanner;
@@ -21,7 +22,6 @@ import java.util.Map;
 @Service
 public class BannerService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final int STATUS_ON = 1;
 
     private final SysBannerMapper bannerMapper;
@@ -51,7 +51,7 @@ public class BannerService {
     public Long create(BannerSaveRequest request) {
         SysBanner banner = new SysBanner();
         apply(banner, request);
-        banner.setTenantId(DEFAULT_TENANT_ID);
+        banner.setTenantId(TenantContext.getTenantId());
         banner.setDeleted(0);
         bannerMapper.insert(banner);
         return banner.getId();

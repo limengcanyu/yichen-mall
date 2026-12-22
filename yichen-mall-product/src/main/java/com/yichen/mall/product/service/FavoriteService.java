@@ -2,6 +2,7 @@ package com.yichen.mall.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
@@ -25,7 +26,6 @@ import java.util.Map;
 @Service
 public class FavoriteService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final long DEFAULT_PAGE_SIZE = 20L;
 
     private final FavoriteMapper favoriteMapper;
@@ -47,7 +47,7 @@ public class FavoriteService {
         favorite.setUserId(userId);
         favorite.setSpuId(spuId);
         favorite.setCreatedAt(LocalDateTime.now());
-        favorite.setTenantId(DEFAULT_TENANT_ID);
+        favorite.setTenantId(TenantContext.getTenantId());
         favorite.setDeleted(0);
         try {
             favoriteMapper.insert(favorite);

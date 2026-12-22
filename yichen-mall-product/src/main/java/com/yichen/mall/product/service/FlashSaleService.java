@@ -1,6 +1,7 @@
 package com.yichen.mall.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.dto.FlashSaleRequest;
 import com.yichen.mall.product.entity.FlashSale;
@@ -39,7 +40,6 @@ import java.util.Set;
 @Service
 public class FlashSaleService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final int MAX_NAME_LENGTH = 32;
     private static final int MAX_ITEMS = 50;
     private static final int DEFAULT_SORT_NO = 10;
@@ -304,7 +304,7 @@ public class FlashSaleService {
         int sortNo = 1;
         for (FlashSaleRequest.Item requestItem : items) {
             FlashSaleItem entity = new FlashSaleItem();
-            entity.setTenantId(DEFAULT_TENANT_ID);
+            entity.setTenantId(TenantContext.getTenantId());
             entity.setSaleId(saleId);
             entity.setSkuId(requestItem.getSkuId());
             entity.setPromoPrice(scale(requestItem.getPromoPrice()));

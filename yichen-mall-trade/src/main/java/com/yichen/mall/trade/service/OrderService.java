@@ -2,6 +2,7 @@ package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
@@ -56,7 +57,6 @@ import java.util.stream.Collectors;
 @Service
 public class OrderService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     /** 订单号并发碰撞时的最大重试次数（跨实例同毫秒生成的兜底）。 */
     private static final int ORDER_NO_MAX_RETRY = 3;
     /** 单次结算的商品种类上限，防止超长事务与大批量行锁。 */
@@ -196,7 +196,7 @@ public class OrderService {
         order.setReceiverName(trimToNull(request.getReceiverName()));
         order.setReceiverPhone(trimToNull(request.getReceiverPhone()));
         order.setReceiverAddress(trimToNull(request.getReceiverAddress()));
-        order.setTenantId(DEFAULT_TENANT_ID);
+        order.setTenantId(TenantContext.getTenantId());
         insertOrder(order);
         if (couponUse != null) {
             // 0→1 条件更新：并发下同一张券只会绑上一个订单，失败抛错让整单回滚（库存/订单/明细一起撤）
@@ -209,7 +209,7 @@ public class OrderService {
 
         for (OrderItem item : items) {
             item.setOrderId(order.getId());
-            item.setTenantId(DEFAULT_TENANT_ID);
+            item.setTenantId(TenantContext.getTenantId());
             orderItemMapper.insert(item);
             stockLogService.record(item.getSkuId(), StockLogType.LOCK, -item.getQuantity(),
                     item.getQuantity(), order.getOrderNo(), "user:" + userId, "下单锁定库存");

@@ -2,7 +2,9 @@ package com.yichen.mall.member.service;
 
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.security.JwtUtil;
+import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.framework.security.LoginAttemptLimiter;
+import com.yichen.mall.framework.tenant.TenantDirectory;
 import com.yichen.mall.member.dto.MemberLoginRequest;
 import com.yichen.mall.member.dto.MemberLoginResponse;
 import com.yichen.mall.member.dto.MemberRegisterRequest;
@@ -10,6 +12,7 @@ import com.yichen.mall.member.entity.Member;
 import com.yichen.mall.member.mapper.MemberMapper;
 import com.yichen.mall.trade.service.GuestDataMergeService;
 import io.jsonwebtoken.Claims;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -23,9 +26,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -48,8 +53,18 @@ class MemberAuthServiceTest {
     private GuestDataMergeService guestDataMergeService;
     @Mock
     private LoginAttemptLimiter loginAttemptLimiter;
+    @Mock
+    private TenantDirectory tenantDirectory;
 
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+
+    private static final TenantDirectory.TenantInfo PLATFORM =
+            new TenantDirectory.TenantInfo(0L, "plat", "易宸商城", 1);
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(tenantDirectory.requireEnabled(null)).thenReturn(PLATFORM);
+    }
 
     @Test
     void registerRejectsExistingPhone() {
@@ -65,7 +80,7 @@ class MemberAuthServiceTest {
     @Test
     void registerInsertsEncodedMemberAndDefaultsNickname() {
         when(memberMapper.selectOne(any())).thenReturn(null);
-        when(jwtUtil.create(any(), anyString(), eq("MEMBER"))).thenReturn("member-token");
+        when(jwtUtil.create(any(), anyString(), eq("MEMBER"), anyLong())).thenReturn("member-token");
         when(jwtUtil.getExpireMinutes()).thenReturn(120L);
 
         MemberLoginResponse response = service().register(registerRequest(null));
@@ -86,7 +101,7 @@ class MemberAuthServiceTest {
     @Test
     void registerKeepsExplicitNickname() {
         when(memberMapper.selectOne(any())).thenReturn(null);
-        when(jwtUtil.create(any(), anyString(), eq("MEMBER"))).thenReturn("t");
+        when(jwtUtil.create(any(), anyString(), eq("MEMBER"), anyLong())).thenReturn("t");
         when(jwtUtil.getExpireMinutes()).thenReturn(120L);
         MemberRegisterRequest request = registerRequest(null);
         request.setNickname("  小易  ");
@@ -112,7 +127,7 @@ class MemberAuthServiceTest {
     @Test
     void registerWithGuestTokenMergesAssets() {
         when(memberMapper.selectOne(any())).thenReturn(null);
-        when(jwtUtil.create(any(), anyString(), eq("MEMBER"))).thenReturn("t");
+        when(jwtUtil.create(any(), anyString(), eq("MEMBER"), anyLong())).thenReturn("t");
         when(jwtUtil.getExpireMinutes()).thenReturn(120L);
         Claims claims = mock(Claims.class);
         when(claims.get("role")).thenReturn("GUEST");
@@ -131,7 +146,7 @@ class MemberAuthServiceTest {
     void loginIssuesTokenAndTouchesLastLogin() {
         Member existing = member(1L, PASSWORD);
         when(memberMapper.selectOne(any())).thenReturn(existing);
-        when(jwtUtil.create(1L, PHONE, "MEMBER")).thenReturn("member-token");
+        when(jwtUtil.create(1L, PHONE, "MEMBER", 0L)).thenReturn("member-token");
         when(jwtUtil.getExpireMinutes()).thenReturn(120L);
 
         MemberLoginResponse response = service().login(loginRequest(null), "127.0.0.1");
@@ -145,6 +160,37 @@ class MemberAuthServiceTest {
     }
 
     @Test
+    void registerIntoRequestedTenantStampsTenantId() {
+        when(tenantDirectory.requireEnabled("shop02"))
+                .thenReturn(new TenantDirectory.TenantInfo(2L, "shop02", "二号店", 1));
+        when(memberMapper.selectOne(any())).thenReturn(null);
+        when(jwtUtil.create(any(), anyString(), eq("MEMBER"), eq(2L))).thenReturn("shop02-token");
+        when(jwtUtil.getExpireMinutes()).thenReturn(120L);
+        MemberRegisterRequest request = registerRequest(null);
+        request.setTenantCode("shop02");
+
+        service().register(request);
+
+        ArgumentCaptor<Member> captor = ArgumentCaptor.forClass(Member.class);
+        verify(memberMapper).insert(captor.capture());
+        assertEquals(2L, captor.getValue().getTenantId());
+        verify(jwtUtil).create(any(), anyString(), eq("MEMBER"), eq(2L));
+    }
+
+    @Test
+    void registerRejectsUnknownTenant() {
+        when(tenantDirectory.requireEnabled("ghost-shop"))
+                .thenThrow(new BizException(ResultCode.PARAM_ERROR.getCode(), "店铺不存在或已停用"));
+        MemberRegisterRequest request = registerRequest(null);
+        request.setTenantCode("ghost-shop");
+
+        BizException ex = assertThrows(BizException.class, () -> service().register(request));
+
+        assertTrue(ex.getMessage().contains("店铺不存在或已停用"));
+        verify(memberMapper, never()).insert(any(Member.class));
+    }
+
+    @Test
     void loginWrongPasswordCountsFailure() {
         when(memberMapper.selectOne(any())).thenReturn(member(1L, PASSWORD));
         MemberLoginRequest request = loginRequest(null);
@@ -155,7 +201,7 @@ class MemberAuthServiceTest {
 
         assertEquals("手机号或密码错误", ex.getMessage());
         verify(loginAttemptLimiter).onFailure("member", PHONE, "127.0.0.1");
-        verify(jwtUtil, never()).create(any(), anyString(), anyString());
+        verify(jwtUtil, never()).create(any(), anyString(), anyString(), anyLong());
     }
 
     @Test
@@ -205,7 +251,8 @@ class MemberAuthServiceTest {
     }
 
     private MemberAuthService service() {
-        return new MemberAuthService(memberMapper, jwtUtil, guestDataMergeService, loginAttemptLimiter);
+        return new MemberAuthService(memberMapper, jwtUtil, guestDataMergeService,
+                loginAttemptLimiter, tenantDirectory);
     }
 
     private MemberRegisterRequest registerRequest(String guestToken) {

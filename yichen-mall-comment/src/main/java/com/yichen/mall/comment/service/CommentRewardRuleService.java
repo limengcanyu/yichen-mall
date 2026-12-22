@@ -1,6 +1,7 @@
 package com.yichen.mall.comment.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.comment.dto.CommentRewardRuleRequest;
 import com.yichen.mall.comment.entity.CommentRewardRule;
 import com.yichen.mall.comment.mapper.CommentRewardRuleMapper;
@@ -20,7 +21,6 @@ import java.util.Map;
 @Service
 public class CommentRewardRuleService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final int DEFAULT_SORT_NO = 10;
     private static final int MAX_SORT_NO = 9999;
     private static final int ENABLED_YES = 1;
@@ -133,7 +133,7 @@ public class CommentRewardRuleService {
         boolean creating = rule == null;
         if (creating) {
             rule = new CommentRewardRule();
-            rule.setTenantId(DEFAULT_TENANT_ID);
+            rule.setTenantId(TenantContext.getTenantId());
         }
         rule.setName(name);
         rule.setBasePoints(base);

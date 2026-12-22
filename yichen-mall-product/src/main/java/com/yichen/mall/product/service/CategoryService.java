@@ -1,6 +1,7 @@
 package com.yichen.mall.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.dto.CategoryCreateRequest;
 import com.yichen.mall.product.dto.CategoryTreeNode;
@@ -22,7 +23,6 @@ import java.util.stream.Collectors;
 @Service
 public class CategoryService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final long ROOT_PARENT_ID = 0L;
 
     private final CategoryMapper categoryMapper;
@@ -45,7 +45,7 @@ public class CategoryService {
         category.setParentId(request.getParentId() == null ? ROOT_PARENT_ID : request.getParentId());
         category.setSort(request.getSort() == null ? 0 : request.getSort());
         category.setStatus(1);
-        category.setTenantId(DEFAULT_TENANT_ID);
+        category.setTenantId(TenantContext.getTenantId());
         categoryMapper.insert(category);
         return category.getId();
     }

@@ -25,6 +25,18 @@ public class MemberRegisterRequest {
 
     private String guestToken;
 
+    /** 店铺编码，可选；不填按平台自营。 */
+    @Size(max = 32, message = "店铺编码过长")
+    private String tenantCode;
+
+    public String getTenantCode() {
+        return tenantCode;
+    }
+
+    public void setTenantCode(String tenantCode) {
+        this.tenantCode = tenantCode;
+    }
+
     public String getPhone() {
         return phone;
     }

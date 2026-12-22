@@ -1,5 +1,6 @@
 package com.yichen.mall.framework.security;
 
+import com.yichen.mall.framework.tenant.TenantContext;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -44,6 +45,7 @@ public class OptionalAuthInterceptor implements HandlerInterceptor {
                 Long.valueOf(claims.getSubject()),
                 String.valueOf(claims.get("username")),
                 String.valueOf(rawRole)));
+        TenantContext.setTenantId(JwtUtil.tenantOf(claims));
         return true;
     }
 
@@ -51,5 +53,6 @@ public class OptionalAuthInterceptor implements HandlerInterceptor {
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler,
                                 Exception ex) {
         LoginContext.clear();
+        TenantContext.clear();
     }
 }

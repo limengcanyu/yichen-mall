@@ -2,6 +2,7 @@ package com.yichen.mall.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
@@ -33,7 +34,6 @@ import java.util.Set;
 @Service
 public class SpuService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final long DEFAULT_ADMIN_PAGE_SIZE = 10L;
     private static final long DEFAULT_MALL_PAGE_SIZE = 20L;
     private static final int MAX_KEYWORD_LENGTH = 32;
@@ -43,18 +43,25 @@ public class SpuService {
      * <p>只认「启用 + 时间窗内」的活动，与 {@code FlashSaleService} 的取价口径一致；这是 SQL 侧的同一口径副本，
      * 用于价格筛选、价格排序与收藏/足迹列表（Java 侧取价一律走 {@code FlashSaleService}）。
      */
-    private static final String EFFECTIVE_SKU_PRICE_SQL =
-            "LEAST(s.price, COALESCE((SELECT MIN(i.promo_price) FROM mkt_flash_sale_item i"
-                    + " JOIN mkt_flash_sale f ON f.id = i.sale_id"
-                    + " WHERE i.sku_id = s.id AND i.deleted = 0 AND f.deleted = 0 AND f.enabled = 1"
-                    + " AND f.start_time <= NOW() AND f.end_time > NOW()"
-                    + " AND i.tenant_id = " + DEFAULT_TENANT_ID + " AND f.tenant_id = " + DEFAULT_TENANT_ID
-                    + "), s.price))";
+    /**
+     * 单个 SKU 的成交价表达式，租户条件取当前上下文——子查询不在 MyBatis-Plus 租户插件的改写范围内，
+     * 必须手拼（值来自 {@code long}，无注入面）。
+     */
+    private static String effectiveSkuPriceSql() {
+        long tenantId = TenantContext.getTenantId();
+        return "LEAST(s.price, COALESCE((SELECT MIN(i.promo_price) FROM mkt_flash_sale_item i"
+                + " JOIN mkt_flash_sale f ON f.id = i.sale_id"
+                + " WHERE i.sku_id = s.id AND i.deleted = 0 AND f.deleted = 0 AND f.enabled = 1"
+                + " AND f.start_time <= NOW() AND f.end_time > NOW()"
+                + " AND i.tenant_id = " + tenantId + " AND f.tenant_id = " + tenantId
+                + "), s.price))";
+    }
 
     /** 每个 SPU 的最低<b>成交价</b>：价格筛选与价格排序共用同一口径，保证与列表展示价一致。 */
-    private static final String MIN_PRICE_SQL =
-            "(SELECT MIN(" + EFFECTIVE_SKU_PRICE_SQL + ") FROM pms_sku s WHERE s.spu_id = pms_spu.id"
-                    + " AND s.deleted = 0 AND s.tenant_id = " + DEFAULT_TENANT_ID + ")";
+    private static String minPriceSqlExpression() {
+        return "(SELECT MIN(" + effectiveSkuPriceSql() + ") FROM pms_sku s WHERE s.spu_id = pms_spu.id"
+                + " AND s.deleted = 0 AND s.tenant_id = " + TenantContext.getTenantId() + ")";
+    }
 
     private final SpuMapper spuMapper;
     private final SkuMapper skuMapper;
@@ -79,7 +86,7 @@ public class SpuService {
         spu.setSubTitle(request.getSubTitle());
         spu.setMainImage(request.getMainImage());
         spu.setStatus(0);
-        spu.setTenantId(DEFAULT_TENANT_ID);
+        spu.setTenantId(TenantContext.getTenantId());
         spuMapper.insert(spu);
 
         for (SpuCreateRequest.SkuItem item : request.getSkus()) {
@@ -89,7 +96,7 @@ public class SpuService {
             sku.setPrice(item.getPrice());
             sku.setStock(item.getStock());
             sku.setStatus(1);
-            sku.setTenantId(DEFAULT_TENANT_ID);
+            sku.setTenantId(TenantContext.getTenantId());
             skuMapper.insert(sku);
         }
         return spu.getId();
@@ -157,7 +164,7 @@ public class SpuService {
         sku.setPrice(item.getPrice());
         sku.setStock(item.getStock() == null ? 0 : item.getStock());
         sku.setStatus(item.getStatus() == null ? 1 : item.getStatus());
-        sku.setTenantId(DEFAULT_TENANT_ID);
+        sku.setTenantId(TenantContext.getTenantId());
         return sku;
     }
 
@@ -253,7 +260,7 @@ public class SpuService {
 
     /** 最低 SKU 价表达式（价格筛选与排序共用）。 */
     private String minPriceSql() {
-        return MIN_PRICE_SQL;
+        return minPriceSqlExpression();
     }
 
     /** 关键词去空白与长度校验；空串按不过滤处理。 */

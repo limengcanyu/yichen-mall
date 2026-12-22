@@ -5,6 +5,8 @@ import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.security.JwtUtil;
 import com.yichen.mall.framework.security.LoginAttemptLimiter;
+import com.yichen.mall.framework.tenant.TenantContext;
+import com.yichen.mall.framework.tenant.TenantDirectory;
 import com.yichen.mall.member.dto.MemberInfo;
 import com.yichen.mall.member.dto.MemberLoginRequest;
 import com.yichen.mall.member.dto.MemberLoginResponse;
@@ -30,7 +32,6 @@ import java.time.LocalDateTime;
 @Service
 public class MemberAuthService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final String ROLE_MEMBER = "MEMBER";
     private static final String ROLE_GUEST = "GUEST";
     private static final String LOGIN_SCOPE = "member";
@@ -39,19 +40,28 @@ public class MemberAuthService {
     private final JwtUtil jwtUtil;
     private final GuestDataMergeService guestDataMergeService;
     private final LoginAttemptLimiter loginAttemptLimiter;
+    private final TenantDirectory tenantDirectory;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     public MemberAuthService(MemberMapper memberMapper, JwtUtil jwtUtil,
                              GuestDataMergeService guestDataMergeService,
-                             LoginAttemptLimiter loginAttemptLimiter) {
+                             LoginAttemptLimiter loginAttemptLimiter,
+                             TenantDirectory tenantDirectory) {
         this.memberMapper = memberMapper;
         this.jwtUtil = jwtUtil;
         this.guestDataMergeService = guestDataMergeService;
         this.loginAttemptLimiter = loginAttemptLimiter;
+        this.tenantDirectory = tenantDirectory;
     }
 
     @Transactional(rollbackFor = Exception.class)
     public MemberLoginResponse register(MemberRegisterRequest request) {
+        // 手机号按 (phone, tenant_id) 唯一：同一手机号可在不同店铺各注册一次
+        TenantDirectory.TenantInfo tenant = tenantDirectory.requireEnabled(request.getTenantCode());
+        return TenantContext.call(tenant.id(), () -> doRegister(request));
+    }
+
+    private MemberLoginResponse doRegister(MemberRegisterRequest request) {
         if (findByPhone(request.getPhone()) != null) {
             throw new BizException(ResultCode.PARAM_ERROR.getCode(), "该手机号已注册，请直接登录");
         }
@@ -61,7 +71,7 @@ public class MemberAuthService {
         member.setNickname(defaultNickname(request.getNickname(), request.getPhone()));
         member.setGender(0);
         member.setStatus(1);
-        member.setTenantId(DEFAULT_TENANT_ID);
+        member.setTenantId(TenantContext.getTenantId());
         try {
             memberMapper.insert(member);
         } catch (DuplicateKeyException e) {
@@ -75,6 +85,11 @@ public class MemberAuthService {
 
     @Transactional(rollbackFor = Exception.class)
     public MemberLoginResponse login(MemberLoginRequest request, String clientIp) {
+        TenantDirectory.TenantInfo tenant = tenantDirectory.requireEnabled(request.getTenantCode());
+        return TenantContext.call(tenant.id(), () -> doLogin(request, clientIp));
+    }
+
+    private MemberLoginResponse doLogin(MemberLoginRequest request, String clientIp) {
         loginAttemptLimiter.checkAllowed(LOGIN_SCOPE, request.getPhone(), clientIp);
         Member member = findByPhone(request.getPhone());
         if (member == null
@@ -109,12 +124,13 @@ public class MemberAuthService {
     public Member findByPhone(String phone) {
         return memberMapper.selectOne(new LambdaQueryWrapper<Member>()
                 .eq(Member::getPhone, phone)
-                .eq(Member::getTenantId, DEFAULT_TENANT_ID)
+                .eq(Member::getTenantId, TenantContext.getTenantId())
                 .last("LIMIT 1"));
     }
 
     private MemberLoginResponse issue(Member member, String guestToken) {
-        String token = jwtUtil.create(member.getId(), member.getPhone(), ROLE_MEMBER);
+        String token = jwtUtil.create(member.getId(), member.getPhone(), ROLE_MEMBER,
+                TenantContext.getTenantId());
         MemberLoginResponse response = new MemberLoginResponse(
                 token, jwtUtil.getExpireMinutes(), MemberInfo.of(member));
         Long guestUserId = resolveGuestUserId(guestToken);

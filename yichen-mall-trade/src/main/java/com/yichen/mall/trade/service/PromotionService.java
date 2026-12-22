@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.trade.dto.PromotionRequest;
 import com.yichen.mall.trade.entity.Promotion;
@@ -35,7 +36,6 @@ import java.util.Set;
 @Service
 public class PromotionService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final int MAX_NAME_LENGTH = 32;
     private static final int MAX_TIERS = 5;
     private static final int DEFAULT_SORT_NO = 10;
@@ -154,7 +154,7 @@ public class PromotionService {
         validate(request, null);
         Promotion promotion = new Promotion();
         apply(promotion, request);
-        promotion.setTenantId(DEFAULT_TENANT_ID);
+        promotion.setTenantId(TenantContext.getTenantId());
         promotionMapper.insert(promotion);
         insertTiers(promotion.getId(), request.getTiers());
         return promotion.getId();
@@ -229,7 +229,7 @@ public class PromotionService {
         int sortNo = 1;
         for (PromotionRequest.Tier tier : tiers) {
             PromotionTier entity = new PromotionTier();
-            entity.setTenantId(DEFAULT_TENANT_ID);
+            entity.setTenantId(TenantContext.getTenantId());
             entity.setPromotionId(promotionId);
             entity.setThresholdAmount(scale(tier.getThresholdAmount()));
             entity.setDiscountAmount(scale(tier.getDiscountAmount()));

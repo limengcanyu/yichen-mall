@@ -1,6 +1,7 @@
 package com.yichen.mall.framework.security;
 
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.tenant.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,7 +29,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class LoginAttemptLimiterTest {
 
-    private static final String KEY = "yichen:login:fail:admin:admin:1.2.3.4";
+    /** 计数 key 带租户段（默认平台租户 0），不同店铺的同名账号互不锁定。 */
+    private static final String KEY = "yichen:login:fail:0:admin:admin:1.2.3.4";
 
     @Mock
     private StringRedisTemplate redisTemplate;
@@ -90,6 +92,16 @@ class LoginAttemptLimiterTest {
         when(valueOperations.get(KEY)).thenThrow(new RedisConnectionFailureException("redis down"));
 
         assertDoesNotThrow(() -> limiter.checkAllowed("admin", "admin", "1.2.3.4"));
+    }
+
+    @Test
+    void failureKeyCarriesCurrentTenant() {
+        when(valueOperations.increment("yichen:login:fail:9:admin:admin:1.2.3.4")).thenReturn(1L);
+
+        TenantContext.run(9L, () -> limiter.onFailure("admin", "admin", "1.2.3.4"));
+
+        verify(valueOperations).increment("yichen:login:fail:9:admin:admin:1.2.3.4");
+        verify(redisTemplate).expire("yichen:login:fail:9:admin:admin:1.2.3.4", Duration.ofMinutes(15));
     }
 
     @Test

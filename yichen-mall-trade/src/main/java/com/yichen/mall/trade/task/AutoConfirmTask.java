@@ -1,5 +1,7 @@
 package com.yichen.mall.trade.task;
 
+import com.yichen.mall.framework.tenant.TenantContext;
+import com.yichen.mall.framework.tenant.TenantDirectory;
 import com.yichen.mall.trade.service.OrderService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,19 +21,26 @@ public class AutoConfirmTask {
     private static final Logger log = LoggerFactory.getLogger(AutoConfirmTask.class);
 
     private final OrderService orderService;
+    private final TenantDirectory tenantDirectory;
     private final int autoConfirmDays;
 
-    public AutoConfirmTask(OrderService orderService,
+    public AutoConfirmTask(OrderService orderService, TenantDirectory tenantDirectory,
                            @Value("${yichen.mall.order.auto-confirm-days:10}") int autoConfirmDays) {
         this.orderService = orderService;
+        this.tenantDirectory = tenantDirectory;
         this.autoConfirmDays = autoConfirmDays;
     }
 
     @Scheduled(fixedDelayString = "${yichen.mall.order.check-interval-ms:60000}")
     public void autoConfirmShippedOrders() {
-        int count = orderService.autoConfirmShippedOrders(autoConfirmDays);
+        int count = 0;
+        int tenants = 0;
+        for (Long tenantId : tenantDirectory.enabledTenantIds()) {
+            count += TenantContext.call(tenantId, () -> orderService.autoConfirmShippedOrders(autoConfirmDays));
+            tenants++;
+        }
         if (count > 0) {
-            log.info("已自动确认收货 {} 笔（发货满 {} 天）", count, autoConfirmDays);
+            log.info("已自动确认收货 {} 笔（发货满 {} 天，{} 个店铺）", count, autoConfirmDays, tenants);
         }
     }
 }

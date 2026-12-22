@@ -2,6 +2,7 @@ package com.yichen.mall.member.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.member.dto.MemberAddressRequest;
@@ -18,7 +19,6 @@ import java.util.List;
 @Service
 public class MemberAddressService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
 
     private final MemberAddressMapper addressMapper;
 
@@ -47,7 +47,7 @@ public class MemberAddressService {
         MemberAddress address = new MemberAddress();
         apply(address, request);
         address.setMemberId(memberId);
-        address.setTenantId(DEFAULT_TENANT_ID);
+        address.setTenantId(TenantContext.getTenantId());
         boolean first = addressMapper.selectCount(new LambdaQueryWrapper<MemberAddress>()
                 .eq(MemberAddress::getMemberId, memberId)) == 0;
         boolean asDefault = first || Boolean.TRUE.equals(request.getIsDefault());

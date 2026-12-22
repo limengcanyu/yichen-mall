@@ -2,6 +2,7 @@ package com.yichen.mall.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
@@ -27,7 +28,6 @@ public class FootprintService {
     /** 每人保留的足迹上限，超出在写入时裁掉最旧的。 */
     public static final int MAX_FOOTPRINTS = 200;
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final long DEFAULT_PAGE_SIZE = 20L;
     private static final int STATUS_ON_SALE = 1;
 
@@ -57,7 +57,7 @@ public class FootprintService {
             map.put("recorded", false);
             return map;
         }
-        footprintMapper.upsert(userId, spuId, DEFAULT_TENANT_ID);
+        footprintMapper.upsert(userId, spuId, TenantContext.getTenantId());
         footprintMapper.trim(userId, MAX_FOOTPRINTS);
         map.put("recorded", true);
         return map;

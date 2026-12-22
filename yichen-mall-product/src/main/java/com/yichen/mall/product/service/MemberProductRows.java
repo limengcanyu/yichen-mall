@@ -1,5 +1,6 @@
 package com.yichen.mall.product.service;
 
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.product.dto.SpuMinPrice;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
@@ -25,7 +26,6 @@ public class MemberProductRows {
     /** 展示占位：SPU 已被删除时前端仍要有一行可点「移除」。 */
     public static final String INVALID_NAME = "商品已失效";
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final int STATUS_ON_SALE = 1;
 
     private final SpuMapper spuMapper;
@@ -49,7 +49,7 @@ public class MemberProductRows {
             spus.put(spu.getId(), spu);
         }
         Map<Long, BigDecimal> prices = new HashMap<>();
-        List<SpuMinPrice> rows = skuMapper.selectMinPrices(spuIds, DEFAULT_TENANT_ID);
+        List<SpuMinPrice> rows = skuMapper.selectMinPrices(spuIds, TenantContext.getTenantId());
         if (rows != null) {
             for (SpuMinPrice row : rows) {
                 prices.put(row.getSpuId(), row.getMinPrice());

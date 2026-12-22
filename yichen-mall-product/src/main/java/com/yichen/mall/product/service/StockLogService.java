@@ -2,6 +2,7 @@ package com.yichen.mall.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.product.entity.Sku;
@@ -27,7 +28,6 @@ import java.util.Map;
 public class StockLogService {
 
     private static final Logger log = LoggerFactory.getLogger(StockLogService.class);
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final long DEFAULT_PAGE_SIZE = 20L;
 
     private final StockLogMapper stockLogMapper;
@@ -57,7 +57,7 @@ public class StockLogService {
                 return;
             }
             StockLog entry = new StockLog();
-            entry.setTenantId(DEFAULT_TENANT_ID);
+            entry.setTenantId(TenantContext.getTenantId());
             entry.setSkuId(skuId);
             entry.setSpuId(sku.getSpuId());
             entry.setChangeType(type.getCode());

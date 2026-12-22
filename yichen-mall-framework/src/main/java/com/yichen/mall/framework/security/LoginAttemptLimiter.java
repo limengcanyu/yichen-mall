@@ -2,6 +2,7 @@ package com.yichen.mall.framework.security;
 
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.common.api.ResultCode;
+import com.yichen.mall.framework.tenant.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -73,9 +74,13 @@ public class LoginAttemptLimiter {
         }
     }
 
-    /** 账号做小写归一，避免大小写变体绕过计数。 */
+    /**
+     * 账号做小写归一，避免大小写变体绕过计数；租户段必须在最前，
+     * 否则不同店铺的 {@code admin} 会互相锁定。
+     */
     private String key(String scope, String account, String ip) {
-        return KEY_PREFIX + scope + ':' + account.toLowerCase(Locale.ROOT) + ':' + ip;
+        return KEY_PREFIX + TenantContext.getTenantId() + ':' + scope + ':'
+                + account.toLowerCase(Locale.ROOT) + ':' + ip;
     }
 
     private long parseCount(String value) {

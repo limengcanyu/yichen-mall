@@ -1,5 +1,6 @@
 package com.yichen.mall.trade.service;
 
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.trade.entity.Refund;
 import com.yichen.mall.trade.entity.RefundPay;
@@ -43,7 +44,6 @@ public class RefundDiffPayService {
     public static final int DIRECTION_REFUND = 1;
 
     private static final String PAY_NO_SUFFIX = "P";
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final String OFFLINE_CHANNEL = "offline";
 
     private final RefundMapper refundMapper;
@@ -212,7 +212,7 @@ public class RefundDiffPayService {
 
     private RefundPay newPay(Refund refund, String channelCode) {
         RefundPay pay = new RefundPay();
-        pay.setTenantId(DEFAULT_TENANT_ID);
+        pay.setTenantId(TenantContext.getTenantId());
         pay.setPayNo(refund.getRefundNo() + PAY_NO_SUFFIX);
         pay.setRefundId(refund.getId());
         pay.setRefundNo(refund.getRefundNo());

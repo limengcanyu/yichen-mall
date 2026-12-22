@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.trade.dto.RefundReasonRequest;
 import com.yichen.mall.trade.entity.RefundReason;
@@ -27,7 +28,6 @@ import java.util.Map;
 @Service
 public class RefundReasonService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final int DEFAULT_SORT_NO = 999;
     private static final int DEFAULT_TYPE = 1;
     private static final int MAX_TYPE = 3;
@@ -76,7 +76,7 @@ public class RefundReasonService {
         String code = normalizeCode(request.getCode());
         ensureCodeAvailable(code, null);
         RefundReason reason = new RefundReason();
-        reason.setTenantId(DEFAULT_TENANT_ID);
+        reason.setTenantId(TenantContext.getTenantId());
         reason.setCode(code);
         reason.setName(request.getName().trim());
         reason.setTypeScope(request.getTypeScope());

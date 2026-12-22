@@ -2,6 +2,7 @@ package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
@@ -70,7 +71,6 @@ public class RefundService {
     /** 换货：只换不退，金额恒为 0 */
     public static final int TYPE_EXCHANGE = 3;
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final long DEFAULT_PAGE_SIZE = 10L;
     private static final int REFUND_NO_MAX_RETRY = 3;
     private static final int REFUND_NO_RANDOM_BOUND = 1000000;
@@ -695,7 +695,7 @@ public class RefundService {
             totalQuantity += line.quantity();
         }
         Refund refund = new Refund();
-        refund.setTenantId(DEFAULT_TENANT_ID);
+        refund.setTenantId(TenantContext.getTenantId());
         refund.setOrderId(order.getId());
         refund.setOrderNo(order.getOrderNo());
         refund.setUserId(userId);
@@ -899,7 +899,7 @@ public class RefundService {
 
     private void insertItem(Long refundId, Line line) {
         RefundItem item = new RefundItem();
-        item.setTenantId(DEFAULT_TENANT_ID);
+        item.setTenantId(TenantContext.getTenantId());
         item.setRefundId(refundId);
         item.setOrderItemId(line.item().getId());
         item.setSkuId(line.item().getSkuId());

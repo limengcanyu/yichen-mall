@@ -2,6 +2,7 @@ package com.yichen.mall.comment.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.comment.dto.CommentCreateRequest;
 import com.yichen.mall.comment.dto.CommentCreateResult;
 import com.yichen.mall.comment.dto.CommentQuery;
@@ -52,7 +53,6 @@ import java.util.stream.Collectors;
 @Service
 public class CommentService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     private static final long DEFAULT_PAGE_SIZE = 10L;
     private static final int STATUS_VISIBLE = 1;
     private static final int STATUS_HIDDEN = 2;
@@ -132,7 +132,7 @@ public class CommentService {
         comment.setImages(images.isEmpty() ? null : String.join(",", images));
         comment.setIsAnonymous(anonymous ? 1 : 0);
         comment.setStatus(STATUS_VISIBLE);
-        comment.setTenantId(DEFAULT_TENANT_ID);
+        comment.setTenantId(TenantContext.getTenantId());
         try {
             commentMapper.insert(comment);
         } catch (DuplicateKeyException e) {

@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.trade.dto.FreightRuleRequest;
 import com.yichen.mall.trade.entity.FreightRule;
@@ -22,7 +23,6 @@ import java.util.Map;
 @Service
 public class FreightRuleService {
 
-    private static final long DEFAULT_TENANT_ID = 0L;
     /** 排序缺省值：新规则排在最后 */
     private static final int DEFAULT_SORT_NO = 10;
     /** 金额显示的小数位 */
@@ -153,7 +153,7 @@ public class FreightRuleService {
         boolean creating = rule == null;
         if (creating) {
             rule = new FreightRule();
-            rule.setTenantId(DEFAULT_TENANT_ID);
+            rule.setTenantId(TenantContext.getTenantId());
         }
         rule.setName(request.getName().trim());
         rule.setFreeThreshold(threshold);

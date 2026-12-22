@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderPackage;
@@ -37,7 +38,6 @@ public class LogisticsTraceService {
     private static final Logger log = LoggerFactory.getLogger(LogisticsTraceService.class);
 
     /** 单店租户；自定义 INSERT 需要显式带 tenant_id（插件会跳过已含该列的语句）。 */
-    private static final long DEFAULT_TENANT_ID = 0L;
 
     private final OrderMapper orderMapper;
     private final OrderPackageMapper orderPackageMapper;
@@ -129,7 +129,7 @@ public class LogisticsTraceService {
             int added = 0;
             for (LogisticsChannel.TraceNode node : nodes) {
                 ShipTrace row = new ShipTrace();
-                row.setTenantId(DEFAULT_TENANT_ID);
+                row.setTenantId(TenantContext.getTenantId());
                 row.setPackageId(pack.getId());
                 row.setPackageNo(pack.getPackageNo());
                 row.setNodeTime(node.time());
