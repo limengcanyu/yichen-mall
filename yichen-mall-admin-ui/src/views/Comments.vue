@@ -65,6 +65,50 @@
       </div>
     </div>
 
+    <!-- 评价奖励规则（M33）：一条规则不单开菜单，卡在列表上方，运营随时能看到「现在发几分」 -->
+    <div v-loading="rewardLoading" class="yc-card reward-card">
+      <div class="reward-main">
+        <div class="reward-head">
+          <span class="reward-title">评价奖励</span>
+          <el-tag
+            v-if="rewardRule"
+            :type="rewardRule.enabled === 1 ? 'success' : 'info'"
+            effect="light"
+            round
+          >
+            {{ rewardRule.enabled === 1 ? '已启用' : '已停用' }}
+          </el-tag>
+          <el-tag v-else type="info" effect="plain" round>未配置</el-tag>
+        </div>
+        <p class="reward-desc">{{ rewardSummaryText(rewardRule) }}</p>
+        <div class="reward-chips">
+          <span class="reward-chip">
+            文字评价 <b>{{ rewardRule?.basePoints ?? 0 }}</b> 积分
+          </span>
+          <span class="reward-chip">
+            带图额外 <b>{{ rewardRule?.imagePoints ?? 0 }}</b> 积分
+          </span>
+          <span class="reward-chip preview">
+            买家看到：{{ buyerRewardText || '（不显示提示）' }}
+          </span>
+        </div>
+        <p class="reward-hint">
+          只按「有没有图」发放，不看星级；隐藏评价、删除评价、整单退款都不回收已发积分
+        </p>
+      </div>
+      <div class="reward-actions">
+        <el-switch
+          v-if="rewardRule"
+          v-model="rewardEnabledSwitch"
+          :loading="rewardSaving"
+          active-text="启用"
+          inactive-text="停用"
+          @change="toggleReward"
+        />
+        <el-button :icon="Setting" @click="openRewardDrawer">编辑规则</el-button>
+      </div>
+    </div>
+
     <div class="yc-card">
       <div class="yc-card-head comment-head">
         <div class="filters">
@@ -184,6 +228,14 @@
             </template>
           </el-table-column>
 
+          <el-table-column label="奖励" width="92" align="center">
+            <template #default="{ row }">
+              <span :class="{ muted: !row.rewardPoints }" class="reward-cell">
+                {{ rewardPointsText(row.rewardPoints) }}
+              </span>
+            </template>
+          </el-table-column>
+
           <el-table-column label="状态" width="100">
             <template #default="{ row }">
               <el-tag :type="row.status === 1 ? 'success' : 'info'" effect="light" round>
@@ -251,6 +303,59 @@
         <el-button type="primary" :loading="saving" @click="submitReply">提交回复</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="rewardVisible" title="评价奖励规则" size="460px">
+      <el-form label-width="96px" @submit.prevent>
+        <el-form-item label="规则名称">
+          <el-input v-model="rewardForm.name" placeholder="仅后台可见，如 评价有礼" maxlength="32" />
+        </el-form-item>
+        <el-form-item label="文字奖励">
+          <el-input-number
+            v-model="rewardForm.basePoints"
+            :min="0"
+            :max="10000"
+            :step="5"
+            controls-position="right"
+          />
+          <p class="field-hint">不带图也发的积分，0 表示只奖励带图评价</p>
+        </el-form-item>
+        <el-form-item label="带图奖励">
+          <el-input-number
+            v-model="rewardForm.imagePoints"
+            :min="0"
+            :max="10000"
+            :step="5"
+            controls-position="right"
+          />
+          <p class="field-hint">在文字奖励之外叠加，前者最多发到「文字 + 带图」</p>
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="rewardForm.sortNo" :min="0" :max="9999" controls-position="right" />
+          <p class="field-hint">多条规则时取最小者生效，单条规则可忽略</p>
+        </el-form-item>
+        <el-form-item label="启用">
+          <el-switch v-model="rewardForm.enabled" active-text="启用中" inactive-text="已停用" />
+        </el-form-item>
+        <el-form-item label="买家视角">
+          <div class="preview-card">
+            <div class="preview-title">评价页顶部提示</div>
+            <div class="preview-body">
+              {{ rewardText(rewardForm.basePoints, rewardForm.imagePoints) || '（不显示提示）' }}
+            </div>
+            <div class="preview-foot">
+              单条评价最多 {{ rewardTotal(rewardForm.basePoints, rewardForm.imagePoints) }} 积分
+            </div>
+          </div>
+        </el-form-item>
+        <p v-for="err in rewardErrors" :key="err" class="preview-error">{{ err }}</p>
+      </el-form>
+      <template #footer>
+        <el-button @click="rewardVisible = false">取消</el-button>
+        <el-button type="primary" :loading="rewardSaving" :disabled="rewardErrors.length > 0" @click="saveReward">
+          保存规则
+        </el-button>
+      </template>
+    </el-drawer>
   </div>
 </template>
 
@@ -258,7 +363,15 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ChatDotRound, ChatLineSquare, Hide, Refresh, Search, View } from '@element-plus/icons-vue'
+import {
+  ChatDotRound,
+  ChatLineSquare,
+  Hide,
+  Refresh,
+  Search,
+  Setting,
+  View,
+} from '@element-plus/icons-vue'
 import { api, adminCommentSummary, type CommentShopSummary } from '../api'
 import {
   activeFilterCount,
@@ -270,6 +383,17 @@ import {
   starRows,
   type CommentListQuery,
 } from '../utils/commentAdmin'
+import {
+  formOfReward,
+  rewardFormErrors,
+  rewardPayload,
+  rewardPointsText,
+  rewardSummaryText,
+  rewardText,
+  rewardTotal,
+  type CommentRewardRule,
+  type RewardForm,
+} from '../utils/commentReward'
 
 const route = useRoute()
 const loading = ref(false)
@@ -293,6 +417,14 @@ const summary = ref<CommentShopSummary>({
   last7Days: 0,
 })
 
+const rewardRule = ref<CommentRewardRule | null>(null)
+const rewardForm = reactive<RewardForm>(formOfReward(null))
+const rewardVisible = ref(false)
+const rewardLoading = ref(false)
+const rewardSaving = ref(false)
+/** 规则卡上的启停开关：与弹层里的表单分离，避免开关误改未保存的编辑 */
+const rewardEnabledSwitch = ref(false)
+
 const replyVisible = ref(false)
 const replyText = ref('')
 const current = ref<any>(null)
@@ -300,6 +432,10 @@ const current = ref<any>(null)
 const badThumbs = ref<Record<string, boolean>>({})
 
 const activeCount = computed(() => activeFilterCount(effectiveQuery()))
+const buyerRewardText = computed(() =>
+  rewardText(rewardRule.value?.basePoints, rewardRule.value?.imagePoints),
+)
+const rewardErrors = computed(() => rewardFormErrors(rewardForm))
 const starRowsCompact = computed(() => starRows(summary.value.dist, summary.value.visible))
 
 /** 把日期区间并回查询对象，供参数拼装与筛选计数共用。 */
@@ -329,6 +465,62 @@ async function loadSummary() {
     summary.value = await adminCommentSummary()
   } finally {
     summaryLoading.value = false
+  }
+}
+
+/** 评价奖励规则（M33）：与列表分开加载，规则接口慢也不挡列表。 */
+async function loadReward() {
+  rewardLoading.value = true
+  try {
+    const data: any = await api.get('/admin/comment-reward-rule')
+    rewardRule.value = data ?? null
+    rewardEnabledSwitch.value = Number(data?.enabled ?? 0) === 1
+  } finally {
+    rewardLoading.value = false
+  }
+}
+
+function openRewardDrawer() {
+  Object.assign(rewardForm, formOfReward(rewardRule.value))
+  rewardVisible.value = true
+}
+
+/** 规则卡开关：只改 enabled，其余字段沿用当前规则。 */
+async function toggleReward(next: boolean | string | number) {
+  const enabled = next === true
+  rewardSaving.value = true
+  try {
+    await api.put('/admin/comment-reward-rule', {
+      name: rewardRule.value?.name || '评价有礼',
+      basePoints: Number(rewardRule.value?.basePoints ?? 0),
+      imagePoints: Number(rewardRule.value?.imagePoints ?? 0),
+      sortNo: Number(rewardRule.value?.sortNo ?? 10),
+      enabled: enabled ? 1 : 0,
+    })
+    ElMessage.success(enabled ? '已启用评价奖励' : '已停用评价奖励')
+    await loadReward()
+  } catch (e) {
+    // 失败回滚开关，避免界面显示与实际规则不一致
+    rewardEnabledSwitch.value = !enabled
+    throw e
+  } finally {
+    rewardSaving.value = false
+  }
+}
+
+async function saveReward() {
+  if (rewardErrors.value.length > 0) {
+    ElMessage.warning(rewardErrors.value[0])
+    return
+  }
+  rewardSaving.value = true
+  try {
+    await api.put('/admin/comment-reward-rule', rewardPayload(rewardForm))
+    ElMessage.success('规则已保存，只对之后的新评价生效')
+    rewardVisible.value = false
+    await loadReward()
+  } finally {
+    rewardSaving.value = false
   }
 }
 
@@ -398,6 +590,7 @@ onMounted(() => {
   // 工作台「待回复评价」卡直达：/comments?replied=no
   if (route.query.replied === 'no') query.replied = 'no'
   reload()
+  loadReward()
 })
 </script>
 
@@ -649,6 +842,108 @@ onMounted(() => {
   line-height: 1.6;
 }
 
+.reward-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+.reward-main {
+  min-width: 0;
+}
+.reward-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.reward-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+}
+.reward-desc {
+  margin: 6px 0 8px;
+  font-size: 13px;
+  color: #4b5563;
+}
+.reward-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.reward-chip {
+  padding: 3px 9px;
+  font-size: 12px;
+  color: #4b5563;
+  background: #f7f8fc;
+  border: 1px solid #eef0f6;
+  border-radius: 999px;
+}
+.reward-chip b {
+  color: #b45309;
+  font-weight: 600;
+}
+.reward-chip.preview {
+  color: #92400e;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.reward-hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: #9ca3af;
+}
+.reward-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+.reward-cell {
+  font-size: 12px;
+  font-weight: 600;
+  color: #b45309;
+}
+.field-hint {
+  width: 100%;
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #9ca3af;
+}
+.preview-card {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px dashed #fde68a;
+}
+.preview-title {
+  font-size: 11px;
+  color: #b45309;
+  margin-bottom: 6px;
+}
+.preview-body {
+  font-size: 13px;
+  color: #374151;
+}
+.preview-foot {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #9ca3af;
+}
+.preview-error {
+  margin: 0 0 4px 96px;
+  font-size: 12px;
+  color: #dc2626;
+}
+@media (max-width: 1100px) {
+  .reward-card {
+    flex-direction: column;
+  }
+}
 @media (max-width: 1440px) {
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
