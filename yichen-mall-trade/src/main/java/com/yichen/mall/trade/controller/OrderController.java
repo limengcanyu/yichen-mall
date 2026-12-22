@@ -38,6 +38,10 @@ public class OrderController {
         this.logisticsTraceService = logisticsTraceService;
     }
 
+    @Operation(summary = "提交订单",
+            description = "需登录（会员或游客令牌）。按 SKU 选件下单：校验上下架与可售库存 → 锁库存 → 算价"
+                    + "（满减 → 券 → 积分 → 运费）→ 落订单与明细快照 → 绑券；任一步失败整单回滚。返回订单 id 与订单号；"
+                    + "游客带 pointsUsed 直接拒绝")
     @PostMapping
     public R<Map<String, Object>> create(@Valid @RequestBody OrderCreateRequest request) {
         return R.ok(orderService.create(LoginContext.getUserId(), request));
@@ -88,6 +92,9 @@ public class OrderController {
         return R.ok(logisticsTraceService.buyerTraces(LoginContext.getUserId(), id));
     }
 
+    @Operation(summary = "取消订单",
+            description = "需登录且订单属于自己。只允许「待支付」按实际状态流转取消；回补锁定库存、释放冻结积分、退回已锁券，"
+                    + "销量不回退。并发下抢不到流转权的一方直接拒绝，不重复回补")
     @PutMapping("/{id}/cancel")
     public R<Void> cancel(@PathVariable Long id) {
         orderService.cancel(LoginContext.getUserId(), id);
@@ -95,6 +102,9 @@ public class OrderController {
     }
 
     /** 确认收货：已发货 → 已完成 */
+    @Operation(summary = "确认收货",
+            description = "需登录且订单属于自己。已发货 → 已完成，同一条条件更新原子写 `finish_time`；"
+                    + "之后售后期限与「待收货」的自动确认都从该时间锚定")
     @PutMapping("/{id}/confirm")
     public R<Void> confirm(@PathVariable Long id) {
         orderService.confirm(LoginContext.getUserId(), id);

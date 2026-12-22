@@ -7,6 +7,8 @@ import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.framework.storage.FileStorage;
 import com.yichen.mall.framework.storage.StorageProperties;
 import com.yichen.mall.framework.storage.UploadThrottle;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -18,6 +20,7 @@ import java.util.Set;
 /**
  * 文件上传接口（仅 ADMIN，路径前缀由鉴权拦截器保证）。
  */
+@Tag(name = "文件上传（管理端）", description = "管理端图片上传，仅 ADMIN")
 @RestController
 @RequestMapping("/api/admin/files")
 public class FileController {
@@ -46,6 +49,9 @@ public class FileController {
      * @param subDir 业务子目录，默认 goods
      * @return 上传结果（含可访问 URL）
      */
+    @Operation(summary = "上传管理端图片",
+            description = "仅 ADMIN。subDir 白名单 goods/category/banner，扩展名仅 png/jpg/jpeg/gif/webp，"
+                    + "单文件上限取 yichen.mall.storage.max-size-mb；按用户节流，超限抛业务错误；返回可访问 URL")
     @PostMapping("/upload")
     public R<FileUploadResult> upload(
             @RequestParam("file") MultipartFile file,

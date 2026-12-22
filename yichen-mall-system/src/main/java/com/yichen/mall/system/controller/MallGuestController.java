@@ -5,6 +5,8 @@ import com.yichen.mall.framework.security.JwtUtil;
 import com.yichen.mall.system.service.GuestIdCodec;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,6 +27,7 @@ import java.util.UUID;
  *
  * <p>这是 demo 级身份方案，生产环境应替换为真实的会员注册/登录体系。
  */
+@Tag(name = "游客会话", description = "免注册的游客身份签发，买家未登录时的会话来源")
 @RestController
 @RequestMapping("/api/mall")
 public class MallGuestController {
@@ -40,6 +43,10 @@ public class MallGuestController {
         this.guestIdCodec = guestIdCodec;
     }
 
+    @Operation(summary = "签发游客会话",
+            description = "免鉴权。带服务端签发的 clientId 且验签通过时复用同一身份，否则新签一份"
+                    + "（首次访问 / 老版明文 ID / 签名被篡改都走新签）。返回 token、clientId、userId（稳定负数）、用户名为 guest_{n}；"
+                    + "游客持久化会话后可在购物车/订单/评价域复用同一套接口")
     @PostMapping("/guest")
     public R<Map<String, Object>> guest(@Valid @RequestBody(required = false) GuestRequest request) {
         String rawId = request == null ? null : guestIdCodec.verify(request.getClientId());

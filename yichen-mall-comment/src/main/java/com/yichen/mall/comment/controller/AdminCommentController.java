@@ -63,6 +63,9 @@ public class AdminCommentController {
     }
 
     /** 显示 / 隐藏评价，商品评分同步重算。 */
+    @Operation(summary = "显示/隐藏评价",
+            description = "仅 ADMIN。status 1 显示 / 0 隐藏；隐藏后买家端不再展示，SPU 均分与评价数随之重算。"
+                    + "隐藏不回收已发放的评价积分")
     @PutMapping("/{id}/status")
     public R<Void> changeStatus(@PathVariable Long id, @Valid @RequestBody CommentStatusRequest request) {
         commentService.changeStatus(id, request.getStatus());
@@ -70,6 +73,8 @@ public class AdminCommentController {
     }
 
     /** 商家回复。 */
+    @Operation(summary = "回复评价",
+            description = "仅 ADMIN。一个评价一条商家回复，重复提交即覆盖；回复后该评价不再计入工作台的待回复待办")
     @PutMapping("/{id}/reply")
     public R<Void> reply(@PathVariable Long id, @Valid @RequestBody CommentReplyRequest request) {
         commentService.reply(id, request.getReply());

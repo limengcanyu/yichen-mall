@@ -11,6 +11,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 买家前台 · 会员注册与登录（无需登录即可访问）。
  */
+@Tag(name = "会员注册登录", description = "买家会员注册、登录与改密，注册与登录免鉴权")
 @RestController
 @RequestMapping("/api/member/auth")
 public class MemberAuthController {
@@ -30,11 +33,16 @@ public class MemberAuthController {
         this.memberAuthService = memberAuthService;
     }
 
+    @Operation(summary = "会员注册",
+            description = "免鉴权。用户名唯一、密码强度由请求体校验；注册成功直接签发 MEMBER 令牌；"
+                    + "若当前请求带游客令牌，游客资产（购物车/订单/评价）在登录后自动迁移到会员")
     @PostMapping("/register")
     public R<MemberLoginResponse> register(@Valid @RequestBody MemberRegisterRequest request) {
         return R.ok(memberAuthService.register(request));
     }
 
+    @Operation(summary = "会员登录",
+            description = "免鉴权。校验用户名密码后签发 MEMBER 角色 JWT；同一 IP 连续失败 5 次锁 15 分钟")
     @PostMapping("/login")
     public R<MemberLoginResponse> login(@Valid @RequestBody MemberLoginRequest request,
                                        HttpServletRequest httpRequest) {
@@ -42,6 +50,8 @@ public class MemberAuthController {
     }
 
     /** 修改密码：需会员令牌。 */
+    @Operation(summary = "会员改密",
+            description = "需 MEMBER 令牌。校验旧密码后写入新密码哈希")
     @PutMapping("/password")
     public R<Void> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
         memberAuthService.changePassword(

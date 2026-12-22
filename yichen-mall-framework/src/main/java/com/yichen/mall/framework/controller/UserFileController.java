@@ -7,6 +7,8 @@ import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.framework.storage.FileStorage;
 import com.yichen.mall.framework.storage.StorageProperties;
 import com.yichen.mall.framework.storage.UploadThrottle;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -21,6 +23,7 @@ import java.util.Set;
  * <p>与 {@link FileController}（仅管理端）分离，避免把 {@code /api/admin/**}
  * 的角色限制放开——买家只应能传评价图这类自己的内容。
  */
+@Tag(name = "文件上传（买家端）", description = "任意已登录角色（会员、游客令牌）上传自己的图片，仅评价图")
 @RestController
 @RequestMapping("/api/files")
 public class UserFileController {
@@ -48,6 +51,9 @@ public class UserFileController {
      * @param file   图片文件
      * @param subDir 业务子目录，默认 comment
      */
+    @Operation(summary = "上传买家图片",
+            description = "会员与游客令牌均可。subDir 固定白名单 comment，扩展名仅 png/jpg/jpeg/gif/webp，"
+                    + "单文件上限取 yichen.mall.storage.max-size-mb；按用户节流；与 /api/admin/files 分离，不放开管理端目录")
     @PostMapping("/upload")
     public R<FileUploadResult> upload(
             @RequestParam("file") MultipartFile file,

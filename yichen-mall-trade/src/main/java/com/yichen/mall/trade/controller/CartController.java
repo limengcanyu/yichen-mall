@@ -39,18 +39,25 @@ public class CartController {
         return R.ok(cartService.list(LoginContext.getUserId()));
     }
 
+    @Operation(summary = "加入购物车",
+            description = "需登录（会员或游客令牌）。同 SKU 重复加入按数量累加，累加后按可售量封顶；商品下架/已删除/零可售时报业务错误")
     @PostMapping("/items")
     public R<Void> add(@Valid @RequestBody CartItemRequest request) {
         cartService.add(LoginContext.getUserId(), request);
         return R.ok();
     }
 
+    @Operation(summary = "修改购物车数量",
+            description = "按 skuId 覆盖数量（须大于 0）；超出可售量按可售量封顶，商品下架或已删除时报业务错误；"
+                    + "购物车存 Redis，按 userId 隔离")
     @PutMapping("/items")
     public R<Void> update(@Valid @RequestBody CartItemRequest request) {
         cartService.updateQuantity(LoginContext.getUserId(), request.getSkuId(), request.getQuantity());
         return R.ok();
     }
 
+    @Operation(summary = "移除购物车商品",
+            description = "按 skuId 从当前账号购物车删除一行；该 sku 不在购物车时按成功返回（幂等）")
     @DeleteMapping("/items/{skuId}")
     public R<Void> remove(@PathVariable Long skuId) {
         cartService.remove(LoginContext.getUserId(), skuId);
@@ -63,6 +70,7 @@ public class CartController {
         return R.ok(cartService.clearInvalid(LoginContext.getUserId()));
     }
 
+    @Operation(summary = "清空购物车", description = "删除当前账号购物车全部行（含失效商品），不影响订单与收藏")
     @DeleteMapping("/clear")
     public R<Void> clear() {
         cartService.clear(LoginContext.getUserId());
