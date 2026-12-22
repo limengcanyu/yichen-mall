@@ -42,6 +42,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
             "/api/mall/sign-in/rule",
             // 积分兑券列表（M35）：兑换页展示，游客也要能看（兑换本身仍需会员）
             "/api/mall/point-exchanges",
+            // 店铺信息（M39）：按编码查店名，v2 多店铺入口备用，公开只出 id/code/name/status
+            "/api/mall/tenant",
             // 结算试算（M29）：游客也要看运费与包邮文案；内部仍按会话里的 userId 取购物车数量
             "/api/orders/estimate",
             // 会员注册与登录（改密码仍需令牌，故不整体放行 /api/member/auth/**）
