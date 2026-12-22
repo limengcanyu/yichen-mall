@@ -417,3 +417,27 @@ export interface OrderTraces {
 export function orderTraces(orderId: number | string): Promise<OrderTraces> {
   return api.get(`/orders/${orderId}/traces`) as any
 }
+
+/* ---------------- 退货物流轨迹（M38） ---------------- */
+
+export interface RefundReturnTrace {
+  refundId: number
+  refundNo: string
+  refundType: number
+  company?: string | null
+  trackingNo?: string | null
+  returnTime?: string | null
+  receiveTime?: string | null
+  received?: boolean
+  trackable?: boolean
+  syncedAt?: string | null
+  statusCode?: string | null
+  statusText?: string | null
+  nodes: OrderTraceNode[]
+  added?: number
+}
+
+/** 售后退货物流轨迹（买家视角，仅本人售后单），服务端读时懒同步。 */
+export function refundReturnTraces(refundId: number | string): Promise<RefundReturnTrace> {
+  return api.get(`/refunds/${refundId}/return-traces`) as any
+}

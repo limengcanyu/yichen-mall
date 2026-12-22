@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
-import { api, orderCommentState, orderTraces } from '../api'
+import { api, orderCommentState, orderTraces, refundReturnTraces } from '../api'
 import { formatPrice } from '../utils/money'
 import { refundedFreightText } from '../utils/freight'
 import {
@@ -68,6 +68,15 @@ import {
   traceTimeText,
 } from '../utils/shipTrace'
 import type { PackageTrace } from '../utils/shipTrace'
+import {
+  formatReturnNodeTime,
+  returnEmptyText,
+  returnHeaderClass,
+  returnHeaderText,
+  returnHint,
+  sortReturnNodes,
+} from '../utils/returnTrace'
+import type { ReturnTraces } from '../utils/returnTrace'
 import type { ExchangeTargetOption } from '../utils/refund'
 
 const route = useRoute()
@@ -111,6 +120,12 @@ const tracePackages = ref<PackageTrace[]>([])
 const traceSeq = ref(1)
 const currentTrace = computed(() => packageTraceOf(tracePackages.value, traceSeq.value))
 const traceNodeList = computed(() => traceNodes(currentTrace.value?.nodes ?? []))
+/** 退货物流弹层（M38）：按售后单拉，服务端读时懒同步，10 分钟内不重复拉渠道。 */
+const returnTraceVisible = ref(false)
+const returnTraceLoading = ref(false)
+const returnTraceError = ref('')
+const returnTrace = ref<ReturnTraces | null>(null)
+const returnTraceNodes = computed(() => sortReturnNodes(returnTrace.value?.nodes ?? []))
 /** 待支付倒计时：加载时把 payRemainSeconds 折算成本地截止时间戳，之后每秒自减 */
 const payDeadlineMs = ref<number | null>(null)
 const nowMs = ref(Date.now())
@@ -463,6 +478,25 @@ function timeText(value?: string): string {
   return value ? value.replace('T', ' ') : ''
 }
 
+/** 退货物流弹层：只在退货退款/换货且有退货单号时入口可见。 */
+function canViewReturnTrace(item: any): boolean {
+  return (item?.type === 2 || item?.type === 3) && !!item?.returnTrackingNo
+}
+
+async function openReturnTrace(item: any) {
+  returnTrace.value = null
+  returnTraceError.value = ''
+  returnTraceVisible.value = true
+  returnTraceLoading.value = true
+  try {
+    returnTrace.value = await refundReturnTraces(item.id)
+  } catch (e: any) {
+    returnTraceError.value = e?.msg || '退货轨迹加载失败，请稍后重试'
+  } finally {
+    returnTraceLoading.value = false
+  }
+}
+
 // 同一组件实例在订单之间跳转时（列表 → 另一张单）要重新拉数据，否则会显示上一张单的售后
 watch(
   () => route.params.id,
@@ -472,6 +506,8 @@ watch(
     returnVisible.value = false
     traceVisible.value = false
     tracePackages.value = []
+    returnTraceVisible.value = false
+    returnTrace.value = null
     load()
   },
 )
@@ -703,7 +739,12 @@ onMounted(async () => {
       </div>
       <div v-if="r.returnCompany || r.returnTrackingNo" class="kv">
         <span>退货物流</span>
-        <span>{{ r.returnCompany || '—' }} {{ r.returnTrackingNo || '' }}</span>
+        <span>
+          {{ r.returnCompany || '—' }} {{ r.returnTrackingNo || '' }}
+          <button v-if="canViewReturnTrace(r)" class="trace-link" @click="openReturnTrace(r)">
+            查看退货物流 ›
+          </button>
+        </span>
       </div>
       <div v-if="r.returnTime" class="kv">
         <span>寄出时间</span><span>{{ timeText(r.returnTime) }}</span>
@@ -888,6 +929,55 @@ onMounted(async () => {
         <div class="trace-hint">{{ traceHint(currentTrace) }}</div>
       </template>
       <div v-else class="trace-loading">暂无物流轨迹</div>
+    </van-popup>
+
+    <van-popup
+      v-model:show="returnTraceVisible"
+      position="bottom"
+      round
+      closeable
+      :style="{ padding: '18px 16px 24px', maxHeight: '82vh', overflowY: 'auto' }"
+    >
+      <div class="trace-title">退货物流</div>
+      <div v-if="returnTraceLoading" class="trace-loading">正在加载退货轨迹…</div>
+      <div v-else-if="returnTraceError" class="trace-loading">{{ returnTraceError }}</div>
+      <template v-else-if="returnTrace">
+        <div class="trace-head">
+          <div class="trace-head-main">
+            <span class="trace-company">{{ returnTrace.company || '—' }}</span>
+            <span class="trace-no">{{ returnTrace.trackingNo || '' }}</span>
+            <button
+              v-if="returnTrace.trackingNo"
+              class="copy-btn"
+              @click="copyTracking(returnTrace.trackingNo)"
+              >复制</button
+            >
+          </div>
+          <span class="trace-pill" :class="returnHeaderClass(returnTrace)">{{
+            returnHeaderText(returnTrace)
+          }}</span>
+        </div>
+        <div v-if="returnTraceNodes.length" class="trace-timeline">
+          <div
+            v-for="(node, i) in returnTraceNodes"
+            :key="node.nodeTime + node.statusCode"
+            class="trace-node"
+            :class="{ latest: i === 0 }"
+          >
+            <span class="trace-dot"></span>
+            <div class="trace-node-body">
+              <div class="trace-node-desc">{{ node.description }}</div>
+              <div class="trace-node-meta">
+                <span>{{ formatReturnNodeTime(node.nodeTime) }}</span>
+                <span v-if="node.location" class="trace-node-loc">{{ node.location }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div v-else class="trace-loading">{{ returnEmptyText(returnTrace) }}</div>
+        <div class="trace-hint">{{ returnHint(returnTrace) }}</div>
+      </template>
+      <div v-else class="trace-loading">暂无退货物流</div>
     </van-popup>
 
     <van-popup
@@ -1430,6 +1520,19 @@ onMounted(async () => {
   font-size: 16px;
   font-weight: 700;
   color: #1e1b4b;
+}
+/* 售后卡里的「查看退货物流」入口：跟随 kv 行内联，不撑高卡片 */
+.trace-link {
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #4f46e5;
+  font-size: 11px;
+  font-weight: 600;
+}
+.trace-link:active {
+  opacity: 0.6;
 }
 .trace-loading {
   padding: 22px 0;
