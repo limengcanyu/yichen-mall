@@ -5,6 +5,9 @@ import com.yichen.mall.payment.entity.PayRecord;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+
+import java.time.LocalDateTime;
 
 /**
  * 支付记录 Mapper。
@@ -24,4 +27,20 @@ public interface PayRecordMapper extends BaseMapper<PayRecord> {
     @Select("SELECT * FROM oms_pay_record WHERE order_id = #{orderId} AND status = 1 AND deleted = 0 "
             + "ORDER BY id DESC LIMIT 1")
     PayRecord selectSuccessByOrderId(@Param("orderId") Long orderId);
+
+    /**
+     * 待支付 → 成功（条件更新）：只有状态仍是 0 时才推进，返回 0 表示已被并发处理。
+     *
+     * <p>并发安全靠三层前置保证（支付单行锁、订单状态抢权、nonce 去重），
+     * 这里再加一道状态条件，避免将来出现第二个写入口后退化为整行覆盖。
+     */
+    @Update("UPDATE oms_pay_record SET status = 1, pay_time = #{payTime}, callback_body = #{callbackBody} "
+            + "WHERE id = #{id} AND status = 0 AND deleted = 0")
+    int markSuccess(@Param("id") Long id, @Param("payTime") LocalDateTime payTime,
+                    @Param("callbackBody") String callbackBody);
+
+    /** 待支付 → 已关闭（条件更新）：返回 0 表示已是终态，调用方按幂等处理。 */
+    @Update("UPDATE oms_pay_record SET status = 3, callback_body = #{callbackBody} "
+            + "WHERE id = #{id} AND status = 0 AND deleted = 0")
+    int markClosed(@Param("id") Long id, @Param("callbackBody") String callbackBody);
 }

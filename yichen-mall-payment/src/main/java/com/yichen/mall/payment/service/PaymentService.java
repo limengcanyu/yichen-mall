@@ -202,7 +202,15 @@ public class PaymentService {
         record.setStatus(PayRecordStatus.SUCCESS.getCode());
         record.setPayTime(now);
         record.setCallbackBody(callbackBody);
-        payRecordMapper.updateById(record);
+        // 条件更新（WHERE status = 0）：0 行说明支付单已被并发推进到终态。
+        // 正常路径下有行锁 + 订单抢权兜着几乎不可达，这里按幂等返回或直接报状态异常。
+        if (payRecordMapper.markSuccess(record.getId(), now, callbackBody) == 0) {
+            PayRecord fresh = payRecordMapper.selectById(record.getId());
+            if (fresh != null && PayRecordStatus.of(fresh.getStatus()) == PayRecordStatus.SUCCESS) {
+                return resultOf(fresh);
+            }
+            throw new IllegalStateException("支付单状态异常，无法确认支付：" + record.getPayNo());
+        }
 
         deductLockedStock(order);
         // 积分结算（M32）：冻结转扣减 + 按「实付 − 运费」× 等级倍率发放；内部只 warn，不影响支付结果
@@ -212,9 +220,10 @@ public class PaymentService {
 
     /** 支付失败/订单已失效：支付单落为已关闭（noRollbackFor 保证其不被回滚）。 */
     private void closeRecord(PayRecord record, String callbackBody) {
+        // 条件更新（WHERE status = 0）：已是终态时 0 行，按幂等忽略
+        payRecordMapper.markClosed(record.getId(), callbackBody);
         record.setStatus(PayRecordStatus.CLOSED.getCode());
         record.setCallbackBody(callbackBody);
-        payRecordMapper.updateById(record);
     }
 
     /**

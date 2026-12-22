@@ -9,11 +9,11 @@
 | 层次 | 选型 | 备注 |
 |------|------|------|
 | JDK | Java 17（`maven.compiler.release=17`） | 本机运行 JDK 25 |
-| 框架 | Spring Boot 3.5.x | 非 spring-boot-starter-parent，自定义 parent |
-| ORM | MyBatis-Plus 3.5.12 | 分页需另引 `mybatis-plus-jsqlparser` |
-| 数据库 | MySQL 8.4，库名 `yichen_mall` | utf8mb4 |
+| 框架 | Spring Boot 3.5.16 | 非 spring-boot-starter-parent，自定义 parent |
+| ORM | MyBatis-Plus 3.5.19 | 分页需另引 `mybatis-plus-jsqlparser` |
+| 数据库 | MySQL 8.4，库名 `yichen_mall` | utf8mb4；连接池 Hikari 显式配置 max 20 / min 5 / 建连 3s / 校验 2s（默认只有 10 连接、30s 超时，并发 e2e 与压测会排队） |
 | 缓存 | Redis 7 | M2 购物车开始使用 |
-| 认证 | JWT（jjwt 0.12.x）+ BCrypt（spring-security-crypto） | 无状态 |
+| 认证 | JWT（jjwt 0.13.0）+ BCrypt（spring-security-crypto） | 无状态 |
 | 前端 | Vue 3 + TS（已实现） | 管理后台 Element Plus、买家前台 H5 用 Vant 4 |
 
 ## 模块与依赖方向
@@ -93,6 +93,7 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 - **支付单独立于订单**：一次支付请求一条 `oms_pay_record`；同订单已有待支付记录则复用，避免重复支付单堆积
 - **渠道策略**：`PaymentChannel` 接口（prepay/parseNotify），按 channel 字段路由到 Spring Bean（mock/wechat/alipay），新增渠道不改主流程
 - **确认幂等**：已成功支付单重复确认直接返回成功，不重复扣库存；订单已取消/超时 → 支付单落「已关闭」并拒绝
+- **支付单状态条件更新**：`oms_pay_record` 的状态只由 `PayRecordMapper.markSuccess` / `markClosed`（`SET status=? WHERE id=? AND status=0 AND deleted=0`）推进，禁止 `updateById` 整行覆盖。0 行时回查现值：已成功即幂等返回（`resultOf(fresh)`），其余抛 `IllegalStateException` 让事务连同订单状态一起回滚——与 `OrderMapper.transitStatus` 同一套抢权语义
 - **支付成功驱动**：`PaymentService.doConfirm` 先以条件更新抢占订单状态（待支付 → 已支付），失败则关闭支付单；成功后 `locked_stock` 转正式扣减，扣减失败抛非业务异常回滚整个事务
 - **webhook**：`POST /api/payments/notify/{channel}` 拦截器放行，验签在渠道实现内（MOCK 签名覆盖 `payNo|amount|timestamp|nonce`），服务层再做金额一致、时间戳 300 秒窗口与 `nonce` 去重（`NotifyReplayGuard`，Redis SETNX）
 

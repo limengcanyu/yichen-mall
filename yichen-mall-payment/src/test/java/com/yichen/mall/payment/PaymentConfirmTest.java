@@ -31,7 +31,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.startsWith;
@@ -73,6 +72,8 @@ class PaymentConfirmTest {
         MockPaymentProperties properties = new MockPaymentProperties();
         properties.setVerifySign(false);
         List<PaymentChannel> channels = List.of(new MockPaymentChannel(properties), new StubAlipayChannel());
+        // 条件更新默认成功；个别用例覆盖为 0 行，验证幂等兜底分支
+        when(payRecordMapper.markSuccess(anyLong(), any(), anyString())).thenReturn(1);
         service = new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper,
                 spuMapper, stockLogService, pointService, new NotifyReplayGuard(null), channels);
     }
@@ -134,7 +135,7 @@ class PaymentConfirmTest {
         assertEquals(PayRecordStatus.SUCCESS.getCode(), result.get("status"));
         verify(payRecordMapper).selectForUpdate(PAY_NO);
         // 已成功：不得再次更新支付单，也不得查订单/驱动状态机
-        verify(payRecordMapper, never()).updateById(any(PayRecord.class));
+        verify(payRecordMapper, never()).markSuccess(anyLong(), any(), anyString());
         verify(orderMapper, never()).selectById(any());
     }
 
@@ -154,8 +155,7 @@ class PaymentConfirmTest {
         verify(orderMapper).transitStatus(eq(100L), eq(OrderStatus.UNPAID.getCode()),
                 eq(OrderStatus.PAID.getCode()), any(), isNull());
         verify(orderMapper, never()).updateById(any(Order.class));
-        verify(payRecordMapper).updateById(argThat((PayRecord p) ->
-                p.getStatus() == PayRecordStatus.SUCCESS.getCode() && p.getPayTime() != null));
+        verify(payRecordMapper).markSuccess(eq(1L), any(), anyString());
     }
 
     @Test
@@ -192,10 +192,8 @@ class PaymentConfirmTest {
 
         assertThrows(BizException.class, () -> service.confirmByUser(OWNER_ID, PAY_NO, "{}"));
 
-        verify(payRecordMapper).updateById(argThat((PayRecord p) ->
-                p.getStatus() == PayRecordStatus.CLOSED.getCode()));
-        verify(payRecordMapper, never()).updateById(argThat((PayRecord p) ->
-                p.getStatus() == PayRecordStatus.SUCCESS.getCode()));
+        verify(payRecordMapper).markClosed(eq(1L), anyString());
+        verify(payRecordMapper, never()).markSuccess(anyLong(), any(), anyString());
         verify(skuMapper, never()).confirmDeduct(anyLong(), anyInt());
     }
 
@@ -221,7 +219,7 @@ class PaymentConfirmTest {
 
         assertThrows(BizException.class, () -> service.confirmByUser(10L, PAY_NO, "{}"));
 
-        verify(payRecordMapper, never()).updateById(any(PayRecord.class));
+        verify(payRecordMapper, never()).markSuccess(anyLong(), any(), anyString());
         verify(orderMapper, never()).selectById(any());
     }
 
@@ -233,8 +231,7 @@ class PaymentConfirmTest {
 
         assertThrows(BizException.class, () -> service.confirmByUser(OWNER_ID, PAY_NO, "{}"));
 
-        verify(payRecordMapper).updateById(argThat((PayRecord p) ->
-                p.getStatus() == PayRecordStatus.CLOSED.getCode()));
+        verify(payRecordMapper).markClosed(eq(1L), anyString());
         verify(orderMapper, never()).updateById(any(Order.class));
     }
 
@@ -246,7 +243,7 @@ class PaymentConfirmTest {
         assertThrows(BizException.class,
                 () -> service.handleNotify("alipay", "{\"payNo\":\"" + PAY_NO + "\"}"));
 
-        verify(payRecordMapper, never()).updateById(any(PayRecord.class));
+        verify(payRecordMapper, never()).markSuccess(anyLong(), any(), anyString());
         verify(orderMapper, never()).selectById(any());
     }
 
@@ -264,8 +261,7 @@ class PaymentConfirmTest {
         assertEquals("success", result);
         verify(orderMapper).transitStatus(eq(100L), eq(OrderStatus.UNPAID.getCode()),
                 eq(OrderStatus.PAID.getCode()), any(), isNull());
-        verify(payRecordMapper).updateById(argThat((PayRecord p) ->
-                p.getStatus() == PayRecordStatus.SUCCESS.getCode()));
+        verify(payRecordMapper).markSuccess(eq(1L), any(), anyString());
     }
 
     /** 可构造任意回调载荷的渠道桩，用于测金额一致性与去重分支。 */
@@ -316,7 +312,7 @@ class PaymentConfirmTest {
 
         assertTrue(e.getMessage().contains("金额"));
         verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
-        verify(payRecordMapper, never()).updateById(any(PayRecord.class));
+        verify(payRecordMapper, never()).markSuccess(anyLong(), any(), anyString());
     }
 
     @Test
@@ -343,6 +339,54 @@ class PaymentConfirmTest {
 
         assertEquals("success", result);
         verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
-        verify(payRecordMapper, never()).updateById(any(PayRecord.class));
+        verify(payRecordMapper, never()).markSuccess(anyLong(), any(), anyString());
+    }
+
+    @Test
+    void markSuccessRaceFallsBackToIdempotentResult() {
+        when(payRecordMapper.selectForUpdate(PAY_NO))
+                .thenReturn(record(PayRecordStatus.PENDING.getCode()));
+        when(orderMapper.selectById(100L)).thenReturn(order(OrderStatus.UNPAID.getCode()));
+        when(orderMapper.transitStatus(eq(100L), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.PAID.getCode()), any(), isNull())).thenReturn(1);
+        // 条件更新 0 行：支付单已被并发推进到成功
+        when(payRecordMapper.markSuccess(anyLong(), any(), anyString())).thenReturn(0);
+        when(payRecordMapper.selectById(1L)).thenReturn(record(PayRecordStatus.SUCCESS.getCode()));
+
+        Map<String, Object> result = service.confirmByUser(OWNER_ID, PAY_NO, "{}");
+
+        assertEquals(PayRecordStatus.SUCCESS.getCode(), result.get("status"));
+        // 幂等返回：不重复扣库存、不重复结算积分
+        verify(skuMapper, never()).confirmDeduct(anyLong(), anyInt());
+        verify(pointService, never()).settle(any(Order.class));
+    }
+
+    @Test
+    void markSuccessRaceWithNonSuccessRecordFailsLoudly() {
+        when(payRecordMapper.selectForUpdate(PAY_NO))
+                .thenReturn(record(PayRecordStatus.PENDING.getCode()));
+        when(orderMapper.selectById(100L)).thenReturn(order(OrderStatus.UNPAID.getCode()));
+        when(orderMapper.transitStatus(eq(100L), eq(OrderStatus.UNPAID.getCode()),
+                eq(OrderStatus.PAID.getCode()), any(), isNull())).thenReturn(1);
+        when(payRecordMapper.markSuccess(anyLong(), any(), anyString())).thenReturn(0);
+        // 支付单既非成功也非待支付：数据不一致，抛非业务异常让事务回滚（订单状态一并回退）
+        when(payRecordMapper.selectById(1L)).thenReturn(record(PayRecordStatus.CLOSED.getCode()));
+
+        assertThrows(IllegalStateException.class,
+                () -> service.confirmByUser(OWNER_ID, PAY_NO, "{}"));
+        verify(skuMapper, never()).confirmDeduct(anyLong(), anyInt());
+    }
+
+    @Test
+    void markClosedOnTerminalRecordIsIdempotent() {
+        when(payRecordMapper.selectForUpdate(PAY_NO))
+                .thenReturn(record(PayRecordStatus.PENDING.getCode()));
+        when(orderMapper.selectById(100L)).thenReturn(order(OrderStatus.CANCELLED.getCode()));
+        // 支付单已是终态：条件更新 0 行，仍按原逻辑抛业务异常，不因 0 行再炸一次
+        when(payRecordMapper.markClosed(anyLong(), anyString())).thenReturn(0);
+
+        assertThrows(BizException.class, () -> service.confirmByUser(OWNER_ID, PAY_NO, "{}"));
+
+        verify(payRecordMapper).markClosed(eq(1L), anyString());
     }
 }

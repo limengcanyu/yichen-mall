@@ -92,6 +92,8 @@ const router = createRouter({
         },
       ],
     },
+    // 兜底：未匹配的路径回工作台，避免白屏
+    { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
   ],
 })
 

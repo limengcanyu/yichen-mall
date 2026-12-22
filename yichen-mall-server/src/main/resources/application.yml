@@ -9,6 +9,14 @@ spring:
     username: ${MYSQL_USER:root}
     password: ${MYSQL_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    # 连接池显式参数（此前全用默认：10 连接、30s 建连超时，压测与并发 e2e 会排队到超时）
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 3000
+      validation-timeout: 2000
+      idle-timeout: 600000
+      max-lifetime: 1800000
   data:
     redis:
       host: 127.0.0.1
