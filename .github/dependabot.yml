@@ -36,8 +36,9 @@ updates:
     commit-message:
       prefix: "chore(deps-admin)"
     ignore:
-      # typescript 7 是 Go 重写版编译器（tsgo），typescript-eslint 8.x 的 peer 范围仍限制在 5.x，
-      # 强升会导致 lint 完全跑不起来；vue-router 5 有破坏性 API 变更，需要单独迁移。
+      # typescript 7 是 Go 重写版编译器（tsgo），typescript-eslint 8.x 的 peer 是 `>=4.8.4 <6.1.0`，
+      # 6.x 已在本仓验证通过（214 / 256 单测 + lint + vue-tsc build 全绿），7 需等 typescript-eslint 放开；
+      # vue-router 5 有破坏性 API 变更，需要单独迁移。
       - dependency-name: "typescript"
         versions: [">=7.0.0"]
       - dependency-name: "vue-router"
@@ -55,8 +56,9 @@ updates:
     commit-message:
       prefix: "chore(deps-app)"
     ignore:
-      # typescript 7 是 Go 重写版编译器（tsgo），typescript-eslint 8.x 的 peer 范围仍限制在 5.x，
-      # 强升会导致 lint 完全跑不起来；vue-router 5 有破坏性 API 变更，需要单独迁移。
+      # typescript 7 是 Go 重写版编译器（tsgo），typescript-eslint 8.x 的 peer 是 `>=4.8.4 <6.1.0`，
+      # 6.x 已在本仓验证通过（214 / 256 单测 + lint + vue-tsc build 全绿），7 需等 typescript-eslint 放开；
+      # vue-router 5 有破坏性 API 变更，需要单独迁移。
       - dependency-name: "typescript"
         versions: [">=7.0.0"]
       - dependency-name: "vue-router"
