@@ -3,6 +3,23 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.30.1] - 2026-12-22
+
+### Fixed
+
+- **签到 e2e 在 CI 上偶发失败（真 bug）**：`sign_in_e2e.py` 用 `f"138{TAG[-6:]}{random.randint(100,999)}"[:11]` 拼手机号，12 位截断后随机位末位被丢掉，实际只有 90 种后缀；一轮注册 8 个会员撞号概率约 27%，撞中的会员注册失败拿不到 token，表现为「未签会员 nextPoints 等于基础积分」挂掉。改为 `138` + TAG 末 6 位 + 进程内自增序号（正好 11 位、脚本内唯一），`points_e2e.py` / `comment_reward_e2e.py` 同款写法一并修，并补「未签会员注册成功」断言定位失败点。签到 77→78 项，二十套 1197→1198 项。
+
+### Changed
+
+- **typescript 5.9.3 → 6.0.3**（管理端 + H5）：`typescript-eslint@8.77` 的 peer 是 `>=4.8.4 <6.1.0`，6.x 在范围内；两端 lint + vitest（214 / 256）+ `vue-tsc --noEmit` build 全绿后升级。
+- **actions/setup-node v5 → v7**（ci / docs 两个 workflow）。
+
+### 其他
+
+- `.github/dependabot.yml` 增加 `ignore`：maven 忽略 `spring-boot >=4`、`springdoc >=3`、`checkstyle >=10`、`minio >=8.6`；npm 忽略 `typescript >=7`、`vue-router >=5`。每条都带理由注释。开放 PR 由 10 个降到 4 个（剩余 4 个版本已在 pom 中，下轮 schedule 自动关闭）。
+- **minio 8.6.0 试升失败并回退**：8.6 起依赖 okhttp 5，而 5.x 的 `okhttp` artifact 是 KMP 空壳（真正实现在 `okhttp-jvm`），编译报 `cannot access okhttp3.HttpUrl`；需显式补 `okhttp-jvm` 并跑真实 S3 端到端验证，单独立项再做。
+- 无数据库变更（schema 停在 V29），无接口与业务逻辑变更；后端 818 单测、管理端 214、H5 256、e2e 20 套 1198 项。
+
 ## [0.30.0] - 2026-12-22
 
 ### Added
