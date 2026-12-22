@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yichen.mall.comment.entity.Comment;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -38,6 +39,15 @@ public interface CommentMapper extends BaseMapper<Comment> {
             + "COALESCE(SUM(CASE WHEN created_at >= #{since} THEN 1 ELSE 0 END), 0) AS last7 "
             + "FROM pms_comment WHERE deleted = 0")
     Map<String, Object> selectShopSummary(@Param("since") LocalDateTime since);
+
+    /**
+     * 回写评价奖励积分快照（M33）。
+     *
+     * <p>显式 SQL 而非 {@code updateById}：只改一列，并发下不会把状态 / 回复覆盖回旧值，
+     * 单测也能直接 verify 调用参数。
+     */
+    @Update("UPDATE pms_comment SET reward_points = #{points} WHERE id = #{id} AND deleted = 0")
+    int markRewardPoints(@Param("id") Long id, @Param("points") int points);
 
     /**
      * 待回复评价数（显示中且回复为空），看板待办用。

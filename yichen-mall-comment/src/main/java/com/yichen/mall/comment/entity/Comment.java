@@ -46,6 +46,9 @@ public class Comment {
     /** 状态：1 显示 2 隐藏 */
     private Integer status;
 
+    /** 评价奖励积分快照（M33）：0 表示未奖励；游客评价恒 0 */
+    private Integer rewardPoints;
+
     private String reply;
 
     private LocalDateTime replyAt;
@@ -153,6 +156,14 @@ public class Comment {
 
     public void setStatus(Integer status) {
         this.status = status;
+    }
+
+    public Integer getRewardPoints() {
+        return rewardPoints;
+    }
+
+    public void setRewardPoints(Integer rewardPoints) {
+        this.rewardPoints = rewardPoints;
     }
 
     public String getReply() {

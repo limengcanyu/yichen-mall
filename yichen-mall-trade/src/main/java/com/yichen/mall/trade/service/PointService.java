@@ -271,6 +271,31 @@ public class PointService {
         }
     }
 
+    /**
+     * 评价奖励发放（M33）：只加余额、不加成长值，流水 {@code type=5}。
+     *
+     * <p>返回实际发放的积分（0 = 没发：积分功能关闭 / 游客 / 奖励为 0 / 账户异常）。
+     * 发放失败只 warn 不阻断评价提交——评价是买家行为，不能因为积分账户异常让评价 500
+     * （与 {@link #settle(Order)} 同一取舍）。幂等由调用方保证（一条订单明细只允许一条评价）。
+     */
+    @Transactional
+    public int grantCommentReward(Long userId, int points, String orderNo, String remark) {
+        if (!enabled || userId == null || userId <= 0 || points <= 0) {
+            return 0;
+        }
+        try {
+            ensureAccount(userId);
+            if (accountMapper.earn(userId, points, 0L) == 0) {
+                return 0;
+            }
+            writeLog(userId, PointLog.TYPE_COMMENT, points, orderNo, remark);
+            return points;
+        } catch (RuntimeException e) {
+            log.warn("会员 {} 评价奖励 {} 积分发放失败，评价不回滚：{}", userId, points, e.getMessage());
+            return 0;
+        }
+    }
+
     /** 会员积分明细分页；{@code type} 非法或为空返回全部。 */
     public PageResult<Map<String, Object>> logs(Long userId, long pageNo, long pageSize, Integer type) {
         if (userId == null || userId <= 0) {
@@ -278,7 +303,7 @@ public class PointService {
         }
         LambdaQueryWrapper<PointLog> wrapper = new LambdaQueryWrapper<PointLog>()
                 .eq(PointLog::getMemberId, userId)
-                .eq(type != null && type >= 1 && type <= 4, PointLog::getType, type)
+                .eq(type != null && type >= 1 && type <= 5, PointLog::getType, type)
                 .orderByDesc(PointLog::getId);
         Page<PointLog> page = logMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
@@ -330,6 +355,7 @@ public class PointService {
             case PointLog.TYPE_USE -> "下单抵扣";
             case PointLog.TYPE_RETURN -> "退款退回";
             case PointLog.TYPE_CLAWBACK -> "退款扣回";
+            case PointLog.TYPE_COMMENT -> "评价奖励";
             default -> "变动";
         };
     }

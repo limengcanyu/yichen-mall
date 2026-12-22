@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import com.yichen.mall.comment.dto.CommentCreateRequest;
+import com.yichen.mall.comment.dto.CommentCreateResult;
 import com.yichen.mall.comment.dto.CommentQuery;
 import com.yichen.mall.comment.dto.CommentShopSummary;
 import com.yichen.mall.comment.entity.Comment;
@@ -20,6 +21,7 @@ import com.yichen.mall.trade.entity.OrderItem;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.service.PointService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +43,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -62,6 +68,10 @@ class CommentServiceTest {
     private SpuMapper spuMapper;
     @Mock
     private MemberMapper memberMapper;
+    @Mock
+    private CommentRewardRuleService rewardRuleService;
+    @Mock
+    private PointService pointService;
     private final StorageProperties storageProperties = new StorageProperties();
 
     private CommentService service;
@@ -85,7 +95,7 @@ class CommentServiceTest {
         storageProperties.setPublicUrl("http://localhost:9000");
         storageProperties.setEndpoint("http://localhost:9000");
         service = new CommentService(commentMapper, orderMapper, orderItemMapper, spuMapper,
-                memberMapper, storageProperties);
+                memberMapper, rewardRuleService, pointService, storageProperties);
     }
 
     // ------------------------------------------------------------------ 评分汇总
@@ -512,6 +522,105 @@ class CommentServiceTest {
 
         verify(commentMapper).insert(any(Comment.class));
         verify(spuMapper, never()).updateById(any(Spu.class));
+    }
+
+    // ------------------------------------------------------------------ 评价奖励（M33）
+
+    @Test
+    void createGrantsImageRewardToMember() {
+        prepareCompletedOrder(5L);
+        Member member = new Member();
+        member.setId(5L);
+        member.setNickname("张三");
+        when(memberMapper.selectById(5L)).thenReturn(member);
+        when(commentMapper.selectList(any())).thenReturn(List.of());
+        Spu spu = new Spu();
+        spu.setId(200L);
+        when(spuMapper.selectById(200L)).thenReturn(spu);
+        when(rewardRuleService.rewardOf(true)).thenReturn(30);
+        when(pointService.grantCommentReward(eq(5L), eq(30), any(), any())).thenReturn(30);
+
+        CommentCreateRequest req = request(11L, 5);
+        req.setImages(List.of(IMAGE_BASE + "a.png"));
+        CommentCreateResult result = service.create(5L, req);
+
+        assertEquals(30, result.getRewardPoints());
+        verify(pointService).grantCommentReward(eq(5L), eq(30), any(), argThat(remark -> remark.contains("带图")));
+        verify(commentMapper).markRewardPoints(any(), eq(30));
+    }
+
+    @Test
+    void createGrantsTextRewardWithoutImage() {
+        prepareCompletedOrder(5L);
+        Member member = new Member();
+        member.setId(5L);
+        member.setNickname("张三");
+        when(memberMapper.selectById(5L)).thenReturn(member);
+        when(commentMapper.selectList(any())).thenReturn(List.of());
+        Spu spu = new Spu();
+        spu.setId(200L);
+        when(spuMapper.selectById(200L)).thenReturn(spu);
+        when(rewardRuleService.rewardOf(false)).thenReturn(10);
+        when(pointService.grantCommentReward(eq(5L), eq(10), any(), any())).thenReturn(10);
+
+        CommentCreateResult result = service.create(5L, request(11L, 4));
+
+        assertEquals(10, result.getRewardPoints());
+        verify(commentMapper).markRewardPoints(any(), eq(10));
+    }
+
+    @Test
+    void createSkipsRewardForGuest() {
+        prepareCompletedOrder(-100L);
+        when(commentMapper.selectList(any())).thenReturn(List.of());
+        Spu spu = new Spu();
+        spu.setId(200L);
+        when(spuMapper.selectById(200L)).thenReturn(spu);
+
+        CommentCreateResult result = service.create(-100L, request(11L, 5));
+
+        assertEquals(0, result.getRewardPoints());
+        verify(rewardRuleService, never()).rewardOf(anyBoolean());
+        verify(pointService, never()).grantCommentReward(any(), anyInt(), any(), any());
+        verify(commentMapper, never()).markRewardPoints(any(), anyInt());
+    }
+
+    @Test
+    void createKeepsCommentWhenRewardGrantFails() {
+        prepareCompletedOrder(5L);
+        Member member = new Member();
+        member.setId(5L);
+        member.setNickname("张三");
+        when(memberMapper.selectById(5L)).thenReturn(member);
+        when(commentMapper.selectList(any())).thenReturn(List.of());
+        Spu spu = new Spu();
+        spu.setId(200L);
+        when(spuMapper.selectById(200L)).thenReturn(spu);
+        when(rewardRuleService.rewardOf(false)).thenReturn(10);
+        when(pointService.grantCommentReward(any(), anyInt(), any(), any())).thenReturn(0);
+
+        CommentCreateResult result = service.create(5L, request(11L, 5));
+
+        assertEquals(0, result.getRewardPoints());
+        verify(commentMapper).insert(any(Comment.class));
+        verify(commentMapper, never()).markRewardPoints(any(), anyInt());
+    }
+
+    @Test
+    void createSkipsRewardWhenRuleReturnsZero() {
+        prepareCompletedOrder(5L);
+        Member member = new Member();
+        member.setId(5L);
+        member.setNickname("张三");
+        when(memberMapper.selectById(5L)).thenReturn(member);
+        when(commentMapper.selectList(any())).thenReturn(List.of());
+        Spu spu = new Spu();
+        spu.setId(200L);
+        when(spuMapper.selectById(200L)).thenReturn(spu);
+        when(rewardRuleService.rewardOf(false)).thenReturn(0);
+
+        assertEquals(0, service.create(5L, request(11L, 5)).getRewardPoints());
+        verify(pointService, never()).grantCommentReward(any(), anyInt(), any(), any());
     }
 
     // ------------------------------------------------------------------ 店铺级汇总（M27）

@@ -8,7 +8,9 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import java.time.LocalDateTime;
 
 /**
- * 积分流水（M32）：{@code type} 1 获取 / 2 抵扣 / 3 退回 / 4 扣回。
+ * 积分流水（M32）：{@code type} 1 消费获得 / 2 下单抵扣 / 3 退款退回 / 4 退款扣回 / 5 评价奖励（M33）。
+ *
+ * <p>评价奖励单独成类，是因为它不参与消费所得的增长值口径，也不随整单退款扣回。
  *
  * <p>{@code points} 带符号，{@code balanceAfter} 是变动后余额，两者都由服务层写入，
  * 前端只展示不再二次计算。
@@ -20,6 +22,8 @@ public class PointLog {
     public static final int TYPE_USE = 2;
     public static final int TYPE_RETURN = 3;
     public static final int TYPE_CLAWBACK = 4;
+    /** 评价奖励（M33）：只加余额，不加成长值 */
+    public static final int TYPE_COMMENT = 5;
 
     @TableId(type = IdType.AUTO)
     private Long id;
@@ -28,7 +32,7 @@ public class PointLog {
 
     private Long memberId;
 
-    /** 积分变动类型：1 获取 2 抵扣 3 退回 4 扣回 */
+    /** 积分变动类型：1 消费获得 2 下单抵扣 3 退款退回 4 退款扣回 5 评价奖励 */
     private Integer type;
 
     /** 变动积分（带符号） */

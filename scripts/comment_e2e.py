@@ -163,8 +163,12 @@ if url:
 st, r = call("POST", "/api/comments", {
     "orderItemId": ITEM_A, "score": 5, "content": "包装很用心，物流两天到，用了一周没问题。",
     "images": [url] if url else [], "anonymous": False}, MEMBER_TOKEN)
-COMMENT_A = r.get("data") if isinstance(r, dict) else None
+created = r.get("data") if isinstance(r, dict) else None
+COMMENT_A = created.get("id") if isinstance(created, dict) else None
 check("会员提交 5 星带图评价", code_of((st, r)) == 0 and bool(COMMENT_A), str(r)[:160])
+# M33：评价奖励随提交返回（会员带图 10 + 20 = 30，但规则可能被前序用例改过，只校验非负且与快照一致）
+REWARD_A = created.get("rewardPoints") if isinstance(created, dict) else None
+check("提交评价返回奖励积分", isinstance(REWARD_A, int) and REWARD_A >= 0, str(created)[:160])
 
 st, r = call("POST", "/api/comments", {"orderItemId": ITEM_A, "score": 4,
                                        "content": "重复评价"}, MEMBER_TOKEN)

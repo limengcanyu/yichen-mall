@@ -3,6 +3,7 @@ package com.yichen.mall.comment.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.comment.dto.CommentCreateRequest;
+import com.yichen.mall.comment.dto.CommentCreateResult;
 import com.yichen.mall.comment.dto.CommentQuery;
 import com.yichen.mall.comment.dto.CommentShopSummary;
 import com.yichen.mall.comment.entity.Comment;
@@ -20,6 +21,7 @@ import com.yichen.mall.trade.entity.OrderItem;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
+import com.yichen.mall.trade.service.PointService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,7 +45,8 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li>只有「已完成」订单的明细可评价，且必须归属下单人；</li>
  *   <li>一条订单明细只允许一条评价（代码校验 + 唯一索引双保险）；</li>
- *   <li>商品评分与评价数只统计 {@code status=1} 的评价，隐藏后立即重算。</li>
+ *   <li>商品评分与评价数只统计 {@code status=1} 的评价，隐藏后立即重算；</li>
+ *   <li>评价奖励（M33）在提交成功后同一事务内发放，只有会员可拿，失败只 warn 不回滚评价。</li>
  * </ul>
  */
 @Service
@@ -67,28 +70,33 @@ public class CommentService {
     private final OrderItemMapper orderItemMapper;
     private final SpuMapper spuMapper;
     private final MemberMapper memberMapper;
+    private final CommentRewardRuleService rewardRuleService;
+    private final PointService pointService;
     private final StorageProperties storageProperties;
 
     public CommentService(CommentMapper commentMapper, OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                           SpuMapper spuMapper, MemberMapper memberMapper,
+                          CommentRewardRuleService rewardRuleService, PointService pointService,
                           StorageProperties storageProperties) {
         this.commentMapper = commentMapper;
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.spuMapper = spuMapper;
         this.memberMapper = memberMapper;
+        this.rewardRuleService = rewardRuleService;
+        this.pointService = pointService;
         this.storageProperties = storageProperties;
     }
 
     // ------------------------------------------------------------------ 买家端
 
     /**
-     * 提交评价。校验订单归属、订单已完成、明细未评过。
+     * 提交评价。校验订单归属、订单已完成、明细未评过，落库后立即发放评价奖励（M33）。
      *
-     * @return 新评价 ID
+     * @return 评价 ID 与本次实际发放的奖励积分（0 表示未奖励）
      */
     @Transactional
-    public Long create(Long userId, CommentCreateRequest request) {
+    public CommentCreateResult create(Long userId, CommentCreateRequest request) {
         OrderItem item = orderItemMapper.selectById(request.getOrderItemId());
         if (item == null) {
             throw new BizException("订单明细不存在");
@@ -133,7 +141,31 @@ public class CommentService {
         }
 
         recomputeSpu(item.getSpuId());
-        return comment.getId();
+        int reward = grantReward(userId, order, comment, !images.isEmpty());
+        return new CommentCreateResult(comment.getId(), reward);
+    }
+
+    /**
+     * 评价奖励发放（M33）：只有会员可拿；奖励值只看「有没有图」。
+     *
+     * <p>发放失败不影响评价结果——{@link PointService#grantCommentReward} 内部已把异常降级为 warn，
+     * 这里只负责把实际发放数回写到 {@code reward_points} 快照。
+     */
+    private int grantReward(Long userId, Order order, Comment comment, boolean withImage) {
+        if (userId == null || userId <= 0) {
+            return 0;
+        }
+        int reward = rewardRuleService.rewardOf(withImage);
+        if (reward <= 0) {
+            return 0;
+        }
+        int granted = pointService.grantCommentReward(userId, reward, order.getOrderNo(),
+                withImage ? "评价奖励（带图）" : "评价奖励");
+        if (granted > 0) {
+            comment.setRewardPoints(granted);
+            commentMapper.markRewardPoints(comment.getId(), granted);
+        }
+        return Math.max(granted, 0);
     }
 
     /**
@@ -344,6 +376,7 @@ public class CommentService {
         List<Map<String, Object>> records = page.getRecords().stream().map(c -> {
             Map<String, Object> map = toView(c);
             map.put("status", c.getStatus());
+            map.put("rewardPoints", c.getRewardPoints() == null ? 0 : c.getRewardPoints());
             map.put("memberId", c.getMemberId());
             map.put("orderId", c.getOrderId());
             Spu spu = spus.get(c.getSpuId());

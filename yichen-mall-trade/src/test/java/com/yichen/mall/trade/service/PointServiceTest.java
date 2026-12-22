@@ -11,6 +11,7 @@ import com.yichen.mall.trade.mapper.PointAccountMapper;
 import com.yichen.mall.trade.mapper.PointLogMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -75,6 +76,51 @@ class PointServiceTest {
         order.setPayAmount(new BigDecimal(pay));
         order.setFreightAmount(new BigDecimal(freight));
         return order;
+    }
+
+    @Test
+    void grantCommentRewardAddsPointsAndWritesTypeFive() {
+        when(accountMapper.selectByMember(MEMBER_ID)).thenReturn(account(120, 0, 0));
+        when(accountMapper.earn(MEMBER_ID, 30L, 0L)).thenReturn(1);
+
+        int granted = service.grantCommentReward(MEMBER_ID, 30, "YC20260101001", "评价奖励（带图）");
+
+        assertEquals(30, granted);
+        verify(accountMapper).earn(MEMBER_ID, 30L, 0L);
+        ArgumentCaptor<PointLog> cap = ArgumentCaptor.forClass(PointLog.class);
+        verify(logMapper).insert(cap.capture());
+        assertEquals(PointLog.TYPE_COMMENT, cap.getValue().getType());
+        assertEquals(30L, cap.getValue().getPoints().longValue());
+        assertEquals("YC20260101001", cap.getValue().getOrderNo());
+    }
+
+    @Test
+    void grantCommentRewardSkipsGuest() {
+        assertEquals(0, service.grantCommentReward(-9L, 30, "YC1", "评价奖励"));
+        verify(accountMapper, never()).earn(anyLong(), anyLong(), anyLong());
+        verify(logMapper, never()).insert(any(PointLog.class));
+    }
+
+    @Test
+    void grantCommentRewardSkipsZeroPoints() {
+        assertEquals(0, service.grantCommentReward(MEMBER_ID, 0, "YC1", "评价奖励"));
+        verify(accountMapper, never()).earn(anyLong(), anyLong(), anyLong());
+    }
+
+    @Test
+    void grantCommentRewardSkipsWhenPointsDisabled() {
+        PointService disabled = new PointService(accountMapper, logMapper, orderMapper, memberLevelService, RATE, false);
+
+        assertEquals(0, disabled.grantCommentReward(MEMBER_ID, 30, "YC1", "评价奖励"));
+        verify(accountMapper, never()).earn(anyLong(), anyLong(), anyLong());
+    }
+
+    @Test
+    void grantCommentRewardSwallowsAccountFailure() {
+        when(accountMapper.earn(anyLong(), anyLong(), anyLong())).thenThrow(new IllegalStateException("db down"));
+
+        assertEquals(0, service.grantCommentReward(MEMBER_ID, 30, "YC1", "评价奖励"));
+        verify(logMapper, never()).insert(any(PointLog.class));
     }
 
     @Test

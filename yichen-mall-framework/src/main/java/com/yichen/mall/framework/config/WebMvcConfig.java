@@ -36,6 +36,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
             "/api/mall/flash-sales",
             // 会员等级权益（M32）：H5 会员权益展示，游客也要能看
             "/api/mall/member-levels",
+            // 评价奖励提示（M33）：评价页顶部文案，游客也要能看
+            "/api/mall/comment-reward",
             // 结算试算（M29）：游客也要看运费与包邮文案；内部仍按会话里的 userId 取购物车数量
             "/api/orders/estimate",
             // 会员注册与登录（改密码仍需令牌，故不整体放行 /api/member/auth/**）

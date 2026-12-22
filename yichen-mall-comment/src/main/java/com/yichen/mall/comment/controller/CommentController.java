@@ -1,6 +1,7 @@
 package com.yichen.mall.comment.controller;
 
 import com.yichen.mall.comment.dto.CommentCreateRequest;
+import com.yichen.mall.comment.dto.CommentCreateResult;
 import com.yichen.mall.comment.service.CommentService;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
@@ -28,9 +29,9 @@ public class CommentController {
         this.commentService = commentService;
     }
 
-    /** 提交评价：仅已完成订单的明细，一条明细只能评一次。 */
+    /** 提交评价：仅已完成订单的明细，一条明细只能评一次；返回 {id, rewardPoints}（评价奖励 M33）。 */
     @PostMapping
-    public R<Long> create(@Valid @RequestBody CommentCreateRequest request) {
+    public R<CommentCreateResult> create(@Valid @RequestBody CommentCreateRequest request) {
         return R.ok(commentService.create(LoginContext.getUserId(), request));
     }
 
