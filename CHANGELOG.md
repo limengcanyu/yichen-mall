@@ -3,6 +3,31 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.31.0] - 2026-12-22
+
+### Added
+
+- **退货物流跟踪（M38）** —— 售后闭环最后一块：买家寄回后能看到真实时间线，商家在后台能查能刷。
+  - `V30`：`oms_refund` 加 `return_trace_synced_at`；新建 `oms_return_trace`（`uk_return_trace_node (refund_id, node_time, status_code)`、`idx_return_trace_refund`）。**不复用 `oms_ship_trace`**：那张表的唯一键与查询维度都绑 `package_id`，退货是「一售后单一条退货物流」，硬塞 `refund_id` 会把两套语义搅在一起。
+  - `ReturnTraceService` 是唯一实现：读时懒同步、10 分钟节流（`yichen.mall.logistics.refresh-minutes`，`<=0` 关闭）、`INSERT IGNORE` 幂等、渠道异常只 warn 沿用缓存、渠道返回空不写 `syncedAt`；**终态是商家确认收货（`receive_time` 非空）而不是 SIGNED 节点**——Mock 渠道的签收节点由时间算出，用它判终态会让演示数据在「算出签收」那刻永久冻结。
+  - 可查条件 = `refundType ∈ {2,3}` 且退货单号与 `return_time` 均非空；不可查时 `statusText` 给兜底人话（仅退款无需寄回 / 尚未填写退货单号 / 等待买家寄出 / 已寄出，等待揽收）。
+  - 退货语境文案单独一套：`PICKED` → 买家已寄出、`SIGNED` → 商家已签收，不复用发货的「已揽收 / 已签收」。
+  - 接口：`GET /api/refunds/{id}/return-traces`（MEMBER 本人）、`GET` / `POST /api/admin/refunds/{id}/return-traces[/sync]`。
+  - 管理端售后页：操作列「退货轨迹」（无单号置灰 + tooltip）、详情抽屉「查看退货轨迹」、轨迹弹层带「刷新轨迹」。
+  - 买家 H5：售后卡「查看退货物流 ›」+ 底部弹层（状态胶囊 / 单号可复制 / 时间线 / 空态 / 提示），`utils/returnTrace.ts` 纯函数 12 单测。
+
+### 测试
+
+- 后端 818 → **830** 单测（`ReturnTraceServiceTest` 12 用例）；trade 行覆盖 81.1% → **81.5%**、分支 65.9% → **66.7%**，整体行 86.7% / 分支 71.1%，九模块 JaCoCo 门槛全过。
+- 管理端 **214**、H5 256 → **268**，两端 lint 与 `vue-tsc --noEmit` build 全绿。
+- 新增第 21 套 e2e `scripts/return_trace_e2e.py` **45 项**（权限、可查条件、懒同步节流幂等、时间前移 1→4→5 节点、收货终态、仅退款、换货、数据侧口径），二十套 1198 项 → **二十一套 1243 项**。
+- OpenAPI 143 → **146** 端点，`summary` 仍 100%。
+
+### 其他
+
+- 设计文档 `docs/设计_M38-退货物流跟踪.md`（12 节 + §13 实施记录，含「未抽 `TraceSupport` 工具类」的实现偏离说明）。
+- 明确不做：真实快递接口（现为 MOCK）、退货多包裹、退货运费承担 / 上门取件 / 地址簿、轨迹推送、签收节点自动触发商家收货、发货 + 退货双时间线合并。
+
 ## [0.30.1] - 2026-12-22
 
 ### Fixed

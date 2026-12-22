@@ -9,8 +9,8 @@
 #   2. 轮询 /api/ping 等待后端就绪（表结构由后端启动时的 Flyway 迁移建好）
 #   3. 导入演示数据（空库首启时必需）
 #   4. 依次运行 mall / member / comment / comment-ops / payment / refund / refund-v2 / refund-reason /
-#      coupon / order-center / favorite / logistics / freight / promotion / flash-sale / points /
-#      comment-reward / sign-in / point-exchange / dashboard 二十套回归（任一失败即整体失败）
+#      coupon / order-center / favorite / logistics / return-trace / freight / promotion / flash-sale /
+#      points / comment-reward / sign-in / point-exchange / dashboard 二十一套回归（任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
 # 退出码：与首个失败的回归脚本一致；全部通过为 0。
@@ -86,7 +86,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 20 套端到端回归 …\n'
+printf '\n[e2e] 开始 21 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -99,6 +99,7 @@ run "优惠券"     scripts/coupon_e2e.py
 run "订单中心"   scripts/order_center_e2e.py
 run "收藏足迹"   scripts/favorite_e2e.py
 run "物流轨迹"   scripts/logistics_e2e.py
+run "退货轨迹"   scripts/return_trace_e2e.py
 run "运费规则"   scripts/freight_e2e.py
 run "满减活动"   scripts/promotion_e2e.py
 run "限时折扣"   scripts/flash_sale_e2e.py

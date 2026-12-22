@@ -326,6 +326,20 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - 节点状态只有 `PICKED / TRANSIT / DELIVERING / SIGNED / EXCEPTION`；`statusText` 对应 已揽收 / 运输中 / 派送中 / 已签收 / 异常，无节点时按 `shipTime` 给「已发货，等待揽收」。
 - 只展示、不改订单状态：签收不触发自动确认（仍由 `AutoConfirmTask` 发货满 N 天负责）；订单列表不返回轨迹。
 
+## 退货物流轨迹（/api/refunds/{id}/return-traces，M38）
+
+按售后单返回退货节点，读时懒同步：`oms_refund.return_trace_synced_at` 为空或早于 10 分钟（`yichen.mall.logistics.refresh-minutes`，`<=0` 关闭节流）才调渠道；节点唯一键 `(refund_id, node_time, status_code)` 保证重复同步不膨胀；**终态是商家确认收货（`receive_time` 非空）**，已收货不再拉渠道。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/refunds/{id}/return-traces | MEMBER 本人 | 返回 `{refundId, refundNo, refundType, company, trackingNo, returnTime, receiveTime, received, trackable, syncedAt, statusCode, statusText, nodes[], added}`；非本人报「售后单不存在」 |
+| GET | /api/admin/refunds/{id}/return-traces | ADMIN | 同结构，不限买家归属 |
+| POST | /api/admin/refunds/{id}/return-traces/sync | ADMIN | 忽略节流强制同步，已收货仍跳过；`added` 为本次新增节点数 |
+
+- 可查条件：`refundType ∈ {2,3}`（退货退款 / 换货）且 `returnTrackingNo` 与 `returnTime` 均非空；不满足时 `trackable=false`，`statusText` 按场景兜底：仅退款 →「仅退款无需寄回」、无单号 →「尚未填写退货单号」、有单号无寄出时间 →「等待买家寄出」、已寄出但渠道无节点 →「已寄出，等待揽收」。
+- 退货语境文案：`PICKED → 买家已寄出`、`TRANSIT → 运输中`、`DELIVERING → 派送中`、`SIGNED → 商家已签收`、`EXCEPTION → 异常`；无节点且有单号时「已寄出」。
+- 与发货轨迹一样只展示不改状态：商家签收节点**不会**自动触发「确认收货」，必须人工验货；售后列表不返回轨迹。
+
 ## 运费与包邮规则（M29）
 
 | 方法 | 路径 | 鉴权 | 说明 |
