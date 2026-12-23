@@ -3,6 +3,32 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.39.0] - 2026-12-23
+
+### Added
+
+- **订单批量发货（M46-1）** —— 三个管理端端点：`GET /api/admin/orders/ship/import-template`（`text/csv;charset=UTF-8` + BOM + `Content-Disposition: ship-import-template.csv`，**不走 `R<T>`**）、`POST /ship/import/preview`（只校验不落库）、`POST /ship/import`（逐单执行）。CSV 固定三列 `orderNo,company,trackingNo`（表头必须含三列、顺序无关、多余列忽略），≤2MB、≤500 行，**文件内 `orderNo` 与 `trackingNo` 各自不得重复**。**只做整单发完**：一行 = 一个运单号 = 一个包裹 = 该单剩余全部件数；拆包裹追加件数仍走单笔 `PUT /{id}/ship`。返回结构与 M45 批量同构 `{requested,succeeded,skipped,failed,items[]}`，`result` 三分 `SUCCESS` / `SKIPPED`（执行前状态预检不过，**不下发 UPDATE**）/ `FAILED`（行数据错、订单不存在、发货时业务失败），`items` 保持文件行顺序。**`ShipImportService` 不加 `@Transactional`、只注入 `OrderService` + `CsvCodec`、不碰任何 Mapper**（守门单测），发货副作用只在 `OrderService.ship` 一份；承运商与运单号的归一从 `OrderService` 私有方法提到 `ShipRules` 公开纯函数，预览与执行共用，禁止批量层再写一份正则。
+- **预览的四类行判定** —— 一次 `analyze` 只查一次上下文（`OrderService.shipContexts` 三条 SQL 批量取订单/明细/包裹明细，只读不锁行）：待发货 → `VALID`；已发货但还有剩余 → `STATE`「已部分发货，请在订单详情继续追加包裹」；其余状态 → `STATE`「订单当前状态为「X」，不可发货」；订单号为空 / 重复 / 承运商超长 / 运单号不合规 / 订单不存在 → `DATA`。`ShipImportReport` **不存计数字段**，`total/valid/invalid/totalItems` 全在 getter 里遍历 rows 现算，从结构上排除 M44-3「valid 恒 0」的坑。`OrderStatus` 新增 `getLabel()`（**管理端口径**：`2 已发货`，H5 买家口径是「待收货」，不混用）。
+- **管理端批量发货（M46-2）** —— 「订单管理」页页头加「批量发货」（任意页签可点，CSV 自带订单号），抽屉 `ShipImportDrawer.vue`（720px）三步：下载模板 / 拖拽选文件（前置校验 ≤2MB）→ 预览（4 卡：数据行 / 可发货 / 有问题 / 合计件数 + 逐行表：行 / 订单号 / 状态 / 件数 / 承运商 / 运单号 / 结论；状态问题行淡黄、数据问题行淡红）→ 二次确认（文案带「另 N 行会被跳过」）→ 结果三分 + 逐行说明，关闭后清文件并重拉列表。纯函数抽 `utils/shipImport.ts`（`shipPreviewCards`/`shipPreviewSentence`/`shipRowTone`/`shipRowVerdict`/`shipItemText`/`shipCanExecute`/`shipButtonText`/`shipResultCards`/`shipResultTone`/`shipResultMessage`/`shipResultSentence`）+ **19 例**单测。**只要有一行可发货就允许执行**（与 M45 售后批量一致，不要求整份文件全绿）。
+
+### Added（回归）
+
+- **第 29 套回归 `scripts/ship_batch_e2e.py`（68 项）** —— 模板 8 项（content-type / BOM / 三列表头 / 示例行 / 附件名 / 无令牌 401）；文件级 8 项（空文件、缺 `trackingNo`、只有表头 0 行、超 500 行、超 2MB、字段名不是 `file`）；逐行校验 10 项（订单号为空、订单号文件内重复、运单号过短、运单号文件内重复、承运商超 32 字、`company` trim、运单号去空白转大写、预览不落库）；上下文判定 9 项（待发货可发、已部分发货跳过、已完成跳过、已取消跳过、订单不存在失败且无 `orderId`、行保持文件顺序、`itemCount` 正确）；执行与落库 15 项（计数 `4/1/2/1`、结果保持文件顺序、成功文案「已发货（N 件）」、订单转 `2`、承运商/运单号/`ship_time` 落库、首包裹 `{orderNo}-P1`、包裹 2 件、`allShipped`、部分发货单未被动过、库内 status 与 ship_no 直查）；幂等 4 项（二次提交全不发货、3 跳过 1 失败、不重复插包裹、运单号不被覆盖）；权限 3 项；单笔发货不回归 2 项。并入 `ci-e2e.sh`（「售后批量」之后）后 **二十九套 1785 项**。
+
+### Changed
+
+- `ci-e2e.sh` 从「28 套」改为「29 套」，头部跑批清单补 `refund-batch / ship-batch`。
+- 版本号 `0.38.0 → 0.39.0`（根 pom + 9 个子模块 `<parent><version>` + 管理端 `package.json`）。
+
+### Fixed
+
+- 管理端预览表 7 列原始列宽合计 788px，超过 720px 抽屉可用宽（680px），「结论」列被裁——收到 `44 + 170 + 58 + 56 + 78 + 112 + 154 = 672px`，并给订单号/承运商/运单号加 `show-overflow-tooltip`。
+- 写 e2e 才发现的三处口径：① 同一订单号在文件里出现两次时，**「订单号重复」先于「承运商超长」命中**（测超长必须换独立订单）；② 买家订单详情**没有 `itemCount`**（只有 `shippedItemCount` 与 `packages`），总件数要按 `items[].quantity` 求和；③ `urllib` 多行上传需手拼 multipart boundary，下载函数必须一并返回 headers 才能验 BOM 与附件名。
+
+### 测试
+
+- 后端 1020 → **1051** 单测（`ShipImportServiceTest` 22 例、`ShipImportServiceRulesTest` 5 例、`AdminOrderShipImportControllerTest` 4 例），`clean verify` 全绿，行 **85.00%** / 分支 **71.72%**；管理端 276 → **295**（`shipImport.spec.ts` 19 例）；H5 278（本版无改动）；e2e 28 套 1717 项 → **29 套 1785 项**；无数据库变更，schema 停在 V32。
+
 ## [0.38.0] - 2026-12-23
 
 ### Added
