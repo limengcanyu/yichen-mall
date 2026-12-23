@@ -252,6 +252,15 @@ if db_query("SELECT 1;") is not None:
 else:
     print("[SKIP] 未连上 MySQL 容器，跳过 205 条裁剪与查库校验")
 
+# ---------- 5.1 清理：裁剪用例直插的 205 个商品 ----------
+# 这 205 个商品是物理直插的（name='裁剪E2E'、category 1、无 SKU），留着会让后面的
+# 「商品批量导出/导入」看到一批分类不存在的脏商品，所以跑完必须删干净。
+if db_query("SELECT 1;") is not None:
+    db_query(f"DELETE FROM yichen_mall.pms_footprint WHERE user_id={C_ID}; SELECT 1;")
+    db_query("DELETE FROM yichen_mall.pms_spu WHERE name='裁剪E2E'; SELECT 1;")
+    left = db_query("SELECT COUNT(1) FROM yichen_mall.pms_spu WHERE name='裁剪E2E';")
+    check("裁剪用例直插的 205 个商品已清理", left == "0", str(left))
+
 # ---------- 6. 数据侧 ----------
 if db_query("SELECT 1;") is not None:
     row = db_query(f"SELECT COUNT(1) FROM yichen_mall.pms_favorite "

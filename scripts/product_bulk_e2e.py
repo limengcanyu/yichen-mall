@@ -145,29 +145,43 @@ PAGE = data_of((st, body)) or {}
 RECORDS = PAGE.get("records") or []
 check("商品列表可取到演示商品", len(RECORDS) > 0, PAGE)
 
-# 不能取列表第一条：列表按最新在前，脚本自己刚建的商品会排到最前面。
-# 只在演示数据（SP0001xx）里挑一个**带两个以上规格**的商品，库存批量的 SET/DELTA 才都有的可调。
-DEMO_RECORDS = [r for r in RECORDS if (r.get("spuNo") or "").startswith("SP0001")]
+# 选基准商品不能取列表第一条：列表按最新在前，脚本自己刚建的商品会排最前，别的套还可能留下
+# 无 SKU 的直插商品（如收藏足迹套的「裁剪E2E」）。优先直查库拿「演示数据里带 ≥2 规格」的 id
+# （库存批量的 SET 与 DELTA 都要有目标），查不到再退到列表里挑 spuNo 以 SP0001 开头的。
 FIRST, DETAIL, SKUS = None, {}, []
-for candidate in DEMO_RECORDS[:8]:
-    st, body = call("GET", f"/api/admin/spus/{candidate.get('id')}", token=ADMIN)
+_ok, _out = mysql(
+    "SELECT s.id FROM yichen_mall.pms_spu s JOIN yichen_mall.pms_sku k ON k.spu_id = s.id "
+    "WHERE s.tenant_id = 0 AND s.deleted = 0 AND k.deleted = 0 AND s.spu_no LIKE 'SP0001%' "
+    "GROUP BY s.id HAVING COUNT(k.id) >= 2 ORDER BY s.id LIMIT 1")
+if _ok and _out.strip().isdigit():
+    st, body = call("GET", f"/api/admin/spus/{int(_out.strip())}", token=ADMIN)
     detail = data_of((st, body)) or {}
-    if len(detail.get("skus") or []) >= 2:
-        FIRST, DETAIL, SKUS = candidate, detail, detail.get("skus") or []
-        break
-if FIRST is None and DEMO_RECORDS:
-    FIRST = DEMO_RECORDS[0]
-    st, body = call("GET", f"/api/admin/spus/{FIRST.get('id')}", token=ADMIN)
-    DETAIL = data_of((st, body)) or {}
-    SKUS = DETAIL.get("skus") or []
-FIRST_NO = FIRST.get("spuNo") or ""
+    if detail.get("id"):
+        FIRST, DETAIL, SKUS = detail, detail, detail.get("skus") or []
+if FIRST is None:
+    DEMO_RECORDS = [r for r in RECORDS if (r.get("spuNo") or "").startswith("SP0001")]
+    for candidate in DEMO_RECORDS[:8]:
+        st, body = call("GET", f"/api/admin/spus/{candidate.get('id')}", token=ADMIN)
+        detail = data_of((st, body)) or {}
+        if len(detail.get("skus") or []) >= 2:
+            FIRST, DETAIL, SKUS = candidate, detail, detail.get("skus") or []
+            break
+    if FIRST is None and RECORDS:
+        # 兜底：演示数据没带编码（SQL 直插、未触发启动补齐）时仍取一个商品，
+        # 让后面的断言给出可读失败而不是空指针。
+        FIRST = DEMO_RECORDS[0] if DEMO_RECORDS else RECORDS[-1]
+        st, body = call("GET", f"/api/admin/spus/{FIRST.get('id')}", token=ADMIN)
+        DETAIL = data_of((st, body)) or {}
+        SKUS = DETAIL.get("skus") or []
+FIRST_NO = (FIRST or {}).get("spuNo") or ""
 FIRST_ID = FIRST.get("id")
-check("演示数据里能找到带两个规格的商品（库存批量前置）", len(SKUS) >= 2, [r.get("spuNo") for r in DEMO_RECORDS[:8]])
+check("演示数据里能找到带两个规格的商品（库存批量前置）", len(SKUS) >= 2,
+      [(s.get("id"), s.get("skuNo")) for s in SKUS])
 
 # ---------------------------------------------------------------- A 商品编码
 
-check("列表下发 spuNo 且形如 SP+6 位", bool(FIRST_NO) and FIRST_NO.startswith("SP") and FIRST_NO[2:].isdigit(),
-      FIRST_NO)
+check("列表下发 spuNo 且形如 SP+6 位（演示数据为 SQL 直插，需重启应用触发启动补齐）",
+      bool(FIRST_NO) and FIRST_NO.startswith("SP") and FIRST_NO[2:].isdigit(), FIRST_NO)
 
 check("详情 SKU 下发 skuNo 且以 spuNo- 开头",
       bool(SKUS) and all((s.get("skuNo") or "").startswith(FIRST_NO + "-") for s in SKUS),
@@ -339,8 +353,9 @@ check("商品预览：已有规格的库存只给警告",
 check("商品预览：已有商品计入将更新",
       REPORT.get("willUpdateSpus") == 1 and REPORT.get("willUpdateSkus") == 1, REPORT)
 
-# 导出→预览 round-trip
-st, headers, full_csv = download("/api/admin/spus/export", ADMIN)
+# 导出→预览 round-trip：只导出一个演示商品（按 spuNo）。不拿全库导出做 round-trip——
+# 别的套可能留下无 SKU / 分类已失效的直插商品，它们会让 round-trip 无辜变红。
+st, headers, full_csv = download(f"/api/admin/spus/export?spuNo={FIRST_NO}", ADMIN)
 st, body = upload_csv("/api/admin/spus/import/preview", full_csv, ADMIN)
 RT = data_of((st, body)) or {}
 check("导出再预览 round-trip 无错误", (RT.get("invalid") or 0) == 0 and not RT.get("errors"), RT)

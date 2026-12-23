@@ -79,8 +79,29 @@ for i in $(seq 1 60); do
     printf '[e2e] 演示商品 #%s 详情已带 SKU\n' "$spu_id"
     break
   fi
+done
+
+# 演示数据由 SQL 直插，不带 spu_no / sku_no（编码在 M44 起由接口生成）；商品编码的启动补齐
+# （ProductNoBackfillRunner）只跑在应用启动时，所以这里重启一次 app 让演示商品拿到编码，
+# 否则「商品批量维护」回归看不到 SP0001xx 编码。
+printf '[e2e] 重启后端触发商品编码补齐 …\n'
+docker compose restart app >/dev/null 2>&1 || true
+# 判据不能只看 /api/ping：ApplicationRunner（补码）在 Web 起得来之后才跑，ping 通时可能还没补。
+# 补码是一条批量 UPDATE，所以「第一条演示商品带出 SP 编码」即可认为已完成。
+enc_ready=0
+for i in $(seq 1 180); do
+  if curl -fsS -m 2 "$YICHEN_API/api/mall/spus?pageSize=1" 2>/dev/null \
+    | python3 -c 'import json,sys;d=json.load(sys.stdin).get("data",{}).get("records") or [];no=(d[0].get("spuNo") if d else "") or "";sys.exit(0 if no.startswith("SP") else 1)' 2>/dev/null; then
+    enc_ready=1
+    break
+  fi
   sleep 1
 done
+if [ "$enc_ready" -ne 1 ]; then
+  printf '[e2e] 重启后 180s 内未等到演示商品编码（补码未完成）\n' >&2
+  exit 1
+fi
+printf '[e2e] 演示商品编码已补齐\n'
 
 run() {
   printf '\n[e2e] ==== %s ====\n' "$1"
