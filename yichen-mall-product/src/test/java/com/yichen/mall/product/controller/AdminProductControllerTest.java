@@ -8,6 +8,7 @@ import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.dto.SpuCreateRequest;
 import com.yichen.mall.product.service.CategoryService;
 import com.yichen.mall.product.service.SkuStockService;
+import com.yichen.mall.product.service.SpuImportService;
 import com.yichen.mall.product.service.SpuService;
 import com.yichen.mall.product.service.StockLogService;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AdminProductControllerTest {
 
     private SpuService spuService;
+    private SpuImportService spuImportService;
     private CategoryService categoryService;
     private SkuStockService skuStockService;
     private StockLogService stockLogService;
@@ -55,10 +57,11 @@ class AdminProductControllerTest {
     @BeforeEach
     void setUp() {
         spuService = mock(SpuService.class);
+        spuImportService = mock(SpuImportService.class);
         categoryService = mock(CategoryService.class);
         skuStockService = mock(SkuStockService.class);
         stockLogService = mock(StockLogService.class);
-        spuMvc = MockMvcBuilders.standaloneSetup(new SpuController(spuService))
+        spuMvc = MockMvcBuilders.standaloneSetup(new SpuController(spuService, spuImportService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         categoryMvc = MockMvcBuilders.standaloneSetup(new CategoryController(categoryService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();

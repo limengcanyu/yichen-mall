@@ -5,7 +5,11 @@
         <h1>商品管理</h1>
         <p>管理商品信息与 SKU 规格，控制上架状态</p>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openCreate">新增商品</el-button>
+      <div class="head-actions">
+        <el-button :icon="Download" :loading="exporting" @click="doExport">导出 CSV</el-button>
+        <el-button :icon="Upload" @click="importVisible = true">批量导入</el-button>
+        <el-button type="primary" :icon="Plus" @click="openCreate">新增商品</el-button>
+      </div>
     </div>
 
     <!-- 筛选栏 -->
@@ -360,6 +364,8 @@
         <el-button type="primary" :loading="stockSaving" @click="doAdjustStock">确定</el-button>
       </template>
     </el-dialog>
+
+    <ProductImportDrawer v-model="importVisible" @imported="load" />
   </div>
 </template>
 
@@ -376,9 +382,14 @@ import {
   Top,
   Bottom,
   Box,
+  Download,
+  Upload,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { api } from '../api'
+import axios from 'axios'
+import { api, TOKEN_KEY } from '../api'
+import ProductImportDrawer from '../components/ProductImportDrawer.vue'
+import { fallbackExportName, fileNameFromDisposition, saveBlob } from '../utils/csvExport'
 
 const router = useRouter()
 const records = ref<any[]>([])
@@ -456,6 +467,33 @@ async function load() {
     total.value = Number(data.total)
   } finally {
     loading.value = false
+  }
+}
+
+const importVisible = ref(false)
+const exporting = ref(false)
+
+/** 导出当前筛选结果的 CSV（商品编码/名称/分类与列表同一套参数口径）。 */
+async function doExport() {
+  exporting.value = true
+  try {
+    // 下载走裸 axios：api 实例按 R<T> 解包，二进制响应会被当成业务错误
+    const resp = await axios.get('/api/admin/spus/export', {
+      params: {
+        spuNo: query.spuNo.trim() || undefined,
+        keyword: query.name.trim() || undefined,
+        categoryId: query.categoryPath || undefined,
+      },
+      headers: { Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY) || ''}` },
+      responseType: 'blob',
+    })
+    const name = fileNameFromDisposition(resp.headers['content-disposition']) || fallbackExportName()
+    saveBlob(resp.data, name)
+    ElMessage.success(`已导出 ${name}`)
+  } catch {
+    ElMessage.error('导出失败，请稍后再试')
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -616,6 +654,12 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
 .code-copy {
   cursor: pointer;
   border-bottom: 1px dashed transparent;
