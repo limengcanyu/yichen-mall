@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.tenant.TenantContext;
+import com.yichen.mall.framework.tenant.TenantDirectory;
 import com.yichen.mall.system.entity.SysTenant;
 import com.yichen.mall.system.entity.SysUser;
 import com.yichen.mall.system.mapper.SysTenantMapper;
@@ -52,6 +53,8 @@ class TenantServiceTest {
     private SysUserMapper userMapper;
     @Mock
     private JdbcTemplate jdbcTemplate;
+    @Mock
+    private TenantDirectory tenantDirectory;
 
     private TenantService service;
 
@@ -64,7 +67,7 @@ class TenantServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new TenantService(tenantMapper, userMapper, jdbcTemplate);
+        service = new TenantService(tenantMapper, userMapper, jdbcTemplate, tenantDirectory);
         TenantContext.clear();
     }
 

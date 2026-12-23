@@ -4,6 +4,7 @@ import com.yichen.mall.framework.security.AuthInterceptor;
 import com.yichen.mall.framework.security.JwtProperties;
 import com.yichen.mall.framework.security.JwtUtil;
 import com.yichen.mall.framework.security.OptionalAuthInterceptor;
+import com.yichen.mall.framework.tenant.TenantDirectory;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistration;
@@ -15,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 /**
  * MVC 装配：两个拦截器的顺序、受保护路径范围，以及「可选鉴权拦截器的入场路径
@@ -31,7 +33,7 @@ class WebMvcConfigTest {
         InterceptorRegistry registry = new InterceptorRegistry();
         JwtProperties properties = new JwtProperties();
         properties.setSecret("yichen-test-secret-0123456789abcdefghijklmn");
-        new WebMvcConfig(new JwtUtil(properties)).addInterceptors(registry);
+        new WebMvcConfig(new JwtUtil(properties), mock(TenantDirectory.class)).addInterceptors(registry);
         registrations = registrationsOf(registry);
     }
 

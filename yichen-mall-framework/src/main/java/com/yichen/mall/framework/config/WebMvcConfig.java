@@ -3,6 +3,7 @@ package com.yichen.mall.framework.config;
 import com.yichen.mall.framework.security.AuthInterceptor;
 import com.yichen.mall.framework.security.JwtUtil;
 import com.yichen.mall.framework.security.OptionalAuthInterceptor;
+import com.yichen.mall.framework.tenant.TenantDirectory;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -42,8 +43,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
             "/api/mall/sign-in/rule",
             // 积分兑券列表（M35）：兑换页展示，游客也要能看（兑换本身仍需会员）
             "/api/mall/point-exchanges",
-            // 店铺信息（M39）：按编码查店名，v2 多店铺入口备用，公开只出 id/code/name/status
+            // 店铺信息（M39）：按编码查店名，公开只出 id/code/name/status
             "/api/mall/tenant",
+            // 启用店铺列表（M40）：买家侧选店弹层，只出 code/name/platform
+            "/api/mall/tenants",
             // 结算试算（M29）：游客也要看运费与包邮文案；内部仍按会话里的 userId 取购物车数量
             "/api/orders/estimate",
             // 会员注册与登录（改密码仍需令牌，故不整体放行 /api/member/auth/**）
@@ -52,9 +55,11 @@ public class WebMvcConfig implements WebMvcConfigurer {
     };
 
     private final JwtUtil jwtUtil;
+    private final TenantDirectory tenantDirectory;
 
-    public WebMvcConfig(JwtUtil jwtUtil) {
+    public WebMvcConfig(JwtUtil jwtUtil, TenantDirectory tenantDirectory) {
         this.jwtUtil = jwtUtil;
+        this.tenantDirectory = tenantDirectory;
     }
 
     @Override
@@ -62,7 +67,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
         registry.addInterceptor(new AuthInterceptor(jwtUtil))
                 .addPathPatterns("/api/**")
                 .excludePathPatterns(PUBLIC_PATHS);
-        registry.addInterceptor(new OptionalAuthInterceptor(jwtUtil))
+        registry.addInterceptor(new OptionalAuthInterceptor(jwtUtil, tenantDirectory))
                 .addPathPatterns(PUBLIC_PATHS);
     }
 }

@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.tenant.TenantContext;
+import com.yichen.mall.framework.tenant.TenantDirectory;
 import com.yichen.mall.system.entity.SysTenant;
 import com.yichen.mall.system.entity.SysUser;
 import com.yichen.mall.system.mapper.SysTenantMapper;
@@ -47,13 +48,15 @@ public class TenantService {
     private final SysTenantMapper tenantMapper;
     private final SysUserMapper userMapper;
     private final JdbcTemplate jdbcTemplate;
+    private final TenantDirectory tenantDirectory;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     public TenantService(SysTenantMapper tenantMapper, SysUserMapper userMapper,
-                         JdbcTemplate jdbcTemplate) {
+                         JdbcTemplate jdbcTemplate, TenantDirectory tenantDirectory) {
         this.tenantMapper = tenantMapper;
         this.userMapper = userMapper;
         this.jdbcTemplate = jdbcTemplate;
+        this.tenantDirectory = tenantDirectory;
     }
 
     /**
@@ -115,6 +118,7 @@ public class TenantService {
             throw new BizException(ResultCode.PARAM_ERROR.getCode(), "店铺编码已存在");
         }
         createAdmin(tenant.getId(), request);
+        tenantDirectory.invalidate();
         return toView(require(tenant.getId()));
     }
 
@@ -134,11 +138,15 @@ public class TenantService {
                 .set(SysTenant::getPhone, trimToNull(request.getPhone()))
                 .set(SysTenant::getExpireAt, request.getExpireAt())
                 .set(SysTenant::getRemark, trimToNull(request.getRemark())));
+        tenantDirectory.invalidate();
         return toView(require(id));
     }
 
     /**
-     * 启停店铺：停用后该店登录直接报「店铺不存在或已停用」，已有令牌在下一次请求即失效。
+     * 启停店铺：停用后该店登录与买家侧选店都报「店铺不存在或已停用」。
+     *
+     * <p>停用不撤已签发令牌（按 JWT 有效期自然过期，见 M39 口径），但会让店铺目录缓存立即失效，
+     * 后续请求不再按该店编码定位到数据。
      *
      * @param status 1 启用 / 0 停用
      */
@@ -158,6 +166,7 @@ public class TenantService {
         update.setId(id);
         update.setStatus(status);
         tenantMapper.updateById(update);
+        tenantDirectory.invalidate();
         return toView(require(id));
     }
 

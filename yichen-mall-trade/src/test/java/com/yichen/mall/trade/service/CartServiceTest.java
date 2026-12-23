@@ -5,6 +5,8 @@ import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.trade.dto.CartItemRequest;
+import com.yichen.mall.framework.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.HashOperations;
@@ -36,7 +38,10 @@ import static org.mockito.Mockito.when;
 class CartServiceTest {
 
     private static final Long USER_ID = 5L;
-    private static final String KEY = "yichen:cart:5";
+    /** M40 起购物车 key 带租户段：平台自营为 yichen:cart:0:{userId}。 */
+    private static final String KEY = "yichen:cart:0:5";
+    /** M40 之前的无租户 key，仅用于平台自营的一次性迁移。 */
+    private static final String LEGACY_KEY = "yichen:cart:5";
     private static final Duration TTL = Duration.ofDays(30);
 
     private StringRedisTemplate redisTemplate;
@@ -55,6 +60,11 @@ class CartServiceTest {
                 mock(com.yichen.mall.product.service.FlashSaleService.class);
         when(flashSaleService.pricesOf(org.mockito.ArgumentMatchers.any())).thenReturn(java.util.Map.of());
         service = new CartService(redisTemplate, skuMapper, mock(SpuMapper.class), flashSaleService);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
     }
 
     private CartItemRequest request(Long skuId, int quantity) {
@@ -116,14 +126,14 @@ class CartServiceTest {
     void mergeRefreshesTargetTtlAndDeletesSource() {
         Map<Object, Object> entries = new HashMap<>();
         entries.put("11", "2");
-        when(hashOps.entries("yichen:cart:-5")).thenReturn(entries);
+        when(hashOps.entries("yichen:cart:0:-5")).thenReturn(entries);
 
         int merged = service.merge(-5L, USER_ID);
 
         assertEquals(1, merged);
         verify(hashOps).increment(KEY, "11", 2L);
         verify(redisTemplate).expire(KEY, TTL);
-        verify(redisTemplate).delete("yichen:cart:-5");
+        verify(redisTemplate).delete("yichen:cart:0:-5");
     }
 
     @Test
@@ -194,6 +204,46 @@ class CartServiceTest {
 
         verify(hashOps).delete(KEY, "11");
         verify(redisTemplate).expire(KEY, TTL);
+    }
+
+    @Test
+    void legacyCartRenamedIntoPlatformKey() {
+        when(redisTemplate.hasKey(LEGACY_KEY)).thenReturn(true);
+        when(redisTemplate.renameIfAbsent(LEGACY_KEY, KEY)).thenReturn(true);
+
+        service.list(USER_ID);
+
+        verify(redisTemplate).renameIfAbsent(LEGACY_KEY, KEY);
+        verify(redisTemplate, never()).delete(LEGACY_KEY);
+        verify(hashOps).entries(KEY);
+    }
+
+    @Test
+    void legacyCartMergedWhenPlatformKeyAlreadyExists() {
+        Map<Object, Object> legacyEntries = new HashMap<>();
+        legacyEntries.put("11", "2");
+        when(redisTemplate.hasKey(LEGACY_KEY)).thenReturn(true);
+        when(redisTemplate.renameIfAbsent(LEGACY_KEY, KEY)).thenReturn(false);
+        when(hashOps.entries(LEGACY_KEY)).thenReturn(legacyEntries);
+
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, 1));
+
+        service.add(USER_ID, request(11L, 1));
+
+        verify(hashOps).increment(KEY, "11", 2L);
+        verify(redisTemplate).delete(LEGACY_KEY);
+    }
+
+    @Test
+    void shopTenantNeverReadsLegacyCart() {
+        TenantContext.setTenantId(2L);
+        String shopKey = "yichen:cart:2:5";
+        when(hashOps.entries(shopKey)).thenReturn(Map.of());
+
+        assertTrue(service.list(USER_ID).isEmpty());
+
+        verify(redisTemplate, never()).hasKey(LEGACY_KEY);
+        verify(redisTemplate, never()).renameIfAbsent(LEGACY_KEY, shopKey);
     }
 
     @Test

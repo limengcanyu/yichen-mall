@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.Mockito.mock;
@@ -51,6 +52,22 @@ class MallTenantControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(404))
                 .andExpect(jsonPath("$.msg").value("店铺不存在或已停用"));
+    }
+
+    @Test
+    void listsOnlyEnabledShopsWithPlatformFirst() throws Exception {
+        when(tenantDirectory.enabledShops()).thenReturn(List.of(
+                new TenantDirectory.TenantInfo(0L, "plat", "易宸商城（平台自营）", 1),
+                new TenantDirectory.TenantInfo(2L, "shop03", "三号店 · 生鲜", 1)));
+
+        mvc.perform(get("/api/mall/tenants"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].code").value("plat"))
+                .andExpect(jsonPath("$.data[0].platform").value(true))
+                .andExpect(jsonPath("$.data[1].code").value("shop03"))
+                .andExpect(jsonPath("$.data[1].name").value("三号店 · 生鲜"))
+                .andExpect(jsonPath("$.data[1].platform").value(false));
     }
 
     @Test

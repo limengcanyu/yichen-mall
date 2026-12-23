@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.service;
 
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
@@ -20,15 +21,21 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 购物车服务：Redis Hash 存储（key=yichen:cart:{userId}，field=skuId，value=数量）。
+ * 购物车服务：Redis Hash 存储（key=yichen:cart:{tenantId}:{userId}，field=skuId，value=数量）。
  *
  * <p>每个购物车带 30 天滑动过期：任何写入/查看都会续期，长期不活跃的购物车
  * 由 Redis 自动回收，避免游客数据永久占用内存。
+ *
+ * <p>key 带租户（M40）：游客 userId 由 clientId 哈希得到、与店铺无关，同一浏览器切店时
+ * 若共用一把 key 会把两家店的 SKU 混在一起（切换后另一店的规格被当失效项清掉）。
+ * 平台自营的老购物车（无租户段）在同租户下做一次性迁移，迁移后老 key 删除。
  */
 @Service
 public class CartService {
 
     private static final String KEY_PREFIX = "yichen:cart:";
+    /** M40 之前的 key：yichen:cart:{userId}，只用于平台自营的一次性迁移。 */
+    private static final String LEGACY_KEY_PREFIX = "yichen:cart:";
     private static final Duration CART_TTL = Duration.ofDays(30);
 
     private final StringRedisTemplate redisTemplate;
@@ -45,6 +52,7 @@ public class CartService {
     }
 
     public void add(Long userId, CartItemRequest request) {
+        migrateLegacyCart(userId);
         Sku sku = skuMapper.selectById(request.getSkuId());
         if (sku == null || sku.getStatus() == null || sku.getStatus() != 1) {
             throw new BizException("商品不存在或已下架");
@@ -54,6 +62,7 @@ public class CartService {
     }
 
     public void updateQuantity(Long userId, Long skuId, Integer quantity) {
+        migrateLegacyCart(userId);
         cartOps().put(key(userId), String.valueOf(skuId), String.valueOf(quantity));
         touch(userId);
     }
@@ -79,6 +88,8 @@ public class CartService {
         if (fromUserId == null || toUserId == null || fromUserId.equals(toUserId) || fromUserId >= 0) {
             return 0;
         }
+        migrateLegacyCart(fromUserId);
+        migrateLegacyCart(toUserId);
         Map<String, String> entries = cartOps().entries(key(fromUserId));
         if (entries.isEmpty()) {
             return 0;
@@ -99,6 +110,7 @@ public class CartService {
      * 购物车列表。已下架/已删除的 SKU 不静默丢弃，标记为失效行返回，由买家自己清理。
      */
     public List<Map<String, Object>> list(Long userId) {
+        migrateLegacyCart(userId);
         HashOperations<String, String, String> ops = cartOps();
         Map<String, String> entries = ops.entries(key(userId));
         if (entries.isEmpty()) {
@@ -163,6 +175,7 @@ public class CartService {
      * 清理失效商品：只删已下架/已删除的 SKU，有效商品不动。返回清理条数。
      */
     public int clearInvalid(Long userId) {
+        migrateLegacyCart(userId);
         HashOperations<String, String, String> ops = cartOps();
         Map<String, String> entries = ops.entries(key(userId));
         if (entries.isEmpty()) {
@@ -196,6 +209,7 @@ public class CartService {
      * 结算时取购物车数量，不存在则报错。
      */
     public Integer getQuantity(Long userId, Long skuId) {
+        migrateLegacyCart(userId);
         Object value = cartOps().get(key(userId), String.valueOf(skuId));
         if (value == null) {
             throw new BizException("购物车中不存在该商品：" + skuId);
@@ -222,6 +236,39 @@ public class CartService {
     }
 
     private String key(Long userId) {
-        return KEY_PREFIX + userId;
+        return KEY_PREFIX + TenantContext.getTenantId() + ':' + userId;
+    }
+
+    /**
+     * 平台自营的老购物车一次性迁到带租户段的新 key。
+     *
+     * <p>只在 {@code tenantId = 0} 时执行：其它店铺的老 key 不属于它，回读等于串店。
+     * 优先 {@code RENAMENX}（原子、保留 TTL）；新 key 已存在时逐条合并再删老 key，
+     * 保证「先加购后进购物车页」也不会丢掉迁移前的条目。
+     */
+    private void migrateLegacyCart(Long userId) {
+        if (TenantContext.getTenantId() != TenantContext.DEFAULT_TENANT_ID) {
+            return;
+        }
+        String legacy = LEGACY_KEY_PREFIX + userId;
+        if (!Boolean.TRUE.equals(redisTemplate.hasKey(legacy))) {
+            return;
+        }
+        if (Boolean.TRUE.equals(redisTemplate.renameIfAbsent(legacy, key(userId)))) {
+            return;
+        }
+        Map<String, String> entries = cartOps().entries(legacy);
+        if (entries.isEmpty()) {
+            redisTemplate.delete(legacy);
+            return;
+        }
+        entries.forEach((skuId, quantity) -> {
+            try {
+                cartOps().increment(key(userId), skuId, Long.parseLong(quantity));
+            } catch (NumberFormatException ignored) {
+                // 脏数据直接丢弃，与 merge 一致
+            }
+        });
+        redisTemplate.delete(legacy);
     }
 }
