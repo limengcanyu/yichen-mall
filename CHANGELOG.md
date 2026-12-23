@@ -3,6 +3,34 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.36.0] - 2026-12-23
+
+### Changed
+
+- **店铺数据隔离审计（M43）** —— 不加功能，把「多租户隔离」从约定变成会失败的测试。M39~M42 把多租户铺开后，25 套 e2e 里只有 4 套碰过子店（254/1497 ≈ 17%），「某接口忘了走租户上下文」「某 SQL 手写 tenant 条件」这类沉默越权全靠人记。无库表变更，schema 停在 `V31`。
+  - **五条硬契约 R1~R5** 写进 `docs/ai/ARCHITECTURE.md`：R1 租户条件只由插件追加、R2 上下文生命周期成对且非请求线程必须 `call/run`、R3 公开接口只读且只出非运营字段、R4 平台级表极小化（只有 `sys_tenant` + `flyway_schema_history`）、R5 唯一键分「同店唯一（含 `tenant_id`）」与「全局唯一（生成器防撞）」。
+  - **删掉 `SpuService` 手拼的租户条件（修既有误判）**：原注释写「子查询不在租户插件改写范围内」，用 MySQL general log 抓真实 SQL 验证后确认 `TenantLineInnerInterceptor` 会改写语句里**每一张表，包括相关子查询与 JOIN**，手拼只会让同一条件出现两次（`i.tenant_id = 0 AND i.tenant_id = 0`）并让契约失去单一来源。改为完全交给插件。
+  - **`JwtUtil.tenantOf` 语义澄清**：javadoc 写明「缺 `tid` 回落 0」只兼容无 `tid` 的历史令牌（签发点自 M39 起一律写入），业务判权看 `LoginContext` + `TenantContext`，不得依赖回落值。
+  - **新增 `TenantIsolationRulesTest`（4 条静态门禁）**：禁手写 `.eq(*::getTenantId)`（白名单 `AuthService`/`MemberAuthService`）、禁 `DEFAULT_TENANT_ID`（白名单 7 个租户本体类）、禁 `@InterceptorIgnore`、`CREATE TABLE` 必须含 `tenant_id`（唯一例外 `sys_tenant`）。白名单集中在该测试类内，加白名单必须显式改测试；门禁做过反向验证（植入违规会红并报文件名与行号）。
+
+### Added
+
+- **第 26 套回归 `scripts/tenant_isolation_e2e.py`（80 项）** —— 建甲、乙两家临时店，把同一种业务在每个域里各做一遍，再用另一家店的令牌去取：商品 9、买家与购物车 14、订单 9、售后 6、运营配置（券/满减/运费/签到/评价奖励/售后原因/会员等级/会员列表）20、平台面 403 5、上下文与停用 5、准备 7、清理 2。并入 `ci-e2e.sh` 后 **二十六套 1577 项**。
+
+### Fixed
+
+- `shop_entry_e2e.py` 清理后立刻断言公开列表不含用例店，会命中 `TenantDirectory` 的 60s 本地缓存（全量回归首次踩到）；改为删前先经 API 停用触发 `invalidate()`，`tenant_isolation_e2e.py` 同一处同步处理。
+
+### 测试
+
+- 后端 926 → **930** 单测（新增 4 条静态门禁），九模块 JaCoCo 门槛全过（整体行 84.4% / 分支 71.9%）；管理端 **234**、H5 **278**（本版无前端改动）。
+- `bash scripts/ci-e2e.sh` **26 套 1577 项全绿**；受价格表达式的改动影响，`mall_e2e` 64/64、`flash_sale_e2e` 57/57、`favorite_e2e` 47/47 单独复跑通过。
+
+### 其他
+
+- 设计文档 `docs/设计_M43-店铺数据隔离审计.md`（§13 实施记录与踩坑表）。
+- 明确不做：行级角色权限、schema-per-tenant、跨店迁移/合并/会员通、审计日志、上传目录按租户隔离。
+
 ## [0.35.0] - 2026-12-23
 
 ### Added

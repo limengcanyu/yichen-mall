@@ -11,7 +11,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.35.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.35.0)
+[![Release](https://img.shields.io/badge/release-v0.36.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.36.0)
 
 单店 B2C 开源电商系统 · 模块化单体 · 一套部署可开多家店 · Apache-2.0
 
@@ -212,6 +212,7 @@ OpenAPI JSON 在 http://localhost:8081/v3/api-docs 。接口按「管理端 / �
 - [x] M39 多租户底座：一套部署开多家店（`sys_tenant` + JWT `tid` + 20 个服务改按上下文取租户 + 定时任务逐租户）、登录填店铺编码、店铺管理页（建店/建店长/初始化 7 类主数据/启停/到期）、子店权限隔离与菜单守卫（v0.32.0）
 - [x] M40 H5 多店铺入口：买家在 H5 选店（首次弹一次、跳过即落平台自营）、公开店铺列表、选店头 `X-Tenant-Code`（令牌 `tid` 优先、停用立即 400）、游客购物车按店隔离与老 key 一次性迁移、会员切店弹确认登出、店铺停用兜底重弹（v0.33.0）
 - [x] M42 店铺生命周期治理：把 M39 的 `sys_tenant.expire_at` 用起来——判定下沉 `TenantDirectory.active(now)`（**缓存事实不缓存结论**，到期当刻即拒绝登录/选店）、`TenantExpireTask` 只把 `status` 写实、`POST /api/admin/tenants/{id}/renew {days(1~3650), enable?}` 起算 `max(now, 原到期)` 且默认不改状态、`?expiring=true` 临期筛选 + 管理端「临期」标签/续期抽屉/看板第 5 卡（v0.35.0）
+- [x] M43 店铺数据隔离审计：不加功能只做守门——五条硬契约 R1~R5 写进 `docs/ai/ARCHITECTURE.md`（租户条件只由插件追加 / 上下文生命周期成对 / 公开接口只读 / 平台级表极小化 / 唯一键分同店与全局）；用 MySQL general log 实测确认租户插件会改写相关子查询与 JOIN，据此删掉 `SpuService` 手拼的 `tenant_id`（M39 的「子查询不在改写范围」是误判）；新增 `TenantIsolationRulesTest` 4 条静态门禁（禁手写 `eq(*::getTenantId)`、禁 `DEFAULT_TENANT_ID`、禁 `@InterceptorIgnore`、建表必须含 `tenant_id`，白名单集中在测试内）；第 26 套 e2e `tenant_isolation_e2e.py` 80 项（甲乙两店在商品/买家/购物车/订单/售后/券/满减/运费/签到/评价奖励/售后原因/等级 12 个域各做一遍再用另一家令牌去取）（v0.36.0）
 - [x] M41 平台超管跨店运营看板：一个接口 `GET /api/admin/dashboard/shops`（仅 `tid=0`）+ 管理端「店铺运营」页，全平台汇总 4 卡 + 每家店一行排行（GMV/净 GMV/退款率/付款单/客单价/会员/在售商品/待办，表头可本地重排）；**不写跨店 SQL**，逐店 `TenantContext.call` 复用单店看板同一套聚合，汇总比率按汇总值重算；停用店照常返回数字（v0.34.0）
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质/密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
