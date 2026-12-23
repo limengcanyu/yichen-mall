@@ -159,13 +159,20 @@
       </div>
 
       <div class="table-body">
-        <el-table v-loading="loading" :data="records" row-key="id" empty-text="该状态下暂无售后单">
-          <el-table-column label="售后单" min-width="210">
+        <el-table
+          ref="tableRef"
+          v-loading="loading"
+          :data="records"
+          row-key="id"
+          empty-text="该状态下暂无售后单"
+          @selection-change="onSelectionChange"
+        >
+          <el-table-column type="selection" width="44" :selectable="selectableRow" />
+          <el-table-column label="售后单" min-width="208">
             <template #default="{ row }">
               <div class="cell-stack">
-                <span class="yc-mono strong">{{ row.refundNo }}</span>
-                <small>
-                  订单 {{ row.orderNo }}
+                <span class="no-line">
+                  <span class="yc-mono strong">{{ row.refundNo }}</span>
                   <el-tag
                     size="small"
                     :type="row.type === 1 ? 'info' : 'warning'"
@@ -173,11 +180,12 @@
                     class="type-tag"
                     >{{ refundTypeText(row.type) }}</el-tag
                   >
-                </small>
+                </span>
+                <small>订单 {{ row.orderNo }}</small>
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="商品" width="120">
+          <el-table-column label="商品" width="108">
             <template #default="{ row }">
               <div class="cell-stack">
                 <span>{{ row.itemCount || 0 }} 种 · {{ row.quantityTotal || 0 }} 件</span>
@@ -188,7 +196,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="售后金额" width="110">
+          <el-table-column label="售后金额" width="104">
             <template #default="{ row }">
               <div v-if="isExchangeRefund(row.type)" class="cell-stack">
                 <span class="muted">换货 · 0 元</span>
@@ -203,7 +211,7 @@
               <strong v-else class="amount">¥{{ formatAmount(row.amount) }}</strong>
             </template>
           </el-table-column>
-          <el-table-column label="原因" min-width="140">
+          <el-table-column label="原因" min-width="120">
             <template #default="{ row }">
               <div class="cell-stack">
                 <span>{{ row.reason }}</span>
@@ -212,7 +220,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="110">
+          <el-table-column label="状态" width="112">
             <template #default="{ row }">
               <span class="status-pill" :class="refundStatusDot(row.status)">
                 <i class="yc-dot" :class="refundStatusDot(row.status)" />{{
@@ -221,7 +229,7 @@
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="申请时间" min-width="155">
+          <el-table-column label="申请时间" min-width="146">
             <template #default="{ row }"
               ><span class="muted">{{ dt(row.applyTime) }}</span></template
             >
@@ -262,6 +270,33 @@
           </el-table-column>
         </el-table>
 
+        <div v-if="batchAction && selected.length" class="batch-bar">
+          <span class="batch-count">已选 <b>{{ selected.length }}</b> 单</span>
+          <span v-if="batchAction === 'approve'" class="batch-amount">
+            合计退款 ¥{{ formatAmount(batchTotal) }}
+          </span>
+          <span class="batch-hint">同一批只处理当前页签的状态，已被别人处理的单会记为「跳过」</span>
+          <div class="batch-actions">
+            <el-button size="small" @click="clearSelection">取消选择</el-button>
+            <el-button
+              v-if="batchAction === 'approve'"
+              size="small"
+              type="danger"
+              plain
+              :disabled="batchSubmitting"
+              @click="openBatchReject"
+              >批量拒绝</el-button
+            >
+            <el-button
+              size="small"
+              type="success"
+              :loading="batchSubmitting"
+              @click="doBatch"
+              >{{ batchAction === 'receive' ? '批量确认收货' : '批量同意' }}</el-button
+            >
+          </div>
+        </div>
+
         <div class="pager">
           <el-pagination
             v-model:current-page="query.pageNo"
@@ -274,6 +309,46 @@
         </div>
       </div>
     </div>
+
+    <!-- 批量处理结果 -->
+    <el-dialog
+      v-model="batchResultVisible"
+      title="批量处理结果"
+      width="480px"
+      append-to-body
+      @closed="onBatchResultClosed"
+    >
+      <div class="batch-nums">
+        <div class="batch-num success">
+          <strong>{{ batchResult?.succeeded ?? 0 }}</strong><span>成功</span>
+        </div>
+        <div class="batch-num warn">
+          <strong>{{ batchResult?.skipped ?? 0 }}</strong><span>跳过</span>
+        </div>
+        <div class="batch-num danger">
+          <strong>{{ batchResult?.failed ?? 0 }}</strong><span>失败</span>
+        </div>
+      </div>
+      <p class="batch-summary">{{ batchSummaryText(batchResult) }}</p>
+      <el-table :data="batchItems" size="small" max-height="300">
+        <el-table-column label="售后单" min-width="170">
+          <template #default="{ row }">
+            <span class="yc-mono">{{ row.refundNo || '#' + row.id }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="结果" width="76">
+          <template #default="{ row }">
+            <el-tag size="small" :type="resultTone(row.result)" effect="plain">{{
+              resultText(row.result)
+            }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="message" label="说明" min-width="180" />
+      </el-table>
+      <template #footer>
+        <el-button type="primary" @click="batchResultVisible = false">知道了</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 售后单详情 -->
     <el-drawer v-model="detailVisible" title="售后单详情" size="620px" append-to-body>
@@ -613,6 +688,21 @@ import {
 } from '@element-plus/icons-vue'
 import { api, adminReturnTraces, adminSyncReturnTraces } from '../api'
 import { formatAmount } from '../utils/money'
+import {
+  allSucceeded,
+  batchActionOf,
+  batchAmountTotal,
+  batchSummaryText,
+  confirmText,
+  idsOf,
+  isSelectable,
+  rejectReasonError,
+  resultText,
+  resultTone,
+  sortResultItems,
+  type BatchAction,
+  type BatchResultPayload,
+} from '../utils/refundBatch'
 import { orderStatusText } from '../utils/orderStatus'
 import {
   canAuditRefund,
@@ -683,6 +773,15 @@ const unclassifiedWidth = computed(() => {
   return `${Math.min(100, percent).toFixed(1)}%`
 })
 const tabStatus = ref(-1)
+const tableRef = ref<any>(null)
+const selected = ref<any[]>([])
+const batchSubmitting = ref(false)
+const batchResultVisible = ref(false)
+const batchResult = ref<BatchResultPayload | null>(null)
+/** 当前页签唯一允许的批量动作；「全部」与其他页签不提供批量。 */
+const batchAction = computed<BatchAction | null>(() => batchActionOf(tabStatus.value))
+const batchTotal = computed(() => batchAmountTotal(selected.value))
+const batchItems = computed(() => sortResultItems(batchResult.value?.items))
 const overview = ref<any[]>([])
 const detailVisible = ref(false)
 const detail = ref<any>(null)
@@ -769,6 +868,7 @@ async function load() {
     })
     records.value = data.records || []
     total.value = Number(data.total || 0)
+    clearSelection()
     await Promise.all([loadSummary(), loadReasonOptions()])
 
     const counts = await Promise.all([
@@ -805,6 +905,89 @@ function dt(v: unknown) {
 async function openDetail(row: any) {
   detail.value = await api.get(`/admin/refunds/${row.id}`)
   detailVisible.value = true
+}
+
+/** 表格多选：只有当前页签对应动作可处理的单才可勾。 */
+function selectableRow(row: any) {
+  return isSelectable(row.status)
+}
+
+function onSelectionChange(rows: any[]) {
+  selected.value = rows
+}
+
+function clearSelection() {
+  tableRef.value?.clearSelection()
+  selected.value = []
+}
+
+/** 批量同意 / 批量确认收货：动作与状态一一对应，二次确认带单数与金额合计。 */
+async function doBatch() {
+  const action = batchAction.value
+  if (!action || !selected.value.length || batchSubmitting.value) return
+  const count = selected.value.length
+  try {
+    await ElMessageBox.confirm(confirmText(action, count, batchTotal.value), '批量处理售后', {
+      confirmButtonText: '确认执行',
+      cancelButtonText: '再看看',
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+  const path =
+    action === 'receive' ? '/admin/refunds/batch/receive' : '/admin/refunds/batch/approve'
+  await submitBatch(path, { ids: idsOf(selected.value) })
+}
+
+/** 批量拒绝：理由对整批生效，2~200 字，弹层内联校验；取消返回 null。 */
+async function askRejectReason(): Promise<string | null> {
+  try {
+    const { value } = await ElMessageBox.prompt(
+      `将拒绝 ${selected.value.length} 张售后单，理由会展示给买家（2~200 字）。`,
+      '批量拒绝售后',
+      {
+        confirmButtonText: '确认拒绝',
+        cancelButtonText: '取消',
+        inputType: 'textarea',
+        inputPlaceholder: '例如：商品已签收超过售后期限，不符合退款条件',
+        inputValidator: (v: string) => rejectReasonError(v) || true,
+      },
+    )
+    return String(value || '').trim()
+  } catch {
+    return null
+  }
+}
+
+async function openBatchReject() {
+  if (!selected.value.length || batchSubmitting.value) return
+  const reason = await askRejectReason()
+  if (reason === null) return
+  await submitBatch('/admin/refunds/batch/reject', {
+    ids: idsOf(selected.value),
+    rejectReason: reason,
+  })
+}
+
+async function submitBatch(path: string, body: Record<string, unknown>) {
+  batchSubmitting.value = true
+  try {
+    const data: any = await api.post(path, body, { timeout: 30000 })
+    batchResult.value = data
+    batchResultVisible.value = true
+    if (allSucceeded(data)) {
+      ElMessage.success(`已处理 ${data.succeeded} 单`)
+    }
+  } finally {
+    batchSubmitting.value = false
+  }
+}
+
+/** 关掉结果弹层再刷新：不做乐观更新，一律以后端结果为准重拉。 */
+function onBatchResultClosed() {
+  batchResult.value = null
+  load()
 }
 
 async function doApprove(row: any) {
@@ -1206,6 +1389,13 @@ onMounted(load)
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.no-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .type-tag {
   transform: scale(0.92);
 }
@@ -1231,6 +1421,78 @@ onMounted(load)
 }
 .status-tabs {
   overflow-x: auto;
+}
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(79, 70, 229, 0.18);
+  background: linear-gradient(180deg, rgba(79, 70, 229, 0.06), rgba(79, 70, 229, 0.02));
+}
+.batch-count {
+  font-size: 13px;
+  color: #374151;
+}
+.batch-count b {
+  font-size: 15px;
+  color: #4f46e5;
+  padding: 0 2px;
+}
+.batch-amount {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f766e;
+}
+.batch-hint {
+  font-size: 12px;
+  color: #9ca3af;
+}
+.batch-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.batch-nums {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.batch-num {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 0;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #eef2f7;
+}
+.batch-num strong {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.batch-num span {
+  font-size: 12px;
+  color: #9ca3af;
+}
+.batch-num.success strong {
+  color: #10b981;
+}
+.batch-num.warn strong {
+  color: #f59e0b;
+}
+.batch-num.danger strong {
+  color: #f43f5e;
+}
+.batch-summary {
+  margin: 12px 0 10px;
+  font-size: 12px;
+  color: #6b7280;
 }
 .pager {
   display: flex;
