@@ -10,7 +10,8 @@
 #   3. 导入演示数据（空库首启时必需）
 #   4. 依次运行 mall / member / comment / comment-ops / payment / refund / refund-v2 / refund-reason /
 #      coupon / order-center / favorite / logistics / return-trace / freight / promotion / flash-sale /
-#      points / comment-reward / sign-in / point-exchange / dashboard / tenant / shop-entry 二十三套回归
+#      points / comment-reward / sign-in / point-exchange / dashboard / tenant / shop-entry /
+#      shop-dashboard / tenant-expire 二十五套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -87,7 +88,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 24 套端到端回归 …\n'
+printf '\n[e2e] 开始 25 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -116,5 +117,7 @@ run "运营看板"   scripts/dashboard_e2e.py
 run "多租户店铺" scripts/tenant_e2e.py
 run "多店铺入口" scripts/shop_entry_e2e.py
 run "跨店运营看板" scripts/shop_dashboard_e2e.py
+# 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
+run "店铺生命周期" scripts/tenant_expire_e2e.py
 
 printf '\n[e2e] 全部回归通过 ✅\n'

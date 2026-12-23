@@ -3,6 +3,31 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.35.0] - 2026-12-23
+
+### Added
+
+- **店铺生命周期治理（M42）** —— M39 给 `sys_tenant` 加了 `expire_at`，却没人读它：一家店写了「到期 2026-12-31」会永远营业下去，因为判定只认 `status`，而 `status` 得人去点。本版把「到期」变成真的会生效的规则：到点自动停用、到期即视为停用、临期有提醒、续期有入口。无库表变更，schema 停在 `V31`（`expire_at` 是 M39 的 `V31` 就建好的列，本版只是把它用起来）。
+  - **到期判定下沉到目录层**：`TenantDirectory.TenantInfo` 加 `expireAt` 与 `active(now)`（`status == 1 && (expireAt == null || expireAt.isAfter(now))`）。关键取舍是**缓存事实、不缓存结论**——缓存里存「这店几号到期」，每次返回前用当前时钟现算「现在能不能用」，所以到期那一刻起登录/选店/公开列表立即拒绝，不用等 60s 缓存过期，也不依赖任务准点跑。登录（`AuthService` / `MemberAuthService`）、`X-Tenant-Code` 拦截（`OptionalAuthInterceptor`）、公开选店列表与详情全部走 `active()`，不再有第二套判断。
+  - **巡检任务只把 status 写实**：`TenantExpireTask` 每 `yichen.mall.tenant.expire-check-ms`（默认 10 分钟）扫 `status = 1 AND id <> 0 AND expire_at <= now`，逐店 `UPDATE ... WHERE id = ? AND status = 1`；只有真改到行才 `invalidate()` 并打日志。它不是判据，只是让管理端看到的事实与真实一致。
+  - **续期接口** `POST /api/admin/tenants/{id}/renew` body `{days(1~3650), enable?}`：起算 `max(now, 原到期)`（提前续期不抹掉剩余时间、已过期从现在起算），续期后到期时间不得超「现在 + 3650 天」；`enable` 默认 `false`——只延长到期时间、不改状态，被自动停用的店要不要恢复经营由人决定；平台自营拒绝续期。
+  - **临期提醒**：`GET /api/admin/tenants?expiring=true` 只出「未过期且剩余 ≤ `yichen.mall.tenant.expiring-days`（默认 30，`<=0` 关闭）」；列表项加 `expireDaysLeft`（长期 `null`、已过期 `0`、其余向上取整）与 `expiringSoon`；`TenantExpiry` 工具类（`expired/daysLeft/expiringSoon`，阈值含等号）是唯一实现。
+  - **公开接口收口（修既有缺陷）**：`GET /api/mall/tenant` 原来只看 `status`，到期但巡检未跑的店仍能查到；改为统一走 `requireEnabled()`，响应同时收敛为 `ShopOptionView`（只 `code/name/platform`）——原先把整个 `TenantInfo` 下发，加了 `expireAt` 后会把运营字段暴露给公开接口。
+  - 管理端「店铺管理」页：legend 加橙点「即将到期 N」+ 右上「仅看即将到期」toggle（`expiring=true`，阈值在服务端）；「到期」列拆两行（日期 + 剩余天数，>30 灰 / ≤30 橙 / 过期红，长期显示「长期有效」）；操作列加「续期」抽屉（30/90/365 快捷档、1~3650 校验、续期后到期实时预览、顺带启用开关）；支持 `?expiring=true` 直达并把筛选回写地址栏；空态文案跟筛选走。
+  - 管理端「店铺运营」页：KPI 增第 5 张「即将到期店铺」（有临期店时标橙并带「去处理 →」直达 `/tenants?expiring=true`），`kpi-grid` 改 `auto-fit`；排行表临期店打「N 天后到期」橙标；表格列宽收紧，固定操作列不再压住创建时间。
+  - `docker-compose.yml` 透传 `TENANT_EXPIRE_CHECK_MS` / `TENANT_EXPIRING_DAYS`；顺带修 `.yc-page-head` 长说明被右侧按钮压住（全站受益）与 `TenantUpdateRequest.expireAt` 的 `@Schema example` 非 ISO 格式（照抄会 500）。
+
+### 测试
+
+- 后端 925 → **926** 单测：`MallTenantControllerTest` 按新口径重写 4 例（可用、停用、到期、不存在；含「公开字段不含 `expireAt`/`status`」），九模块 JaCoCo 门槛全过（整体行 84.4% / 分支 71.9%）。
+- 管理端 227 → **234**（`utils/tenant.spec.ts` 6→12：到期文案/配色/天数校验/顺延预览/确认文案；`utils/shopDashboard.spec.ts` 7→8：临期标签与配色）；H5 保持 **278**；两端 lint 与 `vue-tsc --noEmit` build 全绿。
+- 新增第 25 套 e2e `scripts/tenant_expire_e2e.py` **56 项**：权限 3、建店与到期写入 11、临期筛选 6、到期即停用 8、续期 11、跨店看板回显 4、**真实巡检任务 12**、清理 1（以 `TENANT_EXPIRE_CHECK_MS=5000` 重建 app，等真实调度把 `status` 写成 0，续期后恢复默认巡检间隔）、清理与沿途断言；并入 `ci-e2e.sh` 后 **二十五套 1497 项**。该套会重建 app 容器两次，因此排在最后，`YICHEN_SKIP_APP_RESTART=1` 可跳过该段。
+
+### 其他
+
+- 设计文档 `docs/设计_M42-店铺生命周期治理.md`（§4 五条核心判断、§5 接口契约、§8 验收标准、§9 四步拆分、§11 交付物、§12 实施记录）。
+- 明确不做：套餐计费/账单/发票、邮件短信提醒、试用期、到期数据清理。
+
 ## [0.34.0] - 2026-12-23
 
 ### Added

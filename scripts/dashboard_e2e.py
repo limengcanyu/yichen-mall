@@ -385,11 +385,13 @@ check("累计订单数=状态分布之和",
       int(member_view["orderTotal"]) == sum(int(v) for v in member_view["statusCounts"].values()),
       (member_view["orderTotal"], member_view["statusCounts"]))
 if DB:
-    db_total = db_query("SELECT COUNT(*) FROM oms_order WHERE deleted = 0;")
+    # 管理端看板是「当前登录店铺」的视角（平台自营 = tenant_id 0），SQL 侧必须同口径，
+    # 否则前序套/子店残留的订单会让全库统计比接口多。
+    db_total = db_query("SELECT COUNT(*) FROM oms_order WHERE deleted = 0 AND tenant_id = 0;")
     check("累计订单数与库内一致", str(member_view["orderTotal"]) == db_total,
           (member_view["orderTotal"], db_total))
     db_sales = dec(db_query("SELECT COALESCE(SUM(pay_amount),0) FROM oms_order "
-                            "WHERE deleted = 0 AND status IN (1,2,3);"))
+                            "WHERE deleted = 0 AND tenant_id = 0 AND status IN (1,2,3);"))
     check("累计交易额与库内一致", dec(member_view["salesAmount"]) == db_sales,
           (member_view["salesAmount"], str(db_sales)))
 

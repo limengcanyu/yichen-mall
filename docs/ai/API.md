@@ -206,8 +206,9 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | 字段 | 口径 |
 |------|------|
 | `range` | 与单店看板同源（`DashboardRange`）：`{days, label, startDate, endDate}`，左闭右开、`endDate` 为今天 |
+| `total.todos` | `{waitShip, refundPending, waitReship, waitDiffPay, expiringShops}`（`expiringShops` = 临期店铺数，等于 `shops` 中 `expiringSoon` 的行数） |
 | `total` | `{gmv, netGmv, refundAmount, refundRate, orders, paidOrders, aov, newMembers, memberTotal, onSaleSpus, todos}`，各店求和；`refundRate` 与 `aov` 按**汇总值重算**（不对各店比率求平均），`total.gmv` 恒等于 `Σ shops[].gmv` |
-| `shops[]` | `{id, code, name, platform, status, expired, initialized, gmv, netGmv, refundAmount, refundRate, orders, paidOrders, aov, newMembers, memberTotal, onSaleSpus, todos}`；`newMembers` 是区间新增、`memberTotal`/`onSaleSpus` 是全量；`initialized=false` 表示该店未 bootstrap 主数据 |
+| `shops[]` | `{id, code, name, platform, status, expired, initialized, expireAt, expireDaysLeft, expiringSoon, gmv, netGmv, refundAmount, refundRate, orders, paidOrders, aov, newMembers, memberTotal, onSaleSpus, todos}`；`newMembers` 是区间新增、`memberTotal`/`onSaleSpus` 是全量；`initialized=false` 表示该店未 bootstrap 主数据；到期三字段与店铺列表同口径（M42） |
 | 排序 | `GMV desc → 净 GMV desc → ID asc` |
 | 范围 | 包含已停用、已到期、未初始化店铺：停用只让 `status=0`，指标照常返回 |
 
@@ -466,16 +467,17 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 |------|------|------|------|
 | POST | /api/auth/login | 公开 | 请求体加可选 `tenantCode`（空或 `plat` 按平台自营，大小写不敏感）；响应加 `tenant {id, code, name}`；店铺不存在或停用统一报「店铺不存在或已停用」 |
 | POST | /api/member/auth/login、/api/member/auth/register | 公开 | 同上加可选 `tenantCode`；手机号按 `(phone, tenant_id)` 唯一，同号可在不同店各注册一次 |
-| GET | /api/admin/tenants | 平台超管 | 列表，`keyword`（≤32 字，模糊匹配编码与名称）、`status`（1/0，其他值报「状态只能是 0 或 1」）；按 id 升序、平台自营固定第一行；每项含 `platform / initialized / expired` |
+| GET | /api/admin/tenants | 平台超管 | 列表，`keyword`（≤32 字，模糊匹配编码与名称）、`status`（1/0，其他值报「状态只能是 0 或 1」）、`expiring`（`true` 只出「未过期且剩余 ≤ 阈值」，阈值 `yichen.mall.tenant.expiring-days` 默认 30、`<=0` 关闭；其余值不过滤）；按 id 升序、平台自营固定第一行；每项含 `platform / initialized / expired / expireDaysLeft / expiringSoon`（长期店 `expireDaysLeft = null`，已过期 `0`，其余向上取整到天） |
 | POST | /api/admin/tenants | 平台超管 | 新建：`{code, name, contact?, phone?, expireAt?, remark?, adminUsername?, adminPassword?}`；编码转小写且全表唯一（重复报「店铺编码已存在」）；同时建该店管理员账号（缺省 `admin` / `yichen123`），`sys_user` 唯一键为 `(username, tenant_id)` |
-| PUT | /api/admin/tenants/{id} | 平台超管 | 编辑资料：`{name, contact?, phone?, expireAt?, remark?}`；编码不可改；`expireAt` 传空即清空（回到长期），联系人/电话/备注同理 |
+| PUT | /api/admin/tenants/{id} | 平台超管 | 编辑资料：`{name, contact?, phone?, expireAt?, remark?}`；编码不可改；`expireAt` 必须 ISO 带 T（`2027-12-31T23:59:59`），传空即清空（回到长期），联系人/电话/备注同理；续期请用 `/renew` 而不是直接改这里 |
 | PUT | /api/admin/tenants/{id}/status | 平台超管 | 启停：`{status}` 只收 0/1；平台自营不可停用（「平台自营店铺不可停用」）；与现值相同视为幂等成功；停用不撤已签发令牌 |
+| POST | /api/admin/tenants/{id}/renew | 平台超管 | 续期：`{days(1~3650), enable?}`；起算 `max(now, 原到期)`（提前续期不抹掉剩余时间、已过期从现在起算），续期后到期时间不得超「现在 + 3650 天」；`enable` 默认 `false`（只延长到期时间、不改 status）；平台自营报「平台自营店铺长期有效，无需续期」 |
 | POST | /api/admin/tenants/{id}/bootstrap | 平台超管 | 幂等初始化 7 类主数据（分类 3 / 运费 1 / 等级 4 / 签到 1 / 评价奖励 1 / 售后原因 10 / 满减 1 默认停用），返回 `{tenantId, created:{类别:条数}, skipped:[类别]}`；店铺已停用报「店铺已停用，请先启用再初始化」 |
-| GET | /api/mall/tenant | 公开 | 按 `code` 查店铺 `{id, code, name, status}`；不传按 plat；不存在或停用报「店铺不存在或已停用」 |
+| GET | /api/mall/tenant | 公开 | 按 `code` 查店铺 `{code, name, platform}`；不传按 plat；不存在、停用或**已过到期时间**统一报 400「店铺不存在或已停用」；不下发到期时间等运营字段 |
 | GET | /api/mall/tenants | 公开 | 买家选店列表：只出启用店，字段只有 `{code, name, platform}`，平台自营在首位（H5 选店弹层用） |
 
 - **权限**：上述 `/api/admin/tenants/**` 只对令牌 `tid = 0` 开放，子店管理员一律 403「仅平台超管可管理店铺」（`TenantService.requirePlatformAdmin()`）。
-- **到期只是标记**：`expireAt` 过期会让 `expired = true`，但**不会**自动停用、不拦登录；停用才是运营动作。
+- **到期即视为停用（M42）**：`TenantDirectory.active(now)` 是唯一判据（`status == 1 && (expireAt == null || expireAt > now)`），登录、`X-Tenant-Code` 选店、公开店铺列表/详情全部按它现算，**到期当刻即拒绝**，不等缓存过期也不等任务；`TenantExpireTask`（默认 10 分钟）只是把 `status` 写成 0，让管理端看到的事实与真实一致。
 - **初始化不播种**商品、优惠券、轮播图；`initialized` 以 `mkt_freight_rule` 是否存在判定（bootstrap 必建运费规则）。
 - **定时任务**（订单超时关闭、自动确认收货）逐启用租户执行，不再只跑平台自营。
 

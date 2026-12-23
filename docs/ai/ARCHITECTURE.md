@@ -148,6 +148,14 @@ Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累�
 17. 权限用 `TenantService.requirePlatformAdmin(String message)`（`tid != 0` → 403，文案可定制）；跨店看板**包含停用店铺**——「该不该恢复」本身要看它停用前的成交，所以停用只影响 `status` 字段
 18. 排序在服务端固定 `GMV desc → 净 GMV desc → ID asc`，同额不因查询顺序抖动；管理端额外提供 GMV / 付款单 / 会员总数的本地重排，不再打接口
 
+### 店铺生命周期（M42）
+
+19. **到期判定只有一处**：`TenantDirectory.TenantInfo.active(now)` = `status == 1 && (expireAt == null || expireAt.isAfter(now))`。登录、`OptionalAuthInterceptor`（`X-Tenant-Code`）、`/api/mall/tenants`、`/api/mall/tenant` 全部复用它，Controller 与前端不得另写一套 `expireAt` 判断
+20. **缓存事实、不缓存结论**：`codeCache` / `enabledCache` 里存的是「到期时间是几号」（事实），每次返回前用当前时钟过滤成「现在能不能用」（结论）。所以到期是**当刻生效**的——不用等 60s 缓存过期，也不依赖定时任务准点；`active()` 之所以是 record 上的方法而不是缓存里的布尔值，就是为了这一点
+21. **巡检任务不是判据，只把事实写实**：`TenantExpireTask`（`yichen.mall.tenant.expire-check-ms`，默认 10 分钟）扫 `status = 1 AND id <> 0 AND expire_at <= now`，逐店 `UPDATE ... WHERE id = ? AND status = 1`；只有真改到行才 `invalidate()` 并 `log.info`，多实例并发下天然幂等。它的价值是让管理端列表与跨店看板上的 `status` 与真实一致，而不是拦住请求
+22. **续期是唯一延长入口**：`POST /api/admin/tenants/{id}/renew` 起算 `max(now, 原到期)`、上限「现在 + 3650 天」、`enable` 默认 `false`（只延长不改状态）。不让人用编辑接口直接改 `expireAt` 冒充续期，是因为「续多久」与「要不要开门」是两个决定，混在一个字段里必然出现手滑恢复营业
+23. **到期时间是运营字段**：`TenantView`（管理端）下发 `expireAt/expireDaysLeft/expiringSoon`，`ShopOptionView`（公开）只给 `code/name/platform`；`TenantExpiry`（`expired/daysLeft/expiringSoon`，阈值含等号）是「剩几天 / 是否临期」的唯一算法
+
 ## 身份与登录安全
 
 - **游客**：`POST /api/mall/guest` 下发 `clientId = 原始ID.HMAC-SHA256`（密钥复用 JWT secret），浏览器只持久化与回传；userId 由原始 ID 稳定哈希为负数。明文/被篡改的 clientId 一律当新游客，无法伪造他人购物车与订单。旧版明文 clientId 会在一次换发后自动升级

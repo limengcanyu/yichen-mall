@@ -1,8 +1,6 @@
 package com.yichen.mall.tenant.controller;
 
 import com.yichen.mall.common.api.R;
-import com.yichen.mall.common.api.ResultCode;
-import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.framework.tenant.TenantDirectory;
 import com.yichen.mall.tenant.dto.ShopOptionView;
@@ -46,16 +44,15 @@ public class MallTenantController {
 
     @Operation(summary = "按编码查店铺",
             description = "公开接口，无需登录。code 不区分大小写，不传按平台自营 plat 处理；"
-                    + "店铺不存在或已停用返回 400「店铺不存在或已停用」，与登录口径一致。")
+                    + "店铺不存在、已停用或已过到期时间统一返回 400「店铺不存在或已停用」，与登录口径一致。"
+                    + "只返回 code / name / platform，不下发到期时间等运营字段。")
     @GetMapping("/tenant")
-    public R<TenantDirectory.TenantInfo> detail(
+    public R<ShopOptionView> detail(
             @Parameter(description = "店铺编码，如 plat / shop02", example = "plat")
             @RequestParam(required = false) String code) {
-        TenantDirectory.TenantInfo tenant = tenantDirectory.findByCode(code)
-                .orElseThrow(() -> new BizException(ResultCode.NOT_FOUND.getCode(), "店铺不存在或已停用"));
-        if (tenant.status() != 1) {
-            throw new BizException(ResultCode.NOT_FOUND.getCode(), "店铺不存在或已停用");
-        }
-        return R.ok(tenant);
+        // 到期判定统一交给 TenantDirectory.active()：到期未满一个巡检周期的店铺也应立即视为停用
+        TenantDirectory.TenantInfo tenant = tenantDirectory.requireEnabled(code);
+        return R.ok(new ShopOptionView(tenant.code(), tenant.name(),
+                tenant.id() == TenantContext.DEFAULT_TENANT_ID));
     }
 }

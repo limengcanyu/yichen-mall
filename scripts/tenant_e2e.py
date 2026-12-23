@@ -141,8 +141,10 @@ check("不存在的店铺登录被拒且文案统一",
 
 st, r = call("GET", "/api/mall/tenant?code=plat")
 d = data_of((st, r)) or {}
-check("公开按编码查店返回平台自营", st == 200 and d.get("id") == 0 and d.get("status") == 1, r)
-check("公开店铺字段为 id/code/name/status", set(d) >= {"id", "code", "name", "status"}, d)
+check("公开按编码查店返回平台自营",
+      st == 200 and d.get("code") == "plat" and d.get("platform") is True, r)
+check("公开店铺字段只含 code/name/platform（不含到期时间等运营字段）",
+      set(d) == {"code", "name", "platform"}, d)
 st, r = call("GET", "/api/mall/tenant")
 check("公开查店不传编码按平台自营处理",
       code_of((st, r)) == 0 and ((data_of((st, r)) or {}).get("code") == "plat"), r)

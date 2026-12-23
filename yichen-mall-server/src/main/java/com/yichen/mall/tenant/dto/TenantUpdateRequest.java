@@ -28,7 +28,7 @@ public class TenantUpdateRequest {
     @Size(max = 20, message = "联系电话最多 20 字")
     private String phone;
 
-    @Schema(description = "到期时间，空为长期", example = "2027-12-31 23:59:59")
+    @Schema(description = "到期时间（ISO 格式，空为长期；到期后自动停用）", example = "2027-12-31T23:59:59")
     private LocalDateTime expireAt;
 
     @Schema(description = "备注", example = "内测店铺")

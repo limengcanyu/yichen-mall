@@ -105,6 +105,9 @@ services:
       # MOCK 支付回调 HMAC 验签，生产/多实例部署请覆盖密钥
       MOCK_PAY_VERIFY_SIGN: ${MOCK_PAY_VERIFY_SIGN:-true}
       MOCK_PAY_SIGN_SECRET: ${MOCK_PAY_SIGN_SECRET:-yichen-dev-mock-secret}
+      # 店铺到期巡检间隔（毫秒）与临期提醒阈值（天）；e2e 用 5000 覆盖以验证真实定时任务
+      TENANT_EXPIRE_CHECK_MS: ${TENANT_EXPIRE_CHECK_MS:-600000}
+      TENANT_EXPIRING_DAYS: ${TENANT_EXPIRING_DAYS:-30}
       TZ: Asia/Shanghai
     volumes:
       - upload-data:/app/uploads

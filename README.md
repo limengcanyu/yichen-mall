@@ -6,12 +6,12 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-897%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-926%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-87.1%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.34.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.34.0)
+[![Release](https://img.shields.io/badge/release-v0.35.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.35.0)
 
 单店 B2C 开源电商系统 · 模块化单体 · 一套部署可开多家店 · Apache-2.0
 
@@ -49,7 +49,7 @@
 - **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP，≤5MB，已移除 SVG），存储抽象层支持 **S3 兼容对象存储**（默认 RustFS，自动建桶+公共读；可切 MinIO/OSS/COS）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
 - **店铺体系（多租户）**：一套部署服务多家店——业务表统一 `tenant_id` 由 MyBatis-Plus 租户插件自动隔离，令牌带 `tid`、登录填店铺编码，平台超管统一建店/初始化主数据/启停，各店商品订单会员互不可见
-- **三重 CI 保障**：897 项后端单测 + 505 项前端单测（vitest，管理端 227 / H5 278）+ 24 套端到端回归（1441 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
+- **三重 CI 保障**：926 项后端单测 + 512 项前端单测（vitest，管理端 234 / H5 278）+ 25 套端到端回归（1497 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
 - **可观测性**：Actuator 暴露 `health` / `info` / `metrics`（独立管理端口 8091，不对公网发布），构建版本随 jar 自动写入
 - **性能基线可复现**：`scripts/load/run.sh` 一条命令起隔离压测环境（独立库 + 独立容器，不碰演示数据），k6 压分类树/热销列表/详情/下单四场景，并自动导出慢 SQL 与 EXPLAIN（见 [性能基线](docs/性能基线_2026-12-18.md)）
 
@@ -211,6 +211,7 @@ OpenAPI JSON 在 http://localhost:8081/v3/api-docs 。接口按「管理端 / �
 - [x] M38 退货物流跟踪：退货寄出后可查退货轨迹（`oms_return_trace` + 懒同步 + 10 分钟节流），终态取商家确认收货、退货语境文案单独一套、管理端可强制刷新、H5 售后卡时间线（v0.31.0）
 - [x] M39 多租户底座：一套部署开多家店（`sys_tenant` + JWT `tid` + 20 个服务改按上下文取租户 + 定时任务逐租户）、登录填店铺编码、店铺管理页（建店/建店长/初始化 7 类主数据/启停/到期）、子店权限隔离与菜单守卫（v0.32.0）
 - [x] M40 H5 多店铺入口：买家在 H5 选店（首次弹一次、跳过即落平台自营）、公开店铺列表、选店头 `X-Tenant-Code`（令牌 `tid` 优先、停用立即 400）、游客购物车按店隔离与老 key 一次性迁移、会员切店弹确认登出、店铺停用兜底重弹（v0.33.0）
+- [x] M42 店铺生命周期治理：把 M39 的 `sys_tenant.expire_at` 用起来——判定下沉 `TenantDirectory.active(now)`（**缓存事实不缓存结论**，到期当刻即拒绝登录/选店）、`TenantExpireTask` 只把 `status` 写实、`POST /api/admin/tenants/{id}/renew {days(1~3650), enable?}` 起算 `max(now, 原到期)` 且默认不改状态、`?expiring=true` 临期筛选 + 管理端「临期」标签/续期抽屉/看板第 5 卡（v0.35.0）
 - [x] M41 平台超管跨店运营看板：一个接口 `GET /api/admin/dashboard/shops`（仅 `tid=0`）+ 管理端「店铺运营」页，全平台汇总 4 卡 + 每家店一行排行（GMV/净 GMV/退款率/付款单/客单价/会员/在售商品/待办，表头可本地重排）；**不写跨店 SQL**，逐店 `TenantContext.call` 复用单店看板同一套聚合，汇总比率按汇总值重算；停用店照常返回数字（v0.34.0）
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质/密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
