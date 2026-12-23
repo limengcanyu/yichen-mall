@@ -7,6 +7,7 @@ import com.yichen.mall.product.dto.CategoryTreeNode;
 import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.dto.SpuCreateRequest;
 import com.yichen.mall.product.service.CategoryService;
+import com.yichen.mall.product.service.SkuStockImportService;
 import com.yichen.mall.product.service.SkuStockService;
 import com.yichen.mall.product.service.SpuImportService;
 import com.yichen.mall.product.service.SpuService;
@@ -45,6 +46,7 @@ class AdminProductControllerTest {
 
     private SpuService spuService;
     private SpuImportService spuImportService;
+    private SkuStockImportService skuStockImportService;
     private CategoryService categoryService;
     private SkuStockService skuStockService;
     private StockLogService stockLogService;
@@ -58,6 +60,7 @@ class AdminProductControllerTest {
     void setUp() {
         spuService = mock(SpuService.class);
         spuImportService = mock(SpuImportService.class);
+        skuStockImportService = mock(SkuStockImportService.class);
         categoryService = mock(CategoryService.class);
         skuStockService = mock(SkuStockService.class);
         stockLogService = mock(StockLogService.class);
@@ -65,7 +68,7 @@ class AdminProductControllerTest {
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         categoryMvc = MockMvcBuilders.standaloneSetup(new CategoryController(categoryService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
-        skuMvc = MockMvcBuilders.standaloneSetup(new SkuController(skuStockService))
+        skuMvc = MockMvcBuilders.standaloneSetup(new SkuController(skuStockService, skuStockImportService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         stockLogMvc = MockMvcBuilders.standaloneSetup(new StockLogController(stockLogService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();

@@ -55,6 +55,10 @@ curl -X POST http://localhost:8081/api/auth/login \
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | PUT | /{id}/stock | 调整可用库存：`{mode: "SET"\|"DELTA", value}`。SET 覆盖为绝对值（≥0），DELTA 为增减量（结果不得为负）；只动 `stock`，不动 `locked_stock`；返回 `{id, stock, lockedStock}`。每次调整写一条 ADJUST 库存流水 |
+| GET | /export?spuId=&keyword= | 导出当前库存（M44-3）：列固定 `skuNo,spuNo,spuName,skuName,price,stock,lockedStock,status`，`spuId` 精确 / `keyword` 匹配规格编码或规格名，带 UTF-8 BOM、文件名 `skus-yyyyMMdd-HHmm.csv`。**不走 `R<T>`**，直接返回 `text/csv` |
+| GET | /stock/import-template | 下载库存导入模板（M44-3）：表头 `skuNo,mode,value` + 2 行示例，带 BOM、直接返回 `text/csv` |
+| POST | /stock/import/preview | 预览库存调整（M44-3）：multipart `file`，只校验不落库；返回 `{total, valid, invalid, rows[]}`，每行 `{line, skuNo, spuNo, skuName, mode, value, stockBefore, stockAfter, valid, message}`。单文件 ≤2MB、≤500 行、表头必须含 `skuNo/mode/value`；`mode` 只能是 `SET`（覆盖，≥0）/`DELTA`（增减，结果不得为负），`value` 必须是整数；同一文件内 `skuNo` 重复报错；无效行 `stockAfter` 置空 |
+| POST | /stock/import | 执行库存调整（M44-3）：multipart `file`，任一行不可执行则整批拒绝并指出第一处问题；逐行调用 `SkuStockService.adjust`（同一事务，每行写一条盘点流水），返回 `{adjusted, netChange}` |
 | GET | /api/admin/banners | 运营位列表（含下架），按 `sort`、`id` 升序，额外返回 `status`、`updatedAt` |
 | POST | /api/admin/banners | 新增运营位：`{title, subtitle?, imageUrl?, linkType?, linkTarget?, sort?, status?}`；`title` 必填，`linkType=PRODUCT/CATEGORY` 时 `linkTarget` 必填，`NONE` 时忽略目标；返回主键 |
 | PUT | /api/admin/banners/{id} | 编辑运营位（全量覆盖可变字段）；不存在返回「运营位不存在」 |

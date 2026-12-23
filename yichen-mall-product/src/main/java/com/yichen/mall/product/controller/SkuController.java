@@ -2,17 +2,30 @@ package com.yichen.mall.product.controller;
 
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.product.dto.SkuStockRequest;
+import com.yichen.mall.product.dto.StockImportReport;
+import com.yichen.mall.product.dto.StockImportResult;
+import com.yichen.mall.product.service.SkuStockImportService;
 import com.yichen.mall.product.service.SkuStockService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.util.Map;
 
 /**
@@ -23,10 +36,14 @@ import java.util.Map;
 @RequestMapping("/api/admin/skus")
 public class SkuController {
 
-    private final SkuStockService skuStockService;
+    private static final MediaType CSV = new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8);
 
-    public SkuController(SkuStockService skuStockService) {
+    private final SkuStockService skuStockService;
+    private final SkuStockImportService skuStockImportService;
+
+    public SkuController(SkuStockService skuStockService, SkuStockImportService skuStockImportService) {
         this.skuStockService = skuStockService;
+        this.skuStockImportService = skuStockImportService;
     }
 
     @Operation(summary = "调整可售库存",
@@ -36,5 +53,48 @@ public class SkuController {
     public R<Map<String, Object>> adjustStock(@Parameter(description = "SKU ID") @PathVariable Long id,
                                               @Valid @RequestBody SkuStockRequest request) {
         return R.ok(skuStockService.adjust(id, request));
+    }
+
+    @Operation(summary = "导出当前库存 CSV",
+            description = "列：skuNo,spuNo,spuName,skuName,price,stock,lockedStock,status；带 UTF-8 BOM，改完另存 CSV 即可回传。"
+                    + "keyword 同时匹配规格编码、规格名称与所属商品名称（最多 32 字）")
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> export(
+            @Parameter(description = "商品 ID") @RequestParam(required = false) Long spuId,
+            @Parameter(description = "规格编码 / 规格名 / 商品名关键词") @RequestParam(required = false) String keyword) {
+        return download(skuStockImportService.exportCsv(spuId, keyword), skuStockImportService.exportFileName());
+    }
+
+    @Operation(summary = "下载库存导入模板",
+            description = "返回表头 skuNo,mode,value 与 2 行示例；skuNo 用导出的真实编码，mode 只能是 SET / DELTA")
+    @GetMapping("/stock/import-template")
+    public ResponseEntity<byte[]> stockTemplate() {
+        return download(skuStockImportService.templateCsv(), "sku-stock-import-template.csv");
+    }
+
+    @Operation(summary = "预览库存批量调整",
+            description = "上传 skuNo,mode,value 只校验不落库，逐行返回「当前 → 目标」与不可执行原因；"
+                    + "单文件 ≤2MB、≤500 数据行、同一 skuNo 在文件内重复即报错")
+    @PostMapping(value = "/stock/import/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public R<StockImportReport> previewStockImport(
+            @Parameter(description = "CSV 文件") @RequestParam("file") MultipartFile file) throws IOException {
+        return R.ok(skuStockImportService.preview(file.getBytes()));
+    }
+
+    @Operation(summary = "执行库存批量调整",
+            description = "逐条走调库存接口（SET/DELTA 语义与 ADJUST 流水一致），任一行不可执行整批回滚；"
+                    + "返回调整条数与库存净变化")
+    @PostMapping(value = "/stock/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public R<StockImportResult> importStock(
+            @Parameter(description = "CSV 文件") @RequestParam("file") MultipartFile file) throws IOException {
+        return R.ok(skuStockImportService.execute(file.getBytes()));
+    }
+
+    private ResponseEntity<byte[]> download(byte[] body, String filename) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(CSV);
+        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
+        headers.setContentLength(body.length);
+        return new ResponseEntity<>(body, headers, HttpStatus.OK);
     }
 }

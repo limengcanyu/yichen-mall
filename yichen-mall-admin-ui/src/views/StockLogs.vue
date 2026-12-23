@@ -5,7 +5,11 @@
         <h1>库存流水</h1>
         <p>每次库存变动留痕：下单锁定、支付扣减、取消回补、盘点调整</p>
       </div>
-      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      <div class="head-actions">
+        <el-button :icon="Download" :loading="exporting" @click="doExport">导出当前库存</el-button>
+        <el-button :icon="Upload" @click="stockImportVisible = true">批量调库存</el-button>
+        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      </div>
     </div>
 
     <!-- 筛选栏 -->
@@ -136,15 +140,20 @@
         </div>
       </div>
     </div>
+
+    <StockImportDrawer v-model="stockImportVisible" @imported="load" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import axios from 'axios'
 import { ElMessage } from 'element-plus'
-import { Refresh, RefreshLeft, Search } from '@element-plus/icons-vue'
-import { api } from '../api'
+import { Download, Refresh, RefreshLeft, Search, Upload } from '@element-plus/icons-vue'
+import StockImportDrawer from '../components/StockImportDrawer.vue'
+import { api, TOKEN_KEY } from '../api'
+import { fileNameFromDisposition, saveBlob } from '../utils/csvExport'
 import { STOCK_LOG_TYPE, stockLogTypeMeta } from '../utils/stockLogType'
 import { formatSigned } from '../utils/number'
 
@@ -154,6 +163,8 @@ const router = useRouter()
 const records = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
+const exporting = ref(false)
+const stockImportVisible = ref(false)
 
 const query = reactive({
   pageNo: 1,
@@ -193,6 +204,27 @@ async function load() {
     total.value = Number(data.total || 0)
   } finally {
     loading.value = false
+  }
+}
+
+async function doExport() {
+  if (exporting.value) {
+    return
+  }
+  exporting.value = true
+  try {
+    // 下载走裸 axios：api 实例会把响应当 R<T> 解包，二进制会解析失败
+    const resp = await axios.get('/api/admin/skus/export', {
+      headers: { Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY) || ''}` },
+      responseType: 'blob',
+    })
+    const name = fileNameFromDisposition(resp.headers['content-disposition']) || 'skus-stock.csv'
+    saveBlob(resp.data, name)
+    ElMessage.success('已导出当前库存')
+  } catch {
+    ElMessage.error('导出失败，请稍后再试')
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -343,6 +375,12 @@ watch(
   font-family: var(--yc-mono-font, ui-monospace, monospace);
   font-size: 12px;
   color: #6b7280;
+}
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
 .pager {
   display: flex;
