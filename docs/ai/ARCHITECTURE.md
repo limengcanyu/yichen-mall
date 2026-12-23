@@ -156,6 +156,17 @@ Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累�
 22. **续期是唯一延长入口**：`POST /api/admin/tenants/{id}/renew` 起算 `max(now, 原到期)`、上限「现在 + 3650 天」、`enable` 默认 `false`（只延长不改状态）。不让人用编辑接口直接改 `expireAt` 冒充续期，是因为「续多久」与「要不要开门」是两个决定，混在一个字段里必然出现手滑恢复营业
 23. **到期时间是运营字段**：`TenantView`（管理端）下发 `expireAt/expireDaysLeft/expiringSoon`，`ShopOptionView`（公开）只给 `code/name/platform`；`TenantExpiry`（`expired/daysLeft/expiringSoon`，阈值含等号）是「剩几天 / 是否临期」的唯一算法
 
+### 隔离契约与静态门禁（M43）
+
+M39~M42 把多租户铺开后，隔离正确性散落在几十个服务里。M43 把它收敛成 5 条硬契约，并做进 `yichen-mall-server` 的 `TenantIsolationRulesTest`（4 条静态规则，违反即 `mvn verify` 失败）：
+
+24. **R1 租户条件只由插件追加**：业务 SQL/QueryWrapper 不写 `tenant_id`，也不写 `DEFAULT_TENANT_ID`，取值一律 `TenantContext.getTenantId()`。实测结论（M43 用 MySQL general log 抓过真实 SQL）：`TenantLineInnerInterceptor` 会改写语句里的**每一张表，包括相关子查询与 JOIN**，所以 M39 时代 SpuService 手拼 `AND i.tenant_id = ?` 是误判，只会让同一条件出现两次、并让契约失去单一来源。白名单只有 3 处：登录/选店链路（`AuthService`/`MemberAuthService`，需在上下文之外按租户定位账号）、跨店聚合（逐店 `TenantContext.call` 后走普通查询）、以及根本不在插件改写范围里的表达式
+25. **R2 上下文生命周期成对**：请求入口 `set`、`afterCompletion` 里 `TenantContext.clear()` + `LoginContext.clear()`；**非请求线程**（定时任务、异步）必须 `TenantContext.call/run` 包住，且定时任务要遍历 `enabledTenantIds()` 逐店执行，不允许「只跑平台自营」
+26. **R3 公开接口只读、只出非运营字段**：`/api/mall/**` 只做浏览与游客会话，跨店列表只对 `tid = 0` 开放，`expireAt` 这类运营字段在公开视图里一律不下发
+27. **R4 平台级表极小化**：只有 `sys_tenant` 与 `flyway_schema_history` 进 `IGNORE_TABLES`；任何新业务表必须带 `tenant_id`（否则插件直接报未知列），新增平台级表必须显式登记忽略表并在 `TenantIsolationRulesTest` 里放行；禁止用 `@InterceptorIgnore` 单点关掉隔离
+28. **R5 唯一键分两类**：「同店唯一」的键必须含 `tenant_id`（`sys_user`、`ums_member`、`uk_point_account_member`、`uk_sign_in_member_date` 等）；「全局唯一」的键（订单号、支付单号、售后单号）可不带租户，但生成器必须自带防撞（毫秒时间 + 进程内自增）并有插入重试
+
+
 ## 身份与登录安全
 
 - **游客**：`POST /api/mall/guest` 下发 `clientId = 原始ID.HMAC-SHA256`（密钥复用 JWT secret），浏览器只持久化与回传；userId 由原始 ID 稳定哈希为负数。明文/被篡改的 clientId 一律当新游客，无法伪造他人购物车与订单。旧版明文 clientId 会在一次换发后自动升级

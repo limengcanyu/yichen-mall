@@ -44,23 +44,24 @@ public class SpuService {
      * 用于价格筛选、价格排序与收藏/足迹列表（Java 侧取价一律走 {@code FlashSaleService}）。
      */
     /**
-     * 单个 SKU 的成交价表达式，租户条件取当前上下文——子查询不在 MyBatis-Plus 租户插件的改写范围内，
-     * 必须手拼（值来自 {@code long}，无注入面）。
+     * 单个 SKU 的成交价表达式，**不写租户条件**：`TenantLineInnerInterceptor` 会给语句里的每张表
+     * （含相关子查询与 JOIN，M43 用 general log 实测确认）追加 {@code tenant_id = ?}。
+     *
+     * <p>M39~M42 这里曾手拼 {@code tenant_id}，理由是「子查询不在插件改写范围内」——实测是误判，
+     * 手拼只会让同一条件出现两次（`i.tenant_id = 0 AND i.tenant_id = 0`），并让隔离契约失去单一来源。
      */
     private static String effectiveSkuPriceSql() {
-        long tenantId = TenantContext.getTenantId();
         return "LEAST(s.price, COALESCE((SELECT MIN(i.promo_price) FROM mkt_flash_sale_item i"
                 + " JOIN mkt_flash_sale f ON f.id = i.sale_id"
                 + " WHERE i.sku_id = s.id AND i.deleted = 0 AND f.deleted = 0 AND f.enabled = 1"
                 + " AND f.start_time <= NOW() AND f.end_time > NOW()"
-                + " AND i.tenant_id = " + tenantId + " AND f.tenant_id = " + tenantId
                 + "), s.price))";
     }
 
     /** 每个 SPU 的最低<b>成交价</b>：价格筛选与价格排序共用同一口径，保证与列表展示价一致。 */
     private static String minPriceSqlExpression() {
         return "(SELECT MIN(" + effectiveSkuPriceSql() + ") FROM pms_sku s WHERE s.spu_id = pms_spu.id"
-                + " AND s.deleted = 0 AND s.tenant_id = " + TenantContext.getTenantId() + ")";
+                + " AND s.deleted = 0)";
     }
 
     private final SpuMapper spuMapper;

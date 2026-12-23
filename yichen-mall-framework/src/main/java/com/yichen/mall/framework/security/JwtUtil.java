@@ -59,7 +59,11 @@ public class JwtUtil {
     }
 
     /**
-     * 取令牌里的租户；早期令牌没有该声明时回落默认租户 0，保证旧令牌继续可用。
+     * 取令牌里的租户。
+     *
+     * <p><b>缺 tid 声明时回落平台自营（0）只是兼容无 tid 的历史令牌</b>：签发点自 M39 起一律写入 tid，
+     * 令牌有效期 2 小时，正常流量里不会出现缺声明的令牌。业务代码不得依赖这个回落值来做判权，
+     * 判权一律看 {@code LoginContext} 的角色 + {@code TenantContext} 的租户。
      */
     public static long tenantOf(Claims claims) {
         Object raw = claims.get(CLAIM_TENANT);

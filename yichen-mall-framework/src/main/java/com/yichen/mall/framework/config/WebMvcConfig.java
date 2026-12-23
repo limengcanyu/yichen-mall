@@ -43,7 +43,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
             "/api/mall/sign-in/rule",
             // 积分兑券列表（M35）：兑换页展示，游客也要能看（兑换本身仍需会员）
             "/api/mall/point-exchanges",
-            // 店铺信息（M39）：按编码查店名，公开只出 id/code/name/status
+            // 店铺信息（M39，M42 收敛）：按编码查店名，公开只出 code/name/platform，到期与停用统一 400
             "/api/mall/tenant",
             // 启用店铺列表（M40）：买家侧选店弹层，只出 code/name/platform
             "/api/mall/tenants",
