@@ -39,6 +39,24 @@ public enum OrderStatus {
         return code;
     }
 
+    /**
+     * 状态中文名，**管理端口径**（`1 待发货` / `2 已发货`），与后台订单页签文案一致。
+     *
+     * <p>M46 批量发货的预览与执行结果要给运营看「这单现在是什么状态」，中文映射放枚举里，
+     * 避免每个调用方各写一份 switch。H5 用的是买家口径（`2 待收货`），不要拿这个方法去做买家文案。
+     */
+    public String getLabel() {
+        return switch (this) {
+            case UNPAID -> "待支付";
+            case PAID -> "待发货";
+            case SHIPPED -> "已发货";
+            case COMPLETED -> "已完成";
+            case CANCELLED -> "已取消";
+            case REFUNDING -> "退款中";
+            case REFUNDED -> "已退款";
+        };
+    }
+
     public static OrderStatus of(int code) {
         for (OrderStatus status : values()) {
             if (status.code == code) {

@@ -16,6 +16,7 @@ import com.yichen.mall.product.service.StockLogService;
 import com.yichen.mall.trade.dto.CartItemRequest;
 import com.yichen.mall.trade.dto.OrderCreateRequest;
 import com.yichen.mall.trade.dto.OrderEstimateRequest;
+import com.yichen.mall.trade.dto.ShipContext;
 import com.yichen.mall.trade.dto.ShipItemRequest;
 import com.yichen.mall.trade.dto.ShipRequest;
 import com.yichen.mall.trade.entity.Order;
@@ -32,6 +33,7 @@ import com.yichen.mall.trade.mapper.OrderPackageMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
 import com.yichen.mall.trade.support.AfterSaleWindow;
 import com.yichen.mall.trade.support.OrderNoGenerator;
+import com.yichen.mall.trade.support.ShipRules;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,7 @@ import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -469,32 +472,64 @@ public class OrderService {
         savePackage(locked, seq, company, shipNo, plan, items, LocalDateTime.now());
     }
 
-    /** 校验并归一承运商：1–32 字。 */
-    private String normalizeCompany(ShipRequest request) {
-        String company = trimToNull(request == null ? null : request.getCompany());
-        if (company == null) {
-            throw new BizException("请填写快递公司");
+    /**
+     * 批量发货前的只读上下文（M46）：订单号 → {id, status, 明细件数, 已发件数}。
+     *
+     * <p>只读、不锁行、不改状态，供 CSV 预览判断「这单能不能发」。一次批量查三张表
+     * （订单、明细、包裹明细）而不是逐单查，500 行也只有 3 条 SQL。
+     * 真正的发货仍逐单走 {@link #ship(Long, ShipRequest)}，副作用不在这里。
+     *
+     * @param orderNos 订单号集合（可含 null / 重复 / 空白，内部归一）
+     * @return 仅包含库里真实存在的订单；不存在的订单号不出现在结果里
+     */
+    public Map<String, ShipContext> shipContexts(Collection<String> orderNos) {
+        if (orderNos == null || orderNos.isEmpty()) {
+            return Map.of();
         }
-        if (company.length() > 32) {
-            throw new BizException("快递公司名称过长");
+        List<String> nos = orderNos.stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(no -> !no.isEmpty())
+                .distinct()
+                .toList();
+        if (nos.isEmpty()) {
+            return Map.of();
         }
-        return company;
+        List<Order> orders = orderMapper.selectList(new LambdaQueryWrapper<Order>()
+                .in(Order::getOrderNo, nos));
+        if (orders.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> orderIds = orders.stream().map(Order::getId).toList();
+        Map<Long, Integer> itemCounts = new HashMap<>();
+        for (OrderItem item : orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
+                .in(OrderItem::getOrderId, orderIds))) {
+            int quantity = item.getQuantity() == null ? 0 : item.getQuantity();
+            itemCounts.merge(item.getOrderId(), quantity, Integer::sum);
+        }
+        Map<Long, Integer> shippedCounts = new HashMap<>();
+        for (OrderPackageItem row : orderPackageItemMapper.selectList(
+                new LambdaQueryWrapper<OrderPackageItem>().in(OrderPackageItem::getOrderId, orderIds))) {
+            int quantity = row.getQuantity() == null ? 0 : row.getQuantity();
+            shippedCounts.merge(row.getOrderId(), quantity, Integer::sum);
+        }
+        Map<String, ShipContext> contexts = new HashMap<>();
+        for (Order order : orders) {
+            contexts.put(order.getOrderNo(), new ShipContext(order.getId(), order.getStatus(),
+                    itemCounts.getOrDefault(order.getId(), 0),
+                    shippedCounts.getOrDefault(order.getId(), 0)));
+        }
+        return contexts;
     }
 
-    /** 校验并归一运单号：去空白、转大写、4–64 位、仅字母数字与短横线。 */
+    /** 校验并归一承运商：1–32 字。归一口径见 {@link ShipRules#company(String)}（批量发货共用）。 */
+    private String normalizeCompany(ShipRequest request) {
+        return ShipRules.company(request == null ? null : request.getCompany());
+    }
+
+    /** 校验并归一运单号：去空白、转大写、4–64 位、仅字母数字与短横线（规则见 {@link ShipRules}）。 */
     private String normalizeTrackingNo(ShipRequest request) {
-        String shipNo = trimToNull(request == null ? null : request.getTrackingNo());
-        if (shipNo == null) {
-            throw new BizException("请填写运单号");
-        }
-        shipNo = shipNo.replaceAll("\\s+", "").toUpperCase();
-        if (shipNo.length() < 4 || shipNo.length() > 64) {
-            throw new BizException("运单号长度需在 4–64 位之间");
-        }
-        if (!shipNo.matches("[A-Z0-9-]+")) {
-            throw new BizException("运单号只能包含字母、数字与短横线");
-        }
-        return shipNo;
+        return ShipRules.trackingNo(request == null ? null : request.getTrackingNo());
     }
 
     /** 把请求明细归一为「明细 ID → 件数」，同一明细重复出现按件数合并。 */

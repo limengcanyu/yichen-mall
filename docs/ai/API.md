@@ -150,6 +150,9 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | GET | /{id} | 订单详情，不校验买家归属 |
 | PUT | /{id}/cancel | 管理端取消待支付订单，回补库存 |
 | PUT | /{id}/ship | 发货：已支付→已发货（首包裹）；body `{company, trackingNo, items?:[{orderItemId, quantity}]}`——承运商 1–32 字，运单号去空白转大写、4–64 位、仅 `[A-Z0-9-]`；`items` 省略 = 剩余未发全部，重复明细合并、超发提示「明细『x』已发 N 件，剩余 M 件」；已发货(2) 再调即追加包裹（不改状态与 `ship_time`，上限 20，超出提示「包裹数已达上限（20），请合并发货」），全部发完再调提示「订单已全部发货」；首包裹与状态、`ship_time` 同一条条件 UPDATE 原子写，状态已变返回「订单状态已变更，请刷新后重试」 |
+| GET | /ship/import-template | 下载批量发货模板（**不走 `R<T>`**）：`text/csv;charset=UTF-8` + BOM + `Content-Disposition: ship-import-template.csv`，表头 `orderNo,company,trackingNo` + 2 行示例 |
+| POST | /ship/import/preview | 批量发货预览（multipart `file`，只校验不落库）：单文件 ≤2MB、≤500 数据行，表头必须含三列（顺序无关、多余列忽略），**文件内 `orderNo` 与 `trackingNo` 各自不得重复**；返回 `{total,valid,invalid,totalItems,rows[]}`，行内 `line` 为逻辑行号、`orderId/orderStatus/statusText/itemCount/shippedItemCount` 仅在订单存在时有值，`message` 是不可发货的中文原因（`已部分发货，请在订单详情继续追加包裹` 提示改走单笔） |
+| POST | /ship/import | 批量发货执行（multipart `file`）：**逐单独立事务、允许部分成功**，只做「整单发完」（一行 = 一个运单号 = 一个包裹 = 剩余全部件数）；返回 `{requested,succeeded,skipped,failed,items[]}`，`items` 保持文件行顺序，`result` 三分 `SUCCESS`/`SKIPPED`（状态预检不过、未下发 UPDATE）/`FAILED`（行数据有错、订单不存在、并发被抢）；已发货订单再提交判跳过，天然幂等 |
 
 ## 售后原因字典（M28）
 

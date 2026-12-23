@@ -2,12 +2,20 @@ package com.yichen.mall.trade.controller;
 
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
+import com.yichen.mall.trade.dto.ShipImportReport;
+import com.yichen.mall.trade.dto.ShipImportResult;
 import com.yichen.mall.trade.dto.ShipRequest;
 import com.yichen.mall.trade.service.LogisticsTraceService;
 import com.yichen.mall.trade.service.OrderService;
+import com.yichen.mall.trade.service.ShipImportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -16,7 +24,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
@@ -24,16 +35,21 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/admin/orders")
-@Tag(name = "管理端订单", description = "订单查询、发货（含拆包裹）、取消与物流轨迹")
+@Tag(name = "管理端订单", description = "订单查询、发货（含拆包裹与 CSV 批量发货）、取消与物流轨迹")
 
 public class AdminOrderController {
 
+    private static final MediaType CSV = new MediaType("text", "csv", StandardCharsets.UTF_8);
+
     private final OrderService orderService;
     private final LogisticsTraceService logisticsTraceService;
+    private final ShipImportService shipImportService;
 
-    public AdminOrderController(OrderService orderService, LogisticsTraceService logisticsTraceService) {
+    public AdminOrderController(OrderService orderService, LogisticsTraceService logisticsTraceService,
+                                ShipImportService shipImportService) {
         this.orderService = orderService;
         this.logisticsTraceService = logisticsTraceService;
+        this.shipImportService = shipImportService;
     }
 
     /** 管理端订单列表：全量，覆盖游客与会员订单。 */
@@ -83,6 +99,40 @@ public class AdminOrderController {
     @GetMapping("/{id}/traces")
     public R<Map<String, Object>> traces(@Parameter(description = "订单 ID") @PathVariable Long id) {
         return R.ok(logisticsTraceService.adminTraces(id));
+    }
+
+    @Operation(summary = "下载批量发货模板",
+            description = "返回表头 orderNo,company,trackingNo 与 2 行示例，UTF-8 带 BOM；"
+                    + "不走统一响应包装，直接返回 text/csv 附件")
+    @GetMapping("/ship/import-template")
+    public ResponseEntity<byte[]> shipTemplate() {
+        byte[] body = shipImportService.templateCsv();
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(CSV);
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(shipImportService.templateFileName()).build());
+        headers.setContentLength(body.length);
+        return new ResponseEntity<>(body, headers, HttpStatus.OK);
+    }
+
+    @Operation(summary = "预览批量发货",
+            description = "上传 orderNo,company,trackingNo 只校验不落库，逐行返回订单状态、件数与不可发货原因；"
+                    + "单文件 ≤2MB、≤500 行，文件内订单号与运单号均不得重复。"
+                    + "只支持整单发完，已部分发货的订单判无效（拆包裹仍走单笔发货）")
+    @PostMapping(value = "/ship/import/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public R<ShipImportReport> previewShipImport(
+            @Parameter(description = "CSV 文件") @RequestParam("file") MultipartFile file) throws IOException {
+        return R.ok(shipImportService.preview(file.getBytes()));
+    }
+
+    @Operation(summary = "执行批量发货",
+            description = "逐单独立事务、允许部分成功：已支付订单发完转「已发货」并落包裹与明细，"
+                    + "状态不符的行记为跳过（不下发更新），数据有错或执行失败的行记为失败。"
+                    + "返回 requested/succeeded/skipped/failed 与逐行结果（保持文件顺序）")
+    @PostMapping(value = "/ship/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public R<ShipImportResult> importShip(
+            @Parameter(description = "CSV 文件") @RequestParam("file") MultipartFile file) throws IOException {
+        return R.ok(shipImportService.execute(file.getBytes()));
     }
 
     @Operation(summary = "手动同步物流轨迹",
