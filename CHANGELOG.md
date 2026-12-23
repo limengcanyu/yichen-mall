@@ -3,6 +3,34 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.33.0] - 2026-12-23
+
+### Added
+
+- **H5 多店铺入口（M40）** —— M39 让一套部署开多家店，但买家侧只有平台自营一个入口。本版把入口补上：买家在 H5 选店，商品、购物车、订单、会员全部按店隔离，后端只复用既有租户插件。无库表变更，schema 停在 `V31`。
+  - 公开 `GET /api/mall/tenants`：只出启用中的店铺，字段 `code / name / platform`，平台自营置顶；`MallTenantController` 类映射由 `/api/mall/tenant` 调整为 `/api/mall` + 方法级 `/tenant`（原契约不变），`WebMvcConfig.PUBLIC_PATHS` 显式放行新路径。
+  - **选店请求头** `X-Tenant-Code`：`OptionalAuthInterceptor` 在无可用令牌时读头并经 `TenantDirectory.requireEnabled` 校验写入 `TenantContext`；**令牌 `tid` 优先**（有令牌时头一律忽略，杜绝跨店越权）；`plat` 与不传等价；不存在/停用统一「店铺不存在或已停用」。覆盖 `/api/mall/**` 全部公开接口，业务代码零改动。
+  - `TenantDirectory` 加本地缓存：编码 → 租户 60s（**含不存在结果防穿透**）、启用店铺列表 60s 独立缓存，新增 `enabledShops()` 与 `invalidate()`；`TenantService` 在新建/编辑/启停后主动失效，所以停用是立即生效（e2e 锁死「停用后选店头立刻 400」）。
+  - **购物车按店隔离**：`CartService` key 由 `yichen:cart:{userId}` 改为 `yichen:cart:{tenantId}:{userId}`；平台自营老 key 一次性迁移（`RENAMENX` 原子优先，新 key 已存在则逐条合并后删老 key），子店不回读老 key；游客 `clientId` 不按店签发（同一设备仍是同一 `userId`，只是各店购物车分开存）。
+  - H5：`utils/shop.ts`（店铺持久化、编码归一、`tenantHeaderOf`、`sameShop`、`shouldLogoutOnSwitch`、停用文案识别）+ `stores/shop.ts`（`loadShops/chooseShop/ensureShopPicked/skipPicking`，切店后重载购物车并广播 `yc:shop-changed` / `yc:identity-changed`）+ `components/ShopPicker.vue` 底部选店弹层；`api.ts` 注入选店头（换游客令牌的裸 axios 也补头）、会员登录/注册带 `tenantCode`、命中停用店铺业务码时清本地选择并回调；App 首次进入无选择弹一次（跳过即落平台自营不再打扰）、首页店铺 chip、我的页店铺条、登录页店铺提示。
+  - **换店清理**：游客换店丢旧店令牌并用同一 `clientId` 在新店重签；会员换店弹确认框（会员是「店内会员」，`ums_member` 唯一键 `(phone, tenant_id)`）后清会员态重签游客。
+
+### 测试
+
+- 后端 869 → **887** 单测（`TenantDirectoryTest` 10 新增、`OptionalAuthInterceptorTest` 4→8、`CartServiceTest` 12→15、`MallTenantControllerTest` 3→4，`TenantServiceTest`/`WebMvcConfigTest` 补依赖），九模块 JaCoCo 门槛全过。
+- H5 268 → **278**（`utils/shop.ts` 10 个纯函数用例）；管理端保持 **220**；两端 lint 与 `vue-tsc --noEmit` build 全绿。
+- 新增第 23 套 e2e `scripts/shop_entry_e2e.py` **63 项**（公开列表 7、建临时店铺 4、选店头 12、子店建商品 4、商品隔离 4、购物车跨店 8、子店下单支付 7、子店会员 8、启停联动 7、清理 2），并入 `ci-e2e.sh` 后 **二十三套 1394 项**。
+
+### Fixed
+
+- H5「我的」页脚版本号长期硬编码在 `v0.27.0`，改为随版本发布更新。
+- 选店弹层在桌面宽屏下铺满整个浏览器窗口，改为与手机壳同宽（430px）居中；`teleport` 到尚未挂载的 `.phone` 会抛 `emitsOptions` 空引用，改用 CSS 限宽。
+
+### 其他
+
+- 设计文档 `docs/设计_M40-H5多店铺入口.md`（§4.3 购物车迁移、§8 验收、§11 交付物、§15 收口记录）。
+- 明确不做：店铺装修/店铺首页、独立域名、跨店合并购物车、跨店会员通、URL 前缀路由、切店自动迁移资产、自助开店、套餐计费。
+
 ## [0.32.0] - 2026-12-23
 
 ### Added

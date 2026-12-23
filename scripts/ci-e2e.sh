@@ -10,7 +10,7 @@
 #   3. 导入演示数据（空库首启时必需）
 #   4. 依次运行 mall / member / comment / comment-ops / payment / refund / refund-v2 / refund-reason /
 #      coupon / order-center / favorite / logistics / return-trace / freight / promotion / flash-sale /
-#      points / comment-reward / sign-in / point-exchange / dashboard / tenant 二十二套回归
+#      points / comment-reward / sign-in / point-exchange / dashboard / tenant / shop-entry 二十三套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -87,7 +87,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 22 套端到端回归 …\n'
+printf '\n[e2e] 开始 23 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -112,7 +112,8 @@ run "积分兑券"   scripts/point_exchange_e2e.py
 printf '\n[e2e] 看板回归前复位演示数据 …\n'
 bash scripts/dev.sh demo
 run "运营看板"   scripts/dashboard_e2e.py
-# 多租户放最后：它会建临时店铺、切启停状态，收尾时把自己建的数据清理干净
+# 多租户与多店铺入口放最后：它们会建临时店铺、切启停状态，收尾时把自己建的数据清理干净
 run "多租户店铺" scripts/tenant_e2e.py
+run "多店铺入口" scripts/shop_entry_e2e.py
 
 printf '\n[e2e] 全部回归通过 ✅\n'

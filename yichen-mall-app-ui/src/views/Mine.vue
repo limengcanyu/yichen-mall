@@ -210,7 +210,7 @@ function refreshIdentity() {
     <div class="about">
       <div class="about-title">易宸商城 · YiChen Mall</div>
       <div class="about-sub">易用的电商底座 —— 简易之易，众星之宸</div>
-      <div class="about-ver muted">v0.27.0 · 购物车 {{ cartCount }} 件</div>
+      <div class="about-ver muted">v0.33.0 · 购物车 {{ cartCount }} 件</div>
     </div>
   </div>
 </template>

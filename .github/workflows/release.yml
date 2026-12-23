@@ -1,7 +1,7 @@
 name: Release
 
-# 推送到 main 时确保 v0.32.0 Release 存在（幂等：已存在则更新正文）。
-# 用内置 GITHUB_TOKEN 创建，无需外部 token；tag v0.32.0 需已推送到远端。
+# 推送到 main 时确保 v0.33.0 Release 存在（幂等：已存在则更新正文）。
+# 用内置 GITHUB_TOKEN 创建，无需外部 token；tag v0.33.0 需已推送到远端。
 on:
   push:
     branches: [ main ]
@@ -15,12 +15,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Ensure v0.32.0 Release
+      - name: Ensure v0.33.0 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.32.0
-          name: 易宸商城 YiChen Mall v0.32.0
-          body_path: docs/RELEASE_NOTES_v0.32.0.md
+          tag_name: v0.33.0
+          name: 易宸商城 YiChen Mall v0.33.0
+          body_path: docs/RELEASE_NOTES_v0.33.0.md
           generate_release_notes: false
           draft: false
           prerelease: false

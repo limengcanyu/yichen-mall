@@ -459,11 +459,18 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | PUT | /api/admin/tenants/{id}/status | 平台超管 | 启停：`{status}` 只收 0/1；平台自营不可停用（「平台自营店铺不可停用」）；与现值相同视为幂等成功；停用不撤已签发令牌 |
 | POST | /api/admin/tenants/{id}/bootstrap | 平台超管 | 幂等初始化 7 类主数据（分类 3 / 运费 1 / 等级 4 / 签到 1 / 评价奖励 1 / 售后原因 10 / 满减 1 默认停用），返回 `{tenantId, created:{类别:条数}, skipped:[类别]}`；店铺已停用报「店铺已停用，请先启用再初始化」 |
 | GET | /api/mall/tenant | 公开 | 按 `code` 查店铺 `{id, code, name, status}`；不传按 plat；不存在或停用报「店铺不存在或已停用」 |
+| GET | /api/mall/tenants | 公开 | 买家选店列表：只出启用店，字段只有 `{code, name, platform}`，平台自营在首位（H5 选店弹层用） |
 
 - **权限**：上述 `/api/admin/tenants/**` 只对令牌 `tid = 0` 开放，子店管理员一律 403「仅平台超管可管理店铺」（`TenantService.requirePlatformAdmin()`）。
 - **到期只是标记**：`expireAt` 过期会让 `expired = true`，但**不会**自动停用、不拦登录；停用才是运营动作。
 - **初始化不播种**商品、优惠券、轮播图；`initialized` 以 `mkt_freight_rule` 是否存在判定（bootstrap 必建运费规则）。
 - **定时任务**（订单超时关闭、自动确认收货）逐启用租户执行，不再只跑平台自营。
+
+### 买家侧选店请求头（M40）
+
+- 所有 `/api/mall/**` 公开接口支持可选请求头 **`X-Tenant-Code: <店铺编码>`**：**没有可用令牌时**决定本次请求的租户；带令牌时一律忽略（令牌 `tid` 优先）。`plat` 与不传等价，大小写不敏感
+- 店铺不存在/已停用统一返回业务码 400「店铺不存在或已停用」；H5 捕获这句话即清本地选择并重弹选店
+- 购物车（`/api/cart/**`）的存储已按租户隔离：`yichen:cart:{tenantId}:{userId}`。H5 换店时用同一 `clientId` 重新 `POST /api/mall/guest`（带新店铺头）拿到新租户的游客令牌即可
 
 ## 订单状态机
 

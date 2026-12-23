@@ -133,6 +133,13 @@ Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累�
 8. 新店主数据由 `TenantBootstrapService` 幂等播种 7 类（分类/运费/等级/签到/评价奖励/售后原因/满减），走各业务服务写入入口而不是裸 SQL；`initialized` 以运费规则是否存在判定
 9. 支付/订单服务面向接口编程，为拆分留缝；按店铺拆库/拆部署仍是 v2（见 RELEASE_NOTES_v0.32.0 的「明确不做」）
 
+### 买家侧选店（M40）
+
+10. **租户来源 = 令牌优先、请求头兜底**：`OptionalAuthInterceptor` 解析出可用令牌就直接 return（`tid` 即租户，请求头一律忽略，防跨店越权）；没有可用令牌才读 `X-Tenant-Code`，经 `TenantDirectory.requireEnabled` 校验后 set。`plat` 与不传等价，不存在/停用统一报「店铺不存在或已停用」，**不回退平台自营**。这样 `/api/mall/**` 全部公开接口一次性支持选店，商品/券/活动/积分等服务零改动
+11. `TenantDirectory` 带本地缓存：编码 → 租户 60s（`CachedTenant` 的 info 可为 null，**缓存「不存在」防穿透**）、启用店铺列表 60s 独立缓存；`TenantService` 在新建/编辑/启停后 `invalidate()`，所以停用是立即生效的（e2e 用「停用后选店头立刻 400」锁住）
+12. **购物车按店隔离**：Redis key 由 `yichen:cart:{userId}` 改为 `yichen:cart:{tenantId}:{userId}`；平台自营老 key 一次性迁移（`RENAMENX` 原子优先，新 key 已存在则逐条 `increment` 合并后删老 key），子店**不**回读老 key。游客 `clientId` 不按店签发——串车的根因是存储键而不是身份，同一设备仍是同一 `userId`
+13. 会员是「店内会员」（`ums_member` 唯一键 `(phone, tenant_id)`），H5 换店强制弹确认并清会员态；店铺被停用时前端捕获业务码 → 清 `localStorage.yichen_shop` → 重拉列表重弹选店
+
 ## 身份与登录安全
 
 - **游客**：`POST /api/mall/guest` 下发 `clientId = 原始ID.HMAC-SHA256`（密钥复用 JWT secret），浏览器只持久化与回传；userId 由原始 ID 稳定哈希为负数。明文/被篡改的 clientId 一律当新游客，无法伪造他人购物车与订单。旧版明文 clientId 会在一次换发后自动升级
