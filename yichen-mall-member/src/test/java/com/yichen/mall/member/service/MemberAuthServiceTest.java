@@ -59,7 +59,7 @@ class MemberAuthServiceTest {
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     private static final TenantDirectory.TenantInfo PLATFORM =
-            new TenantDirectory.TenantInfo(0L, "plat", "易宸商城", 1);
+            new TenantDirectory.TenantInfo(0L, "plat", "易宸商城", 1, null);
 
     @BeforeEach
     void setUp() {
@@ -162,7 +162,7 @@ class MemberAuthServiceTest {
     @Test
     void registerIntoRequestedTenantStampsTenantId() {
         when(tenantDirectory.requireEnabled("shop02"))
-                .thenReturn(new TenantDirectory.TenantInfo(2L, "shop02", "二号店", 1));
+                .thenReturn(new TenantDirectory.TenantInfo(2L, "shop02", "二号店", 1, null));
         when(memberMapper.selectOne(any())).thenReturn(null);
         when(jwtUtil.create(any(), anyString(), eq("MEMBER"), eq(2L))).thenReturn("shop02-token");
         when(jwtUtil.getExpireMinutes()).thenReturn(120L);

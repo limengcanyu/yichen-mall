@@ -87,7 +87,7 @@ class OptionalAuthInterceptorTest {
     @Test
     void tenantHeaderSelectsShopWhenNoToken() throws Exception {
         when(tenantDirectory.requireEnabled("Shop03"))
-                .thenReturn(new TenantDirectory.TenantInfo(2L, "shop03", "三号店", 1));
+                .thenReturn(new TenantDirectory.TenantInfo(2L, "shop03", "三号店", 1, null));
         MockHttpServletRequest request = request(null);
         request.addHeader(OptionalAuthInterceptor.TENANT_HEADER, "Shop03");
 

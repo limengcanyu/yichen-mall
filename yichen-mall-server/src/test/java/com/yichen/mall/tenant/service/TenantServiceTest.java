@@ -11,6 +11,7 @@ import com.yichen.mall.system.entity.SysUser;
 import com.yichen.mall.system.mapper.SysTenantMapper;
 import com.yichen.mall.system.mapper.SysUserMapper;
 import com.yichen.mall.tenant.dto.TenantCreateRequest;
+import com.yichen.mall.tenant.dto.TenantRenewRequest;
 import com.yichen.mall.tenant.dto.TenantUpdateRequest;
 import com.yichen.mall.tenant.dto.TenantView;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -42,7 +43,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * 店铺管理服务：超管校验、编码归一与查重、初始化标记、停用保护。
+ * 店铺管理服务：超管校验、编码归一与查重、初始化标记、停用保护、续期语义（M42）。
  */
 @ExtendWith(MockitoExtension.class)
 class TenantServiceTest {
@@ -67,7 +68,7 @@ class TenantServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new TenantService(tenantMapper, userMapper, jdbcTemplate, tenantDirectory);
+        service = new TenantService(tenantMapper, userMapper, jdbcTemplate, tenantDirectory, 30);
         TenantContext.clear();
     }
 
@@ -117,6 +118,57 @@ class TenantServiceTest {
         assertFalse(views.get(1).isPlatform());
         assertFalse(views.get(1).isInitialized());
         assertTrue(views.get(1).isExpired());
+        // 长期店铺没有剩余天数概念；已过期店铺剩余 0 天且不再提示「即将到期」
+        assertEquals(null, views.get(0).getExpireDaysLeft());
+        assertFalse(views.get(0).isExpiringSoon());
+        assertEquals(0, views.get(1).getExpireDaysLeft());
+        assertFalse(views.get(1).isExpiringSoon());
+    }
+
+    @Test
+    void listMarksExpiringSoonShopWithinThreshold() {
+        SysTenant shop = tenant(2L, "shop02", 1);
+        shop.setExpireAt(LocalDateTime.now().plusDays(5));
+        when(tenantMapper.selectList(any())).thenReturn(List.of(shop));
+        when(jdbcTemplate.queryForList(anyString(), eq(Long.class))).thenReturn(List.of());
+
+        TenantView view = service.list(null, null).get(0);
+
+        assertEquals(5, view.getExpireDaysLeft());
+        assertTrue(view.isExpiringSoon());
+        assertFalse(view.isExpired());
+    }
+
+    @Test
+    void listExpiringFilterNarrowsToExpireWindow() {
+        when(tenantMapper.selectList(any())).thenReturn(List.of());
+        when(jdbcTemplate.queryForList(anyString(), eq(Long.class))).thenReturn(List.of());
+
+        service.list(null, null, true);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysTenant>>
+                captor = ArgumentCaptor.forClass(
+                        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        verify(tenantMapper).selectList(captor.capture());
+        String where = captor.getValue().getSqlSegment();
+        assertTrue(where.contains("expire_at"), where);
+    }
+
+    @Test
+    void listWithoutExpiringFilterDoesNotTouchExpireAt() {
+        when(tenantMapper.selectList(any())).thenReturn(List.of());
+        when(jdbcTemplate.queryForList(anyString(), eq(Long.class))).thenReturn(List.of());
+
+        service.list(null, null);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysTenant>>
+                captor = ArgumentCaptor.forClass(
+                        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        verify(tenantMapper).selectList(captor.capture());
+        assertFalse(captor.getValue().getSqlSegment().contains("expire_at"),
+                captor.getValue().getSqlSegment());
     }
 
     @Test
@@ -262,11 +314,124 @@ class TenantServiceTest {
     }
 
     @Test
+    void renewExtendsFromOriginalExpireAtWhenStillValid() {
+        SysTenant shop = tenant(2L, "shop02", 1);
+        LocalDateTime origin = LocalDateTime.now().plusDays(10);
+        shop.setExpireAt(origin);
+        when(tenantMapper.selectById(2L)).thenReturn(shop);
+        when(jdbcTemplate.queryForList(anyString(), eq(Long.class))).thenReturn(List.of());
+
+        service.renew(2L, renew(30, null));
+
+        LocalDateTime target = capturedExpireAt();
+        assertTrue(Math.abs(java.time.Duration.between(origin.plusDays(30), target).toMinutes()) <= 1,
+                target.toString());
+        verify(tenantDirectory).invalidate();
+    }
+
+    @Test
+    void renewStartsFromNowWhenAlreadyExpired() {
+        SysTenant shop = tenant(2L, "shop02", 1);
+        shop.setExpireAt(LocalDateTime.now().minusDays(5));
+        when(tenantMapper.selectById(2L)).thenReturn(shop);
+        when(jdbcTemplate.queryForList(anyString(), eq(Long.class))).thenReturn(List.of());
+
+        service.renew(2L, renew(10, null));
+
+        LocalDateTime target = capturedExpireAt();
+        assertTrue(target.isAfter(LocalDateTime.now().plusDays(9)), target.toString());
+        assertTrue(target.isBefore(LocalDateTime.now().plusDays(11)), target.toString());
+    }
+
+    @Test
+    void renewFromPermanentShopCountsFromNow() {
+        SysTenant shop = tenant(2L, "shop02", 1);
+        when(tenantMapper.selectById(2L)).thenReturn(shop);
+        when(jdbcTemplate.queryForList(anyString(), eq(Long.class))).thenReturn(List.of());
+
+        service.renew(2L, renew(1, null));
+
+        assertTrue(capturedExpireAt().isAfter(LocalDateTime.now()));
+    }
+
+    @Test
+    void renewEnablesShopOnlyWhenAsked() {
+        SysTenant shop = tenant(2L, "shop02", 0);
+        when(tenantMapper.selectById(2L)).thenReturn(shop);
+        when(jdbcTemplate.queryForList(anyString(), eq(Long.class))).thenReturn(List.of());
+
+        service.renew(2L, renew(30, true));
+        String withEnable = capturedSet();
+
+        service.renew(2L, renew(30, null));
+        String withoutEnable = capturedSet();
+
+        assertTrue(withEnable.contains("status"), withEnable);
+        assertFalse(withoutEnable.contains("status"), withoutEnable);
+    }
+
+    @Test
+    void renewRejectsPlatformShop() {
+        BizException ex = assertThrows(BizException.class, () -> service.renew(0L, renew(30, null)));
+
+        assertTrue(ex.getMessage().contains("平台自营店铺长期有效"));
+        verifyNoInteractions(tenantMapper);
+    }
+
+    @Test
+    void renewRejectsIllegalDays() {
+        for (Integer days : new Integer[] {null, 0, -1, 3651}) {
+            BizException ex = assertThrows(BizException.class,
+                    () -> service.renew(2L, renew(days, null)));
+            assertTrue(ex.getMessage().contains("1~3650"), ex.getMessage());
+        }
+    }
+
+    @Test
+    void renewRejectsResultBeyondTenYears() {
+        SysTenant shop = tenant(2L, "shop02", 1);
+        shop.setExpireAt(LocalDateTime.now().plusDays(3600));
+        when(tenantMapper.selectById(2L)).thenReturn(shop);
+
+        BizException ex = assertThrows(BizException.class, () -> service.renew(2L, renew(100, null)));
+
+        assertTrue(ex.getMessage().contains("3650"));
+        verify(tenantMapper, never()).update(any(), any());
+    }
+
+    @Test
     void requireRejectsMissingShop() {
         BizException ex = assertThrows(BizException.class, () -> service.require(9L));
 
         assertEquals(404, ex.getCode());
         assertTrue(ex.getMessage().contains("店铺不存在"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private LocalDateTime capturedExpireAt() {
+        ArgumentCaptor<LambdaUpdateWrapper<SysTenant>> captor =
+                ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(tenantMapper).update(isNull(), captor.capture());
+        return captor.getValue().getParamNameValuePairs().values().stream()
+                .filter(v -> v instanceof LocalDateTime)
+                .map(v -> (LocalDateTime) v)
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @SuppressWarnings("unchecked")
+    private String capturedSet() {
+        ArgumentCaptor<LambdaUpdateWrapper<SysTenant>> captor =
+                ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(tenantMapper, org.mockito.Mockito.atLeastOnce()).update(isNull(), captor.capture());
+        return captor.getValue().getSqlSet();
+    }
+
+    private static TenantRenewRequest renew(Integer days, Boolean enable) {
+        TenantRenewRequest request = new TenantRenewRequest();
+        request.setDays(days);
+        request.setEnable(enable);
+        return request;
     }
 
     private static TenantCreateRequest request(String code, String name) {

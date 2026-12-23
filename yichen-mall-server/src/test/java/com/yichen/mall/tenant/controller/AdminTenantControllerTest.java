@@ -7,6 +7,7 @@ import com.yichen.mall.tenant.service.TenantBootstrapService;
 import com.yichen.mall.tenant.service.TenantService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -14,6 +15,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -47,7 +50,7 @@ class AdminTenantControllerTest {
 
     @Test
     void listPassesFilters() throws Exception {
-        when(tenantService.list("plat", 1)).thenReturn(List.of(view(0L, "plat", true)));
+        when(tenantService.list("plat", 1, null)).thenReturn(List.of(view(0L, "plat", true)));
 
         mvc.perform(get("/api/admin/tenants").param("keyword", "plat").param("status", "1"))
                 .andExpect(status().isOk())
@@ -55,7 +58,45 @@ class AdminTenantControllerTest {
                 .andExpect(jsonPath("$.data[0].platform").value(true))
                 .andExpect(jsonPath("$.data[0].code").value("plat"));
 
-        verify(tenantService).list("plat", 1);
+        verify(tenantService).list("plat", 1, null);
+    }
+
+    @Test
+    void listPassesExpiringFlag() throws Exception {
+        when(tenantService.list(null, null, true)).thenReturn(List.of());
+
+        mvc.perform(get("/api/admin/tenants").param("expiring", "true"))
+                .andExpect(status().isOk());
+
+        verify(tenantService).list(null, null, true);
+    }
+
+    @Test
+    void renewPassesDaysAndEnable() throws Exception {
+        when(tenantService.renew(eq(2L), any())).thenReturn(view(2L, "shop02", true));
+
+        mvc.perform(post("/api/admin/tenants/2/renew")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"days\":90,\"enable\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.code").value("shop02"));
+
+        ArgumentCaptor<com.yichen.mall.tenant.dto.TenantRenewRequest> captor =
+                ArgumentCaptor.forClass(com.yichen.mall.tenant.dto.TenantRenewRequest.class);
+        verify(tenantService).renew(eq(2L), captor.capture());
+        assertEquals(90, captor.getValue().getDays());
+        assertTrue(captor.getValue().getEnable());
+    }
+
+    @Test
+    void renewRejectsMissingDays() throws Exception {
+        mvc.perform(post("/api/admin/tenants/2/renew")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"days\":0}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        verify(tenantService, never()).renew(any(), any());
     }
 
     @Test
@@ -120,7 +161,7 @@ class AdminTenantControllerTest {
     }
 
     private static TenantView view(Long id, String code, boolean initialized) {
-        return TenantView.of(tenant(id, code), initialized, java.time.LocalDateTime.now());
+        return TenantView.of(tenant(id, code), initialized, java.time.LocalDateTime.now(), 30);
     }
 
     private static com.yichen.mall.system.entity.SysTenant tenant(Long id, String code) {

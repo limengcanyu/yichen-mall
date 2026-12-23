@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,11 +31,16 @@ import static org.mockito.Mockito.when;
 class TenantDirectoryTest {
 
     private static final TenantDirectory.TenantInfo PLAT =
-            new TenantDirectory.TenantInfo(0L, "plat", "易宸商城（平台自营）", 1);
+            new TenantDirectory.TenantInfo(0L, "plat", "易宸商城（平台自营）", 1, null);
     private static final TenantDirectory.TenantInfo SHOP =
-            new TenantDirectory.TenantInfo(2L, "shop03", "三号店", 1);
+            new TenantDirectory.TenantInfo(2L, "shop03", "三号店", 1, null);
     private static final TenantDirectory.TenantInfo DISABLED =
-            new TenantDirectory.TenantInfo(3L, "shop02", "二号店", 0);
+            new TenantDirectory.TenantInfo(3L, "shop02", "二号店", 0, null);
+    /** 状态仍是启用、但到期时间已过：M42 之前这种店能登录能卖货，现在必须当停用处理。 */
+    private static final TenantDirectory.TenantInfo EXPIRED =
+            new TenantDirectory.TenantInfo(4L, "shop04", "四号店", 1, LocalDateTime.now().minusHours(1));
+    private static final TenantDirectory.TenantInfo EXPIRING =
+            new TenantDirectory.TenantInfo(5L, "shop05", "五号店", 1, LocalDateTime.now().plusDays(3));
 
     private JdbcTemplate jdbcTemplate;
     private TenantDirectory directory;
@@ -149,5 +155,50 @@ class TenantDirectoryTest {
 
         assertEquals(List.of(0L, 2L), directory.enabledTenantIds());
         assertFalse(directory.enabledTenantIds().isEmpty());
+    }
+
+    @Test
+    void requireEnabledRejectsExpiredShopEvenIfStatusEnabled() {
+        stubByCode(List.of(EXPIRED));
+
+        BizException error = assertThrows(BizException.class,
+                () -> directory.requireEnabled("shop04"));
+        assertEquals("店铺不存在或已停用", error.getMessage());
+    }
+
+    @Test
+    void requireEnabledAcceptsShopWithFutureExpireAt() {
+        stubByCode(List.of(EXPIRING));
+
+        assertEquals(5L, directory.requireEnabled("shop05").id());
+    }
+
+    @Test
+    void enabledShopsFilterExpiredOnEveryRead() {
+        stubEnabled(List.of(PLAT, SHOP, EXPIRED));
+
+        assertEquals(List.of(0L, 2L), codes(directory.enabledShops()));
+        // 缓存命中也要重新按当前时钟过滤：过期结论不被 60s 缓存冻结
+        assertEquals(List.of(0L, 2L), codes(directory.enabledShops()));
+        verify(jdbcTemplate, times(1)).query(anyString(), any(RowMapper.class));
+    }
+
+    @Test
+    void enabledTenantIdsSkipExpiredShops() {
+        stubEnabled(List.of(PLAT, EXPIRED));
+
+        assertEquals(List.of(0L), directory.enabledTenantIds());
+    }
+
+    @Test
+    void activeTreatsNullExpireAtAsPermanent() {
+        assertTrue(PLAT.active(LocalDateTime.now()));
+        assertTrue(EXPIRING.active(LocalDateTime.now()));
+        assertFalse(EXPIRED.active(LocalDateTime.now()));
+        assertFalse(DISABLED.active(LocalDateTime.now()));
+    }
+
+    private static List<Long> codes(List<TenantDirectory.TenantInfo> shops) {
+        return shops.stream().map(TenantDirectory.TenantInfo::id).toList();
     }
 }

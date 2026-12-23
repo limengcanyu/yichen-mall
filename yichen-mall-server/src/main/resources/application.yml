@@ -68,6 +68,11 @@ yichen:
     dashboard:
       # 工作台低库存阈值：可售（stock - locked_stock）<= 该值计入；<0 关闭低库存模块
       low-stock-threshold: ${DASHBOARD_LOW_STOCK_THRESHOLD:10}
+    tenant:
+      # 店铺生命周期（M42）：定时把已过到期时间的启用店铺写实为停用；轮询间隔（毫秒）
+      expire-check-ms: ${TENANT_EXPIRE_CHECK_MS:600000}
+      # 临期提醒阈值（天）：跨店看板「即将到期」与管理端 expiring 筛选同口径；<=0 关闭提醒
+      expiring-days: ${TENANT_EXPIRING_DAYS:30}
     storage:
       # 文件存储：local=本地磁盘（默认，零依赖）；minio=S3 兼容对象存储（RustFS/MinIO/OSS/COS 通用）
       type: ${STORAGE_TYPE:local}

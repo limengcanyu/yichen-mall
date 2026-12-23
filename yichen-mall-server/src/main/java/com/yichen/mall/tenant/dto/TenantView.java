@@ -1,6 +1,7 @@
 package com.yichen.mall.tenant.dto;
 
 import com.yichen.mall.system.entity.SysTenant;
+import com.yichen.mall.tenant.support.TenantExpiry;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
@@ -50,7 +51,17 @@ public class TenantView {
     @Schema(description = "是否已过到期时间", example = "false")
     private boolean expired;
 
-    public static TenantView of(SysTenant tenant, boolean initialized, LocalDateTime now) {
+    @Schema(description = "距到期剩余天数：长期为 null，已到期为 0，其余向上取整到天", example = "12")
+    private Integer expireDaysLeft;
+
+    @Schema(description = "是否即将到期（未过期且剩余天数不超过提醒阈值）", example = "false")
+    private boolean expiringSoon;
+
+    /**
+     * @param expiringDays 临期提醒阈值（天），{@code <= 0} 表示关闭提醒
+     */
+    public static TenantView of(SysTenant tenant, boolean initialized, LocalDateTime now,
+                                int expiringDays) {
         TenantView view = new TenantView();
         view.id = tenant.getId();
         view.code = tenant.getCode();
@@ -63,7 +74,9 @@ public class TenantView {
         view.createdAt = tenant.getCreatedAt();
         view.platform = tenant.getId() != null && tenant.getId() == 0L;
         view.initialized = initialized;
-        view.expired = tenant.getExpireAt() != null && tenant.getExpireAt().isBefore(now);
+        view.expired = TenantExpiry.expired(tenant.getExpireAt(), now);
+        view.expireDaysLeft = TenantExpiry.daysLeft(tenant.getExpireAt(), now);
+        view.expiringSoon = TenantExpiry.expiringSoon(tenant.getExpireAt(), now, expiringDays);
         return view;
     }
 
@@ -113,5 +126,13 @@ public class TenantView {
 
     public boolean isExpired() {
         return expired;
+    }
+
+    public Integer getExpireDaysLeft() {
+        return expireDaysLeft;
+    }
+
+    public boolean isExpiringSoon() {
+        return expiringSoon;
     }
 }

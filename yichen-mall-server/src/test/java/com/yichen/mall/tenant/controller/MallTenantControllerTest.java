@@ -35,7 +35,7 @@ class MallTenantControllerTest {
     @Test
     void returnsEnabledTenant() throws Exception {
         when(tenantDirectory.findByCode("plat"))
-                .thenReturn(Optional.of(new TenantDirectory.TenantInfo(0L, "plat", "易宸商城", 1)));
+                .thenReturn(Optional.of(new TenantDirectory.TenantInfo(0L, "plat", "易宸商城", 1, null)));
 
         mvc.perform(get("/api/mall/tenant").param("code", "plat"))
                 .andExpect(status().isOk())
@@ -46,7 +46,7 @@ class MallTenantControllerTest {
     @Test
     void rejectsDisabledTenant() throws Exception {
         when(tenantDirectory.findByCode("shop02"))
-                .thenReturn(Optional.of(new TenantDirectory.TenantInfo(2L, "shop02", "二号店", 0)));
+                .thenReturn(Optional.of(new TenantDirectory.TenantInfo(2L, "shop02", "二号店", 0, null)));
 
         mvc.perform(get("/api/mall/tenant").param("code", "shop02"))
                 .andExpect(status().isOk())
@@ -57,8 +57,8 @@ class MallTenantControllerTest {
     @Test
     void listsOnlyEnabledShopsWithPlatformFirst() throws Exception {
         when(tenantDirectory.enabledShops()).thenReturn(List.of(
-                new TenantDirectory.TenantInfo(0L, "plat", "易宸商城（平台自营）", 1),
-                new TenantDirectory.TenantInfo(2L, "shop03", "三号店 · 生鲜", 1)));
+                new TenantDirectory.TenantInfo(0L, "plat", "易宸商城（平台自营）", 1, null),
+                new TenantDirectory.TenantInfo(2L, "shop03", "三号店 · 生鲜", 1, null)));
 
         mvc.perform(get("/api/mall/tenants"))
                 .andExpect(status().isOk())

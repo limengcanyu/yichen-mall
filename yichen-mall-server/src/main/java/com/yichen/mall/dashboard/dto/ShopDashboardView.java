@@ -3,6 +3,7 @@ package com.yichen.mall.dashboard.dto;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -32,7 +33,8 @@ public record ShopDashboardView(
             @Schema(description = "待发货订单数", example = "3") long waitShip,
             @Schema(description = "待处理售后单数", example = "1") long refundPending,
             @Schema(description = "待商家补发的换货单数", example = "0") long waitReship,
-            @Schema(description = "待买家补差价的换货单数", example = "0") long waitDiffPay) {
+            @Schema(description = "待买家补差价的换货单数", example = "0") long waitDiffPay,
+            @Schema(description = "即将到期的店铺数（跨店看板专用，单店恒为 0）", example = "1") long expiringShops) {
     }
 
     /** 单个店铺的区间指标 + 经营状态。 */
@@ -44,6 +46,9 @@ public record ShopDashboardView(
             @Schema(description = "是否平台自营", example = "true") boolean platform,
             @Schema(description = "状态：1 启用 0 停用", example = "1") int status,
             @Schema(description = "是否已过到期时间", example = "false") boolean expired,
+            @Schema(description = "到期时间，空为长期", example = "2027-03-31 23:59:59") LocalDateTime expireAt,
+            @Schema(description = "距到期剩余天数：长期为 null，已到期为 0", example = "12") Integer expireDaysLeft,
+            @Schema(description = "是否即将到期（未过期且不超过提醒阈值）", example = "true") boolean expiringSoon,
             @Schema(description = "是否已初始化店铺主数据", example = "true") boolean initialized,
             @Schema(description = "区间 GMV", example = "12890.00") BigDecimal gmv,
             @Schema(description = "区间净 GMV（GMV 减退款额）", example = "12640.00") BigDecimal netGmv,

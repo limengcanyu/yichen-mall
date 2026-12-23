@@ -49,7 +49,7 @@ class AuthServiceTest {
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     private static final TenantDirectory.TenantInfo PLATFORM =
-            new TenantDirectory.TenantInfo(0L, "plat", "易宸商城", 1);
+            new TenantDirectory.TenantInfo(0L, "plat", "易宸商城", 1, null);
 
     @BeforeEach
     void setUp() {
@@ -120,7 +120,7 @@ class AuthServiceTest {
         LoginRequest request = request("admin", OLD_PASSWORD);
         request.setTenantCode("shop02");
         when(tenantDirectory.requireEnabled("shop02"))
-                .thenReturn(new TenantDirectory.TenantInfo(2L, "shop02", "二号店", 1));
+                .thenReturn(new TenantDirectory.TenantInfo(2L, "shop02", "二号店", 1, null));
         when(userMapper.selectOne(any())).thenReturn(user(OLD_PASSWORD));
         when(jwtUtil.create(USER_ID, "admin", "ADMIN", 2L)).thenReturn("shop02-token");
         when(jwtUtil.getExpireMinutes()).thenReturn(120L);

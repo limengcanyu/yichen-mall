@@ -97,7 +97,8 @@ public class ShopDashboardService {
                 waitShip,
                 refundMapper.countByStatus(STATUS_REFUND_PENDING),
                 refundMapper.countByStatus(STATUS_REFUND_WAIT_RESHIP),
-                refundMapper.countByStatus(STATUS_REFUND_WAIT_DIFF_PAY));
+                refundMapper.countByStatus(STATUS_REFUND_WAIT_DIFF_PAY),
+                0L);
         return new ShopDashboardView.ShopMetrics(
                 shop.getId(),
                 shop.getCode(),
@@ -105,6 +106,9 @@ public class ShopDashboardService {
                 shop.isPlatform(),
                 shop.getStatus(),
                 shop.isExpired(),
+                shop.getExpireAt(),
+                shop.getExpireDaysLeft(),
+                shop.isExpiringSoon(),
                 shop.isInitialized(),
                 metrics.gmv(),
                 metrics.netGmv(),
@@ -134,6 +138,7 @@ public class ShopDashboardService {
         long refundPending = 0;
         long waitReship = 0;
         long waitDiffPay = 0;
+        long expiringShops = 0;
         for (ShopDashboardView.ShopMetrics shop : shops) {
             gmv = gmv.add(shop.gmv());
             netGmv = netGmv.add(shop.netGmv());
@@ -147,6 +152,9 @@ public class ShopDashboardService {
             refundPending += shop.todos().refundPending();
             waitReship += shop.todos().waitReship();
             waitDiffPay += shop.todos().waitDiffPay();
+            if (shop.expiringSoon()) {
+                expiringShops++;
+            }
         }
         return new ShopDashboardView.Totals(
                 money(gmv),
@@ -159,7 +167,8 @@ public class ShopDashboardService {
                 newMembers,
                 memberTotal,
                 onSaleSpus,
-                new ShopDashboardView.Todos(waitShip, refundPending, waitReship, waitDiffPay));
+                new ShopDashboardView.Todos(waitShip, refundPending, waitReship, waitDiffPay,
+                        expiringShops));
     }
 
     /** 汇总退款率：与单店口径一致（分母 0 时 0）。 */

@@ -11,8 +11,10 @@ import com.yichen.mall.system.entity.SysUser;
 import com.yichen.mall.system.mapper.SysTenantMapper;
 import com.yichen.mall.system.mapper.SysUserMapper;
 import com.yichen.mall.tenant.dto.TenantCreateRequest;
+import com.yichen.mall.tenant.dto.TenantRenewRequest;
 import com.yichen.mall.tenant.dto.TenantUpdateRequest;
 import com.yichen.mall.tenant.dto.TenantView;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -25,7 +27,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * 店铺（租户）管理服务：列表、新建、编辑、启停。
+ * 店铺（租户）管理服务：列表、新建、编辑、启停、续期。
  *
  * <p>只有平台自营（{@code tenant_id = 0}）的管理员能调这些方法；店铺管理员即便拿到自己的令牌
  * 也会被拒。店铺编码是登录凭据与数据归属标识，创建后不可修改。
@@ -41,6 +43,8 @@ public class TenantService {
     private static final int STATUS_DISABLED = 0;
     private static final String DEFAULT_ADMIN_USERNAME = "admin";
     private static final String DEFAULT_ADMIN_PASSWORD = "yichen123";
+    /** 一次续期最多 3650 天（约 10 年），防止手误多打一个 0 把店续到 3026 年。 */
+    private static final int MAX_RENEW_DAYS = 3650;
 
     /** 判断店铺是否已初始化主数据：bootstrap 一定会建运费规则，用它当探针。 */
     private static final String SQL_INITIALIZED = "SELECT DISTINCT tenant_id FROM mkt_freight_rule WHERE deleted = 0";
@@ -49,14 +53,17 @@ public class TenantService {
     private final SysUserMapper userMapper;
     private final JdbcTemplate jdbcTemplate;
     private final TenantDirectory tenantDirectory;
+    private final int expiringDays;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     public TenantService(SysTenantMapper tenantMapper, SysUserMapper userMapper,
-                         JdbcTemplate jdbcTemplate, TenantDirectory tenantDirectory) {
+                         JdbcTemplate jdbcTemplate, TenantDirectory tenantDirectory,
+                         @Value("${yichen.mall.tenant.expiring-days:30}") int expiringDays) {
         this.tenantMapper = tenantMapper;
         this.userMapper = userMapper;
         this.jdbcTemplate = jdbcTemplate;
         this.tenantDirectory = tenantDirectory;
+        this.expiringDays = expiringDays;
     }
 
     /**
@@ -73,7 +80,18 @@ public class TenantService {
         }
     }
 
+    /** 兼容旧调用（跨店看板等只需要全量）：等价于不按临期筛选。 */
     public List<TenantView> list(String keyword, Integer status) {
+        return list(keyword, status, null);
+    }
+
+    /**
+     * 店铺列表。
+     *
+     * @param expiring 仅 {@code true} 时生效：只返回「未过期且剩余天数不超过提醒阈值」的店铺，
+     *                 供管理端「即将到期」筛选；{@code false}/null 返回全部
+     */
+    public List<TenantView> list(String keyword, Integer status, Boolean expiring) {
         requirePlatformAdmin();
         LambdaQueryWrapper<SysTenant> wrapper = new LambdaQueryWrapper<>();
         String kw = trimToNull(keyword);
@@ -89,11 +107,17 @@ public class TenantService {
             }
             wrapper.eq(SysTenant::getStatus, status);
         }
+        LocalDateTime now = LocalDateTime.now();
+        if (Boolean.TRUE.equals(expiring)) {
+            // 到期时间为 NULL（长期）天然不满足 gt，不会误入临期列表
+            wrapper.gt(SysTenant::getExpireAt, now)
+                    .le(SysTenant::getExpireAt, now.plusDays(Math.max(expiringDays, 0)));
+        }
         wrapper.orderByAsc(SysTenant::getId);
         Set<Long> initialized = initializedTenantIds();
-        LocalDateTime now = LocalDateTime.now();
         return tenantMapper.selectList(wrapper).stream()
-                .map(tenant -> TenantView.of(tenant, initialized.contains(tenant.getId()), now))
+                .map(tenant -> TenantView.of(tenant, initialized.contains(tenant.getId()), now,
+                        expiringDays))
                 .toList();
     }
 
@@ -176,6 +200,43 @@ public class TenantService {
     }
 
     /**
+     * 续期：在「当前到期时间」与「现在」两者较晚者上顺延，避免提前续期把剩余时间抹掉。
+     *
+     * <p>续期不自动启用店铺（{@code enable=true} 才顺手启用）：到期被任务停用的店，
+     * 续期后是否恢复经营是由人决定的动作，不该由「多买了 30 天」隐式决定。
+     *
+     * @param request days 1~3650；enable 为 true 时同时把状态置为启用
+     */
+    public TenantView renew(Long id, TenantRenewRequest request) {
+        requirePlatformAdmin();
+        if (id != null && id == TenantContext.DEFAULT_TENANT_ID) {
+            throw new BizException(ResultCode.PARAM_ERROR.getCode(), "平台自营店铺长期有效，无需续期");
+        }
+        Integer days = request.getDays();
+        if (days == null || days < 1 || days > MAX_RENEW_DAYS) {
+            throw new BizException(ResultCode.PARAM_ERROR.getCode(), "续期天数需在 1~3650 天之间");
+        }
+        SysTenant tenant = require(id);
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime base = tenant.getExpireAt() == null || tenant.getExpireAt().isBefore(now)
+                ? now : tenant.getExpireAt();
+        LocalDateTime target = base.plusDays(days);
+        if (target.isAfter(now.plusDays(MAX_RENEW_DAYS))) {
+            throw new BizException(ResultCode.PARAM_ERROR.getCode(),
+                    "续期后到期时间不能超过 " + MAX_RENEW_DAYS + " 天");
+        }
+        LambdaUpdateWrapper<SysTenant> wrapper = new LambdaUpdateWrapper<SysTenant>()
+                .eq(SysTenant::getId, id)
+                .set(SysTenant::getExpireAt, target);
+        if (Boolean.TRUE.equals(request.getEnable())) {
+            wrapper.set(SysTenant::getStatus, STATUS_ENABLED);
+        }
+        tenantMapper.update(null, wrapper);
+        tenantDirectory.invalidate();
+        return toView(require(id));
+    }
+
+    /**
      * 为新店建管理员账号：没有账号的店铺登录不了，等于不可用。
      *
      * <p>{@code sys_user} 的唯一键是 {@code (username, tenant_id)}，所以各店可以都叫 {@code admin}；
@@ -216,7 +277,7 @@ public class TenantService {
 
     private TenantView toView(SysTenant tenant) {
         boolean initialized = initializedTenantIds().contains(tenant.getId());
-        return TenantView.of(tenant, initialized, LocalDateTime.now());
+        return TenantView.of(tenant, initialized, LocalDateTime.now(), expiringDays);
     }
 
     private Set<Long> initializedTenantIds() {

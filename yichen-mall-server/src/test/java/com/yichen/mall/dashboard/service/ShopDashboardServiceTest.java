@@ -178,16 +178,22 @@ class ShopDashboardServiceTest {
     }
 
     private static TenantView shop(long id, String code, String name) {
-        return shop(id, code, name, 1);
+        return shop(id, code, name, 1, null);
     }
 
     private static TenantView shop(long id, String code, String name, int status) {
+        return shop(id, code, name, status, null);
+    }
+
+    private static TenantView shop(long id, String code, String name, int status,
+                                   LocalDateTime expireAt) {
         SysTenant tenant = new SysTenant();
         tenant.setId(id);
         tenant.setCode(code);
         tenant.setName(name);
         tenant.setStatus(status);
-        return TenantView.of(tenant, true, LocalDateTime.now());
+        tenant.setExpireAt(expireAt);
+        return TenantView.of(tenant, true, LocalDateTime.now(), 30);
     }
 
     private static DashboardOverview.Metrics metricsOf(String gmv) {
@@ -203,6 +209,39 @@ class ShopDashboardServiceTest {
                 amount.divide(BigDecimal.valueOf(paid), 2, java.math.RoundingMode.HALF_UP),
                 BigDecimal.ZERO, refundAmount,
                 refund == 0 ? BigDecimal.ZERO.setScale(1) : BigDecimal.TEN, 0, 0, 0, null);
+    }
+
+    @Test
+    void expiringShopsAreCountedInTotalsOnly() {
+        when(tenantService.list(null, null)).thenReturn(List.of(
+                shop(0L, "plat", "平台自营"),
+                shop(2L, "shop03", "三号店", 1, LocalDateTime.now().plusDays(5)),
+                shop(3L, "shop04", "四号店", 1, LocalDateTime.now().minusDays(1))));
+
+        ShopDashboardView view = service.overview(7);
+
+        ShopDashboardView.ShopMetrics expiring = row(view, 2L);
+        assertTrue(expiring.expiringSoon());
+        assertEquals(5, expiring.expireDaysLeft());
+        assertFalse(expiring.expired());
+
+        ShopDashboardView.ShopMetrics expired = row(view, 3L);
+        assertFalse(expired.expiringSoon());
+        assertEquals(0, expired.expireDaysLeft());
+        assertTrue(expired.expired());
+
+        ShopDashboardView.ShopMetrics permanent = row(view, 0L);
+        assertFalse(permanent.expiringSoon());
+        assertEquals(null, permanent.expireDaysLeft());
+        assertEquals(null, permanent.expireAt());
+
+        // 汇总只看「临期未过期」：已过期的四号店不重复计一次；单店待办里没有这个概念
+        assertEquals(1, view.total().todos().expiringShops());
+        assertEquals(0, expiring.todos().expiringShops());
+    }
+
+    private static ShopDashboardView.ShopMetrics row(ShopDashboardView view, long id) {
+        return view.shops().stream().filter(shop -> shop.id() == id).findFirst().orElseThrow();
     }
 
     /** 防御：区间对象可用（避免未使用 import 警告不生效，同时锁定左闭右开语义）。 */

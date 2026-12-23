@@ -69,11 +69,12 @@ class AdminDashboardControllerTest {
                 new ShopDashboardView.Range(7, "近 7 天", "2026-12-17", "2026-12-23"),
                 new ShopDashboardView.Totals(new BigDecimal("300.00"), new BigDecimal("300.00"),
                         BigDecimal.ZERO, BigDecimal.ZERO, 3, 3, new BigDecimal("100.00"), 1, 1, 5,
-                        new ShopDashboardView.Todos(1, 0, 0, 0)),
-                List.of(new ShopDashboardView.ShopMetrics(0, "plat", "平台自营", true, 1, false, true,
+                        new ShopDashboardView.Todos(1, 0, 0, 0, 0)),
+                List.of(new ShopDashboardView.ShopMetrics(0, "plat", "平台自营", true, 1, false, null, null,
+                        false, true,
                         new BigDecimal("300.00"), new BigDecimal("300.00"), BigDecimal.ZERO,
                         BigDecimal.ZERO, 3, 3, new BigDecimal("100.00"), 1, 1, 5,
-                        new ShopDashboardView.Todos(1, 0, 0, 0))));
+                        new ShopDashboardView.Todos(1, 0, 0, 0, 0))));
         when(shopDashboardService.overview(any())).thenReturn(view);
 
         mockMvc.perform(get("/api/admin/dashboard/shops").param("days", "7"))
@@ -91,7 +92,7 @@ class AdminDashboardControllerTest {
                 new ShopDashboardView.Range(7, "近 7 天", "2026-12-17", "2026-12-23"),
                 new ShopDashboardView.Totals(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
                         BigDecimal.ZERO, 0, 0, BigDecimal.ZERO, 0, 0, 0,
-                        new ShopDashboardView.Todos(0, 0, 0, 0)),
+                        new ShopDashboardView.Todos(0, 0, 0, 0, 0)),
                 List.of()));
 
         mockMvc.perform(get("/api/admin/dashboard/shops"))

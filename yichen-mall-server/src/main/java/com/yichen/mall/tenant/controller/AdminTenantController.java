@@ -3,6 +3,7 @@ package com.yichen.mall.tenant.controller;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.tenant.dto.TenantBootstrapResult;
 import com.yichen.mall.tenant.dto.TenantCreateRequest;
+import com.yichen.mall.tenant.dto.TenantRenewRequest;
 import com.yichen.mall.tenant.dto.TenantStatusRequest;
 import com.yichen.mall.tenant.dto.TenantUpdateRequest;
 import com.yichen.mall.tenant.dto.TenantView;
@@ -29,7 +30,7 @@ import java.util.List;
  * <p>令牌角色为 ADMIN 只是第一道门；这里的每个方法还会校验令牌租户必须是 0 号（平台自营），
  * 其他店铺的管理员一律返回 403 {@code 仅平台超管可管理店铺}。
  */
-@Tag(name = "管理端店铺", description = "多店铺（租户）管理：列表、新建、编辑、启停与初始化，仅平台超管可用")
+@Tag(name = "管理端店铺", description = "多店铺（租户）管理：列表、新建、编辑、启停、续期与初始化，仅平台超管可用")
 @RestController
 @RequestMapping("/api/admin/tenants")
 public class AdminTenantController {
@@ -45,14 +46,18 @@ public class AdminTenantController {
 
     @Operation(summary = "店铺列表",
             description = "仅平台超管（令牌 tid=0）。keyword 同时模糊匹配编码与名称（≤32 字），status 只接受 0/1；"
-                    + "按 id 升序，平台自营固定在第一行。initialized 以运费规则是否存在判定，expired 按到期时间现算。")
+                    + "按 id 升序，平台自营固定在第一行。initialized 以运费规则是否存在判定；"
+                    + "expired/expireDaysLeft/expiringSoon 按到期时间与当前时钟现算，长期店铺的 expireDaysLeft 为 null。"
+                    + "expiring=true 时只返回「未过期且剩余天数不超过提醒阈值（默认 30 天）」的店铺。")
     @GetMapping
     public R<List<TenantView>> list(
             @Parameter(description = "关键词：同时匹配店铺编码与名称，最多 32 字", example = "plat")
             @RequestParam(required = false) String keyword,
             @Parameter(description = "状态：1 启用 0 停用，不传为全部", example = "1")
-            @RequestParam(required = false) Integer status) {
-        return R.ok(tenantService.list(keyword, status));
+            @RequestParam(required = false) Integer status,
+            @Parameter(description = "只看即将到期：true 时只返回临期店铺，其余值不过滤", example = "true")
+            @RequestParam(required = false) Boolean expiring) {
+        return R.ok(tenantService.list(keyword, status, expiring));
     }
 
     @Operation(summary = "新建店铺",
@@ -66,7 +71,8 @@ public class AdminTenantController {
 
     @Operation(summary = "编辑店铺资料",
             description = "仅平台超管。只改名称/联系人/电话/到期时间/备注；编码是登录凭据与数据归属标识，不可修改。"
-                    + "到期时间只做展示与到期标记，不自动停用。")
+                    + "到期时间到点后由 TenantExpireTask 自动停用（登录与选店在此之前就已按时间拦截）；"
+                    + "续期请用 /{id}/renew。")
     @PutMapping("/{id}")
     public R<TenantView> update(@Parameter(description = "店铺 ID") @PathVariable Long id,
                                 @Valid @RequestBody TenantUpdateRequest request) {
@@ -81,6 +87,17 @@ public class AdminTenantController {
     public R<TenantView> updateStatus(@Parameter(description = "店铺 ID") @PathVariable Long id,
                                       @RequestBody TenantStatusRequest request) {
         return R.ok(tenantService.updateStatus(id, request.getStatus()));
+    }
+
+    @Operation(summary = "续期店铺",
+            description = "仅平台超管。在「原到期时间」与「现在」两者较晚者上顺延 days 天（1~3650），"
+                    + "提前续期不会抹掉剩余时间；已过期的店铺从现在起算。enable=true 时同时启用店铺，"
+                    + "默认只延长到期时间——到期被自动停用的店是否恢复经营由人决定。"
+                    + "平台自营长期有效，不可续期。")
+    @PostMapping("/{id}/renew")
+    public R<TenantView> renew(@Parameter(description = "店铺 ID") @PathVariable Long id,
+                               @Valid @RequestBody TenantRenewRequest request) {
+        return R.ok(tenantService.renew(id, request));
     }
 
     @Operation(summary = "初始化店铺主数据",
