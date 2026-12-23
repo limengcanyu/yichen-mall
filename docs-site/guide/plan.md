@@ -8,7 +8,7 @@
 - **易宸商城（YiChen Mall）**：易取《易经》三义——简易（开箱即用）、变易（业务灵活）、不易（核心稳定）；宸取「北辰居其所而众星共之」，暗合开源社区。
 - 仓库 / 目录 / Maven 顶层 artifactId 为 `yichen-mall`，内部模块前缀 `yichen-mall-*`，Java 包根 `com.yichen.mall.*`；家族品牌 `yichen` / `com.yichen` 保留。
 - 与 `yichen-erp`、`yichen-pay`、`yichen-mes` 保持姊妹项目命名风格。
-- 业务定位：**单店 B2C 先行，架构预留多租户**；首版不做店铺体系与分账结算。
+- 业务定位：**单店 B2C 起步，M39 已落地店铺体系**（一套部署多家店、数据按 `tenant_id` 隔离）；分账结算、按店拆库/拆部署仍属 v2。
 
 ## 技术选型
 
@@ -67,6 +67,7 @@
 | M36 | 性能与依赖收口（不加功能）：H5 Vant 全量改按需（首屏 CSS −60.6%、JS −49.1%、gzip 合计 −42.7%）、nginx gzip 与 `/assets/` 强缓存（H5 首屏裸传 −81%）、依赖升级 Boot 3.5.16 / element-plus 2.14 / vant 4.10 / vite 8.4.5、支付单状态改条件更新（0 行回查幂等）、两端路由 catch-all 兜底、Hikari 显式配置、OpenAPI 143/143（100%）、压测重跑留新基线；后端 623 单测 / 管理端 214 / H5 256 / 20 套 e2e 1197 项；无数据库变更；v0.29.0 发布 | 已完成 |
 | M37 | 测试覆盖率补齐（不加功能）：逐模块补测到行 ≥70% / 分支 ≥55%，排除 entity/dto/enums 数据载体；新增 28 个测试文件 + 扩展 5 个（MockMvc standalone 覆盖 Controller、`ApplicationContextRunner` 覆盖配置装配）；父 pom 加 JaCoCo `check`（verify 阶段、`haltOnFailure=true`），CI 自动继承；后端单测 623 → 818、整体行 75.9% → 86.6%（分支 70.7%）、九模块全部达标；顺带修上传漏传文件 NPE 与 storage.type 空串启动失败；无数据库变更；v0.30.0 发布 | 已完成 |
 | M38 | 退货物流跟踪：`V30` 加 `oms_refund.return_trace_synced_at` 并建 `oms_return_trace`（`uk_return_trace_node(refund_id,node_time,status_code)`、`idx_return_trace_refund`），不复用绑 `package_id` 的 `oms_ship_trace`；`ReturnTraceService` 读时懒同步 + 10 分钟节流 + `INSERT IGNORE` 幂等 + 渠道异常沿用缓存；终态取商家确认收货而非 SIGNED 节点；可查条件 = 退货类售后 + 单号与寄出时间均非空，不可查时给四类兜底文案；退货语境文案单独一套（PICKED→买家已寄出、SIGNED→商家已签收）；3 接口 + 管理端售后轨迹弹层（可刷新）+ H5 售后退货物流弹层；后端 830 单测 / 管理端 214 / H5 268 / 21 套 e2e 1243 项；v0.31.0 发布 | 已完成 |
+| M39 | 多租户底座：`V31` 建 `sys_tenant`（预置 `plat` 平台自营）、`TenantContext.call/run`、JWT `tid`、20 个服务类改按上下文取租户、定时任务逐启用租户跑；登录加店铺编码、店铺管理 6 口（仅平台超管）+ 幂等 bootstrap 7 类主数据、管理端店铺管理页与子店视角（菜单/路由守卫）；后端 869 单测 / 管理端 220 / H5 268 / 22 套 e2e 1331 项；v0.32.0 发布 | 已完成 |
 | M27 | 评价运营闭环：店铺级汇总（均分/好评率/星级分布/待回复/近 7 天）、管理端六维筛选与待回复徽标、看板第 6 张待回复卡、H5 全部/有图/好评/差评筛选胶囊；全部现算不落冗余列；v0.20.0 发布 | 已完成 |
 | M26 | 运营看板（工作台二期）：区间 KPI（GMV/净 GMV/客单价/转化率/退款率/新增会员）+ 环比 + 按天趋势 + 待办 5 项 + 热销 Top 5 + 低库存 Top 10，一次请求返回；聚合上移 server 层、`V20` 读路径索引、管理端整页重写；v0.19.0 发布 | 已完成 |
 

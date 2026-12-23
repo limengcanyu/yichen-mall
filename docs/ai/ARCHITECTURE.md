@@ -121,12 +121,17 @@ app → s3(RustFS:9000, 宿主 9000/9001) ── 商品图片，S3 协议（可�
 
 Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累加数量；下单后移除已购项；列表时自动清理失效 SKU。每次读写都会刷新 30 天 TTL（滑动过期），长期不活跃的购物车由 Redis 自动回收。
 
-## 多租户隔离
+## 多租户隔离（M39）
 
-1. 业务表统一 `tenant_id BIGINT DEFAULT 0`（0=平台自营），`MybatisPlusConfig` 已装 `TenantLineInnerInterceptor`，所有查询/更新/删除自动追加 `tenant_id = ?`，插入时自动补列（实体已显式 set 则跳过）
-2. 租户取值来自 `TenantContext`（ThreadLocal，默认 0）；未来接单租户商户时，在认证后 set、请求结束 clear 即可，业务代码无需改
-3. 现有多处 service 手写 `eq(tenantId, 0)`，与插件条件重复但语义一致，可逐步清理；新增代码不要再手写 tenant_id 条件
-4. 支付/订单服务面向接口编程，为拆分留缝
+1. 业务表统一 `tenant_id BIGINT DEFAULT 0`（0=平台自营），`MybatisPlusConfig` 装 `TenantLineInnerInterceptor`，所有查询/更新/删除自动追加 `tenant_id = ?`，插入时自动补列（实体已显式 set 则跳过）；忽略表里有 `sys_tenant`（租户清单本身不属于任何租户）
+2. 租户取值来自 `TenantContext`（ThreadLocal，默认 0，`call(id, supplier)` / `run(id, runnable)` 支持嵌套并复原进入前值）；**业务代码不再写 `DEFAULT_TENANT_ID` 常量，一律 `TenantContext.getTenantId()`**
+3. 来源是 JWT 的 `tid` claim：`AuthInterceptor` / `OptionalAuthInterceptor` 解析后 set，请求结束 clear；老令牌没有 `tid` 时按 0 处理。登录失败限流 key 带租户维度 `yichen:login:fail:{tenantId}:{scope}:{account}:{ip}`
+4. `sys_tenant`（V31）是店铺清单：`code` 全表唯一且统一小写，`id = 0` 固定为 `plat`「易宸商城（平台自营）」；`TenantDirectory`（framework，JdbcTemplate 直查绕开租户插件）负责 `requireEnabled(code)`（不存在与停用同一句「店铺不存在或已停用」）与 `enabledTenantIds()`
+5. 登录入口（管理端与会员端）先按 `tenantCode` 解析租户，再 `TenantContext.call(tenantId, ...)` 执行账号校验与签发；`sys_user` / `ums_member` 的唯一键带 `tenant_id`，同一用户名/手机号可在不同店各注册一次
+6. 定时任务（订单超时关闭、自动确认收货）遍历启用租户逐个执行，并在每个租户内 `TenantContext.call`，避免只跑平台自营
+7. 店铺管理只对平台超管开放（`TenantService.requirePlatformAdmin()`：令牌 `tid != 0` 一律 403「仅平台超管可管理店铺」）；停用店**不撤已签发令牌**，按 2 小时有效期自然过期
+8. 新店主数据由 `TenantBootstrapService` 幂等播种 7 类（分类/运费/等级/签到/评价奖励/售后原因/满减），走各业务服务写入入口而不是裸 SQL；`initialized` 以运费规则是否存在判定
+9. 支付/订单服务面向接口编程，为拆分留缝；按店铺拆库/拆部署仍是 v2（见 RELEASE_NOTES_v0.32.0 的「明确不做」）
 
 ## 身份与登录安全
 

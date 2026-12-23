@@ -6,14 +6,14 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-830%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-869%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-86.7%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.x-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.31.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.31.0)
+[![Release](https://img.shields.io/badge/release-v0.32.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.32.0)
 
-单店 B2C 开源电商系统 · 模块化单体 · 预留多租户 · Apache-2.0
+单店 B2C 开源电商系统 · 模块化单体 · 一套部署可开多家店 · Apache-2.0
 
 `Java 17` `Spring Boot 3.x` `MyBatis-Plus` `MySQL 8` `Redis 7` `RustFS / S3` `Vue 3 + TypeScript`
 
@@ -48,8 +48,8 @@
 - **自动确认收货**：发货时间 `ship_time` 落库，发货满 10 天仍未确认的订单由定时任务自动转「已完成」并写入确认收货时间，售后期限从自动确认起算；买家 H5 提示预计自动确认日期，管理端列表与详情展示发货/预计自动确认，窗口天数可用 `AUTO_CONFIRM_DAYS` 配置（<=0 关闭）
 - **商品图片上传**：管理后台新增商品可直接上传主图（PNG/JPG/GIF/WebP，≤5MB，已移除 SVG），存储抽象层支持 **S3 兼容对象存储**（默认 RustFS，自动建桶+公共读；可切 MinIO/OSS/COS）与本地磁盘双实现，一键切换；文件类型魔数校验 + UUID 重命名防覆盖
 - **三角色隔离**：ADMIN / MEMBER / GUEST 三类令牌边界清晰，`/api/admin/**` 与 `/api/member/**` 严格鉴权，游客访问会员接口返回 403
-- **多租户就绪**：业务表统一 `tenant_id`，MyBatis-Plus 租户插件自动隔离（默认租户 0，多租户只需接入租户上下文）
-- **三重 CI 保障**：482 项后端单测 + 278 项前端单测（vitest）+ 14 套端到端回归（784 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
+- **店铺体系（多租户）**：一套部署服务多家店——业务表统一 `tenant_id` 由 MyBatis-Plus 租户插件自动隔离，令牌带 `tid`、登录填店铺编码，平台超管统一建店/初始化主数据/启停，各店商品订单会员互不可见
+- **三重 CI 保障**：869 项后端单测 + 488 项前端单测（vitest，管理端 220 / H5 268）+ 22 套端到端回归（1331 项断言）在 GitHub Actions 并行执行，3 个前端工程各自做依赖审计 + lint + 单测 + 构建；Dependabot 每周跟进 Maven/npm/Actions 依赖更新
 - **可观测性**：Actuator 暴露 `health` / `info` / `metrics`（独立管理端口 8091，不对公网发布），构建版本随 jar 自动写入
 - **性能基线可复现**：`scripts/load/run.sh` 一条命令起隔离压测环境（独立库 + 独立容器，不碰演示数据），k6 压分类树/热销列表/详情/下单四场景，并自动导出慢 SQL 与 EXPLAIN（见 [性能基线](docs/性能基线_2026-12-18.md)）
 
@@ -208,6 +208,8 @@ OpenAPI JSON 在 http://localhost:8081/v3/api-docs 。接口按「管理端 / �
 - [x] M35 积分兑换优惠券：`mkt_point_exchange` 只配「多少分换哪张券」、券仍由 `mkt_coupon` 管、兑换「先校验 → 发券 → 扣分」同事务失败全回滚、与领券中心共享每人每券 1 张、只扣可用积分、管理端积分兑券页与买家 H5 兑换页（券卡 + 我的积分入口 + 我的券来源角标）（v0.28.0）
 - [x] M36 性能与依赖收口：H5 按需引入 Vant（首屏 CSS −60.6%、JS −49.1%）、nginx gzip 与 `assets` 强缓存（H5 首屏裸传 −81%）、依赖补到 Boot 3.5.16 / element-plus 2.14 / vant 4.10 / vite 8.4.5、支付单状态改条件更新、两端 404 兜底、Hikari 显式配置、OpenAPI 143/143（100%）、压测重跑留新基线（v0.29.0）
 - [x] M37 测试覆盖率补齐：不加功能只补测试，后端单测 623 → 818、整体行覆盖 75.9% → 86.6%（分支 70.7%）、九模块全部达标，并把「行 ≥70% / 分支 ≥55%」写进 `mvn verify` 的 JaCoCo `check`（不达标直接构建失败，排除 entity/dto/enums 载体）（v0.30.0）
+- [x] M38 退货物流跟踪：退货寄出后可查退货轨迹（`oms_return_trace` + 懒同步 + 10 分钟节流），终态取商家确认收货、退货语境文案单独一套、管理端可强制刷新、H5 售后卡时间线（v0.31.0）
+- [x] M39 多租户底座：一套部署开多家店（`sys_tenant` + JWT `tid` + 20 个服务改按上下文取租户 + 定时任务逐租户）、登录填店铺编码、店铺管理页（建店/建店长/初始化 7 类主数据/启停/到期）、子店权限隔离与菜单守卫（v0.32.0）
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质/密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需用户提供云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 

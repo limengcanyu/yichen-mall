@@ -1,6 +1,7 @@
 # 版本说明
 
-- [v0.31.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.31.0.md)（2026-12-22 · 当前）
+- [v0.32.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.32.0.md)（2026-12-23 · 当前）
+- [v0.31.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.31.0.md)（2026-12-22）
 - [v0.30.1 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.30.1.md)（2026-12-22）
 - [v0.30.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.30.0.md)（2026-12-22）
 - [v0.29.0 发布说明](https://github.com/limengcanyu/yichen-mall/blob/main/docs/RELEASE_NOTES_v0.29.0.md)（2026-12-22）
@@ -259,7 +260,7 @@
 
 ## v0.1.0 · 首个正式开源版本
 
-- 单店 B2C、模块化单体、预留多租户，Apache-2.0 许可。
+- 单店 B2C 起步、模块化单体、一套部署可开多家店（M39 店铺体系），Apache-2.0 许可。
 - 完整交易闭环、库存三段式、订单状态机、支付抽象层与模拟支付。
 - 会员体系、商品评价、三角色隔离、双前端（管理后台 + 买家 H5）。
 - 对象存储（S3 兼容，默认 RustFS）、Docker Compose 六服务一键部署。

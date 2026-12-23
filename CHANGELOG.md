@@ -3,6 +3,35 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.32.0] - 2026-12-23
+
+### Added
+
+- **多租户底座（M39）** —— 一套部署开多家店，商品、订单、会员、营销与主数据按店铺隔离，存量数据零迁移。
+  - `V31`：新建 `sys_tenant`（`uk_tenant_code`），预置 `id = 0 / plat / 易宸商城（平台自营）` 与存量 `tenant_id = 0` 对齐；迁移临时打开 `NO_AUTO_VALUE_ON_ZERO` 保证平台店真的落在 0 上。`sys_tenant` 加入 MyBatis-Plus 租户插件的忽略表——它本身就是租户清单。
+  - `TenantContext` 加 `call(id, supplier)` / `run(id, runnable)`（复原进入前值、支持嵌套）；`JwtUtil` 加 `tid` claim 与 `tenantOf(claims)`；两个拦截器按 `tid` 写上下文并在请求结束 `clear`；登录失败限流 key 加租户维度。
+  - `TenantDirectory`（framework，JdbcTemplate 直查绕开租户插件）：`PLATFORM_CODE = plat`、`requireEnabled(code)`（不存在与停用同一句文案）、`enabledTenantIds()`；**20 个服务类**的 `DEFAULT_TENANT_ID` 常量改为 `TenantContext.getTenantId()`；`SpuService` 两个价格 SQL 常量改方法（子查询也要带租户条件）；订单超时关闭与自动确认收货改成逐启用租户执行。
+  - 登录契约：`/api/auth/login`、`/api/member/auth/{login,register}` 加可选 `tenantCode`（空按 plat，大小写不敏感），管理端响应加 `tenant {id, code, name}`。
+  - 店铺管理接口（仅平台超管，子店 403「仅平台超管可管理店铺」）：`GET/POST /api/admin/tenants`、`PUT /{id}`、`PUT /{id}/status`、`POST /{id}/bootstrap`；公开 `GET /api/mall/tenant?code=`。新建店铺同时建该店管理员账号（`adminUsername`/`adminPassword`，缺省 `admin`/`yichen123`，`sys_user` 唯一键本就是 `(username, tenant_id)`）；停用不撤已签发令牌，按 2 小时自然过期；平台自营不可停用。
+  - `TenantBootstrapService` 幂等播种 7 类：分类 3、运费规则 1（满 99 免运费）、会员等级 4 档、签到规则 1、评价奖励 1、售后原因 10、满减「开业满减」（默认停用）；已存在类别跳过；`initialized` 以 `mkt_freight_rule` 是否存在判定。
+  - 管理端：新增 `/tenants` 店铺管理页（统计条、关键词/状态筛选、新建/编辑抽屉、启停、初始化结果弹窗）；登录页加店铺编码输入；顶栏改展示当前店名 + 子店编码 chip；「店铺管理」菜单与路由 `platformOnly` 守卫（子店直达挡回工作台）；`saveLogin` 持久化店铺身份，`logout`/401 一并清理；`utils/tenant.ts` 纯展示逻辑 6 单测。
+
+### 测试
+
+- 后端 868 → **869** 单测；九模块 JaCoCo 门槛全过。
+- 管理端 214 → **220**，H5 保持 **268**；两端 lint 与 `vue-tsc --noEmit` build 全绿。
+- 新增第 22 套 e2e `scripts/tenant_e2e.py` **88 项**（平台自营与公开接口、列表权限与筛选、新建与管理员账号、子店 403、跨店数据隔离、初始化幂等、编辑、启停联动、收尾清理），并入 `ci-e2e.sh` 后 **二十二套 1331 项**。
+- OpenAPI 146 → **152** 端点，`summary` 100%。
+
+### Fixed
+
+- **编辑店铺时清空到期时间/联系人写不进去**：`updateById` 跳过 null 字段，「到期改回长期」永远失败。编辑改用 `LambdaUpdateWrapper` 显式 `set` 五个可编辑字段，补单测锁住语义（e2e 用例 `清空到期时间回到长期` 暴露）。
+
+### 其他
+
+- 设计文档 `docs/设计_M39-多租户底座.md`（§14 实施记录、§15 收口记录）。
+- 明确不做：按店铺拆库/拆部署、店铺级域名、H5 多店铺入口与店铺首页、跨店汇总看板、套餐计费与到期自动停用、子店自助开店。
+
 ## [0.31.0] - 2026-12-22
 
 ### Added

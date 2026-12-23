@@ -1,6 +1,7 @@
 package com.yichen.mall.tenant.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.tenant.TenantContext;
@@ -119,16 +120,20 @@ public class TenantService {
 
     /**
      * 编辑店铺资料：只改名称/联系方式/到期时间/备注，编码与状态各有专用入口。
+     *
+     * <p>用 {@link LambdaUpdateWrapper} 显式 set 这几个字段，而不是 {@code updateById}：
+     * 后者会跳过 null 字段，导致「清空到期时间（回到长期）/ 清空联系人」永远写不进去。
      */
     public TenantView update(Long id, TenantUpdateRequest request) {
         requirePlatformAdmin();
-        SysTenant tenant = require(id);
-        tenant.setName(request.getName().trim());
-        tenant.setContact(trimToNull(request.getContact()));
-        tenant.setPhone(trimToNull(request.getPhone()));
-        tenant.setExpireAt(request.getExpireAt());
-        tenant.setRemark(trimToNull(request.getRemark()));
-        tenantMapper.updateById(tenant);
+        require(id);
+        tenantMapper.update(null, new LambdaUpdateWrapper<SysTenant>()
+                .eq(SysTenant::getId, id)
+                .set(SysTenant::getName, request.getName().trim())
+                .set(SysTenant::getContact, trimToNull(request.getContact()))
+                .set(SysTenant::getPhone, trimToNull(request.getPhone()))
+                .set(SysTenant::getExpireAt, request.getExpireAt())
+                .set(SysTenant::getRemark, trimToNull(request.getRemark())));
         return toView(require(id));
     }
 

@@ -445,6 +445,26 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - **积分**：`PointService.consume` 条件 `points >= p AND points - locked_points >= p`（不侵占下单冻结），写 `ums_point_log(type=7)`「积分兑换」；券用掉或过期都不退分。
 - **校验**：`所需积分需在 1–100000 之间`、`排序需在 0–9999 之间`、`请选择要兑换的优惠券`、`该券已配置兑换`；兑换失败 `兑换活动不存在` / `兑换活动已关闭` / `优惠券已停止发放` / `该优惠券已领取` / `优惠券已领完` / `积分不足，还差 N 分` / `请先登录会员后再兑换`。
 
+## 多店铺 / 多租户（M39）
+
+一套部署多家店：所有业务数据按 `tenant_id` 隔离，`id = 0` 是平台自营（`code = plat`）。店铺编码是登录凭据与数据归属标识，创建后不可修改。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| POST | /api/auth/login | 公开 | 请求体加可选 `tenantCode`（空或 `plat` 按平台自营，大小写不敏感）；响应加 `tenant {id, code, name}`；店铺不存在或停用统一报「店铺不存在或已停用」 |
+| POST | /api/member/auth/login、/api/member/auth/register | 公开 | 同上加可选 `tenantCode`；手机号按 `(phone, tenant_id)` 唯一，同号可在不同店各注册一次 |
+| GET | /api/admin/tenants | 平台超管 | 列表，`keyword`（≤32 字，模糊匹配编码与名称）、`status`（1/0，其他值报「状态只能是 0 或 1」）；按 id 升序、平台自营固定第一行；每项含 `platform / initialized / expired` |
+| POST | /api/admin/tenants | 平台超管 | 新建：`{code, name, contact?, phone?, expireAt?, remark?, adminUsername?, adminPassword?}`；编码转小写且全表唯一（重复报「店铺编码已存在」）；同时建该店管理员账号（缺省 `admin` / `yichen123`），`sys_user` 唯一键为 `(username, tenant_id)` |
+| PUT | /api/admin/tenants/{id} | 平台超管 | 编辑资料：`{name, contact?, phone?, expireAt?, remark?}`；编码不可改；`expireAt` 传空即清空（回到长期），联系人/电话/备注同理 |
+| PUT | /api/admin/tenants/{id}/status | 平台超管 | 启停：`{status}` 只收 0/1；平台自营不可停用（「平台自营店铺不可停用」）；与现值相同视为幂等成功；停用不撤已签发令牌 |
+| POST | /api/admin/tenants/{id}/bootstrap | 平台超管 | 幂等初始化 7 类主数据（分类 3 / 运费 1 / 等级 4 / 签到 1 / 评价奖励 1 / 售后原因 10 / 满减 1 默认停用），返回 `{tenantId, created:{类别:条数}, skipped:[类别]}`；店铺已停用报「店铺已停用，请先启用再初始化」 |
+| GET | /api/mall/tenant | 公开 | 按 `code` 查店铺 `{id, code, name, status}`；不传按 plat；不存在或停用报「店铺不存在或已停用」 |
+
+- **权限**：上述 `/api/admin/tenants/**` 只对令牌 `tid = 0` 开放，子店管理员一律 403「仅平台超管可管理店铺」（`TenantService.requirePlatformAdmin()`）。
+- **到期只是标记**：`expireAt` 过期会让 `expired = true`，但**不会**自动停用、不拦登录；停用才是运营动作。
+- **初始化不播种**商品、优惠券、轮播图；`initialized` 以 `mkt_freight_rule` 是否存在判定（bootstrap 必建运费规则）。
+- **定时任务**（订单超时关闭、自动确认收货）逐启用租户执行，不再只跑平台自营。
+
 ## 订单状态机
 
 ```

@@ -1,5 +1,8 @@
 package com.yichen.mall.tenant.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.system.entity.SysTenant;
@@ -9,7 +12,9 @@ import com.yichen.mall.system.mapper.SysUserMapper;
 import com.yichen.mall.tenant.dto.TenantCreateRequest;
 import com.yichen.mall.tenant.dto.TenantUpdateRequest;
 import com.yichen.mall.tenant.dto.TenantView;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -48,6 +54,13 @@ class TenantServiceTest {
     private JdbcTemplate jdbcTemplate;
 
     private TenantService service;
+
+    /** 纯单测没有 SqlSessionFactory，先用 TableInfoHelper 预热实体元数据，LambdaUpdateWrapper 才能解析列名。 */
+    @BeforeAll
+    static void initTableInfo() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""),
+                SysTenant.class);
+    }
 
     @BeforeEach
     void setUp() {
@@ -212,11 +225,37 @@ class TenantServiceTest {
 
         service.update(2L, request);
 
-        ArgumentCaptor<SysTenant> captor = ArgumentCaptor.forClass(SysTenant.class);
-        verify(tenantMapper).updateById(captor.capture());
-        assertEquals("新店名", captor.getValue().getName());
-        assertEquals("李四", captor.getValue().getContact());
-        assertEquals("shop02", captor.getValue().getCode());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaUpdateWrapper<SysTenant>> captor =
+                ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(tenantMapper).update(isNull(), captor.capture());
+        String set = captor.getValue().getSqlSet();
+        assertTrue(set.contains("name="), set);
+        assertTrue(set.contains("contact="), set);
+        assertTrue(set.contains("phone="), set);
+        // 编码是登录凭据与数据归属标识，不在可编辑字段里
+        assertFalse(set.contains("code"), set);
+    }
+
+    @Test
+    void updateExplicitlyWritesNullableFieldsSoTheyCanBeCleared() {
+        when(tenantMapper.selectById(2L)).thenReturn(tenant(2L, "shop02", 1));
+        when(jdbcTemplate.queryForList(anyString(), eq(Long.class))).thenReturn(List.of());
+        TenantUpdateRequest request = new TenantUpdateRequest();
+        request.setName("长期店");
+
+        service.update(2L, request);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaUpdateWrapper<SysTenant>> captor =
+                ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(tenantMapper).update(isNull(), captor.capture());
+        String set = captor.getValue().getSqlSet();
+        // 到期 / 联系人 / 电话 / 备注都以 set 形式写入，null 才会真正落库（updateById 会跳过 null）
+        assertTrue(set.contains("expire_at="), set);
+        assertTrue(set.contains("remark="), set);
+        assertTrue(set.contains("contact="), set);
+        assertTrue(set.contains("phone="), set);
     }
 
     @Test
