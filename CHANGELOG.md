@@ -25,7 +25,7 @@
 
 ### 测试
 
-- 后端 996 → **1020** 单测（`BatchRefundServiceTest` 13 例、`BatchRefundServiceRulesTest` 4 例、`AdminRefundBatchControllerTest` 7 例），`clean verify` 全绿，行 **84.93%** / 分支 **71.95%**；管理端 267 → **276**；H5 278（本版无改动）；e2e 27 套 1654 项 → **28 套 1717 项**；无数据库变更，schema 停在 V32。
+- 后端 996 → **1020** 单测（`BatchRefundServiceTest` 13 例、`BatchRefundServiceRulesTest` 4 例、`AdminRefundBatchControllerTest` 7 例），`clean verify` 全绿，行 **84.95%** / 分支 **71.95%**；管理端 267 → **276**；H5 278（本版无改动）；e2e 27 套 1654 项 → **28 套 1717 项**；无数据库变更，schema 停在 V32。
 
 ## [0.37.0] - 2026-12-23
 
