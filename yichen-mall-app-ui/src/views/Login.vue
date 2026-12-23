@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { loginMember, registerMember } from '../api'
+import { openPicker, shopLabelText, showShopTip } from '../stores/shop'
 
 const router = useRouter()
 const mode = ref<'login' | 'register'>('login')
@@ -53,6 +54,11 @@ async function submit() {
       <div class="brand-logo">易宸</div>
       <div class="brand-name">易宸商城</div>
       <div class="brand-sub">登录后可跨设备同步购物车与订单</div>
+      <div v-if="showShopTip" class="brand-shop" @click="openPicker">
+        <van-icon name="shop-o" size="12" />
+        <span>当前店铺「{{ shopLabelText }}」</span>
+        <span class="brand-shop-switch">切换 ›</span>
+      </div>
     </div>
 
     <div class="form-card">
@@ -146,6 +152,21 @@ async function submit() {
   font-size: 12px;
   color: var(--muted);
   margin-top: 6px;
+}
+.brand-shop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #4f46e5;
+  background: #eef0ff;
+  cursor: pointer;
+}
+.brand-shop-switch {
+  font-weight: 600;
 }
 .form-card {
   background: #fff;

@@ -6,6 +6,8 @@ import GoodsCard from '../components/GoodsCard.vue'
 import { type BannerItem, bannerBg, bannerRoute, normalizeBanners } from '../utils/banner'
 import { countdownText, flashLinesOf, flashTitleOf, type FlashSaleView } from '../utils/flashSale'
 import { formatPrice } from '../utils/money'
+import { openPicker, shopLabelText } from '../stores/shop'
+import { loadCart } from '../stores/cart'
 
 const router = useRouter()
 const categories = ref<any[]>([])
@@ -24,7 +26,9 @@ let flashClock: ReturnType<typeof setInterval> | null = null
 const flashLines = computed(() => flashLinesOf(flashSales.value, flashNow.value).slice(0, 8))
 const flashTitle = computed(() => flashTitleOf(flashSales.value))
 const flashEnd = computed(() => flashLines.value[0]?.endTime || '')
-const flashCountdown = computed(() => (flashLines.value.length ? countdownText(flashEnd.value, flashNow.value) : ''))
+const flashCountdown = computed(() =>
+  flashLines.value.length ? countdownText(flashEnd.value, flashNow.value) : '',
+)
 
 function openFlash(spuId?: number | null) {
   if (spuId) router.push(`/product/${spuId}`)
@@ -84,11 +88,18 @@ function catGradient(i: number): string {
 function search() {
   router.push({ path: '/search', query: keyword.value ? { q: keyword.value } : {} })
 }
+/** 切店后商品/分类/活动都换了，已挂载的首页要重新拉一遍 */
+function onShopChanged() {
+  loadData()
+  loadCart()
+}
 onMounted(() => {
   loadData()
   flashClock = setInterval(() => (flashNow.value = Date.now()), 1000)
+  window.addEventListener('yc:shop-changed', onShopChanged)
 })
 onUnmounted(() => {
+  window.removeEventListener('yc:shop-changed', onShopChanged)
   if (flashClock) clearInterval(flashClock)
 })
 </script>
@@ -104,7 +115,11 @@ onUnmounted(() => {
             <div class="brand-slogan">易用的电商底座</div>
           </div>
         </div>
-        <van-icon name="bell-o" size="20" color="#fff" />
+        <div class="shop-chip" @click="openPicker">
+          <van-icon name="shop-o" size="13" />
+          <span class="shop-chip-name">{{ shopLabelText }}</span>
+          <van-icon name="arrow-down" size="10" />
+        </div>
       </div>
       <div class="search-bar" @click="search">
         <van-icon name="search" size="16" color="#9aa0b4" />
@@ -213,6 +228,24 @@ onUnmounted(() => {
   font-size: 11px;
   opacity: 0.8;
   margin-top: 1px;
+}
+.shop-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 42%;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+}
+.shop-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .search-bar {
   margin-top: 18px;

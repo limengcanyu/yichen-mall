@@ -1,10 +1,23 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { cartCount, loadCart } from './stores/cart'
 import { onMounted } from 'vue'
+import { setShopUnavailableHandler } from './api'
+import ShopPicker from './components/ShopPicker.vue'
+import {
+  chooseShop,
+  ensureShopPicked,
+  loadShops,
+  pickerVisible,
+  shop,
+  shops,
+  skipPicking,
+} from './stores/shop'
+import type { ShopOption } from './utils/shop'
 
 const route = useRoute()
+const router = useRouter()
 const active = ref('home')
 const showTabBar = computed(() => !!(route.meta as any).tab)
 
@@ -17,8 +30,25 @@ watch(
   { immediate: true },
 )
 
-onMounted(() => {
+/** 列表里的店铺被停用：清选择、重拉可用店铺、重弹选店，并把页面退回首页 */
+async function onShopUnavailable() {
+  await loadShops(true)
+  pickerVisible.value = true
+  if (!showTabBar.value) router.replace('/home')
+}
+
+async function onSelect(next: ShopOption) {
+  await chooseShop(next)
+  // 切店后当前页的商品可能不属于新店，回首页更稳妥
+  if (!showTabBar.value) router.replace('/home')
+}
+
+onMounted(async () => {
+  setShopUnavailableHandler(() => {
+    onShopUnavailable()
+  })
   loadCart()
+  await ensureShopPicked()
 })
 </script>
 
@@ -47,6 +77,14 @@ onMounted(() => {
         <van-tabbar-item to="/mine" icon="user-o">我的</van-tabbar-item>
       </van-tabbar>
     </div>
+
+    <ShopPicker
+      v-model:show="pickerVisible"
+      :shops="shops"
+      :current="shop"
+      @select="onSelect"
+      @skip="skipPicking()"
+    />
   </div>
 </template>
 

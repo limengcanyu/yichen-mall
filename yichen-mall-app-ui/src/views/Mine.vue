@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api, isMember, logoutMember, memberInfo, resetIdentity } from '../api'
 import { cartCount } from '../stores/cart'
+import { openPicker, shopLabelText } from '../stores/shop'
 import type { PointsView } from '../utils/points'
 
 const router = useRouter()
@@ -110,11 +111,31 @@ onMounted(() => {
   loadStats()
   loadPoints()
   loadSign()
+  // 切店会清掉会员态；令牌过期降级等身份变化也走同一事件
+  window.addEventListener('yc:identity-changed', refreshIdentity)
 })
+
+onUnmounted(() => {
+  window.removeEventListener('yc:identity-changed', refreshIdentity)
+})
+
+/** 重新读本机身份并刷新依赖它的数据（切店登出、令牌过期） */
+function refreshIdentity() {
+  member.value = memberInfo()
+  logged.value = isMember()
+  loadStats()
+  loadPoints()
+  loadSign()
+}
 </script>
 
 <template>
   <div class="page mine">
+    <div class="shop-bar" @click="openPicker">
+      <van-icon name="shop-o" size="14" color="#4f46e5" />
+      <span class="shop-bar-name">当前店铺：{{ shopLabelText }}</span>
+      <span class="shop-bar-switch">切换 ›</span>
+    </div>
     <div class="profile">
       <div class="avatar">{{ logged ? '宸' : '易' }}</div>
       <div class="profile-info">
@@ -204,6 +225,26 @@ onMounted(() => {
   color: #fff;
   border-bottom-left-radius: 20px;
   border-bottom-right-radius: 20px;
+}
+.shop-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  background: #fff;
+  font-size: 12px;
+  color: #4a4f60;
+  cursor: pointer;
+}
+.shop-bar-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shop-bar-switch {
+  color: #4f46e5;
+  font-weight: 600;
 }
 .avatar {
   width: 56px;

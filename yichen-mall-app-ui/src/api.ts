@@ -1,6 +1,13 @@
 import axios from 'axios'
 import { showToast } from 'vant'
 import { jwtExp } from './utils/jwt'
+import {
+  type ShopOption,
+  currentShop,
+  isShopUnavailable,
+  saveShop,
+  tenantHeaderOf,
+} from './utils/shop'
 
 /** 会员令牌（登录后持久化） */
 const MEMBER_KEY = 'yichen_mall_member_token'
@@ -30,8 +37,18 @@ function activeToken(): string | null {
 api.interceptors.request.use(cfg => {
   const token = activeToken()
   if (token) cfg.headers.Authorization = `Bearer ${token}`
+  // 多店铺（M40）：选中子店时带店铺编码；有令牌时后端以令牌里的店铺为准，头被忽略
+  const tenantCode = tenantHeaderOf(currentShop())
+  if (tenantCode) cfg.headers['X-Tenant-Code'] = tenantCode
   return cfg
 })
+
+/** 店铺被停用/删除时的兜底回调（由 App 注册：清本地选择并重弹选店） */
+let shopUnavailableHandler: (() => void) | null = null
+
+export function setShopUnavailableHandler(fn: (() => void) | null): void {
+  shopUnavailableHandler = fn
+}
 
 /** 服务端签发的游客标识（原始 ID + 签名）：浏览器只持久化与回传，不自行生成。 */
 function storedClientId(): string | null {
@@ -39,6 +56,12 @@ function storedClientId(): string | null {
 }
 
 let refreshing: Promise<void> | null = null
+
+/** 裸 axios 不走拦截器：换游客令牌时手动补上店铺头，令牌才会签在当前店铺下 */
+function guestHeaders(): Record<string, string> {
+  const tenantCode = tenantHeaderOf(currentShop())
+  return tenantCode ? { 'X-Tenant-Code': tenantCode } : {}
+}
 
 /**
  * 换取游客令牌。并发安全：多个请求同时 401 时只发起一次换发。
@@ -51,6 +74,7 @@ export async function ensureGuestToken(force = false): Promise<void> {
         const existing = storedClientId()
         const resp = await axios.post('/api/mall/guest', existing ? { clientId: existing } : {}, {
           timeout: 15000,
+          headers: guestHeaders(),
         })
         const data = resp.data?.data
         if (data?.token) localStorage.setItem(GUEST_KEY, data.token)
@@ -69,6 +93,11 @@ api.interceptors.response.use(
   resp => {
     const body = resp.data
     if (body && body.code !== 0) {
+      // 本地记着的店铺被停用/删了：清掉选择并通知 App 重弹选店，别让用户卡在空店铺里
+      if (isShopUnavailable(body.msg)) {
+        saveShop(null)
+        shopUnavailableHandler?.()
+      }
       showToast(body.msg || '请求失败')
       return Promise.reject(body)
     }
@@ -100,6 +129,32 @@ export async function bootstrap(): Promise<void> {
     localStorage.removeItem(LEGACY_KEY)
   }
   await ensureGuestToken()
+}
+
+/* ---------------- 多店铺（M40） ---------------- */
+
+/** 可进入的店铺（公开接口：只含启用店，平台自营在首位）。 */
+export function mallShops(): Promise<ShopOption[]> {
+  return api.get('/mall/tenants') as any
+}
+
+/**
+ * 切店：先改本地选择，再丢掉旧令牌重签游客会话。
+ *
+ * - 游客：clientId 不变（仍是同一台设备），只换带新租户的令牌，购物车按店隔离；
+ * - 会员：调用方必须先确认登出（`shouldLogoutOnSwitch`），这里统一清会员态。
+ */
+export async function applyShop(shop: ShopOption): Promise<void> {
+  saveShop(shop)
+  localStorage.removeItem(MEMBER_KEY)
+  localStorage.removeItem(MEMBER_INFO_KEY)
+  localStorage.removeItem(GUEST_KEY)
+  await ensureGuestToken(true)
+}
+
+/** 当前店铺编码（登录时用：子店要带 tenantCode 才能登进本店账号）。 */
+export function currentTenantCode(): string | undefined {
+  return tenantHeaderOf(currentShop()) || undefined
 }
 
 /* ---------------- 会员身份 ---------------- */
@@ -147,6 +202,8 @@ export async function registerMember(
     password,
     nickname: nickname || undefined,
     guestToken: localStorage.getItem(GUEST_KEY) || undefined,
+    // 子店注册：会员归属当前店铺（平台自营不带，后端默认 0）
+    tenantCode: currentTenantCode(),
   })
   saveMemberSession(data)
   return data
@@ -157,6 +214,7 @@ export async function loginMember(phone: string, password: string): Promise<Memb
     phone,
     password,
     guestToken: localStorage.getItem(GUEST_KEY) || undefined,
+    tenantCode: currentTenantCode(),
   })
   saveMemberSession(data)
   return data
