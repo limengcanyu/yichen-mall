@@ -3,6 +3,37 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.37.0] - 2026-12-23
+
+### Added
+
+- **商品编码（M44-1）** —— 给 `pms_spu` / `pms_sku` 加给人读的业务编码：`V32` 加 `spu_no VARCHAR(32)` / `sku_no VARCHAR(48)`（**可空**列 + 非唯一索引，不建带 `deleted` 的唯一键，唯一性只在 `SpuNoService` 里现查）。新建走「先插后回写」：插入后按 id 派生 `SP{id:06d}` / `{spuNo}-{skuId:04d}` 条件 UPDATE 回写，0 行时回查兜底；手填需 `^[A-Z0-9][A-Z0-9_-]{1,31}$`、统一转大写、**不得占用 `SP+数字` 与 `SP+数字-数字` 自动号段**（`SP001` 也算），SKU 必须以 `{spuNo}-` 开头，**创建后不可改码**。管理端列表加「编码」列与 `spuNo` 精确筛选（小写入参自动转大写）、详情 SKU 表加「规格编码」与「锁定库存」、点编码即复制。`ProductNoBackfillRunner` 启动时补齐历史空码（演示库实测补 37 条）。
+- **商品批量导入导出（M44-2）** —— 4 个管理端接口：`GET /api/admin/spus/export`、`GET /import-template`、`POST /import/preview`、`POST /import`。CSV **一行一个 SKU、商品级字段只填在该商品首行**（`spuNo` 留空续行），表头固定 11 列；前两个二进制下载**不走 `R<T>`**（`text/csv;charset=UTF-8` + BOM + `Content-Disposition`）。边界：≤2MB / ≤500 数据行 / 表头必须含 `spuName/skuName/price` / 同文件 `spuNo` 重复（非续行）报错 / 新建商品禁填 `skuNo` / 单商品规格 ≤50；**导入不动已有 SKU 库存**（只 warning + `skippedStockCells` 计数）；`POST /import` 任一行有错整批回滚；「将新建/更新」计数只统计整组无错的商品。管理端商品页页头加「导出 CSV / 批量导入」，抽屉 `ProductImportDrawer.vue`（预览 4 卡 + 逐行错误表 + 警告折叠 + 结果）。
+- **库存批量调整（M44-3）** —— 4 个管理端接口：`GET /api/admin/skus/export`（列 `skuNo,spuNo,spuName,skuName,price,stock,lockedStock,status`，`spuId` / `keyword` 筛选）、`GET /stock/import-template`、`POST /stock/import/preview`、`POST /stock/import`。CSV 固定三列 `skuNo,mode,value`：`SET` 覆盖（≥0）/ `DELTA` 增减（结果不得为负），`value` 必须是整数，同文件 `skuNo` 重复报错，≤2MB / ≤500 行；预览逐行给 `stockBefore/stockAfter/valid/message`、无效行 `stockAfter` 置空；执行任一行不可执行整批拒绝，逐行调 `SkuStockService.adjust`（同事务、每行一条盘点流水 type=4），返回 `{adjusted, netChange}`。管理端「库存流水」页页头加「导出当前库存 / 批量调库存」，抽屉 `StockImportDrawer.vue` 按「当前 → 目标」展示。
+
+### Changed
+
+- 商品列表 / 详情、导出与导入的行锚点统一建在 `spuNo` / `skuNo` 上；`SkuMapper.selectMinPrices` 顺带修掉 M43 漏网的手拼 `tenant_id`（改由租户插件追加）。
+
+### Added（回归）
+
+- **第 27 套回归 `scripts/product_bulk_e2e.py`（76 项）** —— 按真实运营动作串「导出 → 改表 → 预览 → 导入 → 导出核对」：编码 12 项（下发格式、大小写筛选、自动编码、手填转大写、占用自动号段被拒、格式非法、SKU 前缀、创建后不可改）、商品批量 30 项（列头 / BOM / 分类过滤 / 模板 / 6 类预览错误与警告 / 整批回滚 / 导出→预览 round-trip / 新建与更新落库核对 / 库存不跟着商品导入走）、库存批量 27 项（列头 / 过滤 / 模板 / SET 与 DELTA 目标值 / 6 类错误 / 写盘点流水 / 有错整批拒绝 / 还原）、清理 7 项（按 id 删用例商品并复查）。并入 `ci-e2e.sh` 后 **二十七套 1653 项**。
+
+### Fixed
+
+- `scripts/product_bulk_e2e.py` 编写过程中踩到并修掉三处脚手架脆弱点：① 不能把「列表第一条」当演示商品（脚本自己刚建的商品排在最前，且列表按最新在前），改为只在 `SP0001xx` 里挑一个**带两个规格**的商品；② 填了不存在的 `spuNo` 会被当「更新」并报「商品编码不存在」，新建行必须留空 `spuNo`；③ 清理用 `SET @ids=...` 多语句里变量失效会留下残留商品，改为先查 id 再用明确数字列表分步删（两遍连跑验证幂等）。
+
+### 测试
+
+- 后端 982 → **996** 单测（`SkuStockImportServiceTest` 14 例），九模块 JaCoCo 门槛全过（整体行 84.8% / 分支 71.9%）；管理端 255 → **267**（`stockImport.spec.ts` 12 例）、H5 278（本版无改动）；lint + build（`vue-tsc`）绿。
+- `bash scripts/ci-e2e.sh` **27 套 1653 项全绿**；`mall_e2e` 64/64、`product_bulk_e2e` 76/76 连跑两遍幂等。
+- 管理端抽屉走 CDP 截图验收 6 张（页头按钮 / 选文件 / 错误预览 2 行不可执行 / 通过预览 / 完成态 / 列表刷新）。
+
+### 其他
+
+- 无数据库变更（schema 停在 `V32`）；OpenAPI 端点 **163** 个、`summary` 覆盖 100%（49 个 `@Tag` 全部带说明），M44 新增 8 个。
+- 明确不做：xlsx、按分类名或规格名匹配、导入历史任务表、ERP 编码映射。
+
 ## [0.36.0] - 2026-12-23
 
 ### Changed

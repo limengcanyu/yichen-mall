@@ -10,8 +10,8 @@
 #   3. 导入演示数据（空库首启时必需）
 #   4. 依次运行 mall / member / comment / comment-ops / payment / refund / refund-v2 / refund-reason /
 #      coupon / order-center / favorite / logistics / return-trace / freight / promotion / flash-sale /
-#      points / comment-reward / sign-in / point-exchange / dashboard / tenant / shop-entry /
-#      shop-dashboard / tenant-expire / tenant-isolation 二十六套回归
+#      product-bulk / points / comment-reward / sign-in / point-exchange / dashboard / tenant / shop-entry /
+#      shop-dashboard / tenant-expire / tenant-isolation 二十七套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -88,7 +88,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 26 套端到端回归 …\n'
+printf '\n[e2e] 开始 27 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -105,6 +105,8 @@ run "退货轨迹"   scripts/return_trace_e2e.py
 run "运费规则"   scripts/freight_e2e.py
 run "满减活动"   scripts/promotion_e2e.py
 run "限时折扣"   scripts/flash_sale_e2e.py
+# 商品编码与批量维护：建/改/删自己的用例商品与库存，收尾按 id 删干净，不影响后续 demo 复位
+run "商品批量维护" scripts/product_bulk_e2e.py
 run "会员积分"   scripts/points_e2e.py
 run "评价激励"   scripts/comment_reward_e2e.py
 run "会员签到"   scripts/sign_in_e2e.py
