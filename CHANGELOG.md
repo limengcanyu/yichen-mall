@@ -3,6 +3,30 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.38.0] - 2026-12-23
+
+### Added
+
+- **售后批量处理（M45-1）** —— 三个管理端端点：`POST /api/admin/refunds/batch/approve`（只收状态 `0`）、`/batch/reject`（只收 `0`，必带 2~200 字 `rejectReason`）、`/batch/receive`（只收 `5`）。三个端点返回同一结构 `{requested, succeeded, skipped, failed, items[]}`，`items` 逐单给 `id/refundNo/result/statusAfter/message`，结果三分为 `SUCCESS`（动作真的推进了）/ `SKIPPED`（进批量前状态就不符，**没下发 UPDATE**）/ `FAILED`（尝试过但业务失败，`message` 带原因，未知异常统一「处理失败，请稍后重试」并 warn）。`ids` 去重保序、≤50、空则报「ids 请选择要处理的售后单」。**`BatchRefundService` 不加 `@Transactional`、只注入 `RefundService`、不碰 Mapper**——逐单独立事务实现「部分成功」，与 M44 商品批量「整批回滚」方向相反（售后每单是独立业务），由 `BatchRefundServiceRulesTest` 4 条反射规则守门。`RefundService` 新增只读 `loadByIds`（`selectBatchIds` + `LinkedHashMap`），§7 六类逻辑仍只有一份。
+- **管理端批量交互（M45-2）** —— 「售后与退款」页加 44px 多选列（只对当前页签可处理状态可勾，全选框也只覆盖可勾行），勾选后浮出批量条（`已选 N 单` + `合计退款 ¥X`（换货不计）+ 不分页提示 + `取消选择`/`批量拒绝`/`批量同意|批量确认收货`）；批量拒绝走 2~200 字理由弹层（字数不足就地报错不提交）；结果弹层三数字（成功/跳过/失败三色）+ `共 N 单 · 成功 X` + 逐单结果表，关闭即清选择并重拉列表（**不做乐观更新**）。纯函数集中在 `utils/refundBatch.ts`（`batchActionOf`/`isSelectable`/`confirmText`/`batchAmountTotal`/`resultTone`/`sortResultItems`/`rejectReasonError`/`idsOf` 等）+ 9 例单测。
+
+### Changed
+
+- 售后列表列宽为多选列让位并重排：售后单 `196 → 208`（类型标签改为与单号同行、订单号独立一行，修换货行标签错位）、商品 108、金额 104、原因 120、状态 `100 → 112`（修「待商家收货」换行）、申请时间 146、操作 248，实测 `scrollWidth 1078 < client 1110`。
+- `AdminRefundController` 的 `page` 状态枚举补上 `8 待买家补款`，`@Tag` 描述补「批量同意/拒绝/收货」。
+
+### Added（回归）
+
+- **第 28 套回归 `scripts/refund_batch_e2e.py`（63 项）** —— 三种类型混批同意（仅退款→1、退货退款→4、换货→4，`statusAfter` 与文案逐单核对，仅退款回补库存而退货/换货不回补，订单分别转 6 / 5 / 保持 2）、同批二次提交全 `SKIPPED` 的幂等、混合「不存在/状态不符/可处理」的部分成功（1 成功 1 跳过 1 失败，结果按入参顺序返回）、ids 重复去重只退一次且只回补 1 件、空 ids 与 51 条上限、拒绝理由四类校验、批量拒绝（状态 2 / 理由落库 / 订单回退 / 额度释放 / 已拒绝再提交记跳过）、批量收货（4 不能直接收、5 才收、退货退款→1 并回补 2 件、换货→6 且不退款）、无令牌与买家令牌被拒、单笔 `approve` 不回归。并入 `ci-e2e.sh`（「售后原因」之后）后 **二十八套 1717 项**。
+
+### Fixed
+
+- 脚本编写踩到并修掉三处：① 退货退款 / 换货要求订单已发货（否则报「未发货订单只能申请仅退款」），补 `ship_order` 辅助并让运单号唯一；② 库存断言从「跨段累计基准」改成**逐段局部基准**（跨段会因前面用例的回补漂移，跑第二遍必红）；③ 管理端加多选列后表格溢出 27px 把操作列挤出容器，收窄六列后实测通过。
+
+### 测试
+
+- 后端 996 → **1020** 单测（`BatchRefundServiceTest` 13 例、`BatchRefundServiceRulesTest` 4 例、`AdminRefundBatchControllerTest` 7 例），`clean verify` 全绿，行 **84.93%** / 分支 **71.95%**；管理端 267 → **276**；H5 278（本版无改动）；e2e 27 套 1654 项 → **28 套 1717 项**；无数据库变更，schema 停在 V32。
+
 ## [0.37.0] - 2026-12-23
 
 ### Added
