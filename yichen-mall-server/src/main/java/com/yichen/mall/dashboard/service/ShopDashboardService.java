@@ -19,7 +19,6 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 平台超管跨店运营看板（M41）：全平台汇总 + 各店一行，按 GMV 降序。

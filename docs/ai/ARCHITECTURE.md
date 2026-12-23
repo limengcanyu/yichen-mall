@@ -140,6 +140,14 @@ Redis Hash：`yichen:cart:{userId}` → field=skuId，value=数量。加购累�
 12. **购物车按店隔离**：Redis key 由 `yichen:cart:{userId}` 改为 `yichen:cart:{tenantId}:{userId}`；平台自营老 key 一次性迁移（`RENAMENX` 原子优先，新 key 已存在则逐条 `increment` 合并后删老 key），子店**不**回读老 key。游客 `clientId` 不按店签发——串车的根因是存储键而不是身份，同一设备仍是同一 `userId`
 13. 会员是「店内会员」（`ums_member` 唯一键 `(phone, tenant_id)`），H5 换店强制弹确认并清会员态；店铺被停用时前端捕获业务码 → 清 `localStorage.yichen_shop` → 重拉列表重弹选店
 
+### 平台超管跨店看板（M41）
+
+14. **跨店聚合 = 逐店切换租户后复用单店算法**，不写 `GROUP BY tenant_id` 的大 SQL：`ShopDashboardService` 取全量店铺（含停用/到期），对每家店 `TenantContext.call(tid, ...)` 调 `DashboardService.metricsOf` + `statusCounts` + 退款/会员/在售商品计数。理由：① 租户条件由 `TenantLineInnerInterceptor` 追加，业务代码不出现手写租户过滤，将来租户模型改了不用回来改；② 每店数字与单店工作台**是同一段代码算出来的**，不是「口径对齐」；③ 代价是 N 次聚合，店铺量级是几十，可接受
+15. **区间算术只有一份**：`DashboardRange`（`com.yichen.mall.dashboard` 包内 record）负责「左闭右开、只认 1/7/30、非法回落 7、`prevStart/prevEnd`」，单店与跨店共用；`DashboardService.label(days)` 是区间显示名唯一实现
+16. **汇总行重算不平均**：`total.refundRate = 汇总退款额 / 汇总 GMV`、`total.aov = 汇总 GMV / 汇总付款单`；对各店比率求平均会得出假数字（一家大店零退款 + 一家小店退款率 50%）
+17. 权限用 `TenantService.requirePlatformAdmin(String message)`（`tid != 0` → 403，文案可定制）；跨店看板**包含停用店铺**——「该不该恢复」本身要看它停用前的成交，所以停用只影响 `status` 字段
+18. 排序在服务端固定 `GMV desc → 净 GMV desc → ID asc`，同额不因查询顺序抖动；管理端额外提供 GMV / 付款单 / 会员总数的本地重排，不再打接口
+
 ## 身份与登录安全
 
 - **游客**：`POST /api/mall/guest` 下发 `clientId = 原始ID.HMAC-SHA256`（密钥复用 JWT secret），浏览器只持久化与回传；userId 由原始 ID 稳定哈希为负数。明文/被篡改的 clientId 一律当新游客，无法伪造他人购物车与订单。旧版明文 clientId 会在一次换发后自动升级

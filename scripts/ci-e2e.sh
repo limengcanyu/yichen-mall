@@ -87,7 +87,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 23 套端到端回归 …\n'
+printf '\n[e2e] 开始 24 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -115,5 +115,6 @@ run "运营看板"   scripts/dashboard_e2e.py
 # 多租户与多店铺入口放最后：它们会建临时店铺、切启停状态，收尾时把自己建的数据清理干净
 run "多租户店铺" scripts/tenant_e2e.py
 run "多店铺入口" scripts/shop_entry_e2e.py
+run "跨店运营看板" scripts/shop_dashboard_e2e.py
 
 printf '\n[e2e] 全部回归通过 ✅\n'

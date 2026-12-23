@@ -3,6 +3,30 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.34.0] - 2026-12-23
+
+### Added
+
+- **平台超管跨店运营看板（M41）** —— M39 让一套部署开多家店、M40 让买家能进店，但平台超管的工作台只显示自己所在店（平台自营）的数字，想知道哪家店在卖得挨个登录子店后台。本版给平台超管一个跨店视角：一个页面看清全平台汇总 + 每家店一行。无库表变更，schema 停在 `V31`。
+  - 新接口 `GET /api/admin/dashboard/shops?days=1|7|30`：仅 `tid=0` 平台超管，子店返回 403「仅平台超管可查看跨店看板」；返回 `range / total / shops[]`，`shops` 含店铺身份（`id/code/name/platform/status/expired/initialized`）+ 11 个指标（`gmv/netGmv/refundAmount/refundRate/orders/paidOrders/aov/newMembers/memberTotal/onSaleSpus`）+ 四项待办；排序固定 `GMV 降序 → 净 GMV 降序 → ID 升序`。
+  - **不写跨店 SQL**：`ShopDashboardService` 逐店 `TenantContext.call(tid, ...)` 复用单店看板同一套聚合（`metricsOf` / `statusCounts` 提为包内可见），租户隔离留在 `TenantLineInnerInterceptor` 框架层；每店数字与单店工作台是同一段代码算出来的，不是「口径对齐」。
+  - 汇总行**重算不平均**：`total.refundRate = 汇总退款额 / 汇总 GMV`、`total.aov = 汇总 GMV / 汇总付款单`；`total.gmv` 等于各行之和（e2e 直接断言）。
+  - 列表包含全部店铺（含已停用、已到期、未初始化），停用只影响 `status` 展示、不动指标——「该不该恢复」本身要看它停用前的成交。
+  - 抽出 `DashboardRange`（包内 record，`of(days)` / `prevStart()` / `prevEnd()`）：区间左闭右开、只认 1/7/30、非法值回落 7，单店与跨店共用同一份日期算术，`DashboardService.overview` 改为使用它。
+  - `TenantService.requirePlatformAdmin(String message)` 重载：判定唯一、文案可定制（跨店看板用「仅平台超管可查看跨店看板」）。
+  - 管理端新增「店铺运营」页（`#/shops`，`meta.platformOnly`，菜单仅平台超管可见）：三档区间（复用 `DASHBOARD_DAYS_KEY` 记忆）+ 4 张全平台汇总卡 + 店铺排行表（健康标签 / GMV 占比条 / 退款率 ≥10% 标红 / 在售商品 0 个标「未上架」/ 待办徽标），表头可切 GMV·付款单·会员总数本地重排；`utils/shopDashboard.ts` 纯函数（区间归一、健康标签、占比、告警阈值、排序键、待办合计）。
+
+### 测试
+
+- 后端 887 → **897** 单测（新增 `ShopDashboardServiceTest` 7 项：逐店隔离用 `thenAnswer` 读 `TenantContext` 证明、三级排序、汇总求和与比率重算、停用店保留数字；`AdminDashboardControllerTest` 3 项：路由、区间透传、403 文案），九模块 JaCoCo 门槛全过。
+- 管理端 220 → **227**（`utils/shopDashboard.ts` 7 个纯函数用例）；H5 保持 **278**；两端 lint 与 `vue-tsc --noEmit` build 全绿。
+- 新增第 24 套 e2e `scripts/shop_dashboard_e2e.py` **47 项**（权限 3、建临时店铺 10、区间 4、两店真实成交与逐店隔离 12、会员与商品供给 4、待办 4、启停联动 6、清理 2），并入 `ci-e2e.sh` 后 **二十四套 1441 项**。
+
+### 其他
+
+- 设计文档 `docs/设计_M41-店铺运营看板.md`（§3 指标口径表、§5 实现方案取舍、§8 验收标准、§12 实施记录、§13 收口记录）。
+- 明确不做：跨店钻取（需要代登录/跨店只读令牌）、导出、图表库、历史快照、店铺打分与计费。
+
 ## [0.33.0] - 2026-12-23
 
 ### Added

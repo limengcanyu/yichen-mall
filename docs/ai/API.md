@@ -182,6 +182,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | 方法 | 路径 | 鉴权 | 说明 |
 |------|------|------|------|
 | GET | /api/admin/dashboard?days=1\|7\|30 | ADMIN | 一次返回区间 KPI、环比、按天趋势、热销 Top 5、低库存 Top 10 与全量待办；`days` 缺省或非 1/7/30 一律回落 7，不报错 |
+| GET | /api/admin/dashboard/shops?days=1\|7\|30 | ADMIN（仅 `tid=0` 平台超管） | M41 跨店运营看板：`range / total / shops[]`，每店身份 + 11 指标 + 四项待办；子店 403「仅平台超管可查看跨店看板」；`days` 非法回落 7 |
 
 响应字段：
 
@@ -199,6 +200,18 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 - 聚合整体放在 `yichen-mall-server` 的 `com.yichen.mall.dashboard`：模块依赖是 `member → trade → product`，交易模块反向读会员会成环，一期放在 trade 的 controller/service 已删除。
 - 全部为数据库聚合，不受列表分页影响；不提供自定义日期、导出与推送。
+
+### 跨店看板字段口径（M41）
+
+| 字段 | 口径 |
+|------|------|
+| `range` | 与单店看板同源（`DashboardRange`）：`{days, label, startDate, endDate}`，左闭右开、`endDate` 为今天 |
+| `total` | `{gmv, netGmv, refundAmount, refundRate, orders, paidOrders, aov, newMembers, memberTotal, onSaleSpus, todos}`，各店求和；`refundRate` 与 `aov` 按**汇总值重算**（不对各店比率求平均），`total.gmv` 恒等于 `Σ shops[].gmv` |
+| `shops[]` | `{id, code, name, platform, status, expired, initialized, gmv, netGmv, refundAmount, refundRate, orders, paidOrders, aov, newMembers, memberTotal, onSaleSpus, todos}`；`newMembers` 是区间新增、`memberTotal`/`onSaleSpus` 是全量；`initialized=false` 表示该店未 bootstrap 主数据 |
+| 排序 | `GMV desc → 净 GMV desc → ID asc` |
+| 范围 | 包含已停用、已到期、未初始化店铺：停用只让 `status=0`，指标照常返回 |
+
+- 每店指标复用单店看板的同一次聚合（`TenantContext.call` 逐店），所以两处数字必然一致；不提供跨店钻取、导出与历史快照。
 
 ## 支付（/api/payments，M3）
 
