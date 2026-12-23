@@ -3,6 +3,22 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.40.0] - 2026-12-23
+
+### Added
+
+- **订单列表商品明细（M47-0）** —— `GET /api/orders` 的每条订单新增三个字段：`items`（最多 3 行快照：`skuId / spuId / skuName / mainImage / quantity / skuPrice`，字段名与详情接口同名）、`itemCount`（件数之和 Σ quantity）、`lineCount`（真实明细行数）。`OrderService.decorateItemsBrief` 与既有售后聚合、券名聚合同一模式：本页一次 `selectList(in orderIds)` 取明细、一次 `loadSpus` 取主图，**不做逐单 N+1**；`records` 为空直接返回不发 SQL；上限常量 `LIST_ITEM_PREVIEW = 3`。商品被删时 `mainImage` 为 `null`，但 `skuName` 取下单快照仍可展示。**不动分页、筛选、排序、倒计时、再来一单等既有行为，不改表结构**（图片取 `pms_spu.main_image`）。
+- **买家 H5 订单卡片商品区（M47-0）** —— 「我的订单」卡片在订单号与金额之间插入商品区：每行 40px 缩略图（无图用 `photo-o` 占位）+ 名称（单行省略）+ 右侧 `×N`；新增纯函数 `utils/orderCenter.orderGoodsSummary`，**只在行数多于展示条数时**提示「共 N 件 · 等 M 种商品」——未截断时不重复报件数（行内 `×N` 已表达），避免列表卡片堆冗余信息。
+
+### Changed
+
+- `scripts/order_center_e2e.py` 36 → **42 项**：新增「列表下发商品明细且名称取下单快照」「明细字段齐全」「明细 `skuId` 与下单 SKU 一致」「`itemCount` 为件数之和 / `lineCount` 为明细行数」「明细条数不超过上限 3」「列表明细与详情明细条数一致」六项。
+- 版本号 `0.39.0 → 0.40.0`（根 pom + 9 个子模块 + 管理端 `package.json` + 文档站 `package.json`/`package-lock.json`）。
+
+### 测试
+
+- 后端 1051 → **1055** 单测（`OrderServiceTest` 新增 4 例：预览字段与图片、超 3 行截断、商品被删仍保名、空页不发明细查询），`clean verify` 全绿，行 **85.04%** / 分支 **71.77%**；管理端 **295**；H5 278 → **282**（`orderCenter.spec.ts` 新增 4 例）；e2e 29 套 1785 → **1791 项**；无数据库变更，schema 停在 V32。
+
 ## [0.39.0] - 2026-12-23
 
 ### Added

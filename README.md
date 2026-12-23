@@ -6,9 +6,9 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-1051%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-1055%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-85.0%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
-[![E2E](https://img.shields.io/badge/e2e-29%20suites%20%C2%B7%201785%20asserts-informational.svg)](scripts/ci-e2e.sh)
+[![E2E](https://img.shields.io/badge/e2e-29%20suites%20%C2%B7%201791%20asserts-informational.svg)](scripts/ci-e2e.sh)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen.svg)](https://spring.io/projects/spring-boot)
@@ -33,7 +33,7 @@
 - **会员运营**：等级按成长值现算、积分冻结→扣减→发放→退款回滚、每日签到、评价即得积分、积分兑券
 - **一套部署多店**：业务表 `tenant_id` 由 MyBatis-Plus 插件强制隔离，平台超管建店 + 一键初始化主数据 + 跨店运营看板，子店数据互不可见
 - **批量作业**：商品/库存 CSV 导入导出、售后批量审核、订单批量发货，都是「部分成功 + 逐行原因 + 可重试」
-- **可复现的质量**：1051 后端单测（行覆盖 85.0%）+ 563 前端单测 + 29 套 e2e（1785 项断言），CI 三 job 并行
+- **可复现的质量**：1055 后端单测（行覆盖 85.0%）+ 577 前端单测 + 29 套 e2e（1791 项断言），CI 三 job 并行
 
 ## 为什么叫「易宸商城」
 
@@ -118,13 +118,13 @@
 |:---:|:---:|
 | ![H5 首页](docs/screenshots/h5-home.png) | ![商品详情](docs/screenshots/h5-product.png) |
 
-| 每日签到 | 我的积分 |
+| 我的订单（商品明细 + 倒计时） | 每日签到 |
 |:---:|:---:|
-| ![每日签到](docs/screenshots/h5-sign-in.png) | ![我的积分](docs/screenshots/h5-points.png) |
+| ![我的订单](docs/screenshots/h5-orders.png) | ![每日签到](docs/screenshots/h5-sign-in.png) |
 
-我的
-
-![我的](docs/screenshots/h5-mine.png)
+| 我的积分 | 我的 |
+|:---:|:---:|
+| ![我的积分](docs/screenshots/h5-points.png) | ![我的](docs/screenshots/h5-mine.png) |
 
 **交互式 API 文档**（Swagger UI，按管理端/买家端分组，可在线调试）
 
@@ -260,6 +260,7 @@ OpenAPI JSON 在 `http://localhost:8081/v3/api-docs`；生产部署请设 `SWAGG
 - [x] M44 商品批量维护：`spu_no` / `sku_no` 可读编码（先插后回写、建后不可改）、CSV 导入导出（任一行有错整批回滚）、库存批量调整（v0.37.0）
 - [x] M45 售后批量处理：同意 / 拒绝 / 收货三个动作部分成功、六类副作用只在 `RefundService` 一份、管理端勾选批量（v0.38.0）
 - [x] M46 订单批量发货：CSV 三列（订单号/承运商/运单号）、预览只校验不落库、执行逐单部分成功、只做整单发完（v0.39.0）
+- [x] M47-0 订单列表商品明细：列表下发前 3 行商品快照与件数、H5 订单卡片带缩略图、不改表结构（v0.40.0）
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质与密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 

@@ -78,7 +78,7 @@ python3 scripts/functest.py
 库存对账通过 `docker exec` 实查数据库；docker 不可用时自动跳过该项。默认查 Compose 栈的
 `yichen-mall-mysql-1`，若换过项目名/容器名则 `export YICHEN_MYSQL_CONTAINER=<你的容器名>`。
 
-### 一键跑全部回归（CI 同款，29 套 / 1785 项断言）
+### 一键跑全部回归（CI 同款，29 套 / 1791 项断言）
 
 ```bash
 bash scripts/ci-e2e.sh
@@ -91,9 +91,9 @@ bash scripts/ci-e2e.sh
 ### 单元测试与覆盖率门槛
 
 ```bash
-mvn -B clean verify                          # 1051 项后端单测 + JaCoCo 门禁
+mvn -B clean verify                          # 1055 项后端单测 + JaCoCo 门禁
 cd yichen-mall-admin-ui && npx vitest run     # 295 项
-cd yichen-mall-app-ui   && npx vitest run     # 268 项
+cd yichen-mall-app-ui   && npx vitest run     # 282 项
 ```
 
 `verify` 阶段带 JaCoCo `check`：逐模块行覆盖 ≥70%、分支 ≥55%，不达标构建直接失败（当前整体行 85.0% / 分支 71.7%）。

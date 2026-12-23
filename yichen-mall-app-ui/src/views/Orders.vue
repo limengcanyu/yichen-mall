@@ -13,6 +13,7 @@ import {
   deadlineFromRemain,
   keywordValid,
   normalizeKeyword,
+  orderGoodsSummary,
   reorderSummary,
   skippedLines,
 } from '../utils/orderCenter'
@@ -194,6 +195,17 @@ onUnmounted(() => {
           </div>
           <span class="muted" style="font-size: 12px">{{ o.createdAt?.replace('T', ' ') }}</span>
         </div>
+        <div v-if="o.items?.length" class="order-goods">
+          <div v-for="it in o.items" :key="`${it.skuId}-${it.skuName}`" class="goods-line">
+            <img v-if="it.mainImage" :src="it.mainImage" class="goods-img" alt="" />
+            <div v-else class="goods-img goods-img-empty">
+              <van-icon name="photo-o" size="16" color="#c8ccd8" />
+            </div>
+            <div class="goods-name">{{ it.skuName }}</div>
+            <div class="goods-qty">×{{ it.quantity }}</div>
+          </div>
+          <div v-if="orderGoodsSummary(o)" class="goods-summary">{{ orderGoodsSummary(o) }}</div>
+        </div>
         <div
           v-if="o.status === 0 && o.deadlineMs"
           class="countdown"
@@ -300,6 +312,51 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: flex-end;
   margin: 12px 0;
+}
+.order-goods {
+  background: #f8f9fc;
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+.goods-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+.goods-img {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #fff;
+}
+.goods-img-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.goods-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: #23283d;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goods-qty {
+  font-size: 12px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.goods-summary {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: right;
+  padding-top: 2px;
 }
 .countdown {
   font-size: 12px;

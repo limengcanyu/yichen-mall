@@ -162,6 +162,97 @@ class OrderServiceTest {
         assertNull(row.get("payRemainSeconds"));
     }
 
+    // ---------- M47-0 订单列表商品明细 ----------
+
+    private OrderItem item(long id, long orderId, long spuId, String name, int quantity) {
+        OrderItem item = new OrderItem();
+        item.setId(id);
+        item.setOrderId(orderId);
+        item.setSkuId(id * 10);
+        item.setSpuId(spuId);
+        item.setSkuName(name);
+        item.setQuantity(quantity);
+        item.setSkuPrice(new BigDecimal("19.90"));
+        return item;
+    }
+
+    private Page<Order> singleOrderPage() {
+        Page<Order> page = new Page<>();
+        page.setRecords(List.of(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID)));
+        page.setTotal(1);
+        return page;
+    }
+
+    @Test
+    void pageExposesItemPreviewWithImageAndCounts() {
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(singleOrderPage());
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(
+                item(1, ORDER_ID, 700L, "灰枣 500g", 2),
+                item(2, ORDER_ID, 700L, "灰枣 1kg", 1)));
+        Spu spu = new Spu();
+        spu.setId(700L);
+        spu.setMainImage("https://img/700.png");
+        when(spuMapper.selectBatchIds(any())).thenReturn(List.of(spu));
+
+        Map<String, Object> row = service.page(USER_ID, 1, 10, null, false, null).getRecords().get(0);
+
+        assertEquals(3, row.get("itemCount"), "件数是数量之和而非行数");
+        assertEquals(2, row.get("lineCount"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) row.get("items");
+        assertEquals(2, items.size());
+        assertEquals("灰枣 500g", items.get(0).get("skuName"));
+        assertEquals(2, items.get(0).get("quantity"));
+        assertEquals("https://img/700.png", items.get(0).get("mainImage"));
+        assertEquals(700L, items.get(0).get("spuId"));
+    }
+
+    @Test
+    void pageTruncatesItemsToPreviewLimit() {
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(singleOrderPage());
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(
+                item(1, ORDER_ID, 1L, "A", 1),
+                item(2, ORDER_ID, 2L, "B", 1),
+                item(3, ORDER_ID, 3L, "C", 1),
+                item(4, ORDER_ID, 4L, "D", 1),
+                item(5, ORDER_ID, 5L, "E", 1)));
+        when(spuMapper.selectBatchIds(any())).thenReturn(List.of());
+
+        Map<String, Object> row = service.page(USER_ID, 1, 10, null, false, null).getRecords().get(0);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) row.get("items");
+        assertEquals(3, items.size(), "列表只下发前 3 行");
+        assertEquals(5, row.get("lineCount"), "lineCount 仍是真实行数，前端据此提示还有更多");
+        assertEquals(5, row.get("itemCount"));
+    }
+
+    @Test
+    void pageKeepsSkuNameWhenSpuDeleted() {
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(singleOrderPage());
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(item(1, ORDER_ID, 700L, "已删商品", 1)));
+        when(spuMapper.selectBatchIds(any())).thenReturn(List.of());
+
+        Map<String, Object> row = service.page(USER_ID, 1, 10, null, false, null).getRecords().get(0);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> items = (List<Map<String, Object>>) row.get("items");
+        assertNull(items.get(0).get("mainImage"));
+        assertEquals("已删商品", items.get(0).get("skuName"), "名称取下单快照，商品被删仍可展示");
+    }
+
+    @Test
+    void pageSkipsItemQueryForEmptyPage() {
+        Page<Order> empty = new Page<>();
+        empty.setRecords(List.of());
+        empty.setTotal(0);
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(empty);
+
+        service.page(USER_ID, 1, 10, null, false, null);
+
+        verify(orderItemMapper, never()).selectList(any());
+    }
+
     @Test
     void pageRejectsTooLongKeyword() {
         BizException e = assertThrows(BizException.class,

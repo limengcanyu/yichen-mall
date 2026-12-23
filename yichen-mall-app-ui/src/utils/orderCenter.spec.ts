@@ -8,6 +8,7 @@ import {
   deadlineFromRemain,
   keywordValid,
   normalizeKeyword,
+  orderGoodsSummary,
   reorderSummary,
   skippedLines,
 } from './orderCenter'
@@ -106,5 +107,29 @@ describe('reorderSummary', () => {
         skipped: [{ skuId: 11, skuName: '曜石黑', reason: '库存不足' }, { skuId: 12 }],
       }),
     ).toEqual(['曜石黑：库存不足', 'SKU 12：暂不可购买'])
+  })
+})
+
+describe('orderGoodsSummary', () => {
+  it('无明细时返回空串（历史订单或明细被删）', () => {
+    expect(orderGoodsSummary(null)).toBe('')
+    expect(orderGoodsSummary({ itemCount: 0, lineCount: 0, items: [] })).toBe('')
+  })
+
+  it('明细未截断时不重复报件数（行内已有 ×N）', () => {
+    expect(orderGoodsSummary({ itemCount: 3, lineCount: 1, items: [{ skuId: 1 }] })).toBe('')
+    expect(orderGoodsSummary({ itemCount: 5, lineCount: 3, items: [{}, {}, {}] })).toBe('')
+  })
+
+  it('明细被截断时追加种类提示', () => {
+    expect(orderGoodsSummary({ itemCount: 7, lineCount: 5, items: [{}, {}, {}] })).toBe(
+      '共 7 件 · 等 5 种商品',
+    )
+  })
+
+  it('缺字段时降级不抛错', () => {
+    expect(orderGoodsSummary({ items: [{}, {}] })).toBe('')
+    expect(orderGoodsSummary({})).toBe('')
+    expect(orderGoodsSummary({ lineCount: 9 })).toBe('共 0 件 · 等 9 种商品')
   })
 })

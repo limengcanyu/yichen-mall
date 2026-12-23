@@ -101,3 +101,22 @@ export function skippedLines(result: ReorderResult | null | undefined): string[]
     s => `${s?.skuName || `SKU ${s?.skuId ?? ''}`}：${s?.reason || '暂不可购买'}`,
   )
 }
+
+/**
+ * 订单列表商品汇总文案（M47-0）：明细被截断时提示「共 7 件 · 等 5 种商品」。
+ *
+ * 后端列表只下发前 3 行快照（`items`）与 `lineCount`（真实行数）。
+ * 未截断时每行右侧已有 `×N`，再报一遍件数是冗余信息，所以只在行数多于展示条数时才提示，
+ * 避免用户以为订单只有这几件商品。
+ */
+export function orderGoodsSummary(order: {
+  itemCount?: number
+  lineCount?: number
+  items?: unknown[]
+} | null | undefined): string {
+  const count = Math.max(0, Number(order?.itemCount) || 0)
+  const lines = Math.max(0, Number(order?.lineCount) || order?.items?.length || 0)
+  const shown = order?.items?.length ?? 0
+  if (!lines || lines <= shown) return ''
+  return `共 ${count} 件 · 等 ${lines} 种商品`
+}

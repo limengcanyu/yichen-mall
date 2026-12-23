@@ -75,6 +75,8 @@ public class OrderService {
     private static final int MAX_KEYWORD_LENGTH = 32;
     /** 金额小数位：落库与返回统一 2 位 */
     private static final int AMOUNT_SCALE = 2;
+    /** 订单列表下发的商品行上限（M47-0）：列表是浏览态，超过 3 行会挤掉操作按钮 */
+    private static final int LIST_ITEM_PREVIEW = 3;
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
@@ -726,9 +728,48 @@ public class OrderService {
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
         List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap)
                 .collect(Collectors.toList());
+        decorateItemsBrief(records);
         decorateAfterSale(records);
         decorateCouponName(records);
         return PageResult.of(page.getTotal(), records);
+    }
+
+    /**
+     * 列表页补商品明细（M47-0）：一次批量查本页全部明细与 SPU 主图，不做逐单 N+1。
+     *
+     * <p>每条订单下发 {@code items}（最多 {@value #LIST_ITEM_PREVIEW} 行快照）、
+     * {@code itemCount}（件数之和）与 {@code lineCount}（明细行数），
+     * 前端据 {@code lineCount > items.length} 提示「等 N 种商品」。
+     * 明细字段与详情接口同名（skuName / mainImage / skuPrice），两侧渲染可共用格式化逻辑。
+     */
+    private void decorateItemsBrief(List<Map<String, Object>> records) {
+        if (records.isEmpty()) {
+            return;
+        }
+        List<Long> orderIds = records.stream().map(row -> (Long) row.get("id")).toList();
+        List<OrderItem> all = orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
+                .in(OrderItem::getOrderId, orderIds)
+                .orderByAsc(OrderItem::getId));
+        Map<Long, Spu> spuMap = loadSpus(all.stream().map(OrderItem::getSpuId)
+                .filter(Objects::nonNull).distinct().toList());
+        Map<Long, List<OrderItem>> byOrder = all.stream()
+                .collect(Collectors.groupingBy(OrderItem::getOrderId, LinkedHashMap::new, Collectors.toList()));
+        for (Map<String, Object> row : records) {
+            List<OrderItem> items = byOrder.getOrDefault((Long) row.get("id"), List.of());
+            row.put("itemCount", items.stream().mapToInt(OrderItem::getQuantity).sum());
+            row.put("lineCount", items.size());
+            row.put("items", items.stream().limit(LIST_ITEM_PREVIEW).map(item -> {
+                Map<String, Object> map = new LinkedHashMap<>();
+                map.put("skuId", item.getSkuId());
+                map.put("spuId", item.getSpuId());
+                map.put("skuName", item.getSkuName());
+                Spu spu = spuMap.get(item.getSpuId());
+                map.put("mainImage", spu == null ? null : spu.getMainImage());
+                map.put("quantity", item.getQuantity());
+                map.put("skuPrice", item.getSkuPrice());
+                return map;
+            }).toList());
+        }
     }
 
     /**

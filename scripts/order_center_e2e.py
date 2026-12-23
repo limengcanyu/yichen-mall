@@ -250,6 +250,26 @@ check("33 字关键词被拒（≤32 字）", code(r) != 0 and "32" in msg(r), s
 _, r = call("GET", f"/api/orders?pageNo=1&pageSize=50&keyword={quote('不存在的商品ZQ')}", None, A)
 check("无关关键词返回 0 条", code(r) == 0 and ((data(r) or {}).get("total") or 0) == 0, str(r)[:160])
 
+# ---------- 2.5 列表下发商品明细（M47-0） ----------
+row2 = find_order(A, ORDER2, status=1)
+items2 = (row2 or {}).get("items") or []
+check("列表下发商品明细：1 行且名称取下单快照",
+      len(items2) == 1 and items2[0].get("skuName") == SKU_NAME, str(row2)[:220])
+check("明细字段齐全（skuId / spuId / mainImage / quantity / skuPrice）",
+      bool(items2) and all(k in items2[0] for k in
+                           ("skuId", "spuId", "mainImage", "quantity", "skuPrice")),
+      str(items2)[:200])
+check("明细 skuId 与下单 SKU 一致",
+      bool(items2) and items2[0].get("skuId") == SKU_ID, str(items2)[:160])
+check("itemCount 为件数之和（2）、lineCount 为明细行数（1）",
+      (row2 or {}).get("itemCount") == 2 and (row2 or {}).get("lineCount") == 1,
+      str(row2)[:200])
+check("明细条数不超过下发上限 3", len(items2) <= 3, str(len(items2)))
+_, r = call("GET", f"/api/orders/{ORDER2}", None, A)
+detail2 = (data(r) or {}).get("items") or []
+check("列表明细与详情明细条数一致",
+      len(items2) == len(detail2) == 1, f"list={len(items2)} detail={len(detail2)}")
+
 # ---------- 3. 再来一单 ----------
 call("DELETE", "/api/cart/clear", token=A)
 _, r = call("POST", f"/api/orders/{ORDER2}/reorder", None, A)

@@ -4,7 +4,7 @@ name: Release
 # 用内置 GITHUB_TOKEN 创建，无需外部 token；对应 tag 需已推送到远端。
 #
 # 注意：版本号是**手写**的，每次收口都要把新版本加进来（并保留上一版一次，
-# 用于补发漏掉的 Release）。v0.37.0 / v0.38.0 就是因为这里一直写着 v0.36.0 而漏发。
+# 用于补发漏掉的 Release）。v0.37.0 / v0.38.0 曾因这里一直写着 v0.36.0 而漏发。
 on:
   push:
     branches: [ main ]
@@ -13,6 +13,21 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-40-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.40.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.40.0
+          name: 易宸商城 YiChen Mall v0.40.0
+          body_path: docs/RELEASE_NOTES_v0.40.0.md
+          generate_release_notes: false
+          draft: false
+          prerelease: false
+
   release-v0-39-0:
     runs-on: ubuntu-latest
     steps:
@@ -24,21 +39,6 @@ jobs:
           tag_name: v0.39.0
           name: 易宸商城 YiChen Mall v0.39.0
           body_path: docs/RELEASE_NOTES_v0.39.0.md
-          generate_release_notes: false
-          draft: false
-          prerelease: false
-
-  release-v0-38-0:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Ensure v0.38.0 Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.38.0
-          name: 易宸商城 YiChen Mall v0.38.0
-          body_path: docs/RELEASE_NOTES_v0.38.0.md
           generate_release_notes: false
           draft: false
           prerelease: false
