@@ -43,6 +43,9 @@ public class SpuUpdateRequest {
         /** 为空表示新增 SKU */
         private Long id;
 
+        /** 规格编码：仅新增 SKU 生效（已有 SKU 不可改码），留空自动生成 */
+        private String skuNo;
+
         @NotBlank(message = "SKU 名称不能为空")
         private String name;
 
@@ -65,6 +68,14 @@ public class SpuUpdateRequest {
 
         public void setId(Long id) {
             this.id = id;
+        }
+
+        public String getSkuNo() {
+            return skuNo;
+        }
+
+        public void setSkuNo(String skuNo) {
+            this.skuNo = skuNo;
         }
 
         public String getName() {

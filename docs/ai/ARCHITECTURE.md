@@ -62,8 +62,8 @@ HTTP → AuthInterceptor（JWT 校验，写 LoginContext）
 |----|------|----------|
 | sys_user | 管理端用户 | username（uk + tenant_id）、password(BCrypt)、status、deleted |
 | pms_category | 商品分类 | parent_id（树）、sort、status |
-| pms_spu | 商品 SPU | category_id、name、sub_title、main_image、status(0 下架/1 上架)、sold_count（销量，已付款件数）；索引 `idx_category`、`idx_mall_sales(tenant_id,status,deleted,sold_count,id)`（V5，给买家列表/热销排序与分页 COUNT 用） |
-| pms_sku | 商品 SKU | spu_id、price(DECIMAL 10,2)、stock/locked_stock（可用/锁定）、attributes(JSON) |
+| pms_spu | 商品 SPU | category_id、name、sub_title、main_image、status(0 下架/1 上架)、sold_count（销量，已付款件数）、spu_no（业务编码，V32，可空、创建后不可改）；索引 `idx_category`、`idx_mall_sales(tenant_id,status,deleted,sold_count,id)`（V5）、`idx_spu_no(tenant_id,spu_no)`（V32，**非唯一**：逻辑删两次同名不撞键，唯一性由 `SpuNoService` 现查保证） |
+| pms_sku | 商品 SKU | spu_id、price(DECIMAL 10,2)、stock/locked_stock（可用/锁定）、attributes(JSON)、sku_no（业务编码，V32，可空、以 `{spuNo}-` 为前缀）；索引 `idx_sku_no(tenant_id,sku_no)`（V32，非唯一，同上） |
 | oms_order | 订单主表 | order_no(uk)、user_id、total/pay_amount、refunded_amount、status、pay/cancel/finish_time（finish_time 为确认收货时间，售后期限锚点）、ship_time（发货时间，自动确认收货起算点）、ship_company（承运商，≤32 字）、ship_no（运单号，去空白转大写 4–64 位）、freight_amount（运费快照，V23）、refunded_freight（已退运费，整单退款时条件更新置为运费额）、promotion_id / promotion_name / promotion_amount（活动快照，V24，历史单为空 / 0）、points_used / points_amount / earned_points（积分扣减与获得快照，V26，默认 0）；两列可空，与状态/ship_time 同一条 `shipOrder` UPDATE 原子写 |
 | oms_order_item | 订单明细 | order_id、sku_id、SKU 名称/价格下单快照、quantity |
 | oms_order_package | 发货包裹（M20） | order_id、order_no、package_no(uk，`{orderNo}-P{seq}`)、seq、company、tracking_no、item_count、ship_time、remark、operator；索引 `idx_order(order_id,seq)`；一单多包裹，首包裹与订单状态/`ship_time` 同事务写入，追加包裹不改订单 |

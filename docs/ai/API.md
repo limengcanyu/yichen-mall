@@ -40,10 +40,10 @@ curl -X POST http://localhost:8081/api/auth/login \
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | / | 创建商品（SPU+SKU 同事务）：`{name, categoryId, subTitle?, mainImage?, skus:[{name, price, stock}]}`，新建商品默认下架(status=0) |
-| GET | /?pageNo=&pageSize=&categoryId=&name= | 分页查询，name 模糊匹配 |
-| GET | /{id} | 详情，含 skus 列表 |
-| PUT | /{id} | 编辑商品（SPU 字段 + SKU diff）：`{name, categoryId, subTitle?, mainImage?, skus:[{id?, name, price, stock?, status?}]}`。带 id 为更新、无 id 为新增、缺失为删除；已有 SKU 的 `stock` 被忽略（走调库存接口）；有订单引用的 SKU 不能删除，只能 `status=0` 停用 |
+| POST | / | 创建商品（SPU+SKU 同事务）：`{spuNo?, name, categoryId, subTitle?, mainImage?, skus:[{skuNo?, name, price, stock}]}`，新建商品默认下架(status=0)；`spuNo`/`skuNo` 留空则按 id 自动生成（`SP000100` / `SP000100-0001`），手填需通过格式与唯一性校验且不得占用 `SP+数字` 自动号段，保存后统一转大写、创建后不可修改；`skuNo` 非空时必须为 `{spuNo}-` 前缀 |
+| GET | /?pageNo=&pageSize=&categoryId=&name=&spuNo= | 分页查询，name 模糊匹配，`spuNo` 精确匹配（trim + 转大写）；列表项含 `spuNo` |
+| GET | /{id} | 详情，含 `spuNo` 与 skus 列表（每个 SKU 带 `skuNo`、`stock`、`lockedStock`、`status`） |
+| PUT | /{id} | 编辑商品（SPU 字段 + SKU diff）：`{name, categoryId, subTitle?, mainImage?, skus:[{id?, skuNo?, name, price, stock?, status?}]}`。带 id 为更新、无 id 为新增、缺失为删除；已有 SKU 的 `stock` 被忽略（走调库存接口），`skuNo` 也只对新增行生效；有订单引用的 SKU 不能删除，只能 `status=0` 停用 |
 | PUT | /{id}/status | 上/下架 `{status: 0|1}` |
 
 ## SKU 库存（/api/admin/skus）

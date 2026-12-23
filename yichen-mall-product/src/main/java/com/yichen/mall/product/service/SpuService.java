@@ -25,6 +25,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -69,19 +70,31 @@ public class SpuService {
     private final CategoryMapper categoryMapper;
     private final SkuReferenceChecker skuReferenceChecker;
     private final FlashSaleService flashSaleService;
+    private final SpuNoService spuNoService;
 
     public SpuService(SpuMapper spuMapper, SkuMapper skuMapper, CategoryMapper categoryMapper,
-                      SkuReferenceChecker skuReferenceChecker, FlashSaleService flashSaleService) {
+                      SkuReferenceChecker skuReferenceChecker, FlashSaleService flashSaleService,
+                      SpuNoService spuNoService) {
         this.spuMapper = spuMapper;
         this.skuMapper = skuMapper;
         this.categoryMapper = categoryMapper;
         this.skuReferenceChecker = skuReferenceChecker;
         this.flashSaleService = flashSaleService;
+        this.spuNoService = spuNoService;
     }
 
+    /**
+     * 新建商品（SPU + SKU）。
+     *
+     * <p>编码（M44）：{@code spuNo}/{@code skuNo} 可手填，不填则插入后按 id 自动生成并回写；
+     * 手填需通过格式、保留号段与同店唯一校验，规格编码必须以商品编码为前缀。
+     */
     @Transactional
     public Long create(SpuCreateRequest request) {
         Spu spu = new Spu();
+        String customSpuNo = spuNoService.normalizeSpuNo(request.getSpuNo());
+        spuNoService.assertSpuNoAvailable(customSpuNo, null);
+        spu.setSpuNo(customSpuNo);
         spu.setName(request.getName());
         spu.setCategoryId(request.getCategoryId());
         spu.setSubTitle(request.getSubTitle());
@@ -89,9 +102,13 @@ public class SpuService {
         spu.setStatus(0);
         spu.setTenantId(TenantContext.getTenantId());
         spuMapper.insert(spu);
+        String spuNo = spuNoService.ensureSpuNo(spu);
 
         for (SpuCreateRequest.SkuItem item : request.getSkus()) {
             Sku sku = new Sku();
+            String customSkuNo = spuNoService.normalizeSkuNo(item.getSkuNo(), spuNo);
+            spuNoService.assertSkuNoAvailable(customSkuNo, null);
+            sku.setSkuNo(customSkuNo);
             sku.setSpuId(spu.getId());
             sku.setName(item.getName());
             sku.setPrice(item.getPrice());
@@ -99,6 +116,7 @@ public class SpuService {
             sku.setStatus(1);
             sku.setTenantId(TenantContext.getTenantId());
             skuMapper.insert(sku);
+            spuNoService.ensureSkuNo(sku, spuNo);
         }
         return spu.getId();
     }
@@ -121,10 +139,16 @@ public class SpuService {
         for (Sku sku : existing) {
             existingById.put(sku.getId(), sku);
         }
+        String spuNo = spuNoService.ensureSpuNo(spu);
         Set<Long> seenIds = new HashSet<>();
         for (SpuUpdateRequest.SkuItem item : request.getSkus()) {
             if (item.getId() == null) {
-                skuMapper.insert(newSku(id, item));
+                Sku created = newSku(id, item);
+                String customSkuNo = spuNoService.normalizeSkuNo(item.getSkuNo(), spuNo);
+                spuNoService.assertSkuNoAvailable(customSkuNo, null);
+                created.setSkuNo(customSkuNo);
+                skuMapper.insert(created);
+                spuNoService.ensureSkuNo(created, spuNo);
                 continue;
             }
             Sku target = existingById.get(item.getId());
@@ -170,9 +194,19 @@ public class SpuService {
     }
 
     public PageResult<Map<String, Object>> page(long pageNo, long pageSize, Long categoryId, String name) {
+        return page(pageNo, pageSize, categoryId, name, null);
+    }
+
+    /**
+     * 管理端商品分页：名称模糊 + 商品编码精确（编码不模糊匹配，避免 SP0001 命中一片）。
+     */
+    public PageResult<Map<String, Object>> page(long pageNo, long pageSize, Long categoryId, String name,
+                                                String spuNo) {
         LambdaQueryWrapper<Spu> wrapper = new LambdaQueryWrapper<Spu>()
                 .eq(categoryId != null, Spu::getCategoryId, categoryId)
                 .like(name != null && !name.isBlank(), Spu::getName, name)
+                .eq(spuNo != null && !spuNo.isBlank(), Spu::getSpuNo,
+                        spuNo == null ? null : spuNo.trim().toUpperCase(Locale.ROOT))
                 .orderByDesc(Spu::getId);
         Page<Spu> page = spuMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_ADMIN_PAGE_SIZE)),
@@ -187,10 +221,16 @@ public class SpuService {
             throw new BizException("商品不存在");
         }
         Map<String, Object> result = toMap(spu);
-        // 管理端详情看主数据原价（活动价只在买家侧生效），故不传限时折扣
+        // 管理端详情看主数据原价（活动价只在买家侧生效），故不传限时折扣；
+        // 锁定库存与 SKU 状态只在管理端下发，买家侧 skuToMap 不带（避免内部数据外泄）
         List<Map<String, Object>> skus = skuMapper.selectList(new LambdaQueryWrapper<Sku>()
                         .eq(Sku::getSpuId, id)).stream()
-                .map(sku -> skuToMap(sku, null))
+                .map(sku -> {
+                    Map<String, Object> row = skuToMap(sku, null);
+                    row.put("lockedStock", sku.getLockedStock() == null ? 0 : sku.getLockedStock());
+                    row.put("status", sku.getStatus());
+                    return row;
+                })
                 .toList();
         result.put("skus", skus);
         return result;
@@ -406,6 +446,7 @@ public class SpuService {
     private Map<String, Object> toMap(Spu spu) {
         Map<String, Object> map = new HashMap<>();
         map.put("id", spu.getId());
+        map.put("spuNo", spu.getSpuNo());
         map.put("categoryId", spu.getCategoryId());
         map.put("name", spu.getName());
         map.put("subTitle", spu.getSubTitle());
@@ -421,6 +462,7 @@ public class SpuService {
     private Map<String, Object> skuToMap(Sku sku, FlashSaleService.FlashPrice flash) {
         Map<String, Object> map = new HashMap<>();
         map.put("id", sku.getId());
+        map.put("skuNo", sku.getSkuNo());
         map.put("name", sku.getName());
         map.put("originPrice", sku.getPrice());
         map.put("price", flash == null ? sku.getPrice() : flash.price());

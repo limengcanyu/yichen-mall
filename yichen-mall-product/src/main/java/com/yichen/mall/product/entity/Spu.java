@@ -17,6 +17,9 @@ public class Spu {
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 商品编码（同店唯一，形如 SP000100；创建后不可修改） */
+    private String spuNo;
+
     private Long categoryId;
 
     private String name;
@@ -52,6 +55,14 @@ public class Spu {
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public String getSpuNo() {
+        return spuNo;
+    }
+
+    public void setSpuNo(String spuNo) {
+        this.spuNo = spuNo;
     }
 
     public Long getCategoryId() {

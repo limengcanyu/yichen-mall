@@ -16,6 +16,11 @@ import java.util.List;
  */
 public class SpuCreateRequest {
 
+    /**
+     * 商品编码：可留空（插入后按 id 自动生成 SP000100）；手填需唯一且不得占用自动号段。
+     */
+    private String spuNo;
+
     @NotBlank(message = "商品名称不能为空")
     private String name;
 
@@ -33,6 +38,9 @@ public class SpuCreateRequest {
 
     public static class SkuItem {
 
+        /** 规格编码：可留空（自动生成 spuNo-0001）；手填必须以商品编码为前缀 */
+        private String skuNo;
+
         @NotBlank(message = "SKU 名称不能为空")
         private String name;
 
@@ -43,6 +51,14 @@ public class SpuCreateRequest {
         @NotNull(message = "SKU 库存不能为空")
         @Min(value = 0, message = "SKU 库存不能为负数")
         private Integer stock;
+
+        public String getSkuNo() {
+            return skuNo;
+        }
+
+        public void setSkuNo(String skuNo) {
+            this.skuNo = skuNo;
+        }
 
         public String getName() {
             return name;
@@ -67,6 +83,14 @@ public class SpuCreateRequest {
         public void setStock(Integer stock) {
             this.stock = stock;
         }
+    }
+
+    public String getSpuNo() {
+        return spuNo;
+    }
+
+    public void setSpuNo(String spuNo) {
+        this.spuNo = spuNo;
     }
 
     public String getName() {

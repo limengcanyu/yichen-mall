@@ -42,15 +42,16 @@ public class SpuController {
     }
 
     @Operation(summary = "SPU 分页",
-            description = "pageNo 从 1 起、pageSize 默认 10；categoryId 精确筛选、name 模糊匹配；"
-                    + "每项带最低 SKU 价、销量与上下架状态")
+            description = "pageNo 从 1 起、pageSize 默认 10；categoryId 精确筛选、name 模糊匹配、"
+                    + "spuNo 精确匹配（商品编码，不模糊）；每项带商品编码、最低 SKU 价、销量与上下架状态")
     @GetMapping
     public R<PageResult<Map<String, Object>>> page(
             @RequestParam(defaultValue = "1") long pageNo,
             @RequestParam(defaultValue = "10") long pageSize,
             @RequestParam(required = false) Long categoryId,
-            @RequestParam(required = false) String name) {
-        return R.ok(spuService.page(pageNo, pageSize, categoryId, name));
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String spuNo) {
+        return R.ok(spuService.page(pageNo, pageSize, categoryId, name, spuNo));
     }
 
     @Operation(summary = "SPU 详情",

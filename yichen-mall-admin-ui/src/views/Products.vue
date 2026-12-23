@@ -21,6 +21,16 @@
         />
       </div>
       <div class="filter-field">
+        <label>商品编码</label>
+        <el-input
+          v-model="query.spuNo"
+          placeholder="如 SP000100"
+          clearable
+          class="code-input"
+          @keyup.enter="doSearch"
+        />
+      </div>
+      <div class="filter-field">
         <label>所属分类</label>
         <el-cascader
           v-model="query.categoryPath"
@@ -50,6 +60,18 @@
             <template #default="{ row }"
               ><span class="yc-mono">#{{ row.id }}</span></template
             >
+          </el-table-column>
+          <el-table-column label="编码" width="150">
+            <template #default="{ row }">
+              <span
+                v-if="row.spuNo"
+                class="yc-mono code-copy"
+                title="点击复制商品编码"
+                @click="copyCode(row.spuNo)"
+                >{{ row.spuNo }}</span
+              >
+              <span v-else class="yc-muted">—</span>
+            </template>
           </el-table-column>
           <el-table-column label="商品" min-width="240">
             <template #default="{ row }">
@@ -264,6 +286,11 @@
           <el-descriptions-item label="商品 ID"
             ><span class="yc-mono">#{{ detail.id }}</span></el-descriptions-item
           >
+          <el-descriptions-item label="商品编码">
+            <span class="yc-mono code-copy" @click="copyCode(detail.spuNo)">{{
+              detail.spuNo || '—'
+            }}</span>
+          </el-descriptions-item>
           <el-descriptions-item label="所属分类">{{
             categoryName(detail.categoryId) || '未分类'
           }}</el-descriptions-item>
@@ -277,6 +304,13 @@
         <div class="section-title sku-title"><span class="section-index">SKU</span>规格与库存</div>
         <el-table :data="detail?.skus || []" size="small">
           <el-table-column prop="id" label="ID" width="70" />
+          <el-table-column label="规格编码" width="150">
+            <template #default="{ row }"
+              ><span class="yc-mono code-copy" @click="copyCode(row.skuNo)">{{
+                row.skuNo || '—'
+              }}</span></template
+            >
+          </el-table-column>
           <el-table-column prop="name" label="规格名称" />
           <el-table-column label="售价(¥)" width="110">
             <template #default="{ row }"
@@ -355,6 +389,7 @@ const query = reactive({
   pageNo: 1,
   pageSize: 10,
   name: '',
+  spuNo: '',
   categoryPath: undefined as number | undefined,
 })
 
@@ -413,6 +448,7 @@ async function load() {
         pageNo: query.pageNo,
         pageSize: query.pageSize,
         name: query.name || undefined,
+        spuNo: query.spuNo.trim() || undefined,
         categoryId: query.categoryPath || undefined,
       },
     })
@@ -445,8 +481,20 @@ function doSearch() {
 }
 function resetQuery() {
   query.name = ''
+  query.spuNo = ''
   query.categoryPath = undefined
   doSearch()
+}
+
+/** 复制商品/规格编码：编码是导入对表与供应商对账的锚点，点一下就能贴到 Excel 里 */
+async function copyCode(code?: string) {
+  if (!code) return
+  try {
+    await navigator.clipboard.writeText(code)
+    ElMessage.success('已复制 ' + code)
+  } catch {
+    ElMessage.warning('复制失败，请手动选择：' + code)
+  }
 }
 
 function openCreate() {
@@ -568,6 +616,17 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.code-copy {
+  cursor: pointer;
+  border-bottom: 1px dashed transparent;
+}
+.code-copy:hover {
+  color: var(--yc-primary, #409eff);
+  border-bottom-color: currentColor;
+}
+.code-input {
+  width: 180px;
+}
 .image-uploader {
   display: flex;
   align-items: center;

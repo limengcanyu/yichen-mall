@@ -1,6 +1,5 @@
 package com.yichen.mall.product.service;
 
-import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.product.dto.SpuMinPrice;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
@@ -49,7 +48,7 @@ public class MemberProductRows {
             spus.put(spu.getId(), spu);
         }
         Map<Long, BigDecimal> prices = new HashMap<>();
-        List<SpuMinPrice> rows = skuMapper.selectMinPrices(spuIds, TenantContext.getTenantId());
+        List<SpuMinPrice> rows = skuMapper.selectMinPrices(spuIds);
         if (rows != null) {
             for (SpuMinPrice row : rows) {
                 prices.put(row.getSpuId(), row.getMinPrice());

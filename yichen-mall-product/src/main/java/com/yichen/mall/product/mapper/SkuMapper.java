@@ -67,21 +67,27 @@ public interface SkuMapper extends BaseMapper<Sku> {
             + "WHERE deleted = 0 AND status = 1 AND stock - locked_stock <= #{threshold}")
     long countLowStock(@Param("threshold") int threshold);
 
+    /** 回写规格编码（先插后回写，仅对尚未写码的行生效，幂等）。 */
+    @Update("UPDATE pms_sku SET sku_no = #{skuNo} WHERE id = #{skuId} AND deleted = 0 "
+            + "AND (sku_no IS NULL OR sku_no = '')")
+    int fillSkuNo(@Param("skuId") Long skuId, @Param("skuNo") String skuNo);
+
     /**
      * 批量取多个 SPU 的最低<b>成交价</b>，口径与 {@code SpuService.MIN_PRICE_SQL} 一致：
      * 单 SKU 取 {@code MIN(生效促销价, 原价)}（M31 限时折扣），同 SPU 再取最低。
      *
      * <p>调用方必须保证 {@code spuIds} 非空，空集合会拼出非法 SQL。
+     *
+     * <p><b>不写租户条件</b>：{@code TenantLineInnerInterceptor} 会改写语句里的每张表（含相关子查询与
+     * JOIN，M43 用 general log 实测确认），手拼只会让同一条件出现两次并让隔离契约失去单一来源。
      */
     @Select("<script>SELECT s.spu_id AS spuId, MIN(LEAST(s.price, COALESCE(("
             + "SELECT MIN(i.promo_price) FROM mkt_flash_sale_item i"
             + " JOIN mkt_flash_sale f ON f.id = i.sale_id"
             + " WHERE i.sku_id = s.id AND i.deleted = 0 AND f.deleted = 0 AND f.enabled = 1"
-            + " AND f.start_time &lt;= NOW() AND f.end_time &gt; NOW()"
-            + " AND i.tenant_id = #{tenantId} AND f.tenant_id = #{tenantId}), s.price))) AS minPrice"
-            + " FROM pms_sku s WHERE s.deleted = 0 AND s.tenant_id = #{tenantId} AND s.spu_id IN "
+            + " AND f.start_time &lt;= NOW() AND f.end_time &gt; NOW()), s.price))) AS minPrice"
+            + " FROM pms_sku s WHERE s.deleted = 0 AND s.spu_id IN "
             + "<foreach collection='spuIds' item='spuId' open='(' separator=',' close=')'>#{spuId}</foreach> "
             + "GROUP BY s.spu_id</script>")
-    List<SpuMinPrice> selectMinPrices(@Param("spuIds") Collection<Long> spuIds,
-                                      @Param("tenantId") Long tenantId);
+    List<SpuMinPrice> selectMinPrices(@Param("spuIds") Collection<Long> spuIds);
 }

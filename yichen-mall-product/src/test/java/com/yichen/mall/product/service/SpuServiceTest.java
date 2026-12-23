@@ -46,6 +46,7 @@ class SpuServiceTest {
     private CategoryMapper categoryMapper;
     private SkuReferenceChecker skuReferenceChecker;
     private FlashSaleService flashSaleService;
+    private SpuNoService spuNoService;
     private SpuService service;
 
     @BeforeAll
@@ -66,8 +67,12 @@ class SpuServiceTest {
         // 默认没有限时折扣命中：M31 之前的用例都按「SKU 原价即展示价」验证
         org.mockito.Mockito.when(flashSaleService.pricesOf(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(java.util.Map.of());
+        // 编码回写默认成功（M44）：真实 SpuNoService 依赖两个 mapper，用真实实例避免再 mock 一层
+        org.mockito.Mockito.when(spuMapper.fillSpuNo(any(), any())).thenReturn(1);
+        org.mockito.Mockito.when(skuMapper.fillSkuNo(any(), any())).thenReturn(1);
+        spuNoService = new SpuNoService(spuMapper, skuMapper);
         service = new SpuService(spuMapper, skuMapper, categoryMapper, skuReferenceChecker,
-                flashSaleService);
+                flashSaleService, spuNoService);
     }
 
     @Test
@@ -79,6 +84,11 @@ class SpuServiceTest {
         request.setSkus(List.of(skuItem("500g", "39.00", 100), skuItem("1kg", "69.00", 50)));
         when(spuMapper.insert(any(Spu.class))).thenAnswer(inv -> {
             inv.getArgument(0, Spu.class).setId(200L);
+            return 1;
+        });
+        when(skuMapper.insert(any(Sku.class))).thenAnswer(inv -> {
+            Sku inserted = inv.getArgument(0, Sku.class);
+            inserted.setId(inserted.getStock() == 100 ? 201L : 202L);
             return 1;
         });
 
@@ -97,6 +107,71 @@ class SpuServiceTest {
         assertEquals("500g", skuCaptor.getAllValues().get(0).getName());
         assertEquals(1, skuCaptor.getAllValues().get(0).getStatus());
         assertEquals(0L, skuCaptor.getAllValues().get(1).getTenantId());
+        // M44：编码按 id 先插后回写
+        assertEquals("SP000200", spuCaptor.getValue().getSpuNo());
+        assertEquals("SP000200-0201", skuCaptor.getAllValues().get(0).getSkuNo());
+        assertEquals("SP000200-0202", skuCaptor.getAllValues().get(1).getSkuNo());
+    }
+
+    @Test
+    void createKeepsCustomNosAndSkipsGeneration() {
+        SpuCreateRequest request = new SpuCreateRequest();
+        request.setSpuNo(" spring-01 ");
+        request.setName("手冲壶");
+        request.setCategoryId(3L);
+        SpuCreateRequest.SkuItem item = skuItem("标准款", "129.00", 10);
+        item.setSkuNo("spring-01-a1");
+        request.setSkus(List.of(item));
+        when(spuMapper.insert(any(Spu.class))).thenAnswer(inv -> {
+            inv.getArgument(0, Spu.class).setId(300L);
+            return 1;
+        });
+        when(skuMapper.insert(any(Sku.class))).thenAnswer(inv -> {
+            inv.getArgument(0, Sku.class).setId(301L);
+            return 1;
+        });
+
+        service.create(request);
+
+        verify(spuMapper, never()).fillSpuNo(any(), any());
+        verify(skuMapper, never()).fillSkuNo(any(), any());
+        ArgumentCaptor<Spu> spuCaptor = ArgumentCaptor.forClass(Spu.class);
+        verify(spuMapper).insert(spuCaptor.capture());
+        assertEquals("SPRING-01", spuCaptor.getValue().getSpuNo());
+        ArgumentCaptor<Sku> skuCaptor = ArgumentCaptor.forClass(Sku.class);
+        verify(skuMapper).insert(skuCaptor.capture());
+        assertEquals("SPRING-01-A1", skuCaptor.getValue().getSkuNo());
+    }
+
+    @Test
+    void createRejectsDuplicatedCustomSpuNo() {
+        SpuCreateRequest request = new SpuCreateRequest();
+        request.setSpuNo("SPRING-01");
+        request.setName("手冲壶");
+        request.setCategoryId(3L);
+        request.setSkus(List.of(skuItem("标准款", "129.00", 10)));
+        when(spuMapper.selectCount(any())).thenReturn(1L);
+
+        BizException ex = assertThrows(BizException.class, () -> service.create(request));
+
+        assertTrue(ex.getMessage().contains("商品编码已存在"));
+        verify(spuMapper, never()).insert(any(Spu.class));
+    }
+
+    @Test
+    void updateFillsSkuNoForNewSku() {
+        when(spuMapper.selectById(1L)).thenReturn(spu(1L));
+        when(skuMapper.selectList(any())).thenReturn(List.of());
+        when(skuMapper.insert(any(Sku.class))).thenAnswer(inv -> {
+            inv.getArgument(0, Sku.class).setId(55L);
+            return 1;
+        });
+
+        service.update(1L, updateRequest(List.of(newItem("新增规格", "99.00", 30, 1))));
+
+        ArgumentCaptor<Sku> inserted = ArgumentCaptor.forClass(Sku.class);
+        verify(skuMapper).insert(inserted.capture());
+        assertEquals("SP000001-0055", inserted.getValue().getSkuNo());
     }
 
     @Test

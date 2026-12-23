@@ -101,7 +101,7 @@ class AdminProductControllerTest {
 
     @Test
     void pagePassesFilters() throws Exception {
-        when(spuService.page(2L, 5L, 3L, "杯")).thenReturn(PageResult.of(0L, List.of()));
+        when(spuService.page(2L, 5L, 3L, "杯", null)).thenReturn(PageResult.of(0L, List.of()));
 
         spuMvc.perform(get("/api/admin/spus")
                         .param("pageNo", "2").param("pageSize", "5")

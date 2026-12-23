@@ -17,6 +17,9 @@ public class Sku {
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 规格编码（同店唯一，形如 SP000100-0007；创建后不可修改） */
+    private String skuNo;
+
     private Long spuId;
 
     private String name;
@@ -47,6 +50,14 @@ public class Sku {
 
     public void setId(Long id) {
         this.id = id;
+    }
+
+    public String getSkuNo() {
+        return skuNo;
+    }
+
+    public void setSkuNo(String skuNo) {
+        this.skuNo = skuNo;
     }
 
     public Long getSpuId() {

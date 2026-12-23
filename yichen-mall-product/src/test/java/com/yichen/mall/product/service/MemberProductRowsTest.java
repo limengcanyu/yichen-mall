@@ -17,7 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -28,7 +27,6 @@ import static org.mockito.Mockito.when;
  */
 class MemberProductRowsTest {
 
-    private static final long TENANT_ID = 0L;
 
     private SpuMapper spuMapper;
     private SkuMapper skuMapper;
@@ -69,7 +67,7 @@ class MemberProductRowsTest {
     @Test
     void buildsRowsWithLowestSkuPrice() {
         when(spuMapper.selectBatchIds(anyCollection())).thenReturn(List.of(spu(100L, "茶杯", 1, 7)));
-        when(skuMapper.selectMinPrices(anyCollection(), eq(TENANT_ID)))
+        when(skuMapper.selectMinPrices(anyCollection()))
                 .thenReturn(List.of(minPrice(100L, "19.90")));
 
         Map<Long, Map<String, Object>> result = rows.bySpuIds(Set.of(100L));
@@ -85,7 +83,7 @@ class MemberProductRowsTest {
     @Test
     void offSaleSpuKeepsRowButMarksNotOnSale() {
         when(spuMapper.selectBatchIds(anyCollection())).thenReturn(List.of(spu(100L, "茶杯", 0, null)));
-        when(skuMapper.selectMinPrices(anyCollection(), eq(TENANT_ID))).thenReturn(List.of());
+        when(skuMapper.selectMinPrices(anyCollection())).thenReturn(List.of());
 
         Map<String, Object> row = rows.bySpuIds(List.of(100L)).get(100L);
 
@@ -98,7 +96,7 @@ class MemberProductRowsTest {
     @Test
     void missingSpuBecomesPlaceholderRow() {
         when(spuMapper.selectBatchIds(anyCollection())).thenReturn(List.of());
-        when(skuMapper.selectMinPrices(anyCollection(), eq(TENANT_ID))).thenReturn(List.of());
+        when(skuMapper.selectMinPrices(anyCollection())).thenReturn(List.of());
 
         Map<String, Object> row = rows.bySpuIds(List.of(404L)).get(404L);
 
@@ -112,7 +110,7 @@ class MemberProductRowsTest {
     void nullMinPriceRowsAndNullStatusAreTolerated() {
         Spu spu = spu(100L, "茶杯", null, 3);
         when(spuMapper.selectBatchIds(anyCollection())).thenReturn(List.of(spu));
-        when(skuMapper.selectMinPrices(anyCollection(), eq(TENANT_ID))).thenReturn(null);
+        when(skuMapper.selectMinPrices(anyCollection())).thenReturn(null);
 
         Map<String, Object> row = rows.bySpuIds(List.of(100L)).get(100L);
 
