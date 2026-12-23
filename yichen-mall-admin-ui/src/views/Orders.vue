@@ -5,7 +5,10 @@
         <h1>订单管理</h1>
         <p>跟踪订单履约进度，处理支付、发货与取消</p>
       </div>
-      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      <div class="head-actions">
+        <el-button :icon="Upload" @click="shipImportVisible = true">批量发货</el-button>
+        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      </div>
     </div>
 
     <!-- 订单概览 -->
@@ -420,6 +423,9 @@
         <el-button type="primary" :loading="shipSubmitting" @click="submitShip">确认发货</el-button>
       </template>
     </el-dialog>
+
+    <!-- CSV 批量发货：一行一单、整单发完 -->
+    <ShipImportDrawer v-model="shipImportVisible" @imported="load" />
   </div>
 </template>
 
@@ -431,6 +437,7 @@ import {
   Refresh,
   View,
   Van,
+  Upload,
   CircleClose,
   Tickets,
   Files,
@@ -453,6 +460,7 @@ import {
   type ShipLine,
 } from '../utils/shipment'
 import { orderStatusDot, orderStatusText } from '../utils/orderStatus'
+import ShipImportDrawer from '../components/ShipImportDrawer.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -482,6 +490,7 @@ const currentTrace = computed<any>(() => {
   return list.find((p: any) => Number(p.seq) === Number(traceSeq.value)) ?? list[0] ?? null
 })
 
+const shipImportVisible = ref(false)
 const shipVisible = ref(false)
 const shipSubmitting = ref(false)
 const shipForm = reactive({
@@ -685,6 +694,12 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .freight-note {
   display: block;
   font-size: 11px;
