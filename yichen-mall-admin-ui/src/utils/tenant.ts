@@ -20,8 +20,12 @@ export interface TenantItem {
   platform: boolean
   /** 是否已有单店主数据（以运费规则存在判定） */
   initialized: boolean
-  /** 是否已过到期时间（只展示，不自动停用） */
+  /** 是否已过到期时间（M42 起：过期即视为停用，登录与选店都会被拒） */
   expired: boolean
+  /** 距到期剩余天数：长期为 null，已到期为 0，其余为向上取整的天数 */
+  expireDaysLeft?: number | null
+  /** 是否即将到期（未过期且剩余天数不超过提醒阈值，默认 30 天） */
+  expiringSoon?: boolean
 }
 
 /** 登录后存在本地的店铺身份，用于顶栏店名与菜单可见性。 */
@@ -100,6 +104,67 @@ export function tenantStatusMeta(item: Pick<TenantItem, 'platform' | 'status' | 
   if (item.expired) return { label: '已过期', type: 'warning' }
   if (item.status === 1) return { label: '启用中', type: 'success' }
   return { label: '已停用', type: 'info' }
+}
+
+/** 到期列的补文文案：长期 / 已过期 / 还剩 N 天。 */
+export function expireLeftText(item: Pick<TenantItem, 'expireAt' | 'expired' | 'expireDaysLeft'>): string {
+  if (!item.expireAt) return '长期有效'
+  if (item.expired) return '已过期'
+  const left = Number(item.expireDaysLeft)
+  if (!Number.isFinite(left) || left <= 0) return '今日到期'
+  return `还剩 ${left} 天`
+}
+
+/** 到期列配色：长期中性、临期警示、已过期危险。 */
+export function expireTone(
+  item: Pick<TenantItem, 'expireAt' | 'expired' | 'expiringSoon'>,
+): 'muted' | 'warn' | 'danger' {
+  if (!item.expireAt) return 'muted'
+  if (item.expired) return 'danger'
+  return item.expiringSoon ? 'warn' : 'muted'
+}
+
+/** 续期快捷档位（天）。 */
+export const RENEW_PRESETS: number[] = [30, 90, 365]
+
+/** 续期天数上限，与服务端 3650 天一致。 */
+export const RENEW_MAX_DAYS = 3650
+
+/** 续期天数校验：返回错误文案，合法时返回空串。 */
+export function renewDaysError(days: unknown): string {
+  if (days === null || days === undefined || String(days).trim() === '') {
+    return '请填写续期天数'
+  }
+  const n = Number(days)
+  if (!Number.isFinite(n) || !Number.isInteger(n)) return '请填写整数天数'
+  if (n < 1 || n > RENEW_MAX_DAYS) return `续期天数需在 1~${RENEW_MAX_DAYS} 天之间`
+  return ''
+}
+
+/**
+ * 续期后的到期时间预览（`YYYY-MM-DD HH:mm`）。
+ *
+ * 口径与后端一致：起算点取「原到期时间」与「现在」较晚者，已过期或无到期时间从此刻算。
+ * 这里只做表单预览，落库一律以后端返回为准。
+ */
+export function renewPreview(expireAt: string | null | undefined, days: unknown, now = new Date()): string {
+  const n = Number(days)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  const base = expireAt ? new Date(String(expireAt).replace(' ', 'T')) : null
+  const start = base && !Number.isNaN(base.getTime()) && base > now ? base : now
+  const target = new Date(start.getTime() + n * 86400000)
+  const pad = (v: number) => String(v).padStart(2, '0')
+  return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())} ${pad(
+    target.getHours(),
+  )}:${pad(target.getMinutes())}`
+}
+
+/** 续期确认文案：讲清「会不会顺便启用」，避免以为续期就一定恢复营业。 */
+export function renewConfirmText(name: string, days: number, enable: boolean): string {
+  const tail = enable
+    ? '并同时启用该店铺，续期后立即可登录。'
+    : '但不改变店铺状态：若当前已停用（含到期被自动停用），续期后仍需手动启用。'
+  return `将为「${name}」续期 ${days} 天，${tail}`
 }
 
 /** 店铺编码输入归一：去空白转小写，与服务端保存口径一致（仅用于表单预览与前端校验）。 */

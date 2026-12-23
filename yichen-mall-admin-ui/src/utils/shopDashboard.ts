@@ -13,6 +13,12 @@ export interface ShopRow {
   platform: boolean
   status: number
   expired: boolean
+  /** 到期时间，空为长期 */
+  expireAt?: string | null
+  /** 距到期剩余天数：长期为 null，已到期为 0 */
+  expireDaysLeft?: number | null
+  /** 是否即将到期（未过期且不超过提醒阈值） */
+  expiringSoon?: boolean
   initialized: boolean
   gmv: number
   netGmv: number
@@ -29,6 +35,7 @@ export interface ShopRow {
     refundPending: number
     waitReship: number
     waitDiffPay: number
+    expiringShops?: number
   }
 }
 
@@ -55,21 +62,26 @@ export interface ShopDashboard {
 /** 本地可排序的列。 */
 export type ShopSortKey = 'gmv' | 'paidOrders' | 'memberTotal'
 
-/** 店铺健康标签（固定顺序，最多 4 个）。 */
+/** 店铺健康标签（固定顺序，最多 5 个）。临期标签只在未过期时出现，避免「已到期」与「还剩 0 天」并列。 */
 export function healthTags(row: ShopRow): string[] {
   const tags: string[] = []
   if (row.platform) tags.push('平台自营')
   if (row.status === 0) tags.push('已停用')
   if (row.expired) tags.push('已到期')
+  if (!row.platform && row.expiringSoon && !row.expired) {
+    const left = Number(row.expireDaysLeft)
+    tags.push(Number.isFinite(left) && left > 0 ? `${left} 天后到期` : '即将到期')
+  }
   if (!row.initialized) tags.push('未初始化')
   return tags
 }
 
-/** 标签配色：平台自营中性、停用/到期警示、未初始化提示。 */
+/** 标签配色：平台自营中性、停用/到期警示、临期提示、未初始化提示。 */
 export function tagTone(tag: string): 'brand' | 'danger' | 'warn' | 'muted' {
   if (tag === '已停用') return 'danger'
   if (tag === '已到期') return 'warn'
   if (tag === '未初始化') return 'muted'
+  if (tag === '即将到期' || tag.endsWith('后到期')) return 'warn'
   return 'brand'
 }
 

@@ -61,10 +61,17 @@ body {
   letter-spacing: -0.4px;
 }
 
+.yc-page-head > div:first-child {
+  /* 左侧标题与说明可长可短，留出与右侧按钮的安全间距，避免长文案被按钮压住 */
+  min-width: 0;
+  padding-right: 24px;
+}
+
 .yc-page-head p {
   margin: 0;
   color: var(--yc-muted);
   font-size: 13px;
+  line-height: 1.6;
 }
 
 /* 通用卡片 */

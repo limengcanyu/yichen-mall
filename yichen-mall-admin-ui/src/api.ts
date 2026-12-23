@@ -181,6 +181,12 @@ export interface ShopDashboardView {
     platform: boolean
     status: number
     expired: boolean
+    /** 到期时间，空为长期 */
+    expireAt?: string | null
+    /** 距到期剩余天数：长期为 null，已到期为 0 */
+    expireDaysLeft?: number | null
+    /** 是否即将到期（未过期且不超过提醒阈值） */
+    expiringSoon?: boolean
     initialized: boolean
     gmv: number
     netGmv: number
@@ -201,6 +207,8 @@ export interface ShopDashboardTodos {
   refundPending: number
   waitReship: number
   waitDiffPay: number
+  /** 即将到期的店铺数（汇总行有效，单店恒为 0） */
+  expiringShops: number
 }
 
 /** 拉跨店看板；子店管理员调用会拿到 403 业务码。 */
@@ -228,10 +236,12 @@ export function adminSyncReturnTraces(refundId: number | string): Promise<any> {
   return api.post(`/admin/refunds/${refundId}/return-traces/sync`) as any
 }
 
-/** 店铺查询条件：keyword 同时匹配编码与名称，status 1 启用 / 0 停用。 */
+/** 店铺查询条件：keyword 同时匹配编码与名称，status 1 启用 / 0 停用，expiring 只看临期。 */
 export interface TenantQuery {
   keyword?: string
   status?: number
+  /** true 时只返回「未过期且剩余天数不超过提醒阈值」的店铺 */
+  expiring?: boolean
 }
 
 export interface TenantCreateBody {
@@ -274,6 +284,18 @@ export function adminUpdateTenant(
 /** 启用（1）/ 停用（0）；平台自营不可停用。 */
 export function adminTenantStatus(id: number | string, status: number): Promise<TenantItem> {
   return api.put(`/admin/tenants/${id}/status`, { status }) as any
+}
+
+export interface TenantRenewBody {
+  /** 续期天数，1~3650；起算取「原到期时间」与「现在」较晚者 */
+  days: number
+  /** true 时同时启用店铺（默认只延长到期时间） */
+  enable?: boolean
+}
+
+/** 续期：返回更新后的店铺（含新的 expireAt / expireDaysLeft / status）。 */
+export function adminRenewTenant(id: number | string, body: TenantRenewBody): Promise<TenantItem> {
+  return api.post(`/admin/tenants/${id}/renew`, body) as any
 }
 
 /** 幂等初始化店铺主数据，返回本次新建数量与已跳过类别。 */

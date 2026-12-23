@@ -49,6 +49,20 @@ describe('shopDashboard utils', () => {
     expect(tagTone('平台自营')).toBe('brand')
   })
 
+  it('临期标签：带剩余天数，已到期的店不再重复提示「即将到期」', () => {
+    const expiring = row({ id: 2, platform: false, expiringSoon: true, expireDaysLeft: 5 })
+    expect(healthTags(expiring)).toEqual(['5 天后到期'])
+    expect(tagTone('5 天后到期')).toBe('warn')
+    // 剩余天数缺失时回落通用文案
+    expect(healthTags(row({ id: 2, platform: false, expiringSoon: true }))).toEqual(['即将到期'])
+    expect(tagTone('即将到期')).toBe('warn')
+    // 已到期 + expiringSoon 同时为真（后端不会这么给，前端也不重复显示）
+    const both = row({ id: 2, platform: false, expired: true, expiringSoon: true, expireDaysLeft: 0 })
+    expect(healthTags(both)).toEqual(['已到期'])
+    // 平台自营长期有效，不出现临期标签
+    expect(healthTags(row({ id: 0, expiringSoon: true, expireDaysLeft: 3 }))).toEqual(['平台自营'])
+  })
+
   it('占比：正常四舍五入到 1 位，总额 0 或负值返回 0', () => {
     expect(sharePercent(300, 400)).toBe(75)
     expect(sharePercent(1, 3)).toBe(33.3)

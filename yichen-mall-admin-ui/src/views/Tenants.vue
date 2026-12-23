@@ -5,7 +5,7 @@
         <h1>店铺管理</h1>
         <p>
           多店铺相互独立：商品、订单、会员、优惠与主数据都按店铺隔离，子店铺用店铺编码登录。
-          新店建好后点「初始化」一键铺基础主数据
+          新店建好后点「初始化」一键铺基础主数据；到期店铺会自动停用，临期可在下方一键续期
         </p>
       </div>
       <div class="head-actions">
@@ -21,6 +21,9 @@
           <span class="legend-item"><i class="dot on" />启用 {{ stats.enabled }}</span>
           <span class="legend-item"><i class="dot off" />停用 {{ stats.disabled }}</span>
           <span class="legend-item"><i class="dot warn" />待初始化 {{ stats.uninitialized }}</span>
+          <span class="legend-item"
+            ><i class="dot expiring" />即将到期 {{ stats.expiring }}</span
+          >
         </div>
         <div class="head-right">
           <el-input
@@ -42,6 +45,14 @@
             <el-option label="仅启用" :value="1" />
             <el-option label="仅停用" :value="0" />
           </el-select>
+          <el-button
+            class="expiring-toggle"
+            :type="filterExpiring ? 'warning' : 'default'"
+            :plain="filterExpiring"
+            @click="toggleExpiring"
+          >
+            仅看即将到期
+          </el-button>
         </div>
       </div>
 
@@ -50,7 +61,7 @@
           v-loading="loading"
           :data="rows"
           row-key="id"
-          empty-text="还没有其他店铺，点右上角新建"
+          :empty-text="emptyText"
         >
           <el-table-column label="店铺" min-width="220">
             <template #default="{ row }">
@@ -60,7 +71,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="联系人" min-width="170">
+          <el-table-column label="联系人" min-width="144">
             <template #default="{ row }">
               <div class="contact-cell">
                 <span :class="{ muted: !row.contact }">{{ row.contact || '未填写' }}</span>
@@ -75,7 +86,7 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="主数据" min-width="150">
+          <el-table-column label="主数据" min-width="126">
             <template #default="{ row }">
               <div class="seed-cell">
                 <el-tag v-if="row.initialized" size="small" type="success" effect="plain">
@@ -94,22 +105,30 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="到期" width="172">
+          <el-table-column label="到期" width="196">
             <template #default="{ row }">
-              <span v-if="row.expireAt" :class="{ 'expired-text': row.expired }">
-                {{ dt(row.expireAt) }}
-              </span>
-              <span v-else class="muted">长期</span>
+              <div class="expire-cell">
+                <span v-if="row.expireAt" :class="{ 'expired-text': row.expired }">
+                  {{ dt(row.expireAt) }}
+                </span>
+                <span v-else class="muted">长期有效</span>
+                <span v-if="row.expireAt" class="expire-left" :class="`tone-${expireMeta(row).tone}`">
+                  {{ expireMeta(row).text }}
+                </span>
+              </div>
             </template>
           </el-table-column>
-          <el-table-column label="创建时间" width="150">
+          <el-table-column label="创建时间" width="140">
             <template #default="{ row }">
-              <span class="muted">{{ dt(row.createdAt) }}</span>
+              <span class="muted">{{ dt(row.createdAt).slice(0, 16) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="130" align="right" fixed="right">
+          <el-table-column label="操作" width="186" align="right" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+              <el-button v-if="!row.platform" link type="warning" @click="openRenew(row)">
+                续期
+              </el-button>
               <el-button
                 v-if="!row.platform"
                 link
@@ -165,7 +184,9 @@
             value-format="YYYY-MM-DD[T]HH:mm:ss"
             class="full-width"
           />
-          <p class="field-hint">只做展示与到期提醒，到期不会自动停用店铺</p>
+          <p class="field-hint">
+            到期后店铺会自动停用（登录与买家选店立即被拒）；提前续期请用列表里的「续期」
+          </p>
         </el-form-item>
         <el-form-item label="备注" prop="remark">
           <el-input
@@ -204,6 +225,62 @@
       </template>
     </el-drawer>
 
+    <el-drawer v-model="renewVisible" title="续期店铺" size="420px">
+      <div class="renew-box">
+        <div class="renew-shop">
+          <span class="renew-name">{{ renewing?.name }}</span>
+          <span class="yc-mono shop-code">{{ renewing?.code }}</span>
+        </div>
+        <p class="renew-current">
+          当前到期：{{ renewing?.expireAt ? dt(renewing.expireAt) : '长期有效' }}
+          <span v-if="renewing" class="expire-left" :class="`tone-${expireTone(renewing)}`">
+            {{ expireLeftText(renewing) }}
+          </span>
+        </p>
+
+        <div class="renew-presets">
+          <el-button
+            v-for="preset in RENEW_PRESETS"
+            :key="preset"
+            size="small"
+            :type="renewForm.days === preset ? 'primary' : 'default'"
+            @click="renewForm.days = preset"
+          >
+            {{ preset }} 天
+          </el-button>
+        </div>
+        <el-form label-width="72px" @submit.prevent>
+          <el-form-item label="续期天数">
+            <el-input-number v-model="renewForm.days" :min="1" :max="RENEW_MAX_DAYS" :step="1" />
+            <p v-if="renewError" class="field-hint err">{{ renewError }}</p>
+            <p v-else class="field-hint">提前续期从原到期时间顺延，已过期则从此刻起算</p>
+          </el-form-item>
+          <el-form-item label="顺带启用">
+            <el-switch v-model="renewForm.enable" />
+            <p class="field-hint">
+              开启后续期立即恢复经营；关闭时只延长到期时间，已停用的店仍需手动启用
+            </p>
+          </el-form-item>
+        </el-form>
+
+        <div class="renew-preview">
+          <span class="muted">续期后到期</span>
+          <b>{{ renewPreviewText || '—' }}</b>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="renewVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="renewingSubmitting"
+          :disabled="!!renewError"
+          @click="submitRenew"
+        >
+          确认续期
+        </el-button>
+      </template>
+    </el-drawer>
+
     <el-dialog v-model="resultVisible" title="初始化完成" width="460px">
       <div class="result-box">
         <p class="result-title">「{{ resultTenantName }}」本次新建</p>
@@ -225,11 +302,13 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import {
   adminBootstrapTenant,
   adminCreateTenant,
+  adminRenewTenant,
   adminTenantStatus,
   adminTenants,
   adminUpdateTenant,
@@ -238,22 +317,42 @@ import {
   bootstrapCreatedLines,
   bootstrapCreatedTotal,
   bootstrapSkippedLine,
+  expireLeftText,
+  expireTone,
   normalizeTenantCodeInput,
+  renewConfirmText,
+  renewDaysError,
+  renewPreview,
   tenantStatusMeta,
+  RENEW_MAX_DAYS,
+  RENEW_PRESETS,
   type BootstrapResult,
   type TenantItem,
 } from '../utils/tenant'
 
+const route = useRoute()
+const router = useRouter()
 const rows = ref<TenantItem[]>([])
 const loading = ref(false)
 const keyword = ref('')
 const filterStatus = ref<number | undefined>(undefined)
+/** 只看即将到期：走后端 expiring=true（阈值在服务端，前后端同一口径） */
+const filterExpiring = ref(false)
+
+/** 空态文案跟着筛选走：临期视图下说「没有临期店铺」比「还没建店」准确 */
+const emptyText = computed(() => {
+  if (filterExpiring.value) return '没有即将到期的店铺'
+  if (keyword.value.trim()) return '没有匹配的店铺，换个关键词试试'
+  if (filterStatus.value !== undefined) return '当前状态下没有店铺'
+  return '还没有其他店铺，点右上角新建'
+})
 
 const stats = computed(() => ({
   // 平台自营恒为启用，统计只算子店铺，避免「启用 3」把平台店也算进去
   enabled: rows.value.filter(r => !r.platform && r.status === 1).length,
   disabled: rows.value.filter(r => !r.platform && r.status === 0).length,
   uninitialized: rows.value.filter(r => !r.initialized).length,
+  expiring: rows.value.filter(r => r.expiringSoon).length,
 }))
 
 const drawerVisible = ref(false)
@@ -310,6 +409,10 @@ function statusMeta(row: any) {
   return tenantStatusMeta(row)
 }
 
+function expireMeta(row: any): { text: string; tone: string } {
+  return { text: expireLeftText(row), tone: expireTone(row) }
+}
+
 function dt(v: unknown) {
   if (!v) return '—'
   return String(v).replace('T', ' ')
@@ -321,6 +424,7 @@ async function load() {
     rows.value = await adminTenants({
       keyword: keyword.value.trim() || undefined,
       status: filterStatus.value,
+      expiring: filterExpiring.value ? true : undefined,
     })
   } catch {
     // 错误提示由 api 拦截器统一弹出
@@ -392,6 +496,50 @@ async function submit() {
   }
 }
 
+function toggleExpiring() {
+  filterExpiring.value = !filterExpiring.value
+  // 同步到地址栏，从店铺运营页跳过来时刷新不丢筛选
+  router.replace({ query: { ...route.query, expiring: filterExpiring.value ? 'true' : undefined } })
+  load()
+}
+
+const renewVisible = ref(false)
+const renewing = ref<TenantItem | null>(null)
+const renewingSubmitting = ref(false)
+const renewForm = reactive({ days: 30, enable: false })
+const renewError = computed(() => renewDaysError(renewForm.days))
+const renewPreviewText = computed(() =>
+  renewPreview(renewing.value?.expireAt, renewForm.days),
+)
+
+function openRenew(row: any) {
+  renewing.value = row
+  renewForm.days = 30
+  // 已停用或已过期的店，续期目的通常是恢复经营，默认顺手勾上启用
+  renewForm.enable = row.status !== 1 || row.expired === true
+  renewVisible.value = true
+}
+
+async function submitRenew() {
+  if (!renewing.value || renewError.value) return
+  renewingSubmitting.value = true
+  try {
+    const updated = await adminRenewTenant(renewing.value.id, {
+      days: renewForm.days,
+      enable: renewForm.enable,
+    })
+    ElMessage.success(
+      renewConfirmText(updated.name, renewForm.days, renewForm.enable).replace('将为', '已为'),
+    )
+    renewVisible.value = false
+    await load()
+  } catch {
+    // 错误提示由 api 拦截器统一弹出
+  } finally {
+    renewingSubmitting.value = false
+  }
+}
+
 async function bootstrap(row: any) {
   const confirmed = await ElMessageBox.confirm(
     `将为「${row.name}」播种商品分类、运费规则、会员等级、签到规则、评价奖励、售后原因与满减活动；已存在的类别自动跳过，可重复执行。`,
@@ -439,7 +587,12 @@ async function toggleStatus(row: any) {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  // 店铺运营页「即将到期店铺」卡会带 ?expiring=true 直达，直接落到临期视图
+  const q = route.query.expiring
+  if (q === 'true' || q === '1') filterExpiring.value = true
+  load()
+})
 </script>
 
 <style scoped>
@@ -480,6 +633,12 @@ onMounted(load)
 }
 .dot.warn {
   background: #f59e0b;
+}
+.dot.expiring {
+  background: #f97316;
+}
+.expiring-toggle {
+  height: 32px;
 }
 .head-right {
   display: flex;
@@ -528,6 +687,62 @@ onMounted(load)
 }
 .expired-text {
   color: #d97706;
+}
+.expire-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.expire-left {
+  font-size: 11px;
+}
+.expire-left.tone-muted {
+  color: #9ca3af;
+}
+.expire-left.tone-warn {
+  color: #d97706;
+  font-weight: 600;
+}
+.expire-left.tone-danger {
+  color: #dc2626;
+  font-weight: 600;
+}
+.renew-box {
+  font-size: 13px;
+}
+.renew-shop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.renew-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #111827;
+}
+.renew-current {
+  margin: 6px 0 16px;
+  font-size: 12px;
+  color: #6b7280;
+}
+.renew-presets {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.renew-preview {
+  margin-top: 8px;
+  padding: 12px 14px;
+  background: #f9fafb;
+  border: 1px dashed #e5e7eb;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.field-hint.err {
+  color: #dc2626;
 }
 .full-width {
   width: 100%;

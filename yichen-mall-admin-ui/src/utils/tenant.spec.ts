@@ -5,11 +5,20 @@ import {
   bootstrapCreatedTotal,
   bootstrapLabel,
   bootstrapSkippedLine,
+  expireLeftText,
+  expireTone,
   loginTenantCode,
   normalizeTenantCodeInput,
+  renewConfirmText,
+  renewDaysError,
+  renewPreview,
   tenantStatusMeta,
+  RENEW_PRESETS,
   type BootstrapResult,
 } from './tenant'
+
+/** 固定「现在」，避免用当前时钟导致断言随日期漂移。 */
+const NOW = new Date('2026-12-23T10:00:00')
 
 const RESULT: BootstrapResult = {
   tenantId: 2,
@@ -68,5 +77,52 @@ describe('tenant utils', () => {
     expect(loginTenantCode('plat')).toBeUndefined()
     expect(loginTenantCode(' PLAT ')).toBeUndefined()
     expect(loginTenantCode('Shop02')).toBe('shop02')
+  })
+
+  it('到期文案：长期 / 已过期 / 还剩 N 天 / 今日到期兜底', () => {
+    expect(expireLeftText({ expireAt: null, expired: false, expireDaysLeft: null })).toBe('长期有效')
+    expect(expireLeftText({ expireAt: '2026-12-01T00:00:00', expired: true, expireDaysLeft: 0 })).toBe(
+      '已过期',
+    )
+    expect(
+      expireLeftText({ expireAt: '2026-12-28T00:00:00', expired: false, expireDaysLeft: 5 }),
+    ).toBe('还剩 5 天')
+    expect(
+      expireLeftText({ expireAt: '2026-12-23T23:59:00', expired: false, expireDaysLeft: 0 }),
+    ).toBe('今日到期')
+  })
+
+  it('到期配色：长期中性、临期警示、过期危险', () => {
+    expect(expireTone({ expireAt: null, expired: false, expiringSoon: false })).toBe('muted')
+    expect(expireTone({ expireAt: '2026-12-01', expired: true, expiringSoon: false })).toBe('danger')
+    expect(expireTone({ expireAt: '2027-06-01', expired: false, expiringSoon: false })).toBe('muted')
+    expect(expireTone({ expireAt: '2026-12-28', expired: false, expiringSoon: true })).toBe('warn')
+  })
+
+  it('续期天数校验：整数且 1~3650', () => {
+    expect(renewDaysError(30)).toBe('')
+    expect(renewDaysError('365')).toBe('')
+    expect(renewDaysError(0)).toContain('1~3650')
+    expect(renewDaysError(3651)).toContain('1~3650')
+    expect(renewDaysError(1.5)).toContain('整数')
+    expect(renewDaysError('')).toContain('请填写')
+    expect(renewDaysError(null)).toContain('请填写')
+  })
+
+  it('续期预览：未到期从原到期时间顺延', () => {
+    expect(renewPreview('2027-01-01T00:00:00', 30, NOW)).toBe('2027-01-31 00:00')
+    expect(renewPreview('2027-01-01T00:00:00', 365, NOW)).toBe('2028-01-01 00:00')
+  })
+
+  it('续期预览：已过期或长期从此刻算', () => {
+    expect(renewPreview('2026-12-01T00:00:00', 30, NOW)).toBe('2027-01-22 10:00')
+    expect(renewPreview(null, 1, NOW)).toBe('2026-12-24 10:00')
+    expect(renewPreview('2027-01-01T00:00:00', 0, NOW)).toBe('')
+  })
+
+  it('续期确认文案说清是否顺便启用', () => {
+    expect(renewConfirmText('二号店', 30, true)).toContain('同时启用')
+    expect(renewConfirmText('二号店', 30, false)).toContain('仍需手动启用')
+    expect(RENEW_PRESETS).toEqual([30, 90, 365])
   })
 })

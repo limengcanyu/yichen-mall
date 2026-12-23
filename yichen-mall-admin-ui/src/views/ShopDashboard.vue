@@ -25,11 +25,18 @@
 
     <!-- 汇总：全平台口径，比率按汇总值重算（不是各店平均） -->
     <div class="kpi-grid">
-      <div v-for="k in kpiCards" :key="k.label" class="kpi-card">
+      <div
+        v-for="k in kpiCards"
+        :key="k.label"
+        class="kpi-card"
+        :class="{ clickable: k.to }"
+        @click="k.to && router.push(k.to)"
+      >
         <div class="kpi-top">
           <span class="kpi-label">{{ k.label }}</span>
+          <span v-if="k.to" class="kpi-link">去处理 →</span>
         </div>
-        <div class="kpi-value">{{ k.value }}</div>
+        <div class="kpi-value" :class="{ warn: k.warn }">{{ k.value }}</div>
         <div class="kpi-sub">{{ k.sub }}</div>
       </div>
     </div>
@@ -149,6 +156,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { adminShopDashboard, type ShopDashboardView } from '../api'
@@ -171,6 +179,7 @@ import {
   type ShopSortKey,
 } from '../utils/shopDashboard'
 
+const router = useRouter()
 const days = ref<DashboardDays>(normalizeDays(localStorage.getItem(DASHBOARD_DAYS_KEY)))
 const loading = ref(false)
 const loadError = ref('')
@@ -211,6 +220,13 @@ const kpiCards = computed(() => {
       label: '新增会员',
       value: String(t?.newMembers || 0),
       sub: `会员总数 ${t?.memberTotal || 0} 人`,
+    },
+    {
+      label: '即将到期店铺',
+      value: String(t?.todos?.expiringShops || 0),
+      sub: (t?.todos?.expiringShops || 0) > 0 ? '30 天内到期，点击去续期' : '暂无临期店铺',
+      to: '/tenants?expiring=true',
+      warn: (t?.todos?.expiringShops || 0) > 0,
     },
   ]
 })
@@ -269,7 +285,7 @@ onMounted(load)
 
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 12px;
   margin-bottom: 18px;
 }
@@ -285,6 +301,25 @@ onMounted(load)
 .kpi-label {
   font-size: 12px;
   color: var(--yc-muted);
+}
+
+.kpi-card.clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kpi-card.clickable:hover {
+  border-color: #fdba74;
+  box-shadow: 0 4px 14px rgb(249 115 22 / 12%);
+}
+
+.kpi-link {
+  font-size: 11px;
+  color: #ea580c;
+}
+
+.kpi-value.warn {
+  color: #ea580c;
 }
 
 .kpi-value {
