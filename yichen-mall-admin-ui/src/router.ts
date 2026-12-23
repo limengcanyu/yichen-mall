@@ -96,6 +96,12 @@ const router = createRouter({
           // platformOnly：只有平台自营的管理员能进，子店铺直达也被挡回工作台
           meta: { title: '店铺管理', platformOnly: true },
         },
+        {
+          path: 'shops',
+          component: () => import('./views/ShopDashboard.vue'),
+          // platformOnly：跨店数字只给平台超管，子店铺直达被挡回工作台（后端另有 403 兜底）
+          meta: { title: '店铺运营', platformOnly: true },
+        },
       ],
     },
     // 兜底：未匹配的路径回工作台，避免白屏

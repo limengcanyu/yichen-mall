@@ -158,6 +158,56 @@ export function adminDashboard(days: number): Promise<DashboardOverview> {
   return api.get('/admin/dashboard', { params: { days } }) as any
 }
 
+/** 跨店运营看板（仅平台超管）：全平台汇总 + 每店一行，按 GMV 降序。 */
+export interface ShopDashboardView {
+  range: { days: number; label: string; startDate: string; endDate: string }
+  total: {
+    gmv: number
+    netGmv: number
+    refundAmount: number
+    refundRate: number
+    orders: number
+    paidOrders: number
+    aov: number
+    newMembers: number
+    memberTotal: number
+    onSaleSpus: number
+    todos: ShopDashboardTodos
+  }
+  shops: {
+    id: number
+    code: string
+    name: string
+    platform: boolean
+    status: number
+    expired: boolean
+    initialized: boolean
+    gmv: number
+    netGmv: number
+    refundAmount: number
+    refundRate: number
+    orders: number
+    paidOrders: number
+    aov: number
+    newMembers: number
+    memberTotal: number
+    onSaleSpus: number
+    todos: ShopDashboardTodos
+  }[]
+}
+
+export interface ShopDashboardTodos {
+  waitShip: number
+  refundPending: number
+  waitReship: number
+  waitDiffPay: number
+}
+
+/** 拉跨店看板；子店管理员调用会拿到 403 业务码。 */
+export function adminShopDashboard(days: number): Promise<ShopDashboardView> {
+  return api.get('/admin/dashboard/shops', { params: { days } }) as any
+}
+
 /** 订单物流轨迹（管理端视角，读时懒同步）。 */
 export function adminOrderTraces(orderId: number | string): Promise<any> {
   return api.get(`/admin/orders/${orderId}/traces`) as any

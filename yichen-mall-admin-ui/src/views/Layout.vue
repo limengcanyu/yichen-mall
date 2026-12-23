@@ -139,6 +139,7 @@ import {
   UserFilled,
   Van,
   AlarmClock,
+  TrendCharts,
 } from '@element-plus/icons-vue'
 import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
 
@@ -172,6 +173,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/members', title: '会员', icon: User },
   { path: '/member-levels', title: '会员等级', icon: Medal },
   { path: '/tenants', title: '店铺管理', icon: Shop, platformOnly: true },
+  { path: '/shops', title: '店铺运营', icon: TrendCharts, platformOnly: true },
 ]
 
 /** 店铺管理只有平台超管能看到；后端另有 403 兜底，这里只是不给入口 */
