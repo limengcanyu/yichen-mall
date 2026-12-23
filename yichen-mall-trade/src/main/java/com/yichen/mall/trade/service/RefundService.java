@@ -37,6 +37,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -860,6 +862,23 @@ public class RefundService {
             throw new BizException("退款单不存在");
         }
         return refund;
+    }
+
+    /**
+     * 批量只读：按 id 取售后单，返回 id → 单（不存在的 id 不出现在结果里）。
+     *
+     * <p>只读、无副作用，供批量层做状态预检与回填结果状态；租户与逻辑删除条件由插件自动追加。
+     * 批量层不直接注入 {@code RefundMapper}，所有售后读取都从这里走。
+     */
+    public Map<Long, Refund> loadByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Refund> map = new LinkedHashMap<>();
+        for (Refund refund : refundMapper.selectBatchIds(ids)) {
+            map.put(refund.getId(), refund);
+        }
+        return map;
     }
 
     private Refund requireInProgress(Long refundId) {

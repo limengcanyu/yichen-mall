@@ -167,7 +167,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | /?status=&type=&orderNo=&reasonCode=&pageNo=&pageSize= | 售后单分页，按 id 倒序；status `0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 / 4 待买家退货 / 5 待商家收货 / 6 待商家补发 / 7 换货完成`，type `1 仅退款 / 2 退货退款 / 3 换货`；`reasonCode` 精确筛原因编码，特殊值 `UNCLASSIFIED` 只出无编码的历史单 |
+| GET | /?status=&type=&orderNo=&reasonCode=&pageNo=&pageSize= | 售后单分页，按 id 倒序；status `0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 / 4 待买家退货 / 5 待商家收货 / 6 待商家补发 / 7 换货完成 / 8 待买家补款`，type `1 仅退款 / 2 退货退款 / 3 换货`；`reasonCode` 精确筛原因编码，特殊值 `UNCLASSIFIED` 只出无编码的历史单 |
 | GET | /summary?days=1\|7\|30 | 区间汇总（M28）：按 `apply_time` 左闭右开，返回 `range{days,start,end}`、`total{count,quantity,amount}`、`byType[3]{type,label,count,quantity,amount,share}`（恒三项）、`byReason[≤10]{code,name,count,quantity,amount,share}`（按单数降序，名称取字典当前名）、`unclassified{count,quantity,amount}`；份额按件数，`days` 非法回落 7 |
 | GET | /{id} | 售后单详情：单据 + 明细行（换货明细含目标 SKU 三字段）+ 退货物流（公司/单号/寄出时间）+ 收货人/收货时间 + 换货补发物流（公司/单号/补发时间）+ `exchangeSummary` + 退差价三字段 + 申请前订单状态 |
 | POST | /{id}/approve | 仅退款：抢状态 → 渠道退款 → 按明细回补库存（流水 `change_type=5`）→ 订单按额度判定；退货退款：只转 `4 待买家退货`，不退款、不回补库存 |
@@ -178,6 +178,9 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | POST | /{id}/diff-pay | 发起补款 `{channel}`：仅 `8 待买家补款` + 补收方向可用；复用未支付补款单，新建时调 `DiffPayGateway` 预下单，返回 `payNo/amount/deadline` 与渠道参数 |
 | POST | /{id}/diff-pay/{payNo}/confirm | 买家确认补款 `{payNo, source}`：幂等；补款单 `0→1` 与售后单 `8→6` 同事务，返回到账时间 |
 | POST | /{id}/reject | 拒绝 `{rejectReason}（必填）：待审核是「审核拒绝」，待收货是「验货不符」；都会释放额度、订单退回申请前状态，不退款不回补库存 |
+| POST | /batch/approve | 批量同意（M45）`{ids:[...]}`：只处理 `0 待审核`，≤50 单、id 去重保序；**逐单独立事务、允许部分成功**，返回 `{requested,succeeded,skipped,failed,items:[{id,refundNo,result,statusAfter,message}]}`，`result` 为 `SUCCESS`（已按类型推进）/ `SKIPPED`（处理前状态已不符，未下发任何更新）/ `FAILED`（已尝试但业务失败，带原因）；金额/额度/库存/券与积分全部复用单笔实现 |
+| POST | /batch/reject | 批量拒绝（M45）`{ids:[...], rejectReason}`：只处理 `0 待审核`，理由整批生效（2~200 字）；结果结构同上。「待商家收货」的验货不符仍走单笔拒绝 |
+| POST | /batch/receive | 批量确认收货（M45）`{ids:[...]}`：只处理 `5 待商家收货`；退货退款→`1`，换货→`6` 或 `8`（按 `diff_direction` 由单笔服务决定）；结果结构同上 |
 
 退款执行顺序是「先抢状态、再调渠道」：渠道失败时整笔事务回滚，退款单保持原状态可重试；渠道退款号按退款单号幂等，重复调用不产生二次资金流。售后单状态：`0 待审核 → 1 已退款 / 2 已拒绝 / 3 已撤销`，退货退款额外走 `0 → 4 → 5 → 1`，换货走 `0 → 4 → 5 → 6 → 7`（金额恒 0、不占退款额度、不改订单状态）；换规格时收货按原 SKU 回补、补发按目标 SKU 扣减，两笔流水 SKU 不同但订单号相同。
 

@@ -3,9 +3,13 @@ package com.yichen.mall.trade.controller;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
+import com.yichen.mall.trade.dto.BatchRefundRejectRequest;
+import com.yichen.mall.trade.dto.BatchRefundRequest;
+import com.yichen.mall.trade.dto.BatchRefundResult;
 import com.yichen.mall.trade.dto.DiffPayOfflineRequest;
 import com.yichen.mall.trade.dto.RefundRejectRequest;
 import com.yichen.mall.trade.dto.RefundReturnRequest;
+import com.yichen.mall.trade.service.BatchRefundService;
 import com.yichen.mall.trade.service.RefundDiffPayService;
 import com.yichen.mall.trade.service.RefundService;
 import com.yichen.mall.trade.service.ReturnTraceService;
@@ -28,25 +32,28 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/admin/refunds")
-@Tag(name = "管理端-售后审核", description = "售后单列表与详情、同意/拒绝、确认收货、换货补发（仅 ADMIN）")
+@Tag(name = "管理端-售后审核", description = "售后单列表与详情、同意/拒绝、确认收货、换货补发、批量同意/拒绝/收货（仅 ADMIN）")
 public class AdminRefundController {
 
     private final RefundService refundService;
     private final RefundDiffPayService refundDiffPayService;
     private final ReturnTraceService returnTraceService;
+    private final BatchRefundService batchRefundService;
 
     public AdminRefundController(RefundService refundService,
                                  RefundDiffPayService refundDiffPayService,
-                                 ReturnTraceService returnTraceService) {
+                                 ReturnTraceService returnTraceService,
+                                 BatchRefundService batchRefundService) {
         this.refundService = refundService;
         this.refundDiffPayService = refundDiffPayService;
         this.returnTraceService = returnTraceService;
+        this.batchRefundService = batchRefundService;
     }
 
     @GetMapping
     @Operation(summary = "售后单列表",
             description = "按 id 倒序分页；status 取 0 待审核 / 1 已退款 / 2 已拒绝 / 3 已撤销 / "
-                    + "4 待买家退货 / 5 待商家收货 / 6 待商家补发 / 7 换货完成；"
+                    + "4 待买家退货 / 5 待商家收货 / 6 待商家补发 / 7 换货完成 / 8 待买家补款；"
                     + "type 取 1 仅退款 / 2 退货退款 / 3 换货；orderNo 支持模糊匹配；"
                     + "reasonCode 为售后原因编码，传 UNCLASSIFIED 只看历史自由文本单。")
     public R<PageResult<Map<String, Object>>> page(
@@ -124,6 +131,34 @@ public class AdminRefundController {
             @Valid @RequestBody RefundRejectRequest request) {
         refundService.reject(id, request, operator());
         return R.ok();
+    }
+
+    @PostMapping("/batch/approve")
+    @Operation(summary = "批量同意售后",
+            description = "仅处理「待审核」(0) 的单，一次最多 50 单、id 去重保序。逐单独立事务、允许部分成功："
+                    + "SUCCESS 已按类型推进（仅退款→已退款 1、退货退款/换货→待买家退货 4）、"
+                    + "SKIPPED 处理前状态已不符（未下发任何更新）、FAILED 已尝试但业务失败（带原因）。"
+                    + "金额、额度、库存、券与积分全部复用单笔实现，本接口不做任何重算。")
+    public R<BatchRefundResult> batchApprove(@Valid @RequestBody BatchRefundRequest request) {
+        return R.ok(batchRefundService.approve(request, operator()));
+    }
+
+    @PostMapping("/batch/reject")
+    @Operation(summary = "批量拒绝售后",
+            description = "仅处理「待审核」(0) 的单，理由对整批生效（2~200 字，会展示给买家）；"
+                    + "逐单独立事务、允许部分成功。拒绝后逐单释放订单售后额度、整单售后会让订单回退到申请前状态。"
+                    + "「待商家收货」的验货不符请走单笔拒绝。")
+    public R<BatchRefundResult> batchReject(@Valid @RequestBody BatchRefundRejectRequest request) {
+        return R.ok(batchRefundService.reject(request, operator()));
+    }
+
+    @PostMapping("/batch/receive")
+    @Operation(summary = "批量确认收货",
+            description = "仅处理「待商家收货」(5) 的单，一次最多 50 单；逐单独立事务、允许部分成功。"
+                    + "退货退款→已退款(1)（退款 + 回补库存），换货→待商家补发(6)，需补差价→待买家补款(8)，"
+                    + "分流由单笔服务按 diff_direction 决定。")
+    public R<BatchRefundResult> batchReceive(@Valid @RequestBody BatchRefundRequest request) {
+        return R.ok(batchRefundService.receive(request, operator()));
     }
 
     @PostMapping("/{id}/reship")
