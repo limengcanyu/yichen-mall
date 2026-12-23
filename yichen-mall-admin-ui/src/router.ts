@@ -1,5 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { isLoggedIn } from './api'
+import { isLoggedIn, isPlatformAdmin } from './api'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -90,6 +90,12 @@ const router = createRouter({
           component: () => import('./views/MemberLevels.vue'),
           meta: { title: '会员等级' },
         },
+        {
+          path: 'tenants',
+          component: () => import('./views/Tenants.vue'),
+          // platformOnly：只有平台自营的管理员能进，子店铺直达也被挡回工作台
+          meta: { title: '店铺管理', platformOnly: true },
+        },
       ],
     },
     // 兜底：未匹配的路径回工作台，避免白屏
@@ -103,6 +109,9 @@ router.beforeEach(to => {
   }
   if (to.path === '/login' && isLoggedIn()) {
     return '/'
+  }
+  if (to.meta.platformOnly && !isPlatformAdmin()) {
+    return '/dashboard'
   }
   return true
 })

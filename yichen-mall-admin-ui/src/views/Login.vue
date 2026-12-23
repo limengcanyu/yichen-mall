@@ -48,6 +48,18 @@
 
         <el-form :model="form" label-width="0" class="login-form" @keyup.enter="doLogin">
           <el-form-item>
+            <el-input
+              v-model="form.tenantCode"
+              size="large"
+              placeholder="店铺编码，留空进入平台自营（plat）"
+              clearable
+            >
+              <template #prefix
+                ><el-icon><Shop /></el-icon
+              ></template>
+            </el-input>
+          </el-form-item>
+          <el-form-item>
             <el-input v-model="form.username" size="large" placeholder="请输入用户名" clearable>
               <template #prefix
                 ><el-icon><User /></el-icon
@@ -81,7 +93,10 @@
 
         <div class="form-tip">
           <el-icon><InfoFilled /></el-icon>
-          <span>本地开发默认账号 <code>admin</code> / <code>yichen123</code>，生产环境请修改</span>
+          <span>
+            本地开发默认账号 <code>admin</code> / <code>yichen123</code>，生产环境请修改；
+            子店铺填其店铺编码登录，数据与平台自营完全隔离
+          </span>
         </div>
       </div>
       <p class="form-footer">© 2026 易宸商城 YiChen Mall · 易用的电商底座</p>
@@ -92,19 +107,24 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { User, Lock, ArrowRight, InfoFilled } from '@element-plus/icons-vue'
+import { User, Lock, Shop, ArrowRight, InfoFilled } from '@element-plus/icons-vue'
 import { api, saveLogin } from '../api'
+import { loginTenantCode } from '../utils/tenant'
 
 const router = useRouter()
-const form = reactive({ username: 'admin', password: '' })
+/** tenantCode 留空等同于平台自营，避免老用户升级后必须多填一格 */
+const form = reactive({ username: 'admin', password: '', tenantCode: '' })
 const loading = ref(false)
 
 async function doLogin() {
   if (!form.username || !form.password) return
   loading.value = true
   try {
-    const data: any = await api.post('/auth/login', form)
-    saveLogin(data.accessToken, data.username || form.username)
+    const payload: Record<string, string> = { username: form.username, password: form.password }
+    const tenantCode = loginTenantCode(form.tenantCode)
+    if (tenantCode) payload.tenantCode = tenantCode
+    const data: any = await api.post('/auth/login', payload)
+    saveLogin(data.accessToken, data.username || form.username, data.tenant)
     router.push('/')
   } finally {
     loading.value = false

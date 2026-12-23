@@ -15,7 +15,7 @@
         router
         class="side-menu"
       >
-        <el-menu-item v-for="m in menus" :key="m.path" :index="m.path">
+        <el-menu-item v-for="m in visibleMenus" :key="m.path" :index="m.path">
           <el-icon><component :is="m.icon" /></el-icon>
           <template #title>{{ m.title }}</template>
         </el-menu-item>
@@ -40,7 +40,8 @@
       <el-header class="topbar">
         <div class="crumb">
           <el-icon class="crumb-home"><House /></el-icon>
-          <span class="crumb-root">易宸商城</span>
+          <span class="crumb-root">{{ shopName }}</span>
+          <span v-if="shopCode" class="crumb-code">{{ shopCode }}</span>
           <span class="crumb-sep">/</span>
           <span class="crumb-current">{{ currentTitle }}</span>
         </div>
@@ -128,6 +129,7 @@ import {
   Lock,
   PictureFilled,
   RefreshLeft,
+  Shop,
   SwitchButton,
   Ticket,
   Coin,
@@ -138,7 +140,7 @@ import {
   Van,
   AlarmClock,
 } from '@element-plus/icons-vue'
-import { api, currentUsername, logout } from '../api'
+import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
 
 const appVersion = __APP_VERSION__
 
@@ -146,8 +148,13 @@ const route = useRoute()
 const router = useRouter()
 const collapsed = ref(false)
 const username = currentUsername()
+const tenant = currentTenant()
+/** 顶栏左侧展示当前店名；没有店铺信息（升级前的老令牌）回落品牌名 */
+const shopName = tenant?.name || '易宸商城'
+/** 子店铺额外挂一个编码 chip，方便确认自己登的是哪家店 */
+const shopCode = tenant && tenant.id !== 0 ? tenant.code : ''
 
-const menus = [
+const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[] = [
   { path: '/dashboard', title: '工作台', icon: DataAnalysis },
   { path: '/categories', title: '分类管理', icon: FolderOpened },
   { path: '/products', title: '商品管理', icon: Goods },
@@ -164,7 +171,11 @@ const menus = [
   { path: '/comments', title: '评价管理', icon: ChatDotRound },
   { path: '/members', title: '会员', icon: User },
   { path: '/member-levels', title: '会员等级', icon: Medal },
+  { path: '/tenants', title: '店铺管理', icon: Shop, platformOnly: true },
 ]
+
+/** 店铺管理只有平台超管能看到；后端另有 403 兜底，这里只是不给入口 */
+const visibleMenus = computed(() => menus.filter(m => !m.platformOnly || isPlatformAdmin()))
 
 const currentTitle = computed(() => menus.find(m => m.path === route.path)?.title || '工作台')
 
@@ -363,6 +374,19 @@ async function submitPassword() {
 }
 .crumb-root {
   color: #9ca3af;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crumb-code {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #eef2ff;
+  color: #4f46e5;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
 }
 .crumb-sep {
   color: #d1d5db;

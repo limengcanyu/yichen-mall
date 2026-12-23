@@ -1,6 +1,11 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { jwtExp } from './utils/jwt'
+import type { BootstrapResult, TenantItem } from './utils/tenant'
+
+export const TOKEN_KEY = 'yichen_token'
+export const USER_KEY = 'yichen_user'
+export const TENANT_KEY = 'yichen_tenant'
 
 /** 统一 API 客户端：自动携带 token、解包 R<T> 结构、401 跳登录 */
 export const api = axios.create({ baseURL: '/api', timeout: 10000 })
@@ -25,8 +30,9 @@ api.interceptors.response.use(
   err => {
     const r = err.response?.data
     if (err.response?.status === 401) {
-      localStorage.removeItem('yichen_token')
-      localStorage.removeItem('yichen_user')
+      localStorage.removeItem(TOKEN_KEY)
+      localStorage.removeItem(USER_KEY)
+      localStorage.removeItem(TENANT_KEY)
       if (!location.hash.startsWith('#/login')) {
         location.hash = '#/login'
       }
@@ -36,16 +42,43 @@ api.interceptors.response.use(
   },
 )
 
-export const TOKEN_KEY = 'yichen_token'
-export const USER_KEY = 'yichen_user'
+/** 登录响应里的店铺身份：登录页据此保存店名，顶栏与菜单可见性都读它。 */
+export interface TenantIdentity {
+  id: number
+  code: string
+  name: string
+}
 
-export function saveLogin(token: string, username: string) {
+export function saveLogin(token: string, username: string, tenant?: TenantIdentity | null) {
   localStorage.setItem(TOKEN_KEY, token)
   localStorage.setItem(USER_KEY, username)
+  if (tenant) {
+    localStorage.setItem(TENANT_KEY, JSON.stringify(tenant))
+  } else {
+    localStorage.removeItem(TENANT_KEY)
+  }
 }
 
 export function currentUsername(): string {
   return localStorage.getItem(USER_KEY) || ''
+}
+
+/** 当前登录的店铺；老令牌（M39 之前签发、没有店铺信息）返回 null。 */
+export function currentTenant(): TenantIdentity | null {
+  const raw = localStorage.getItem(TENANT_KEY)
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw)
+    return typeof parsed?.id === 'number' ? (parsed as TenantIdentity) : null
+  } catch {
+    return null
+  }
+}
+
+/** 只有平台自营（店铺 id = 0）能管店铺；老令牌按平台自营处理，避免升级后菜单消失。 */
+export function isPlatformAdmin(): boolean {
+  const tenant = currentTenant()
+  return tenant === null || tenant.id === 0
 }
 
 export function isLoggedIn(): boolean {
@@ -145,7 +178,61 @@ export function adminSyncReturnTraces(refundId: number | string): Promise<any> {
   return api.post(`/admin/refunds/${refundId}/return-traces/sync`) as any
 }
 
+/** 店铺查询条件：keyword 同时匹配编码与名称，status 1 启用 / 0 停用。 */
+export interface TenantQuery {
+  keyword?: string
+  status?: number
+}
+
+export interface TenantCreateBody {
+  code: string
+  name: string
+  contact?: string
+  phone?: string
+  expireAt?: string | null
+  remark?: string
+  adminUsername?: string
+  adminPassword?: string
+}
+
+export interface TenantUpdateBody {
+  name: string
+  contact?: string
+  phone?: string
+  expireAt?: string | null
+  remark?: string
+}
+
+/** 店铺列表（仅平台超管，平台自营固定第一行）。 */
+export function adminTenants(params: TenantQuery = {}): Promise<TenantItem[]> {
+  return api.get('/admin/tenants', { params }) as any
+}
+
+/** 新建店铺：同时按 adminUsername/adminPassword 开店长账号，主数据需再调初始化。 */
+export function adminCreateTenant(body: TenantCreateBody): Promise<TenantItem> {
+  return api.post('/admin/tenants', body) as any
+}
+
+/** 编辑店铺资料：编码不可改，只改名称/联系人/电话/到期/备注。 */
+export function adminUpdateTenant(
+  id: number | string,
+  body: TenantUpdateBody,
+): Promise<TenantItem> {
+  return api.put(`/admin/tenants/${id}`, body) as any
+}
+
+/** 启用（1）/ 停用（0）；平台自营不可停用。 */
+export function adminTenantStatus(id: number | string, status: number): Promise<TenantItem> {
+  return api.put(`/admin/tenants/${id}/status`, { status }) as any
+}
+
+/** 幂等初始化店铺主数据，返回本次新建数量与已跳过类别。 */
+export function adminBootstrapTenant(id: number | string): Promise<BootstrapResult> {
+  return api.post(`/admin/tenants/${id}/bootstrap`) as any
+}
+
 export function logout() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
+  localStorage.removeItem(TENANT_KEY)
 }
