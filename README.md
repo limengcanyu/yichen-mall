@@ -205,6 +205,7 @@ cd yichen-mall
 **指南**
 
 - [快速开始](docs-site/guide/quick-start.md)：环境准备、本地开发、功能回归
+- [演示导览](https://limengcanyu.github.io/yichen-mall/guide/demo.html)：20 分钟走完下单 → 售后 → 批量发货 → 商品批量 → 多店铺
 - [部署指南](docs-site/guide/deployment.md)：Docker Compose 与生产注意事项
 - [架构说明](docs-site/guide/architecture.md)：模块依赖、订单状态机、库存模型、支付设计
 - [常见问题](docs-site/guide/faq.md)

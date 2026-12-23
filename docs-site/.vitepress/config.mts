@@ -31,6 +31,7 @@ export default defineConfig({
         items: [
           { text: '项目介绍', link: '/' },
           { text: '快速开始', link: '/guide/quick-start' },
+          { text: '演示导览', link: '/guide/demo' },
           { text: '部署指南', link: '/guide/deployment' },
         ],
       },

@@ -66,56 +66,44 @@ cd yichen-mall-app-ui   && npm install && npm run dev   # http://localhost:5175
 
 ## 功能回归
 
+两条线：早期手工全链路脚本，与 CI 同款的整套回归。
+
+早期脚本 `functest.py` 覆盖 M0~M3 共 40 项断言（探活、认证、分类、商品、购物车、订单状态机、库存对账、支付与回调），适合排查基础设施问题：
+
 ```bash
 export YICHEN_ADMIN_PASSWORD=yichen123   # 与实际管理员密码一致
 python3 scripts/functest.py
 ```
 
-早期全链路脚本 `functest.py` 覆盖 M0~M3 共 **40 项断言**（探活、认证、分类、商品、购物车、订单状态机、库存对账、支付与回调），可手工回归；
-CI 自动跑的是下面四套 e2e，共 **131 项断言**（商城 44 / 会员 24 / 评价 40 / 支付并发 23）；后端单测 **239 项**（31 个测试类），管理端 **18 项**、H5 **21 项** vitest 纯函数单测（`npm run test`）。
 库存对账通过 `docker exec` 实查数据库；docker 不可用时自动跳过该项。默认查 Compose 栈的
 `yichen-mall-mysql-1`，若换过项目名/容器名则 `export YICHEN_MYSQL_CONTAINER=<你的容器名>`。
-脚本每次运行会先清空购物车，可重复执行。
 
-买家前台链路（游客会话 → 公开浏览 → 加购 → 下单 → 支付）回归：
-
-```bash
-python3 scripts/mall_e2e.py      # 32 项断言
-```
-
-会员体系链路（注册/登录 → 游客资产迁移 → 地址簿 → 角色隔离 → 收货快照）回归：
-
-```bash
-python3 scripts/member_e2e.py    # 24 项断言，手机号随机可重复运行
-```
-
-评价链路（提交评价 → 展示与评分汇总 → 后台审核/回复 → 商品卡片评分回写）回归：
-
-```bash
-export YICHEN_ADMIN_PASSWORD=yichen123   # 与实际管理员密码一致
-python3 scripts/comment_e2e.py
-```
-
-脚本覆盖未登录 401、未完成订单/越权/重复评价被拒、评分越界校验、带图上传、公开列表与评分汇总、后台隐藏后前台与聚合同步、商家回复、游客越权 403。运行前建议先 `./scripts/dev.sh demo` 复位演示数据，以便有一笔已完成订单可供评价。
-
-支付确认并发幂等（`SELECT ... FOR UPDATE` 行锁，8 线程同时确认同一支付单）回归：
-
-```bash
-export YICHEN_ADMIN_PASSWORD=yichen123
-python3 scripts/payment_concurrency_e2e.py   # 14 项断言，需 docker CLI 查 locked_stock
-```
-
-验证并发确认全部幂等成功、订单/支付单状态正确、`locked_stock` 恰好回落 1（无重复扣减）。运行后建议 `./scripts/dev.sh demo` 复位。
-
-以上脚本均需后端 8081 已启动（`./scripts/dev.sh start`），首次启动会自动导入演示分类与商品。
-
-### 一键跑全部回归（CI 同款）
+### 一键跑全部回归（CI 同款，29 套 / 1785 项断言）
 
 ```bash
 bash scripts/ci-e2e.sh
 ```
 
-该脚本是 CI 与本地共用的入口：自动以最小服务集（mysql / redis / s3 / app）启动，依次跑完上面
-四套回归（19 + 24 + 40 + 14 项），任一失败即返回非 0 并 dump 容器日志，最后复位演示数据并清理数据卷。
-本地跑完如需继续开发，再执行 `./scripts/dev.sh start` 恢复六服务全栈。
-这段流程已经接入 GitHub Actions 的 `e2e` job，每次 push / PR 自动执行，与单测 job 并行。
+脚本自动以最小服务集（mysql / redis / s3 / app）启动，依次跑完 29 套回归：商城、会员、评价、支付并发、售后退款、售后 v2、优惠券、订单中心、收藏足迹、物流轨迹、退货轨迹、运费规则、满减活动、评价运营、售后原因、限时折扣、会员积分、评价激励、签到、积分兑券、运营看板、退货物流、多租户、多店铺入口、跨店看板、店铺生命周期、店铺隔离、商品批量维护、售后批量、订单批量发货。
+
+任一失败即返回非 0 并 dump 容器日志，最后复位演示数据并清理数据卷；本地跑完如需继续开发，再 `./scripts/dev.sh start` 恢复六服务全栈。该流程已接入 GitHub Actions 的 `E2E regression` job，与单测 job 并行。
+
+### 单元测试与覆盖率门槛
+
+```bash
+mvn -B clean verify                          # 1051 项后端单测 + JaCoCo 门禁
+cd yichen-mall-admin-ui && npx vitest run     # 295 项
+cd yichen-mall-app-ui   && npx vitest run     # 268 项
+```
+
+`verify` 阶段带 JaCoCo `check`：逐模块行覆盖 ≥70%、分支 ≥55%，不达标构建直接失败（当前整体行 85.0% / 分支 71.7%）。
+
+> `clean` 不能省：`jacoco.exec` 默认追加写，不带 `clean` 会残留上一轮数据造成假绿。
+
+### 压测
+
+```bash
+bash scripts/load/run.sh      # 隔离环境：独立库 + 独立 Redis db + 独立容器，不碰演示数据
+```
+
+四场景基线（分类树 / 首页热销 / 商品详情 / 下单链路）见 `docs/性能基线_2026-12-22.md`。

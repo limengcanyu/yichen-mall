@@ -12,6 +12,9 @@ hero:
     - theme: alt
       text: 架构设计
       link: /guide/architecture
+    - theme: alt
+      text: 演示导览
+      link: /guide/demo
 
 features:
   - icon: 🚀
@@ -25,5 +28,8 @@ features:
     details: 商品、购物车、订单状态机、库存三段式、支付抽象层，核心业务一次给全。
   - icon: 🛠️
     title: 面向开发者
-    details: 统一响应/异常、239 项后端单测 + 39 项前端单测 + 131 项端到端断言、AI 工具友好文档，二次开发不摸黑。
+    details: 统一响应/异常、1051 项后端单测（行覆盖 85.0%）+ 563 项前端单测 + 29 套 e2e 共 1785 项断言、AI 工具友好文档，二次开发不摸黑。
+  - icon: 🎬
+    title: 可演示
+    details: 20 分钟演示脚本覆盖下单、售后、批量发货、批量售后、商品批量维护与多店铺，每一步都能对应到设计文档与里程碑。
 ---
