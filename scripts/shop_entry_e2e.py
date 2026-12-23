@@ -385,6 +385,10 @@ check("启用/停用不影响平台自营", total_of((st, r)) == plat_total, tot
 print("== J. 清理测试店铺 ==")
 if CREATED_IDS:
     ids = ",".join(str(i) for i in CREATED_IDS)
+    # 先经 API 停用，让 TenantDirectory 的 60s 本地缓存失效——否则 SQL 删完店铺后
+    # 公开列表还会从缓存里把已删的店吐出来（M43 全量回归踩到过，属测试脚手架问题）
+    for sid in CREATED_IDS:
+        call("PUT", f"/api/admin/tenants/{sid}/status", {"status": 0}, token=ADMIN)
     cleaned = db_exec(";".join([
         f"DELETE FROM oms_pay_record WHERE tenant_id IN ({ids})",
         f"DELETE FROM oms_order_item WHERE tenant_id IN ({ids})",
