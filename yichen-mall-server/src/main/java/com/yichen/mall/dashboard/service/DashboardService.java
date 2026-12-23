@@ -93,16 +93,15 @@ public class DashboardService {
      * @param days 区间天数，只接受 1/7/30，null 或其它值回落 {@value #DEFAULT_DAYS}
      */
     public DashboardOverview overview(Integer days) {
-        int rangeDays = normalizeDays(days);
-        LocalDate today = LocalDate.now();
-        LocalDate startDate = today.minusDays(rangeDays - 1L);
-        LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = today.plusDays(1).atStartOfDay();
-        LocalDateTime prevStart = start.minusDays(rangeDays);
-        LocalDateTime prevEnd = start;
+        DashboardRange range = DashboardRange.of(normalizeDays(days));
+        int rangeDays = range.days();
+        LocalDate today = range.today();
+        LocalDate startDate = range.startDate();
+        LocalDateTime start = range.start();
+        LocalDateTime end = range.end();
 
         DashboardOverview.Metrics current = metricsOf(start, end);
-        DashboardOverview.Metrics previous = metricsOf(prevStart, prevEnd);
+        DashboardOverview.Metrics previous = metricsOf(range.prevStart(), range.prevEnd());
         DashboardOverview.Metrics withCompare = attachCompare(current, previous);
 
         Map<Integer, Long> byStatus = statusCounts();
@@ -161,7 +160,7 @@ public class DashboardService {
         return current.subtract(prev).multiply(HUNDRED).divide(prev, SCALE_RATE, RoundingMode.HALF_UP);
     }
 
-    private DashboardOverview.Metrics metricsOf(LocalDateTime start, LocalDateTime end) {
+    DashboardOverview.Metrics metricsOf(LocalDateTime start, LocalDateTime end) {
         BigDecimal gmv = money(orderMapper.sumPayAmountBetween(start, end));
         BigDecimal refundAmount = money(refundMapper.sumRefundedBetween(start, end));
         long orders = orderMapper.countCreatedBetween(start, end);
@@ -259,7 +258,7 @@ public class DashboardService {
         return lowStockThreshold >= 0;
     }
 
-    private Map<Integer, Long> statusCounts() {
+    Map<Integer, Long> statusCounts() {
         Map<Integer, Long> byStatus = new LinkedHashMap<>();
         for (Map<String, Object> row : orderMapper.countGroupByStatus()) {
             byStatus.merge((int) toLong(row.get("status_val")), toLong(row.get("order_count")), Long::sum);

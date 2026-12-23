@@ -63,8 +63,13 @@ public class TenantService {
      * 平台超管校验：非 0 号租户的令牌一律拒绝。租户接口与初始化都走这里，避免漏校验。
      */
     public static void requirePlatformAdmin() {
+        requirePlatformAdmin("仅平台超管可管理店铺");
+    }
+
+    /** 平台超管闸门（指定文案）：判定只有这一份，调用方只定制提示语。 */
+    public static void requirePlatformAdmin(String message) {
         if (TenantContext.getTenantId() != TenantContext.DEFAULT_TENANT_ID) {
-            throw new BizException(ResultCode.FORBIDDEN.getCode(), "仅平台超管可管理店铺");
+            throw new BizException(ResultCode.FORBIDDEN.getCode(), message);
         }
     }
 
