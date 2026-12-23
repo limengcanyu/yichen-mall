@@ -17,6 +17,14 @@ public interface SpuMapper extends BaseMapper<Spu> {
             + "AND (spu_no IS NULL OR spu_no = '')")
     int fillSpuNo(@Param("spuId") Long spuId, @Param("spuNo") String spuNo);
 
+    /**
+     * 批量补齐空商品编码：给绕过 {@code SpuService} 写入的行兜底（演示 SQL、手工修数、外部同步）。
+     * <p>只更新空码行，幂等；租户条件由插件追加，调用方必须已有租户上下文。
+     */
+    @Update("UPDATE pms_spu SET spu_no = CONCAT('SP', LPAD(id, 6, '0')) "
+            + "WHERE deleted = 0 AND (spu_no IS NULL OR spu_no = '')")
+    int backfillSpuNo();
+
     /** 支付成功累加销量（口径 = 已付款件数，取消不回退）。 */
     @Update("UPDATE pms_spu SET sold_count = sold_count + #{qty} WHERE id = #{spuId} AND deleted = 0")
     int incrementSoldCount(@Param("spuId") Long spuId, @Param("qty") Integer qty);

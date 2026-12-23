@@ -73,6 +73,17 @@ public interface SkuMapper extends BaseMapper<Sku> {
     int fillSkuNo(@Param("skuId") Long skuId, @Param("skuNo") String skuNo);
 
     /**
+     * 批量补齐空规格编码（{@code {spuNo}-{skuId}}）。
+     * <p>子查询取值而非 JOIN UPDATE：JOIN 在租户插件改写下的行为不够确定，子查询里 {@code pms_spu}
+     * 也会被正常追加租户条件。只更新空码行，幂等。
+     */
+    @Update("UPDATE pms_sku SET sku_no = CONCAT((SELECT p.spu_no FROM pms_spu p WHERE p.id = pms_sku.spu_id), "
+            + "'-', LPAD(id, 4, '0')) WHERE deleted = 0 AND (sku_no IS NULL OR sku_no = '') "
+            + "AND EXISTS (SELECT 1 FROM pms_spu p WHERE p.id = pms_sku.spu_id AND p.deleted = 0 "
+            + "AND p.spu_no IS NOT NULL AND p.spu_no <> '')")
+    int backfillSkuNo();
+
+    /**
      * 批量取多个 SPU 的最低<b>成交价</b>，口径与 {@code SpuService.MIN_PRICE_SQL} 一致：
      * 单 SKU 取 {@code MIN(生效促销价, 原价)}（M31 限时折扣），同 SPU 再取最低。
      *

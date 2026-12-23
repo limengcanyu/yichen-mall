@@ -3,6 +3,8 @@ package com.yichen.mall.product.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.tenant.TenantContext;
+import com.yichen.mall.framework.tenant.TenantDirectory;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
@@ -51,10 +53,12 @@ public class SpuNoService {
 
     private final SpuMapper spuMapper;
     private final SkuMapper skuMapper;
+    private final TenantDirectory tenantDirectory;
 
-    public SpuNoService(SpuMapper spuMapper, SkuMapper skuMapper) {
+    public SpuNoService(SpuMapper spuMapper, SkuMapper skuMapper, TenantDirectory tenantDirectory) {
         this.spuMapper = spuMapper;
         this.skuMapper = skuMapper;
+        this.tenantDirectory = tenantDirectory;
     }
 
     /** 按 SPU id 生成商品编码：{@code SP} + 6 位零填充（超过 6 位自然变长）。 */
@@ -154,6 +158,24 @@ public class SpuNoService {
         }
         sku.setSkuNo(finalNo);
         return finalNo;
+    }
+
+    /**
+     * 批量补齐空编码，返回补写条数（SPU + SKU）。
+     *
+     * <p>正常写入都会经过 {@link #ensureSpuNo} / {@link #ensureSkuNo}，但仍有两条旁路会留下空码：
+     * 演示数据脚本（{@code scripts/demo_data.sql} 裸 INSERT）、手工修数或未来的外部同步。
+     * 编码是批量维护的锚点，空码等于这批商品无法导入导出，因此在启动时补一次。
+     *
+     * <p><b>逐启用租户执行</b>：租户条件由插件追加，没有上下文时只会命中平台自营。
+     * 只更新空码行，反复执行幂等。
+     */
+    public int backfillMissing() {
+        int filled = 0;
+        for (Long tenantId : tenantDirectory.enabledTenantIds()) {
+            filled += TenantContext.call(tenantId, () -> spuMapper.backfillSpuNo() + skuMapper.backfillSkuNo());
+        }
+        return filled;
     }
 
     /** 按编码查 SPU（同店范围由租户插件保证），查不到返回 {@code null}。 */

@@ -70,7 +70,8 @@ class SpuServiceTest {
         // 编码回写默认成功（M44）：真实 SpuNoService 依赖两个 mapper，用真实实例避免再 mock 一层
         org.mockito.Mockito.when(spuMapper.fillSpuNo(any(), any())).thenReturn(1);
         org.mockito.Mockito.when(skuMapper.fillSkuNo(any(), any())).thenReturn(1);
-        spuNoService = new SpuNoService(spuMapper, skuMapper);
+        spuNoService = new SpuNoService(spuMapper, skuMapper,
+                mock(com.yichen.mall.framework.tenant.TenantDirectory.class));
         service = new SpuService(spuMapper, skuMapper, categoryMapper, skuReferenceChecker,
                 flashSaleService, spuNoService);
     }

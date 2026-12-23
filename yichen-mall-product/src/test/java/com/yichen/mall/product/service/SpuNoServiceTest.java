@@ -3,6 +3,7 @@ package com.yichen.mall.product.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.tenant.TenantDirectory;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
@@ -22,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 /**
@@ -31,6 +33,7 @@ class SpuNoServiceTest {
 
     private SpuMapper spuMapper;
     private SkuMapper skuMapper;
+    private TenantDirectory tenantDirectory;
     private SpuNoService service;
 
     @BeforeAll
@@ -44,7 +47,8 @@ class SpuNoServiceTest {
     void setUp() {
         spuMapper = mock(SpuMapper.class);
         skuMapper = mock(SkuMapper.class);
-        service = new SpuNoService(spuMapper, skuMapper);
+        tenantDirectory = mock(TenantDirectory.class);
+        service = new SpuNoService(spuMapper, skuMapper, tenantDirectory);
     }
 
     @Test
@@ -207,5 +211,18 @@ class SpuNoServiceTest {
         sku.setId(id);
         sku.setSkuNo(skuNo);
         return sku;
+    }
+
+    @Test
+    void backfillMissingRunsPerEnabledTenantAndSumsRows() {
+        when(tenantDirectory.enabledTenantIds()).thenReturn(java.util.List.of(0L, 7L));
+        // 平台自营补 2 个 SPU + 3 个 SKU，子店补 0
+        when(spuMapper.backfillSpuNo()).thenReturn(2, 0);
+        when(skuMapper.backfillSkuNo()).thenReturn(3, 0);
+
+        assertEquals(5, service.backfillMissing());
+        // 逐租户各跑一遍（两店 × (SPU+SKU) = 4 次）
+        verify(spuMapper, times(2)).backfillSpuNo();
+        verify(skuMapper, times(2)).backfillSkuNo();
     }
 }
