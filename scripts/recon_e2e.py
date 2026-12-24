@@ -25,6 +25,7 @@
 """
 import json
 import os
+import random
 import subprocess
 import sys
 import time
@@ -39,13 +40,12 @@ ADMIN_PASSWORD = os.environ.get("YICHEN_ADMIN_PASSWORD")
 if not ADMIN_PASSWORD:
     sys.exit("请设置环境变量 YICHEN_ADMIN_PASSWORD（初始管理员密码）")
 MYSQL_CONTAINER = os.environ.get("YICHEN_MYSQL_CONTAINER", "yichen-mall-mysql-1")
-MEMBER_PHONE = os.environ.get("YICHEN_MEMBER_PHONE", "13900008888")
-MEMBER_PASSWORD = os.environ.get("YICHEN_MEMBER_PASSWORD", "yichen123")
 
 RESULTS = []
-TAG = f"{int(time.time()) % 100000:05d}"
+TAG = f"{int(time.time()) % 100000:05d}{random.randint(10, 99)}"
 BOUNDARY = "----YichenReconE2E"
 ADMIN = ""
+_PHONE_SEQ = 0
 
 
 def call(method, path, body=None, token=None):
@@ -156,9 +156,21 @@ def login():
     return token
 
 
-def member_login():
-    st, r = call("POST", "/api/member/auth/login", {"phone": MEMBER_PHONE, "password": MEMBER_PASSWORD})
-    return (data_of((st, r)) or {}).get("accessToken")
+def new_member(prefix):
+    """自注册一个独享会员（不复用演示会员）：注册即登录，返回令牌，空则直接退出并带上原因。
+
+    手机号用 TAG 末 6 位 + 2 位自增序号拼满 11 位；TAG 必须定长 7 位，否则 `TAG[-6:]` 取不满、
+    手机号变 10 位会被「手机号格式不正确」拒（同 sign_in_e2e / points_e2e 的既有坑）。
+    """
+    global _PHONE_SEQ
+    _PHONE_SEQ += 1
+    phone = f"139{TAG[-6:]}{_PHONE_SEQ:02d}"[:11]
+    st, r = call("POST", "/api/member/auth/register",
+                 {"phone": phone, "password": "abc123456", "nickname": f"对账{prefix}"})
+    token = (data_of((st, r)) or {}).get("accessToken")
+    if not token:
+        sys.exit(f"注册对账测试会员失败：{phone} -> {st} {r}")
+    return token
 
 
 def clear_batches(channel, recon_date):
@@ -220,7 +232,7 @@ def main():
     # ---------- 1. 权限与入参校验 ----------
     st, r = call("POST", "/api/admin/recon/batches", {"channel": "mock", "reconDate": recon_date})
     check("匿名执行对账被拒（401）", st == 401, f"{st} {r}")
-    member = member_login()
+    member = new_member("权限")
     st, r = call("POST", "/api/admin/recon/batches", {"channel": "mock", "reconDate": recon_date}, member)
     check("会员执行对账被拒（403）", st == 403, f"{st} {r}")
     st, r = run_recon("", recon_date)
