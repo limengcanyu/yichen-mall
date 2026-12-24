@@ -91,6 +91,29 @@ def db_query(sql):
         return None
 
 
+def quiet_promotions(admin):
+    """开跑前停用所有进行中的满减与限时折扣。
+
+    演示态（`scripts/demo-seed.sh`）会主动启用种子满减与限时折扣，运营手里也可能有活动；
+    它们会改成交价，让「实付 = 商品总额 − 券额」这类断言失真。本套只看券，所以先清场。
+    """
+    turned = 0
+    for path, admin_path in (("/api/mall/promotions", "/api/admin/promotions"),
+                             ("/api/mall/flash-sales", "/api/admin/flash-sales")):
+        st, r = call("GET", path)
+        rows = data(r) if code(r) == 0 else None
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not row.get("id"):
+                continue
+            st, resp = call("PUT", f"{admin_path}/{row['id']}/status", {"enabled": 0}, admin)
+            if code(resp) == 0:
+                turned += 1
+    print(f"    已停用进行中的促销活动 {turned} 条（避免成交价被活动改动）")
+    return turned
+
+
 def pick_sku(min_price=Decimal("300")):
     """挑一个库存充足、价格不低于 min_price 的演示 SKU，返回 (spuId, skuId, price)。
 
@@ -189,6 +212,7 @@ check("管理员登录成功", bool(ADMIN), str(r)[:140])
 if not ADMIN:
     sys.exit(1)
 
+quiet_promotions(ADMIN)
 SPU_ID, SKU_ID, SKU_PRICE = pick_sku()
 print(f"    演示商品：SPU {SPU_ID} / SKU {SKU_ID} / ¥{SKU_PRICE}")
 created = []

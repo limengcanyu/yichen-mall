@@ -15,6 +15,8 @@
     export YICHEN_API=http://localhost:8081
     export YICHEN_MYSQL_CONTAINER=yichen-mall-mysql-1（超时关单与下架用例查库校验用，缺 docker 时跳过该组）
 """
+import csv
+import io
 import json
 import os
 import random
@@ -421,6 +423,89 @@ check("起止日期倒挂被拒", json.loads(body.decode()).get("msg") == "开�
       body[:100])
 st, _, body = raw_get("/api/admin/orders/export?status=9", ADMIN)
 check("非法订单状态被拒", "非法订单状态" in json.loads(body.decode()).get("msg", ""), body[:100])
+
+# ---------- 7. 导出订单明细（M53） ----------
+print("\n--- 7. 导出订单明细（M53）---")
+
+st, _, body = raw_get("/api/admin/orders/items/export")
+check("明细导出未登录被拒（401）", st == 401, st)
+
+st, headers, body = raw_get("/api/admin/orders/items/export", ADMIN)
+ctype = headers.get("Content-Type", "")
+disp = headers.get("Content-Disposition", "")
+check("明细导出返回 200 + text/csv", st == 200 and ctype.startswith("text/csv"), f"{st} {ctype}")
+check("Content-Disposition 带 order-items-*.csv",
+      "attachment" in disp and "order-items-" in disp and disp.endswith('.csv"'), disp)
+check("明细正文以 UTF-8 BOM 开头", body[:3] == b"\xef\xbb\xbf", body[:6])
+
+reader = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))
+header, item_rows = reader[0], reader[1:]
+expected_item_headers = ["orderNo", "status", "statusLabel", "userId", "createdAt", "payTime",
+                         "skuNo", "spuId", "spuName", "skuId", "skuName", "quantity", "skuPrice",
+                         "originPrice", "flashSaleName", "lineAmount", "refundedQuantity",
+                         "orderPayAmount", "orderRefundedAmount"]
+check("明细表头 19 列与设计一致", header == expected_item_headers, ",".join(header)[:150])
+
+db_items = db_query("SELECT COUNT(*) FROM yichen_mall.oms_order_item i "
+                    "JOIN yichen_mall.oms_order o ON o.id = i.order_id "
+                    "WHERE i.deleted = 0 AND o.deleted = 0 AND o.tenant_id = 0;")
+check("明细行数与库内明细数一致",
+      db_items is not None and str(len(item_rows)) == db_items,
+      f"导出 {len(item_rows)} 行 / 库内 {db_items}")
+
+seen, adjacent, prev = set(), True, None
+for r in item_rows:
+    no = r[0]
+    if prev is not None and no != prev:
+        if no in seen:
+            adjacent = False
+            break
+        seen.add(prev)
+    prev = no
+check("同一订单的明细行连续（不交错）",
+      adjacent and bool(item_rows),
+      f"{len(item_rows)} 行 / {len({r[0] for r in item_rows})} 单")
+
+check("lineAmount = skuPrice × quantity（前 20 行）",
+      bool(item_rows) and all(
+          abs(float(r[12]) * int(r[11]) - float(r[15])) < 0.005 for r in item_rows[:20]),
+      item_rows[0][11:16] if item_rows else "空表")
+
+st, _, body = raw_get("/api/admin/orders/items/export?status=1", ADMIN)
+rows1 = list(csv.reader(io.StringIO(body.decode("utf-8-sig"))))[1:]
+check("明细 status=1 过滤后每行待发货且 statusLabel 一致",
+      bool(rows1) and all(r[1] == "1" and r[2] == "待发货" for r in rows1), len(rows1))
+
+# 退款件数只算已完成（status=1）的售后单：拿库里一条真实退款明细对账
+ref_item = db_query("SELECT ri.order_item_id FROM yichen_mall.oms_refund_item ri "
+                    "JOIN yichen_mall.oms_refund rf ON rf.id = ri.refund_id "
+                    "AND rf.deleted = 0 AND rf.status = 1 "
+                    "WHERE ri.deleted = 0 ORDER BY ri.id LIMIT 1;")
+if ref_item:
+    oi_id = ref_item.split("\t")[0]
+    owner = db_query(f"SELECT o.order_no, i.sku_id FROM yichen_mall.oms_order_item i "
+                     f"JOIN yichen_mall.oms_order o ON o.id = i.order_id WHERE i.id = {oi_id};")
+    qty = db_query(f"SELECT COALESCE(SUM(ri.quantity), 0) FROM yichen_mall.oms_refund_item ri "
+                   f"JOIN yichen_mall.oms_refund rf ON rf.id = ri.refund_id "
+                   f"AND rf.deleted = 0 AND rf.status = 1 "
+                   f"WHERE ri.deleted = 0 AND ri.order_item_id = {oi_id};")
+    if owner and qty is not None:
+        order_no, sku_id = owner.split("\t", 1)
+        hit = [r for r in item_rows if r[0] == order_no and r[9] == sku_id]
+        check("退款件数只算已完成售后单（与库内对账）",
+              bool(hit) and hit[0][16] == qty,
+              f"{order_no}/{sku_id} 导出 {hit[0][16] if hit else '-'} / 库内 {qty}")
+    else:
+        check("退款件数只算已完成售后单（与库内对账）", False, "查库失败")
+else:
+    print("  · 跳过退款件数对账（库里没有已完成售后单）")
+
+st, _, body = raw_get("/api/admin/orders/items/export?from=2026-12-31&to=2026-12-01", ADMIN)
+check("明细导出起止日期倒挂被拒",
+      json.loads(body.decode()).get("msg") == "开始日期不能晚于结束日期", body[:100])
+st, _, body = raw_get("/api/admin/orders/items/export?status=9", ADMIN)
+check("明细导出非法订单状态被拒",
+      "非法订单状态" in json.loads(body.decode()).get("msg", ""), body[:100])
 
 total = len(RESULTS)
 passed = sum(RESULTS)
