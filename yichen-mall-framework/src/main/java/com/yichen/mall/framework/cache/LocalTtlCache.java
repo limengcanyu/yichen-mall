@@ -3,6 +3,7 @@ package com.yichen.mall.framework.cache;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -22,6 +23,10 @@ import java.util.function.Supplier;
  * 已持有旧锁）同一 key 可能加载两次，结果由后写者覆盖——正确性没问题，只是多查一次；
  * 换来的是没有复杂状态机、不引 Caffeine。
  *
+ * <p><b>失效与并发</b>：{@link #invalidate()} 递增一个代数（generation）。若某线程在
+ * {@code invalidate()} 之前开始加载、之后才拿到结果，它不会把这份**旧数据**写回缓存
+ * （否则新分类要等下一个 TTL 才可见）；调用方仍拿到本次结果，只是不入缓存。
+ *
  * <p><b>容量</b>：超限先清过期项，仍超限整体清空（这些缓存都是「同一批 key 反复读」的形态，
  * 做 LRU 收益不抵复杂度）。锁表跟随缓存一起清，且超过 {@code maxSize * 4} 时也清一次，
  * 避免长尾 key 把锁对象留在内存里。
@@ -36,6 +41,8 @@ public class LocalTtlCache<K, V> {
     private final LongSupplier clock;
     private final Map<K, Entry<V>> cache = new ConcurrentHashMap<>();
     private final Map<K, ReentrantLock> locks = new ConcurrentHashMap<>();
+    /** 写路径失效代数：加载期间发生过 {@link #invalidate()} 就不写回。 */
+    private final AtomicLong generation = new AtomicLong();
 
     /**
      * @param ttlSeconds 存活秒数，{@code <=0} 表示关闭缓存（每次直算，不加锁）
@@ -75,9 +82,13 @@ public class LocalTtlCache<K, V> {
             if (reloaded != null) {
                 return reloaded;
             }
+            long gen = generation.get();
             V value = loader.get();
-            evictIfNecessary(clock.getAsLong());
-            cache.put(key, new Entry<>(value, clock.getAsLong()));
+            // 加载期间如果发生过失效（数据已变），这份结果可能是旧的：不写回，下个请求重新加载
+            if (generation.get() == gen) {
+                evictIfNecessary(clock.getAsLong());
+                cache.put(key, new Entry<>(value, clock.getAsLong()));
+            }
             return value;
         } finally {
             lock.unlock();
@@ -101,8 +112,9 @@ public class LocalTtlCache<K, V> {
         cache.put(key, new Entry<>(value, clock.getAsLong()));
     }
 
-    /** 清空缓存与锁表（写路径主动失效用）。 */
+    /** 清空缓存与锁表（写路径主动失效用），并让正在加载的旧结果不再写回。 */
     public void invalidate() {
+        generation.incrementAndGet();
         cache.clear();
         locks.clear();
     }

@@ -8,7 +8,8 @@ M48-1/2/3 三个本地缓存收敛成一份 `LocalTtlCache`，并加上 single-f
 
 1. **新增 `framework/cache/LocalTtlCache<K, V>`** —— 把「TTL + 容量（超限先清过期、仍超限整体清空）+ `invalidate` + `peek`/`put` + `enabled`」收敛成一份实现，替掉三份复制粘贴。
 2. **防击穿（single-flight）** —— 同一 key 用 per-key `ReentrantLock` + 双重检查：只有一个线程去加载，其余等待后直接读。不追求严格 single-flight（极端竞态最多多查一次），不引 Caffeine。
-3. **三个缓存改成薄壳** —— `CatalogCountCache` / `FlashSaleCache` / `CategoryTreeCache` 保留各自的 Spring 组件、配置项与业务注释，内部换成一个 `LocalTtlCache`；**公开签名、配置项名、默认值一位不动**，业务代码零改动。
+3. **失效与加载的竞态**（实现时补的一个真缺陷）——写路径 `invalidate()` 时，若另一个线程已经在加载旧数据，它会把旧结果写回缓存，新分类/新计数要等下一个 TTL 才可见。现在 `invalidate()` 递增一个失效代数，加载线程拿到结果后比对代数，不一致就不写回（调用方仍拿到本次结果）。代价是一个 `AtomicLong` 的两次读。
+4. **三个缓存改成薄壳** —— `CatalogCountCache` / `FlashSaleCache` / `CategoryTreeCache` 保留各自的 Spring 组件、配置项与业务注释，内部换成一个 `LocalTtlCache`；**公开签名、配置项名、默认值一位不动**，业务代码零改动。
 
 ## 实测
 
@@ -37,9 +38,9 @@ M48-1/2/3 三个本地缓存收敛成一份 `LocalTtlCache`，并加上 single-f
 
 ## 测试
 
-- 新增 `LocalTtlCacheTest` **11 例**，含「8 线程同时 miss → loader 只被调用 1 次」的并发用例。
+- 新增 `LocalTtlCacheTest` **12 例**，含「8 线程同时 miss → loader 只被调用 1 次」和「加载期间失效 → 旧值不写回」两个竞态用例。
 - 三个旧缓存测试文件（9 + 7 + 7 例）**一行未改**仍然全绿——这是重构没动口径的直接证据。
-- 后端单测 1095 → **1106**；`mvn -B clean verify` 全绿（JaCoCo 门槛不变）。
+- 后端单测 1095 → **1108**（+11 缓存单测 +1 失效竞态；另有对方 v0.44.0 的 1 例）；`mvn -B clean verify` BUILD SUCCESS，JaCoCo 门槛未破。
 
 ## 文档
 

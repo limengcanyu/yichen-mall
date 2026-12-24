@@ -128,6 +128,30 @@ class LocalTtlCacheTest {
     }
 
     @Test
+    void invalidateDuringLoadDoesNotStoreStaleValue() {
+        LocalTtlCache<String, String> cache = cache(30, 16);
+        AtomicInteger loads = new AtomicInteger();
+
+        // 加载期间发生失效（写路径改了数据）：本次结果照常返回，但不写回缓存
+        String stale = cache.get("k", () -> {
+            loads.incrementAndGet();
+            cache.invalidate();
+            return "old";
+        });
+
+        assertEquals("old", stale);
+        assertEquals(0, cache.size());
+        assertNull(cache.peek("k"));
+
+        assertEquals("new", cache.get("k", () -> {
+            loads.incrementAndGet();
+            return "new";
+        }));
+        assertEquals(2, loads.get());
+        assertEquals("new", cache.peek("k"));
+    }
+
+    @Test
     void peekDropsExpiredEntry() {
         LocalTtlCache<String, String> cache = cache(30, 16);
         cache.put("k", "v");
