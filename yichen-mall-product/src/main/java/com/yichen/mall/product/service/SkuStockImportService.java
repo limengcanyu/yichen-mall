@@ -1,6 +1,7 @@
 package com.yichen.mall.product.service;
 
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.dto.StockImportReport;
 import com.yichen.mall.product.dto.StockImportResult;
@@ -14,8 +15,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -34,7 +33,6 @@ import java.util.Set;
 public class SkuStockImportService {
 
     private static final byte[] BOM = CsvCodec.BOM.getBytes(StandardCharsets.UTF_8);
-    private static final DateTimeFormatter FILE_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm");
     private static final String C_SKU_NO = "skuNo";
     private static final String C_MODE = "mode";
     private static final String C_VALUE = "value";
@@ -106,7 +104,7 @@ public class SkuStockImportService {
 
     /** 导出文件名：`skus-yyyyMMdd-HHmm.csv`。 */
     public String exportFileName() {
-        return "skus-" + LocalDateTime.now().format(FILE_STAMP) + ".csv";
+        return CsvDownload.stamped("skus");
     }
 
     /** 预览：只校验不落库，逐行给「当前 → 目标」。 */

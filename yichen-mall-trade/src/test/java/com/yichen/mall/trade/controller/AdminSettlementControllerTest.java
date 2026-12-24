@@ -3,6 +3,7 @@ package com.yichen.mall.trade.controller;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.framework.web.advice.GlobalExceptionHandler;
 import com.yichen.mall.trade.dto.SettlementView;
+import com.yichen.mall.trade.service.ExportService;
 import com.yichen.mall.trade.service.SettlementService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,12 +33,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AdminSettlementControllerTest {
 
     private SettlementService settlementService;
+    private ExportService exportService;
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         settlementService = mock(SettlementService.class);
-        mvc = MockMvcBuilders.standaloneSetup(new AdminSettlementController(settlementService))
+        exportService = mock(ExportService.class);
+        mvc = MockMvcBuilders.standaloneSetup(new AdminSettlementController(settlementService, exportService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -116,5 +119,33 @@ class AdminSettlementControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.commissionRate").value(0.0200))
                 .andExpect(jsonPath("$.data.orderCount").value(12));
+    }
+
+    @Test
+    void exportReturnsCsvAttachment() throws Exception {
+        byte[] body = "\uFEFFsettleNo,periodStart\nST1,2026-11-01\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        when(exportService.exportSettlements(eq(1), any(), any())).thenReturn(body);
+        when(exportService.settlementsFileName()).thenReturn("settlements-20261224-1530.csv");
+
+        mvc.perform(get("/api/admin/settlements/export").param("status", "1"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Content-Type", org.hamcrest.Matchers.startsWith("text/csv")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Content-Disposition",
+                                org.hamcrest.Matchers.containsString("settlements-20261224-1530.csv")));
+        verify(exportService).exportSettlements(eq(1), any(), any());
+    }
+
+    @Test
+    void exportOverLimitBecomesBusinessError() throws Exception {
+        when(exportService.exportSettlements(any(), any(), any()))
+                .thenThrow(new com.yichen.mall.common.exception.BizException(
+                        "导出结果超过 5000 行上限，请缩小时间范围或筛选条件"));
+
+        mvc.perform(get("/api/admin/settlements/export"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(1000))
+                .andExpect(jsonPath("$.msg").value("导出结果超过 5000 行上限，请缩小时间范围或筛选条件"));
     }
 }

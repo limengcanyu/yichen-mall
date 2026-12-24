@@ -3,14 +3,17 @@ package com.yichen.mall.trade.controller;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
+import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.trade.dto.SettlementCreateRequest;
 import com.yichen.mall.trade.dto.SettlementView;
+import com.yichen.mall.trade.service.ExportService;
 import com.yichen.mall.trade.service.SettlementService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,9 +37,11 @@ import java.time.LocalDate;
 public class AdminSettlementController {
 
     private final SettlementService settlementService;
+    private final ExportService exportService;
 
-    public AdminSettlementController(SettlementService settlementService) {
+    public AdminSettlementController(SettlementService settlementService, ExportService exportService) {
         this.settlementService = settlementService;
+        this.exportService = exportService;
     }
 
     @GetMapping
@@ -66,9 +71,24 @@ public class AdminSettlementController {
         return R.ok(settlementService.create(request));
     }
 
+    @GetMapping("/export")
+    @Operation(summary = "导出结算单 CSV",
+            description = "一行一结算单，按 periodStart 过滤（闭开区间），最近的区间在前；"
+                    + "带 UTF-8 BOM，Excel/WPS 双击可直接打开；单次上限 5000 行，超出报业务错误。"
+                    + "不走统一响应包装，直接返回 text/csv 附件")
+    public ResponseEntity<byte[]> export(
+            @Parameter(description = "状态：0 待确认 1 已确认 2 已作废", example = "1")
+            @RequestParam(required = false) Integer status,
+            @Parameter(description = "开始日期不早于（yyyy-MM-dd）", example = "2026-01-01")
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate from,
+            @Parameter(description = "开始日期不晚于（yyyy-MM-dd）", example = "2026-12-31")
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate to) {
+        return CsvDownload.of(exportService.exportSettlements(status, from, to),
+                exportService.settlementsFileName());
+    }
+
     @GetMapping("/{id}")
-    @Operation(summary = "结算单详情", description = "跨店查询一律 404 业务错误「结算单不存在」。")
-    public R<SettlementView> detail(
+    @Operation(summary = "结算单详情", description = "跨店查询一律 404 业务错误「结算单不存在」。")    public R<SettlementView> detail(
             @Parameter(description = "结算单 ID", example = "1") @PathVariable Long id) {
         return R.ok(settlementService.detail(id));
     }

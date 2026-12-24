@@ -1,5 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import { fileNameFromDisposition } from './utils/csvExport'
+import { isJsonBlob, readBlobError } from './utils/exportCenter'
 import { jwtExp } from './utils/jwt'
 import type { BootstrapResult, TenantItem } from './utils/tenant'
 
@@ -374,6 +376,46 @@ export function adminVoidSettlement(
   return api.put(`/admin/settlements/${id}/void`, null, {
     params: remark ? { remark } : {},
   }) as any
+}
+
+/** 导出文件：blob 与后端给的文件名（后端没给时为 null，由调用方兜底）。 */
+export interface CsvFileResult {
+  blob: Blob
+  fileName: string | null
+}
+
+/**
+ * 下载 CSV 导出文件（M52）。
+ *
+ * <p>必须走裸 axios：`api` 实例会把响应按 `R<T>` 解包，二进制会被当业务错误。
+ * 业务失败（超 5000 行、起止日期倒挂）是 HTTP 200 + JSON，靠 Content-Type 识别后抛出 msg，
+ * 否则会把一段 JSON 存成 .csv。
+ */
+async function downloadCsvExport(
+  path: string,
+  params: Record<string, string>,
+): Promise<CsvFileResult> {
+  const token = localStorage.getItem(TOKEN_KEY) || ''
+  const resp = await axios.get(path, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    params,
+    responseType: 'blob',
+  })
+  const blob = resp.data as Blob
+  if (isJsonBlob(blob)) {
+    throw new Error(await readBlobError(blob))
+  }
+  return { blob, fileName: fileNameFromDisposition(resp.headers['content-disposition']) }
+}
+
+/** 导出订单流水（一行一单，不含明细行）。 */
+export function exportOrdersCsv(params: Record<string, string>): Promise<CsvFileResult> {
+  return downloadCsvExport('/api/admin/orders/export', params)
+}
+
+/** 导出结算单（一行一单）。 */
+export function exportSettlementsCsv(params: Record<string, string>): Promise<CsvFileResult> {
+  return downloadCsvExport('/api/admin/settlements/export', params)
 }
 
 export function logout() {

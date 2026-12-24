@@ -2,18 +2,18 @@ package com.yichen.mall.trade.controller;
 
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
+import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.trade.dto.ShipImportReport;
 import com.yichen.mall.trade.dto.ShipImportResult;
 import com.yichen.mall.trade.dto.ShipRequest;
+import com.yichen.mall.trade.service.ExportService;
 import com.yichen.mall.trade.service.LogisticsTraceService;
 import com.yichen.mall.trade.service.OrderService;
 import com.yichen.mall.trade.service.ShipImportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.Map;
 
 /**
@@ -39,17 +39,17 @@ import java.util.Map;
 
 public class AdminOrderController {
 
-    private static final MediaType CSV = new MediaType("text", "csv", StandardCharsets.UTF_8);
-
     private final OrderService orderService;
     private final LogisticsTraceService logisticsTraceService;
     private final ShipImportService shipImportService;
+    private final ExportService exportService;
 
     public AdminOrderController(OrderService orderService, LogisticsTraceService logisticsTraceService,
-                                ShipImportService shipImportService) {
+                                ShipImportService shipImportService, ExportService exportService) {
         this.orderService = orderService;
         this.logisticsTraceService = logisticsTraceService;
         this.shipImportService = shipImportService;
+        this.exportService = exportService;
     }
 
     /** 管理端订单列表：全量，覆盖游客与会员订单。 */
@@ -63,6 +63,24 @@ public class AdminOrderController {
             @RequestParam(required = false) Integer status,
             @RequestParam(required = false) String orderNo) {
         return R.ok(orderService.adminPage(pageNo, pageSize, status, orderNo));
+    }
+
+    @Operation(summary = "导出订单流水 CSV",
+            description = "一行一单（不含明细行与件数），按 created_at 过滤（闭开区间），创建早的在前；"
+                    + "status 精确、orderNo 模糊，与列表同口径；带 UTF-8 BOM，Excel/WPS 双击可直接打开；"
+                    + "单次上限 5000 行，超出报业务错误；不导出手机号与收货人。"
+                    + "不走统一响应包装，直接返回 text/csv 附件")
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> export(
+            @Parameter(description = "订单状态：0 待支付 1 待发货 2 已发货 3 已完成 4 已取消 5 退款中 6 已退款",
+                    example = "1") @RequestParam(required = false) Integer status,
+            @Parameter(description = "订单号，模糊匹配", example = "YC2026") @RequestParam(required = false) String orderNo,
+            @Parameter(description = "下单日期不早于（yyyy-MM-dd）", example = "2026-01-01")
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate from,
+            @Parameter(description = "下单日期不晚于（yyyy-MM-dd）", example = "2026-12-31")
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate to) {
+        return CsvDownload.of(exportService.exportOrders(status, orderNo, from, to),
+                exportService.ordersFileName());
     }
 
     /** 管理端订单详情：不校验买家归属。 */
@@ -106,13 +124,7 @@ public class AdminOrderController {
                     + "不走统一响应包装，直接返回 text/csv 附件")
     @GetMapping("/ship/import-template")
     public ResponseEntity<byte[]> shipTemplate() {
-        byte[] body = shipImportService.templateCsv();
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(CSV);
-        headers.setContentDisposition(ContentDisposition.attachment()
-                .filename(shipImportService.templateFileName()).build());
-        headers.setContentLength(body.length);
-        return new ResponseEntity<>(body, headers, HttpStatus.OK);
+        return CsvDownload.of(shipImportService.templateCsv(), shipImportService.templateFileName());
     }
 
     @Operation(summary = "预览批量发货",

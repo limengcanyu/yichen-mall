@@ -58,6 +58,18 @@ def call(method, path, body=None, token=None):
             return e.code, {"raw": raw.decode()[:200]}
 
 
+def raw_get(path, token=None):
+    """取原始响应（导出接口看响应头与二进制正文，不能走 call 的 JSON 解包）。"""
+    req = urllib.request.Request(BASE + path, method="GET")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+
+
 def check(name, cond, extra=""):
     RESULTS.append(bool(cond))
     print(f"[{'PASS' if cond else 'FAIL'}] {name}" + ("" if cond else f"  << {extra}"))
@@ -370,6 +382,45 @@ else:
     check("关闭后仍可按订单号搜到，且列表无倒计时",
           len(records) == 1 and records[0]["status"] == 4 and records[0].get("payRemainSeconds") is None,
           str(records)[:180])
+
+# ---------- 6. 导出订单流水（M52） ----------
+print("\n--- 6. 导出订单流水（M52）---")
+
+st, _, body = raw_get("/api/admin/orders/export")
+check("未登录导出被拒（401）", st == 401, st)
+
+st, headers, body = raw_get("/api/admin/orders/export", ADMIN)
+ctype = headers.get("Content-Type", "")
+disp = headers.get("Content-Disposition", "")
+check("导出返回 200 + text/csv", st == 200 and ctype.startswith("text/csv"), f"{st} {ctype}")
+check("Content-Disposition 带 orders-*.csv",
+      "attachment" in disp and "orders-" in disp and disp.endswith('.csv"'), disp)
+check("正文以 UTF-8 BOM 开头", body[:3] == b"\xef\xbb\xbf", body[:6])
+
+lines = body.decode("utf-8-sig").splitlines()
+expected_headers = ("orderNo,status,statusLabel,userId,totalAmount,promotionAmount,couponAmount,"
+                    "pointsUsed,pointsAmount,freightAmount,payAmount,refundedAmount,"
+                    "createdAt,payTime,shipTime,shipCompany,shipNo")
+check("表头 17 列与设计一致", lines[0] == expected_headers, lines[0][:120])
+
+db_total = db_query("SELECT COUNT(*) FROM yichen_mall.oms_order WHERE deleted = 0 AND tenant_id = 0;")
+check("行数与库内订单数一致", db_total is not None and str(len(lines) - 1) == db_total,
+      f"导出 {len(lines) - 1} 行 / 库内 {db_total}")
+check("金额列都是两位小数",
+      all(len(r.split(",")[10].split(".")[-1]) == 2 for r in lines[1:] if len(r.split(",")) > 11),
+      lines[1][:120] if len(lines) > 1 else "空表")
+
+st, _, body = raw_get("/api/admin/orders/export?status=1", ADMIN)
+rows = body.decode("utf-8-sig").splitlines()[1:]
+check("status=1 过滤后每行都是待发货且 statusLabel 一致",
+      bool(rows) and all(r.split(",")[1] == "1" and r.split(",")[2] == "待发货" for r in rows),
+      len(rows))
+
+st, _, body = raw_get("/api/admin/orders/export?from=2026-12-31&to=2026-12-01", ADMIN)
+check("起止日期倒挂被拒", json.loads(body.decode()).get("msg") == "开始日期不能晚于结束日期",
+      body[:100])
+st, _, body = raw_get("/api/admin/orders/export?status=9", ADMIN)
+check("非法订单状态被拒", "非法订单状态" in json.loads(body.decode()).get("msg", ""), body[:100])
 
 total = len(RESULTS)
 passed = sum(RESULTS)

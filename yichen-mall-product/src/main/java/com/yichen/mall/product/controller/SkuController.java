@@ -1,6 +1,7 @@
 package com.yichen.mall.product.controller;
 
 import com.yichen.mall.common.api.R;
+import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.product.dto.PriceImportReport;
 import com.yichen.mall.product.dto.PriceImportResult;
 import com.yichen.mall.product.dto.SkuPriceRequest;
@@ -15,9 +16,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,7 +39,6 @@ import java.util.Map;
 @RequestMapping("/api/admin/skus")
 public class SkuController {
 
-    private static final MediaType CSV = new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8);
 
     private final SkuStockService skuStockService;
     private final SkuStockImportService skuStockImportService;
@@ -72,14 +69,14 @@ public class SkuController {
     public ResponseEntity<byte[]> export(
             @Parameter(description = "商品 ID") @RequestParam(required = false) Long spuId,
             @Parameter(description = "规格编码 / 规格名 / 商品名关键词") @RequestParam(required = false) String keyword) {
-        return download(skuStockImportService.exportCsv(spuId, keyword), skuStockImportService.exportFileName());
+        return CsvDownload.of(skuStockImportService.exportCsv(spuId, keyword), skuStockImportService.exportFileName());
     }
 
     @Operation(summary = "下载库存导入模板",
             description = "返回表头 skuNo,mode,value 与 2 行示例；skuNo 用导出的真实编码，mode 只能是 SET / DELTA")
     @GetMapping("/stock/import-template")
     public ResponseEntity<byte[]> stockTemplate() {
-        return download(skuStockImportService.templateCsv(), "sku-stock-import-template.csv");
+        return CsvDownload.of(skuStockImportService.templateCsv(), "sku-stock-import-template.csv");
     }
 
     @Operation(summary = "预览库存批量调整",
@@ -115,7 +112,7 @@ public class SkuController {
                     + "多余列（spuNo/stock 等）会被忽略")
     @GetMapping("/price/import-template")
     public ResponseEntity<byte[]> priceTemplate() {
-        return download(skuPriceImportService.templateCsv(), "sku-price-import-template.csv");
+        return CsvDownload.of(skuPriceImportService.templateCsv(), "sku-price-import-template.csv");
     }
 
     @Operation(summary = "预览批量改价",
@@ -133,13 +130,5 @@ public class SkuController {
     public R<PriceImportResult> importPrice(
             @Parameter(description = "CSV 文件") @RequestParam("file") MultipartFile file) throws IOException {
         return R.ok(skuPriceImportService.execute(file.getBytes()));
-    }
-
-    private ResponseEntity<byte[]> download(byte[] body, String filename) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(CSV);
-        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
-        headers.setContentLength(body.length);
-        return new ResponseEntity<>(body, headers, HttpStatus.OK);
     }
 }

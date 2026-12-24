@@ -66,6 +66,18 @@ def call(method, path, body=None, token=None):
             return e.code, {"raw": raw.decode()[:200]}
 
 
+def raw_get(path, token=None):
+    """取原始响应（导出接口看响应头与二进制正文，不能走 call 的 JSON 解包）。"""
+    req = urllib.request.Request(BASE + path, method="GET")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+
+
 def check(name, cond, extra=""):
     RESULTS.append(bool(cond))
     print(f"[{'PASS' if cond else 'FAIL'}] {name}" + ("" if cond else f"  << {str(extra)[:240]}"))
@@ -532,6 +544,43 @@ check("详情字段齐全",
                                 "commissionAmount", "settleAmount", "status", "partial")), detail)
 st, r = call("GET", "/api/admin/settlements/999999", None, ADMIN)
 check("不存在的单报业务错误", code_of((st, r)) == 1000 and "不存在" in str(r.get("msg")), r)
+
+# ---------- L. 导出结算单（M52） ----------
+print("\n--- L. 导出结算单 ---")
+
+st, _, body = raw_get("/api/admin/settlements/export")
+check("未登录导出被拒（401）", st == 401, st)
+
+st, headers, body = raw_get("/api/admin/settlements/export", ADMIN)
+ctype = headers.get("Content-Type", "")
+disp = headers.get("Content-Disposition", "")
+check("导出返回 200 + text/csv", st == 200 and ctype.startswith("text/csv"), f"{st} {ctype}")
+check("Content-Disposition 带 settlements-*.csv",
+      "attachment" in disp and "settlements-" in disp and disp.endswith('.csv"'), disp)
+check("正文以 UTF-8 BOM 开头", body[:3] == b"\xef\xbb\xbf", body[:6])
+
+lines = body.decode("utf-8-sig").splitlines()
+expected_headers = ("settleNo,periodStart,periodEnd,orderCount,gmv,refundCount,refundAmount,netGmv,"
+                    "commissionRate,commissionAmount,settleAmount,statusLabel,settledBy,settledAt,remark")
+check("表头 15 列与设计一致", lines[0] == expected_headers, lines[0][:120])
+
+db_total = db_query("SELECT COUNT(*) FROM mkt_settlement WHERE deleted = 0 AND tenant_id = 0;")
+check("行数与库内结算单数一致", db_total is not None and str(len(lines) - 1) == db_total,
+      f"导出 {len(lines) - 1} 行 / 库内 {db_total}")
+check("佣金率都是四位小数",
+      all(len(r.split(",")[8].split(".")[-1]) == 4 for r in lines[1:] if len(r.split(",")) > 9),
+      lines[1][:140] if len(lines) > 1 else "空表")
+
+st, _, body = raw_get("/api/admin/settlements/export?status=1", ADMIN)
+rows = body.decode("utf-8-sig").splitlines()[1:]
+check("status=1 过滤后每行都是已确认",
+      all(r.split(",")[11] == "已确认" for r in rows), len(rows))
+
+st, _, body = raw_get("/api/admin/settlements/export?status=3", ADMIN)
+check("非法结算状态被拒", "非法结算状态" in json.loads(body.decode()).get("msg", ""), body[:100])
+st, _, body = raw_get("/api/admin/settlements/export?from=2026-12-31&to=2026-12-01", ADMIN)
+check("起止日期倒挂被拒", json.loads(body.decode()).get("msg") == "开始日期不能晚于结束日期",
+      body[:100])
 
 # 自清理：本轮生成的单直接删掉（含已确认的），否则重复执行会撞区间
 if DB and created_ids:

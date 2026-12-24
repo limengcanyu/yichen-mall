@@ -2,6 +2,7 @@ package com.yichen.mall.product.controller;
 
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
+import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.product.dto.ImportReport;
 import com.yichen.mall.product.dto.ImportResult;
 import com.yichen.mall.product.dto.SpuCreateRequest;
@@ -13,9 +14,6 @@ import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -38,8 +36,6 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin/spus")
 public class SpuController {
-
-    private static final MediaType CSV = MediaType.parseMediaType("text/csv;charset=UTF-8");
 
     private final SpuService spuService;
     private final SpuImportService spuImportService;
@@ -102,14 +98,14 @@ public class SpuController {
             @Parameter(description = "分类 ID") @RequestParam(required = false) Long categoryId,
             @Parameter(description = "1 上架 / 0 下架") @RequestParam(required = false) Integer status) {
         byte[] body = spuImportService.exportCsv(spuNo, keyword, categoryId, status);
-        return download(body, spuImportService.exportFileName());
+        return CsvDownload.of(body, spuImportService.exportFileName());
     }
 
     @Operation(summary = "下载商品导入模板",
             description = "返回表头 + 2 行「新建商品」示例；改分类与名称即可直接导入")
     @GetMapping("/import-template")
     public ResponseEntity<byte[]> importTemplate() {
-        return download(spuImportService.templateCsv(), "spu-import-template.csv");
+        return CsvDownload.of(spuImportService.templateCsv(), "spu-import-template.csv");
     }
 
     @Operation(summary = "预览商品导入",
@@ -128,13 +124,5 @@ public class SpuController {
     public R<ImportResult> importSpus(
             @Parameter(description = "CSV 文件") @RequestParam("file") MultipartFile file) throws IOException {
         return R.ok(spuImportService.execute(file.getBytes()));
-    }
-
-    private ResponseEntity<byte[]> download(byte[] body, String filename) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(CSV);
-        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
-        headers.setContentLength(body.length);
-        return new ResponseEntity<>(body, headers, HttpStatus.OK);
     }
 }

@@ -6,6 +6,7 @@ import com.yichen.mall.trade.dto.ShipImportItem;
 import com.yichen.mall.trade.dto.ShipImportReport;
 import com.yichen.mall.trade.dto.ShipImportResult;
 import com.yichen.mall.trade.dto.ShipImportRow;
+import com.yichen.mall.trade.service.ExportService;
 import com.yichen.mall.trade.service.LogisticsTraceService;
 import com.yichen.mall.trade.service.OrderService;
 import com.yichen.mall.trade.service.ShipImportService;
@@ -19,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -35,13 +37,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AdminOrderShipImportControllerTest {
 
     private ShipImportService shipImportService;
+    private ExportService exportService;
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         shipImportService = mock(ShipImportService.class);
+        exportService = mock(ExportService.class);
         mvc = MockMvcBuilders.standaloneSetup(new AdminOrderController(
-                        mock(OrderService.class), mock(LogisticsTraceService.class), shipImportService))
+                        mock(OrderService.class), mock(LogisticsTraceService.class), shipImportService,
+                        exportService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -113,6 +118,21 @@ class AdminOrderShipImportControllerTest {
                 .andExpect(jsonPath("$.msg").value("请上传 CSV 文件"));
 
         verify(shipImportService, never()).templateCsv();
+    }
+
+
+    @Test
+    void exportReturnsCsvAttachment() throws Exception {
+        byte[] body = "\uFEFForderNo,status\nY1,1\n".getBytes(StandardCharsets.UTF_8);
+        when(exportService.exportOrders(any(), any(), any(), any())).thenReturn(body);
+        when(exportService.ordersFileName()).thenReturn("orders-20261224-1530.csv");
+
+        mvc.perform(get("/api/admin/orders/export").param("status", "1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", org.hamcrest.Matchers.startsWith("text/csv")))
+                .andExpect(header().string("Content-Disposition",
+                        org.hamcrest.Matchers.containsString("orders-20261224-1530.csv")));
+        verify(exportService).exportOrders(eq(1), any(), any(), any());
     }
 
     private static MockMultipartFile csvFile(String content) {

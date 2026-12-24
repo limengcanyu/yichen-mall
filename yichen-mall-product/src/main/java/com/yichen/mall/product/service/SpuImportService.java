@@ -3,6 +3,7 @@ package com.yichen.mall.product.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.product.dto.ImportIssue;
 import com.yichen.mall.product.dto.ImportReport;
@@ -19,8 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -78,7 +77,6 @@ public class SpuImportService {
     /** 必填列：缺任何一列都无法解析，直接拒绝。 */
     private static final List<String> REQUIRED_HEADERS = List.of(C_SPU_NAME, C_SKU_NAME, C_PRICE);
 
-    private static final DateTimeFormatter FILE_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm");
 
     private final CsvCodec csvCodec;
     private final SpuMapper spuMapper;
@@ -158,7 +156,7 @@ public class SpuImportService {
 
     /** 导出文件名：`spus-20261223-1015.csv`。 */
     public String exportFileName() {
-        return "spus-" + LocalDateTime.now().format(FILE_STAMP) + ".csv";
+        return CsvDownload.stamped("spus");
     }
 
     /** 预检：只解析与校验，不落库。 */
