@@ -3,6 +3,31 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.48.0] - 2026-12-24
+
+### Added
+
+- **店铺结算对账（M51）** —— 看板能算「今天卖了多少」，但算不出「这期该给店主结多少钱」；多店铺底座（M39~M42）缺的最后一环。新增一条「按区间把已付款订单与已完成退款聚成一张快照单」的通路：生成 → 确认 / 作废，金额落库后不再变。
+- 5 个管理端端点（`/api/admin/settlements`）：列表（`status` / `from` / `to` 筛选 + 分页）、生成、详情、确认、作废（`remark` 选填）。任何 ADMIN 只看自己租户的单，不加 `platformOnly`。
+- 管理端「店铺结算」页：4 张 KPI 卡（待确认 / 应结合计 / 区间未走完 / 最近处理）、状态筛选 + 开始日期、表格 9 列（单号与区间合并两行、区间没走完打「未走完」角标）、生成抽屉（最近 6 个完整月 chip + 区间 + 备注 + 结论句预览）、详情抽屉（一句话结论 + 8 项明细 + 确认/作废）。
+
+### Changed
+
+- **金额只有一份算法**：`gmv` 走 `OrderMapper.sumPayAmountBetween`、`refundAmount` 走 `RefundMapper.sumRefundedBetween`、计数复用 `countPaidBetween` 并新增 `countRefundedBetween`，结算服务**不写第二份聚合 SQL**——同一区间的结算单 `net_gmv` 与看板净 GMV 必然相等。
+- `netGmv = max(gmv − refundAmount, 0)`、`commission = netGmv × commissionRate`、`settleAmount = netGmv − commission`，全部 HALF_UP 两位；佣金率由 `yichen.mall.settlement.commission-rate` 配置（默认 0，即不抽佣），生成时快照进单，改配置不影响历史单。
+- **单子是快照**：生成后只能「确认（0→1）」或「作废（0→2）」，不能改数；`transit` 用 `eq(status, 0)` 条件更新，命中 0 行回查现值并报「结算单已被确认/作废，请刷新后重试」。
+- 区间校验顺序：空 → 开始早于结束 → 跨度 ≤ 366 天 → 结束日期不得晚于明天；`partial = periodEnd > today`（含今天或未来，金额只是快照，页面提示「别拿它对数」）。
+- 单号 `ST + yyyyMMdd(生成日) + 6 位当日序号`（16 位），生成后查一次占用，撞号顺延最多 5 次。
+- 与看板共用「左闭右开」区间口径（`[start 00:00, end 00:00)`），`end ≤ today+1` 保证「昨天~今天」可出单、不给未来开单。
+
+### Tests
+
+- 后端 1155 → **1174** 单测（`SettlementServiceTest` 13、`AdminSettlementControllerTest` 6），行覆盖 85.49% / 分支 72.43%。
+- 管理端 327 → **341**（`utils/settlement.ts` 13 纯函数 + `settlement.spec.ts` 14 例）；H5 291 不变。
+- 第 26 套 `scripts/dashboard_e2e.py` 63 → **93 项**（生成/重复拒/部分重叠拒/跨度与未来日期拒/五项金额与库内 SQL 对账/作废留痕/作废后可重生成/确认后不可再改/状态与日期筛选/详情字段/不存在报错/自清理），e2e 合计 29 套 **1875 项**。
+- 顺带修一个既有脚本 bug：`dashboard_e2e.py` 热销榜兜底把量化常量 `TWO = 0.01` 当零用，SPU 不在榜时相减差 0.01，改独立 `ZERO = 0.00` 后全绿。
+- schema 到 **V34**（`mkt_settlement`，两张读路径索引，无唯一键——唯一性由 Service 按「同租户未作废 + 区间相交」现查拒绝）。
+
 ## [0.47.0] - 2026-12-24
 
 ### Added

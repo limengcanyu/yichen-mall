@@ -268,9 +268,11 @@ def hot_map(ov):
     return {int(p["spuId"]): (int(p["quantity"]), dec(p["amount"])) for p in (ov.get("hotProducts") or [])}
 
 
+# 不在榜时按「0 件 / 0.00 元」兜底：TWO 是量化精度，不能当零用（差 0.01 会误判）
+ZERO = Decimal("0.00")
 hot_before, hot_after = hot_map(base), hot_map(after)
-s1_qty = hot_after.get(SPU1, (0, TWO))[0] - hot_before.get(SPU1, (0, TWO))[0]
-s1_amount = hot_after.get(SPU1, (0, TWO))[1] - hot_before.get(SPU1, (0, TWO))[1]
+s1_qty = hot_after.get(SPU1, (0, ZERO))[0] - hot_before.get(SPU1, (0, ZERO))[0]
+s1_amount = hot_after.get(SPU1, (0, ZERO))[1] - hot_before.get(SPU1, (0, ZERO))[1]
 check("热销榜目标 SPU 件数 +2（未付款那单不计）", s1_qty == 2, (hot_before.get(SPU1), hot_after.get(SPU1)))
 check("热销金额增量=件数×该 SKU 单价", s1_amount == (dec(S1["price"]) * 2).quantize(TWO),
       (str(s1_amount), S1["price"]))
@@ -399,6 +401,147 @@ check("待办四项都是非负整数",
       all(int(member_view["todos"][k]) >= 0 for k in
           ("pendingShip", "pendingRefund", "pendingReship", "pendingDiffPay", "lowStockCount")),
       member_view["todos"])
+
+# ---------- K. 店铺结算对账（M51） ----------
+print("\n=== K. 店铺结算对账（M51）===")
+
+
+def iso(d):
+    return d.isoformat()
+
+
+def settlement_list(query="", token=ADMIN):
+    return call("GET", "/api/admin/settlements" + query, None, token)
+
+
+def create_settlement(start, end, remark=None, token=ADMIN):
+    body = {"periodStart": start, "periodEnd": end}
+    if remark is not None:
+        body["remark"] = remark
+    return call("POST", "/api/admin/settlements", body, token)
+
+
+st, r = call("GET", "/api/admin/settlements")
+check("未登录访问结算列表被拒", st == 401, st)
+
+first_of_month = today.replace(day=1)
+prev_month_start = (first_of_month - timedelta(days=1)).replace(day=1)
+s_yesterday = today - timedelta(days=1)
+s_tomorrow = today + timedelta(days=1)
+
+base = data_of(settlement_list("?pageNo=1&pageSize=5"))
+check("结算列表结构", isinstance(base.get("records"), list) and "total" in base, base)
+
+# 含今天的区间：partial 必须为 true，金额与库内同口径
+st, r = create_settlement(iso(s_yesterday), iso(s_tomorrow), "M51 进行中区间")
+live = data_of((st, r))
+check("生成结算单成功", code_of((st, r)) == 0, r)
+check("新单为待确认", live.get("status") == 0 and live.get("statusLabel") == "待确认", live)
+check("单号 ST+日期+6 位序号",
+      str(live.get("settleNo", "")).startswith("ST") and len(str(live.get("settleNo", ""))) == 16,
+      live.get("settleNo"))
+check("区间含今天时 partial=true", live.get("partial") is True, live)
+check("默认佣金率为 0、应结=净额",
+      dec(live.get("commissionRate")) == 0 and dec(live.get("commissionAmount")) == 0
+      and dec(live.get("settleAmount")) == dec(live.get("netGmv")), live)
+
+live_id = live.get("id")
+created_ids = [live_id] if live_id else []
+
+if DB:
+    lo = f"{iso(s_yesterday)} 00:00:00"
+    hi = f"{iso(s_tomorrow)} 00:00:00"
+    db_gmv = dec(db_query(f"SELECT COALESCE(SUM(pay_amount),0) FROM oms_order WHERE deleted=0 "
+                          f"AND tenant_id=0 AND pay_time >= '{lo}' AND pay_time < '{hi}';"))
+    db_orders = int(db_query(f"SELECT COUNT(*) FROM oms_order WHERE deleted=0 AND tenant_id=0 "
+                             f"AND pay_time >= '{lo}' AND pay_time < '{hi}';"))
+    db_refund = dec(db_query(f"SELECT COALESCE(SUM(amount),0) FROM oms_refund WHERE deleted=0 "
+                             f"AND status=1 AND tenant_id=0 AND refund_time >= '{lo}' "
+                             f"AND refund_time < '{hi}';"))
+    db_refund_count = int(db_query(f"SELECT COUNT(*) FROM oms_refund WHERE deleted=0 "
+                                   f"AND status=1 AND tenant_id=0 AND refund_time >= '{lo}' "
+                                   f"AND refund_time < '{hi}';"))
+    check("GMV 与库内一致（pay_time 口径）", dec(live.get("gmv")) == db_gmv, (live.get("gmv"), db_gmv))
+    check("订单数与库内一致", int(live.get("orderCount")) == db_orders, (live.get("orderCount"), db_orders))
+    check("退款金额与库内一致", dec(live.get("refundAmount")) == db_refund,
+          (live.get("refundAmount"), db_refund))
+    check("退款单数与库内一致", int(live.get("refundCount")) == db_refund_count,
+          (live.get("refundCount"), db_refund_count))
+    check("净 GMV = max(GMV-退款,0)",
+          dec(live.get("netGmv")) == max(db_gmv - db_refund, Decimal("0")).quantize(TWO),
+          (live.get("netGmv"), str(db_gmv), str(db_refund)))
+else:
+    print("[SKIP] 未连上 MySQL，跳过结算金额对账")
+
+st, r = create_settlement(iso(s_yesterday), iso(s_tomorrow))
+check("同区间重复生成被拒",
+      code_of((st, r)) == 1000 and str(live.get("settleNo")) in str(r.get("msg")), r)
+st, r = create_settlement(iso(today), iso(s_tomorrow))
+check("部分重叠也被拒", code_of((st, r)) == 1000 and "重叠" in str(r.get("msg")), r)
+st, r = create_settlement(iso(today), iso(today))
+check("开始=结束被拒", code_of((st, r)) == 1000 and "必须早于" in str(r.get("msg")), r)
+st, r = create_settlement(iso(today - timedelta(days=400)), iso(today))
+check("跨度超 366 天被拒", code_of((st, r)) == 1000 and "366" in str(r.get("msg")), r)
+st, r = create_settlement(iso(today), iso(today + timedelta(days=2)))
+check("结束晚于明天被拒", code_of((st, r)) == 1000 and "明天" in str(r.get("msg")), r)
+st, r = create_settlement(iso(s_yesterday), iso(s_tomorrow), "x" * 201)
+check("备注超长被拒", code_of((st, r)) == 1000 and "200" in str(r.get("msg")), r)
+
+st, r = create_settlement(iso(prev_month_start), iso(first_of_month), "M51 上个自然月")
+prev = data_of((st, r))
+check("上个自然月整月可生成", code_of((st, r)) == 0 and prev.get("partial") is False, r)
+if prev.get("id"):
+    created_ids.append(prev["id"])
+
+st, r = call("PUT", f"/api/admin/settlements/{live_id}/void", None, ADMIN)
+voided = data_of((st, r))
+check("作废成功且状态=2", code_of((st, r)) == 0 and voided.get("status") == 2
+      and voided.get("statusLabel") == "已作废", voided)
+check("作废留痕操作人", bool(voided.get("settledBy")) and bool(voided.get("settledAt")), voided)
+
+st, r = create_settlement(iso(s_yesterday), iso(s_tomorrow), "M51 重新生成")
+again = data_of((st, r))
+check("作废后可重生成同区间", code_of((st, r)) == 0 and again.get("id") != live_id
+      and again.get("settleNo") != live.get("settleNo"), r)
+again_id = again.get("id")
+if again_id:
+    created_ids.append(again_id)
+
+st, r = call("PUT", f"/api/admin/settlements/{again_id}/confirm", None, ADMIN)
+confirmed = data_of((st, r))
+check("确认成功且状态=1", code_of((st, r)) == 0 and confirmed.get("status") == 1
+      and confirmed.get("statusLabel") == "已确认", confirmed)
+st, r = call("PUT", f"/api/admin/settlements/{again_id}/confirm", None, ADMIN)
+check("已确认单不能再确认", code_of((st, r)) == 1000 and "只有待确认" in str(r.get("msg")), r)
+st, r = call("PUT", f"/api/admin/settlements/{again_id}/void", None, ADMIN)
+check("已确认单不能作废", code_of((st, r)) == 1000, r)
+
+listed = data_of(settlement_list("?status=1&pageNo=1&pageSize=50"))
+check("状态筛选只返回已确认",
+      bool(listed.get("records")) and all(int(x["status"]) == 1 for x in listed.get("records")),
+      listed.get("records"))
+from_only = data_of(settlement_list(f"?from={iso(first_of_month)}&pageNo=1&pageSize=50"))
+check("from 过滤按开始日期生效",
+      all(x["periodStart"] >= iso(first_of_month) for x in from_only.get("records", [])),
+      from_only.get("records"))
+
+detail = data_of(call("GET", f"/api/admin/settlements/{again_id}", None, ADMIN))
+check("详情字段齐全",
+      all(k in detail for k in ("settleNo", "periodStart", "periodEnd", "orderCount", "gmv",
+                                "refundCount", "refundAmount", "netGmv", "commissionRate",
+                                "commissionAmount", "settleAmount", "status", "partial")), detail)
+st, r = call("GET", "/api/admin/settlements/999999", None, ADMIN)
+check("不存在的单报业务错误", code_of((st, r)) == 1000 and "不存在" in str(r.get("msg")), r)
+
+# 自清理：本轮生成的单直接删掉（含已确认的），否则重复执行会撞区间
+if DB and created_ids:
+    ids = ",".join(str(i) for i in created_ids if i)
+    if ids:
+        db_exec(f"DELETE FROM mkt_settlement WHERE id IN ({ids});")
+        left = db_query(f"SELECT COUNT(*) FROM mkt_settlement WHERE id IN ({ids});")
+        check("本轮结算单已清理", left == "0", left)
+else:
+    print("[SKIP] 未连上 MySQL，结算单留在库里（下次跑可能撞区间）")
 
 print()
 passed = sum(RESULTS)

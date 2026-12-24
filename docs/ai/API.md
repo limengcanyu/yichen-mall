@@ -506,6 +506,28 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - 店铺不存在/已停用统一返回业务码 400「店铺不存在或已停用」；H5 捕获这句话即清本地选择并重弹选店
 - 购物车（`/api/cart/**`）的存储已按租户隔离：`yichen:cart:{tenantId}:{userId}`。H5 换店时用同一 `clientId` 重新 `POST /api/mall/guest`（带新店铺头）拿到新租户的游客令牌即可
 
+## 店铺结算（/api/admin/settlements，M51）
+
+按区间把已付款订单与已完成退款聚成一张**快照单**，生成后只能确认或作废，不能改数。金额与看板共用同一套聚合，同一区间的 `netGmv` 与看板净 GMV 必然相等。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/admin/settlements | ADMIN | 列表：`status`（0 待确认 / 1 已确认 / 2 已作废）/ `from` / `to`（按 `period_start` 过滤）/ `pageNo` / `pageSize`（≤100，默认 20），返回 `{total, records[]}`，区间倒序 |
+| POST | /api/admin/settlements | ADMIN | 生成：`{periodStart, periodEnd, remark?}`（`yyyy-MM-dd`），返回新单详情；区间按 `[periodStart 00:00, periodEnd 00:00)` 聚合 |
+| GET | /api/admin/settlements/{id} | ADMIN | 详情（本租户内，跨租户取不到即 404 语义） |
+| PUT | /api/admin/settlements/{id}/confirm | ADMIN | 确认：`0 → 1`，记 `settledBy` / `settledAt` |
+| PUT | /api/admin/settlements/{id}/void?remark= | ADMIN | 作废：`0 → 2`，`remark` 选填 ≤200 字，落 `remark` 留痕 |
+
+- **表结构（V34 `mkt_settlement`）**：`settle_no` / `period_start` / `period_end` / `order_count` / `gmv` / `refund_count` / `refund_amount` / `net_gmv` / `commission_rate` / `commission_amount` / `settle_amount` / `status` / `settled_by` / `settled_at` / `remark`；索引 `idx_settlement_period(tenant_id, period_start)`、`idx_settlement_status(tenant_id, status)`；**不建唯一键**。
+- **金额口径**：`gmv = SUM(pay_amount)`（`pay_time ∈ [start, end)`）；`refundAmount = SUM(refund_amount)`（`status = 1 已完成` 且 `refund_time ∈ [start, end)`）；`netGmv = max(gmv − refundAmount, 0)`；`commission = netGmv × commissionRate`；`settleAmount = netGmv − commission`，全部 HALF_UP 两位。聚合只调 `OrderMapper.sumPayAmountBetween` / `RefundMapper.sumRefundedBetween` / `countPaidBetween` / `countRefundedBetween`。
+- **佣金率**：`yichen.mall.settlement.commission-rate`（默认 `0`，即不抽佣；上限 `0.9999`，非法值一律按 0 处理），生成时快照进单，改配置不影响历史单。
+- **唯一性不是键、是查询**：生成前查「同租户、`status != 2` 且区间相交」的单，命中报 `该区间与结算单 STxxxx 重叠，请先作废或调整区间`；作废后可对同区间重新生成。
+- **区间校验顺序**：开始/结束非空 → 开始早于结束 → 跨度 ≤366 天 → 结束不得晚于「明天」。`partial = periodEnd > today`，为 `true` 时页面提示「区间还没走完，金额只是当下快照」（允许含今天，但之后的订单不会进这张单）。
+- **单号**：`ST + yyyyMMdd(生成日) + 6 位当日序号`，共 16 位；生成后查一次占用，撞号顺延最多 5 次。
+- **状态机**：`0 待确认 → 1 已确认`、`0 待确认 → 2 已作废`；`transit` 用 `WHERE status = 0` 条件更新，命中 0 行时回查现值并报「结算单已被确认/作废，请刷新后重试」。
+- **边界报错**：`结算区间开始日期不能为空` / `结算区间结束日期不能为空` / `结算区间开始日期必须早于结束日期` / `结算区间最长 366 天` / `结算区间结束日期不能晚于明天` / `备注最多 200 字` / `结算单不存在`。
+- **不做**：分账打款提现、发票税务、按类目或按店铺配置佣金率、跨店批量结算、结算单导出、逐笔挂账表、定时自动生成。
+
 ## 订单状态机
 
 ```

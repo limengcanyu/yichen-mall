@@ -303,6 +303,79 @@ export function adminBootstrapTenant(id: number | string): Promise<BootstrapResu
   return api.post(`/admin/tenants/${id}/bootstrap`) as any
 }
 
+export interface SettlementItem {
+  id: number
+  settleNo: string
+  periodStart: string
+  periodEnd: string
+  orderCount: number
+  gmv: number
+  refundCount: number
+  refundAmount: number
+  netGmv: number
+  commissionRate: number
+  commissionAmount: number
+  settleAmount: number
+  status: number
+  statusLabel: string
+  settledBy?: string | null
+  settledAt?: string | null
+  remark?: string | null
+  /** true 表示区间含今天或未来，金额只是当下快照 */
+  partial: boolean
+  createdAt?: string | null
+}
+
+export interface SettlementPage {
+  total: number
+  records: SettlementItem[]
+}
+
+export interface SettlementQuery {
+  status?: number
+  /** 开始日期不早于（periodStart 过滤） */
+  from?: string
+  /** 开始日期不晚于（periodStart 过滤） */
+  to?: string
+  pageNo?: number
+  pageSize?: number
+}
+
+export interface SettlementCreateBody {
+  periodStart: string
+  periodEnd: string
+  remark?: string
+}
+
+/** 结算单列表：按状态与开始日期筛选，最近的区间在前。 */
+export function adminSettlements(params: SettlementQuery = {}): Promise<SettlementPage> {
+  return api.get('/admin/settlements', { params }) as any
+}
+
+/** 生成结算单：区间左闭右开，金额落快照，生成后只能确认或作废。 */
+export function adminCreateSettlement(body: SettlementCreateBody): Promise<SettlementItem> {
+  return api.post('/admin/settlements', body) as any
+}
+
+export function adminSettlement(id: number | string): Promise<SettlementItem> {
+  return api.get(`/admin/settlements/${id}`) as any
+}
+
+/** 确认：0 → 1，记录确认人与时间。 */
+export function adminConfirmSettlement(id: number | string): Promise<SettlementItem> {
+  return api.put(`/admin/settlements/${id}/confirm`) as any
+}
+
+/** 作废：0 → 2，可带原因（覆盖备注），作废后同区间可重新生成。 */
+export function adminVoidSettlement(
+  id: number | string,
+  remark?: string,
+): Promise<SettlementItem> {
+  return api.put(`/admin/settlements/${id}/void`, null, {
+    params: remark ? { remark } : {},
+  }) as any
+}
+
 export function logout() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)

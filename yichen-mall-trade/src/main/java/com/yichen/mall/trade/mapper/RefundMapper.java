@@ -41,6 +41,12 @@ public interface RefundMapper extends BaseMapper<Refund> {
     BigDecimal sumRefundedBetween(@Param("start") LocalDateTime start,
                                             @Param("end") LocalDateTime end);
 
+    /** 区间退款单数（M51）：与 {@link #sumRefundedBetween} 同口径，结算单的退款笔数用。 */
+    @Select("SELECT COUNT(*) FROM oms_refund "
+            + "WHERE deleted = 0 AND status = 1 AND refund_time >= #{start} AND refund_time < #{end}")
+    long countRefundedBetween(@Param("start") LocalDateTime start,
+                              @Param("end") LocalDateTime end);
+
     /** 批量取若干订单的售后单（倒序），供列表页聚合「售后中 / 售后 N 件」标签。 */
     @Select("<script>SELECT * FROM oms_refund WHERE deleted = 0 AND order_id IN "
             + "<foreach collection='orderIds' item='id' open='(' separator=',' close=')'>#{id}</foreach> "
