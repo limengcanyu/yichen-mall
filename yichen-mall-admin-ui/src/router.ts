@@ -86,6 +86,11 @@ const router = createRouter({
           meta: { title: '店铺结算' },
         },
         {
+          path: 'recon',
+          component: () => import('./views/Recon.vue'),
+          meta: { title: '支付对账' },
+        },
+        {
           path: 'comments',
           component: () => import('./views/Comments.vue'),
           meta: { title: '评价管理' },

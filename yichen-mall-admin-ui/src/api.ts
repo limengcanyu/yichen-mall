@@ -426,6 +426,156 @@ export function exportReportCsv(path: string, params: Record<string, string>): P
   return downloadCsvExport(path, params)
 }
 
+
+// ---------- M54 支付对账 ----------
+
+/** 对账批次（含后端算好的中文标签，前端不再自己映射）。 */
+export interface ReconBatchItem {
+  id: number
+  reconNo: string
+  channel: string
+  reconDate: string
+  source: number
+  sourceLabel: string
+  localCount: number
+  localAmount: number
+  channelCount: number
+  channelAmount: number
+  matchedCount: number
+  diffCount: number
+  diffAmount: number
+  status: number
+  statusLabel: string
+  operatedBy?: string | null
+  operatedAt?: string | null
+  voidedBy?: string | null
+  voidedAt?: string | null
+  remark?: string | null
+  createdAt?: string | null
+}
+
+/** 对账差异：diffAmount 带符号（渠道 - 库内）。 */
+export interface ReconDiffItem {
+  id: number
+  batchId: number
+  diffType: number
+  diffTypeLabel: string
+  payNo?: string | null
+  orderNo?: string | null
+  channelTradeNo?: string | null
+  localAmount: number
+  channelAmount: number
+  diffAmount: number
+  status: number
+  statusLabel: string
+  handledBy?: string | null
+  handledAt?: string | null
+  remark?: string | null
+}
+
+export interface ReconTypeCount {
+  diffType: number
+  diffTypeLabel: string
+  total: number
+  pending: number
+}
+
+export interface ReconBatchDetail {
+  batch: ReconBatchItem
+  byType: ReconTypeCount[]
+  pendingCount: number
+  totalCount: number
+}
+
+export interface ReconBatchPage {
+  total: number
+  records: ReconBatchItem[]
+}
+
+export interface ReconDiffPage {
+  total: number
+  records: ReconDiffItem[]
+}
+
+export interface ReconBatchQuery {
+  channel?: string
+  /** 0 待处理 1 已平账 2 已处理完 9 已作废 */
+  status?: number
+  from?: string
+  to?: string
+  pageNo?: number
+  pageSize?: number
+}
+
+export interface ReconDiffQuery {
+  diffType?: number
+  status?: number
+  pageNo?: number
+  pageSize?: number
+}
+
+export interface ReconRunBody {
+  channel: string
+  reconDate: string
+  /** 仅模拟渠道生效：channelOnly,localOnly,amountMismatch */
+  inject?: string
+  remark?: string
+}
+
+/** 对账批次列表：按渠道、状态与账期筛选，账期倒序。 */
+export function adminReconBatches(params: ReconBatchQuery = {}): Promise<ReconBatchPage> {
+  return api.get('/admin/recon/batches', { params }) as any
+}
+
+/** 执行对账：拉渠道账单与库内成功支付单逐笔比对，落批次与差异（只读库内）。 */
+export function adminReconRun(body: ReconRunBody): Promise<ReconBatchDetail> {
+  return api.post('/admin/recon/batches', body) as any
+}
+
+/** 导入渠道对账单 CSV 并立即对账（表头 outTradeNo,channelTradeNo,amount,paidAt）。 */
+export function adminReconImport(params: {
+  channel: string
+  reconDate: string
+  remark?: string
+  file: File
+}): Promise<ReconBatchDetail> {
+  const form = new FormData()
+  form.append('file', params.file)
+  return api.post('/admin/recon/batches/import', form, {
+    params: { channel: params.channel, reconDate: params.reconDate, ...(params.remark ? { remark: params.remark } : {}) },
+    timeout: 60000,
+  }) as any
+}
+
+export function adminReconBatch(id: number | string): Promise<ReconBatchDetail> {
+  return api.get(`/admin/recon/batches/${id}`) as any
+}
+
+export function adminReconDiffs(
+  id: number | string,
+  params: ReconDiffQuery = {},
+): Promise<ReconDiffPage> {
+  return api.get(`/admin/recon/batches/${id}/diffs`, { params }) as any
+}
+
+/** 处理差异：action 1 已处理 / 2 忽略；只标记，不动金额与支付单。 */
+export function adminReconHandle(
+  id: number | string,
+  body: { action: 1 | 2; remark?: string },
+): Promise<ReconDiffItem> {
+  return api.post(`/admin/recon/diffs/${id}/handle`, body) as any
+}
+
+/** 作废批次：0/1/2 → 9，作废后同渠道同账期可重对。 */
+export function adminReconVoid(id: number | string, remark?: string): Promise<ReconBatchItem> {
+  return api.post(`/admin/recon/batches/${id}/void`, remark ? { remark } : null) as any
+}
+
+/** 导出该批次差异 CSV（11 列，走裸 axios 二进制通道）。 */
+export function exportReconDiffsCsv(id: number | string): Promise<CsvFileResult> {
+  return downloadCsvExport(`/api/admin/recon/batches/${id}/export`, {})
+}
+
 export function logout() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)

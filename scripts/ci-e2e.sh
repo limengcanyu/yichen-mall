@@ -11,8 +11,8 @@
 #   4. 依次运行 mall / member / comment / comment-ops / payment / refund / refund-v2 / refund-reason /
 #      refund-batch / ship-batch / coupon / order-center / favorite / logistics / return-trace / freight /
 #      promotion / flash-sale /
-#      product-bulk / points / comment-reward / sign-in / point-exchange / dashboard / tenant / shop-entry /
-#      shop-dashboard / tenant-expire / tenant-isolation 二十九套回归
+#      product-bulk / points / comment-reward / sign-in / point-exchange / recon / dashboard / tenant /
+#      shop-entry / shop-dashboard / tenant-expire / tenant-isolation 三十套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -110,7 +110,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 29 套端到端回归 …\n'
+printf '\n[e2e] 开始 30 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -135,6 +135,8 @@ run "会员积分"   scripts/points_e2e.py
 run "评价激励"   scripts/comment_reward_e2e.py
 run "会员签到"   scripts/sign_in_e2e.py
 run "积分兑券"   scripts/point_exchange_e2e.py
+# 支付对账只读库内支付单、按账期比渠道账单，收尾会把自己产生的批次作废，不影响后续套件
+run "支付对账"   scripts/recon_e2e.py
 # 看板要按「可售库存」取数，前面十套已经买掉不少库存，先复位演示数据保证有货可选
 printf '\n[e2e] 看板回归前复位演示数据 …\n'
 bash scripts/dev.sh demo

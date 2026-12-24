@@ -141,6 +141,7 @@ import {
   AlarmClock,
   TrendCharts,
   Download,
+  Wallet,
 } from '@element-plus/icons-vue'
 import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
 
@@ -171,6 +172,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/banners', title: '首页运营位', icon: PictureFilled },
   { path: '/stock-logs', title: '库存流水', icon: Tickets },
   { path: '/exports', title: '数据导出', icon: Download },
+  { path: '/recon', title: '支付对账', icon: Wallet },
   { path: '/comments', title: '评价管理', icon: ChatDotRound },
   { path: '/members', title: '会员', icon: User },
   { path: '/member-levels', title: '会员等级', icon: Medal },
