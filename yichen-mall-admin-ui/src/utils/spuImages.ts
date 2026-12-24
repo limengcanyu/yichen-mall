@@ -89,7 +89,6 @@ export function moveImage(list: readonly string[], index: number, delta: -1 | 1)
  */
 export function uploadTip(kind: ImageKind, list: readonly string[]): string {
   const max = maxOf(kind)
-  const label = labelOf(kind)
   if (!list.length) return `选填，最多 ${max} 张，第一张作为${kind === 'album' ? '封面' : '首图'}`
   if (list.length >= max) return `已满 ${max} 张，删除后可再上传`
   return `已上传 ${list.length}/${max} 张`
