@@ -649,6 +649,112 @@ check(
     f"{len(tail_entries)} vs {len(tree_first)}",
 )
 
+# 14. M49 商品相册与图文详情：整组覆盖语义、五类校验、列表不下发
+ALBUM3 = ["/uploads/goods/a1.png", "https://cdn.example.com/a2.png", "/uploads/goods/a3.png"]
+DETAIL2 = ["/uploads/goods/d1.png", "/uploads/goods/d2.png"]
+st, r = call("POST", "/api/admin/spus", {
+    "name": "e2e 相册用例商品",
+    "categoryId": category_id,
+    "skus": [{"name": "默认规格", "price": 19.90, "stock": 6}],
+    "images": ALBUM3,
+    "detailImages": DETAIL2,
+}, token=ADMIN_TOKEN)
+gallery_spu_id = (r.get("data") if isinstance(r, dict) else None)
+check("创建商品时一并保存相册与详情图", st == 200 and ok((st, r)) and bool(gallery_spu_id), str(r)[:160])
+
+st, r = call("GET", f"/api/admin/spus/{gallery_spu_id}", token=ADMIN_TOKEN)
+gallery_admin = (r.get("data") or {}) if isinstance(r, dict) else {}
+check("管理端详情按写入顺序返回相册与详情图",
+      gallery_admin.get("images") == ALBUM3 and gallery_admin.get("detailImages") == DETAIL2,
+      str(gallery_admin.get("images")) + " / " + str(gallery_admin.get("detailImages")))
+
+call("PUT", f"/api/admin/spus/{gallery_spu_id}/status", {"status": 1}, token=ADMIN_TOKEN)
+st, r = call("GET", f"/api/mall/spus/{gallery_spu_id}")
+gallery_mall = (r.get("data") or {}) if isinstance(r, dict) else {}
+check("买家详情同样按顺序返回相册与详情图",
+      st == 200 and gallery_mall.get("images") == ALBUM3 and gallery_mall.get("detailImages") == DETAIL2,
+      str(gallery_mall.get("images")) + " / " + str(gallery_mall.get("detailImages")))
+
+st, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=5")
+first_page = ((r.get("data") or {}).get("records") or [])
+check("买家列表不下发相册字段（避免每页多一次 IN 查询）",
+      st == 200 and len(first_page) > 0
+      and all("images" not in x and "detailImages" not in x for x in first_page),
+      str(list((first_page[0] if first_page else {}).keys()))[:160])
+
+gallery_sku = (gallery_admin.get("skus") or [{}])[0]
+base_payload = {
+    "name": "e2e 相册用例商品（改名）",
+    "categoryId": category_id,
+    "skus": [{"id": gallery_sku.get("id"), "name": gallery_sku.get("name"),
+              "price": gallery_sku.get("price"), "status": gallery_sku.get("status")}],
+}
+st, r = call("PUT", f"/api/admin/spus/{gallery_spu_id}", dict(base_payload), token=ADMIN_TOKEN)
+st2, r2 = call("GET", f"/api/admin/spus/{gallery_spu_id}", token=ADMIN_TOKEN)
+untouched = (r2.get("data") or {}) if isinstance(r2, dict) else {}
+check("编辑不传图片字段时相册与详情图都不动",
+      st == 200 and ok((st, r))
+      and untouched.get("images") == ALBUM3 and untouched.get("detailImages") == DETAIL2,
+      str(untouched.get("images")) + " / " + str(untouched.get("detailImages")))
+
+NEW_ALBUM = ["/uploads/goods/n1.png", "/uploads/goods/n2.png"]
+st, r = call("PUT", f"/api/admin/spus/{gallery_spu_id}",
+             {**base_payload, "images": NEW_ALBUM, "detailImages": []}, token=ADMIN_TOKEN)
+st2, r2 = call("GET", f"/api/admin/spus/{gallery_spu_id}", token=ADMIN_TOKEN)
+covered = (r2.get("data") or {}) if isinstance(r2, dict) else {}
+check("传数组整组覆盖相册、传空数组清空详情图",
+      st == 200 and ok((st, r))
+      and covered.get("images") == NEW_ALBUM and covered.get("detailImages") == [],
+      str(covered.get("images")) + " / " + str(covered.get("detailImages")))
+
+live_rows = mysql_exec(
+    "SELECT CONCAT(type, ':', COUNT(*)) FROM pms_spu_image "
+    f"WHERE spu_id = {gallery_spu_id} AND deleted = 0 GROUP BY type"
+).strip()
+dead_rows = mysql_exec(
+    f"SELECT COUNT(*) FROM pms_spu_image WHERE spu_id = {gallery_spu_id} AND deleted = 1"
+).strip()
+check("旧图只做逻辑删除，活跃行只剩新相册 2 行",
+      live_rows == "1:2" and dead_rows == "5", f"live={live_rows} dead={dead_rows}")
+
+st, r = call("PUT", f"/api/admin/spus/{gallery_spu_id}",
+             {**base_payload, "images": [f"/uploads/goods/over{i}.png" for i in range(10)]},
+             token=ADMIN_TOKEN)
+check("相册超过 9 张被拒绝", r.get("code") == 400 and "最多 9 张" in str(r.get("msg")), str(r)[:160])
+
+st, r = call("PUT", f"/api/admin/spus/{gallery_spu_id}",
+             {**base_payload, "detailImages": [f"/uploads/goods/over{i}.png" for i in range(21)]},
+             token=ADMIN_TOKEN)
+check("详情图超过 20 张被拒绝", r.get("code") == 400 and "最多 20 张" in str(r.get("msg")), str(r)[:160])
+
+st, r = call("PUT", f"/api/admin/spus/{gallery_spu_id}",
+             {**base_payload, "images": ["ftp://cdn.example.com/a.png"]}, token=ADMIN_TOKEN)
+check("图片地址协议不合法被拒绝",
+      r.get("code") == 1000 and "http://" in str(r.get("msg")), str(r)[:160])
+
+st, r = call("PUT", f"/api/admin/spus/{gallery_spu_id}",
+             {**base_payload, "images": ["/uploads/goods/dup.png", "/uploads/goods/dup.png"]},
+             token=ADMIN_TOKEN)
+check("同组内重复图片被拒绝", r.get("code") == 1000 and "重复" in str(r.get("msg")), str(r)[:160])
+
+st, r = call("PUT", f"/api/admin/spus/{gallery_spu_id}",
+             {**base_payload, "images": ["/uploads/goods/" + "a" * 600 + ".png"]}, token=ADMIN_TOKEN)
+check("单条图片地址超长被拒绝", r.get("code") == 1000 and "过长" in str(r.get("msg")), str(r)[:160])
+
+st, r = call("GET", f"/api/admin/spus/{gallery_spu_id}", token=ADMIN_TOKEN)
+after_bad = (r.get("data") or {}) if isinstance(r, dict) else {}
+check("校验失败的编辑不落库（相册仍是覆盖后的 2 张）",
+      after_bad.get("images") == NEW_ALBUM, str(after_bad.get("images")))
+
+if gallery_spu_id:
+    mysql_exec(f"DELETE FROM pms_spu_image WHERE spu_id = {gallery_spu_id}")
+    mysql_exec(f"DELETE FROM pms_sku WHERE spu_id = {gallery_spu_id}")
+    mysql_exec(f"DELETE FROM pms_spu WHERE id = {gallery_spu_id}")
+left_images = mysql_exec(
+    "SELECT COUNT(*) FROM pms_spu_image WHERE url LIKE '/uploads/goods/n%' OR url LIKE '/uploads/goods/a%'"
+).strip()
+check("相册用例清理后无残留行", left_images == "0", f"left={left_images}")
+
 print("\n" + "=" * 50)
 passed = sum(results)
 print(f"结果：{passed}/{len(results)} 通过")

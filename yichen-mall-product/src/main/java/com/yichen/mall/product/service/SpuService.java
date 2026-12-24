@@ -72,10 +72,12 @@ public class SpuService {
     private final FlashSaleService flashSaleService;
     private final SpuNoService spuNoService;
     private final CatalogCountCache catalogCountCache;
+    private final SpuImageService spuImageService;
 
     public SpuService(SpuMapper spuMapper, SkuMapper skuMapper, CategoryMapper categoryMapper,
                       SkuReferenceChecker skuReferenceChecker, FlashSaleService flashSaleService,
-                      SpuNoService spuNoService, CatalogCountCache catalogCountCache) {
+                      SpuNoService spuNoService, CatalogCountCache catalogCountCache,
+                      SpuImageService spuImageService) {
         this.spuMapper = spuMapper;
         this.skuMapper = skuMapper;
         this.categoryMapper = categoryMapper;
@@ -83,6 +85,7 @@ public class SpuService {
         this.flashSaleService = flashSaleService;
         this.spuNoService = spuNoService;
         this.catalogCountCache = catalogCountCache;
+        this.spuImageService = spuImageService;
     }
 
     /**
@@ -120,6 +123,9 @@ public class SpuService {
             skuMapper.insert(sku);
             spuNoService.ensureSkuNo(sku, spuNo);
         }
+        // 相册与详情图（M49）：传 null 不动、空数组即清空，由 replace 内部判定
+        spuImageService.replace(spu.getId(), SpuImageService.TYPE_ALBUM, request.getImages());
+        spuImageService.replace(spu.getId(), SpuImageService.TYPE_DETAIL, request.getDetailImages());
         return spu.getId();
     }
 
@@ -182,6 +188,9 @@ public class SpuService {
         spu.setSubTitle(request.getSubTitle());
         spu.setMainImage(request.getMainImage());
         spuMapper.updateById(spu);
+        // 相册与详情图（M49）：整组覆盖，**没带字段 ≠ 清空**——只有显式传数组才动
+        spuImageService.replace(id, SpuImageService.TYPE_ALBUM, request.getImages());
+        spuImageService.replace(id, SpuImageService.TYPE_DETAIL, request.getDetailImages());
     }
 
     private Sku newSku(Long spuId, SpuUpdateRequest.SkuItem item) {
@@ -223,6 +232,7 @@ public class SpuService {
             throw new BizException("商品不存在");
         }
         Map<String, Object> result = toMap(spu);
+        putImages(result, id);
         // 管理端详情看主数据原价（活动价只在买家侧生效），故不传限时折扣；
         // 锁定库存与 SKU 状态只在管理端下发，买家侧 skuToMap 不带（避免内部数据外泄）
         List<Map<String, Object>> skus = skuMapper.selectList(new LambdaQueryWrapper<Sku>()
@@ -414,6 +424,8 @@ public class SpuService {
             throw new BizException("商品不存在或已下架");
         }
         Map<String, Object> result = toMap(spu);
+        // 相册为空时由前端用 mainImage 兜底单图，后端不造数据（M49）
+        putImages(result, id);
         List<Sku> skuList = skuMapper.selectList(new LambdaQueryWrapper<Sku>()
                 .eq(Sku::getSpuId, id)
                 .eq(Sku::getStatus, 1)
@@ -487,6 +499,16 @@ public class SpuService {
         }
         spu.setStatus(status);
         spuMapper.updateById(spu);
+    }
+
+    /**
+     * 详情类响应补相册与详情图（M49）。**列表类接口不调它**——列表只用 `mainImage`，
+     * 每页 20 个商品各查一次图片表不划算（与 M48-4「不为省一次查询改结构」同一条取舍）。
+     */
+    private void putImages(Map<String, Object> target, Long spuId) {
+        SpuImageService.SpuImages images = spuImageService.imagesOf(spuId);
+        target.put("images", images.images());
+        target.put("detailImages", images.detailImages());
     }
 
     private Map<String, Object> toMap(Spu spu) {

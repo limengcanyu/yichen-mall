@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="750" height="1000" viewBox="0 0 750 1000">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#1e1b4b"/>
+      <stop offset="1" stop-color="#4338ca"/>
+    </linearGradient>
+  </defs>
+  <rect width="750" height="1000" fill="url(#g)"/>
+  <circle cx="640" cy="180" r="220" fill="#fff" opacity="0.06"/>
+  <circle cx="90" cy="820" r="180" fill="#fff" opacity="0.05"/>
+  <text x="64" y="150" font-family="Helvetica,Arial,sans-serif" font-size="34" font-weight="700"
+        fill="#fff" opacity="0.6" letter-spacing="6">2 亿像素影像</text>
+  <text x="64" y="260" font-family="Helvetica,Arial,sans-serif" font-size="72" font-weight="800"
+        fill="#fff">每一张都是大片</text>
+  <text x="64" y="330" font-family="Helvetica,Arial,sans-serif" font-size="30"
+        fill="#fff" opacity="0.8">大底主摄 · 计算摄影 · 夜景直出</text>
+  <rect x="64" y="430" width="622" height="380" rx="28" fill="#fff" opacity="0.1"/>
+  <circle cx="250" cy="620" r="90" fill="none" stroke="#fff" stroke-width="10"/>
+  <circle cx="250" cy="620" r="44" fill="#fff" opacity="0.5"/>
+  <circle cx="470" cy="620" r="90" fill="none" stroke="#fff" stroke-width="10"/>
+  <circle cx="470" cy="620" r="44" fill="#fff" opacity="0.5"/>
+  <text x="64" y="930" font-family="Helvetica,Arial,sans-serif" font-size="20" font-weight="700"
+        fill="#fff" opacity="0.55" letter-spacing="4">YICHEN MALL</text>
+</svg>

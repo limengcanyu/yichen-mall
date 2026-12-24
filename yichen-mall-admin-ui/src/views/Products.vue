@@ -201,6 +201,98 @@
               </div>
             </div>
           </el-form-item>
+          <el-form-item label="商品相册">
+            <div class="album-block">
+              <div class="image-grid">
+                <div v-for="(url, index) in form.images" :key="url + index" class="image-cell">
+                  <img
+                    v-if="!brokenThumbs[url]"
+                    :src="url"
+                    class="image-cell-img"
+                    @error="brokenThumbs[url] = true"
+                  />
+                  <div v-else class="image-cell-img image-cell-broken">取不到图</div>
+                  <span v-if="index === 0" class="image-cell-badge">封面</span>
+                  <div class="image-cell-ops">
+                    <el-button link :disabled="index === 0" @click="onMove('images', index, -1)"
+                      >←</el-button
+                    >
+                    <el-button
+                      link
+                      :disabled="index === form.images.length - 1"
+                      @click="onMove('images', index, 1)"
+                      >→</el-button
+                    >
+                    <el-button link type="danger" @click="onRemove('images', index)">×</el-button>
+                  </div>
+                </div>
+                <el-upload
+                  v-if="canAdd('album', form.images)"
+                  class="image-upload image-cell-add"
+                  :show-file-list="false"
+                  :http-request="uploadAlbumImage"
+                  accept="image/png,image/jpeg,image/gif,image/webp"
+                  :before-upload="beforeImageUpload"
+                >
+                  <div class="image-cell-add-inner">
+                    <el-icon><Plus /></el-icon>
+                    <span>{{ uploadingAlbum ? '上传中…' : '添加' }}</span>
+                  </div>
+                </el-upload>
+              </div>
+              <div class="image-tip">{{ uploadTip('album', form.images) }}，← → 调整顺序</div>
+            </div>
+          </el-form-item>
+          <el-form-item label="图文详情">
+            <div class="album-block">
+              <div class="image-grid">
+                <div
+                  v-for="(url, index) in form.detailImages"
+                  :key="url + index"
+                  class="image-cell image-cell-detail"
+                >
+                  <img
+                    v-if="!brokenThumbs[url]"
+                    :src="url"
+                    class="image-cell-img"
+                    @error="brokenThumbs[url] = true"
+                  />
+                  <div v-else class="image-cell-img image-cell-broken">取不到图</div>
+                  <div class="image-cell-ops">
+                    <el-button
+                      link
+                      :disabled="index === 0"
+                      @click="onMove('detailImages', index, -1)"
+                      >←</el-button
+                    >
+                    <el-button
+                      link
+                      :disabled="index === form.detailImages.length - 1"
+                      @click="onMove('detailImages', index, 1)"
+                      >→</el-button
+                    >
+                    <el-button link type="danger" @click="onRemove('detailImages', index)"
+                      >×</el-button
+                    >
+                  </div>
+                </div>
+                <el-upload
+                  v-if="canAdd('detail', form.detailImages)"
+                  class="image-upload image-cell-add"
+                  :show-file-list="false"
+                  :http-request="uploadDetailImage"
+                  accept="image/png,image/jpeg,image/gif,image/webp"
+                  :before-upload="beforeImageUpload"
+                >
+                  <div class="image-cell-add-inner">
+                    <el-icon><Plus /></el-icon>
+                    <span>{{ uploadingDetail ? '上传中…' : '添加' }}</span>
+                  </div>
+                </el-upload>
+              </div>
+              <div class="image-tip">{{ uploadTip('detail', form.detailImages) }}，长图建议同宽</div>
+            </div>
+          </el-form-item>
         </el-form>
       </div>
       <div class="dialog-section">
@@ -387,6 +479,7 @@ import {
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
+import { addImage, canAdd, moveImage, removeImage, uploadTip } from '../utils/spuImages'
 import { api, TOKEN_KEY } from '../api'
 import ProductImportDrawer from '../components/ProductImportDrawer.vue'
 import { fallbackExportName, fileNameFromDisposition, saveBlob } from '../utils/csvExport'
@@ -421,9 +514,58 @@ const form = reactive({
   name: '',
   subTitle: '',
   mainImage: '',
+  /** 商品相册（M49）：顺序即 H5 轮播顺序，第一张当封面 */
+  images: [] as string[],
+  /** 图文详情（M49）：顺序即 H5 竖向铺图顺序 */
+  detailImages: [] as string[],
   categoryPath: undefined as number | undefined,
   skus: emptySkus(),
 })
+
+const uploadingAlbum = ref(false)
+const uploadingDetail = ref(false)
+/** 按 URL 记忆取不到的图（演示商品的 /goods/*.svg 在管理端站点不存在），命中切文字占位 */
+const brokenThumbs = ref<Record<string, boolean>>({})
+
+function onRemove(field: 'images' | 'detailImages', index: number) {
+  form[field] = removeImage(form[field], index)
+}
+
+function onMove(field: 'images' | 'detailImages', index: number, delta: -1 | 1) {
+  form[field] = moveImage(form[field], index, delta)
+}
+
+async function uploadInto(field: 'images' | 'detailImages', option: any) {
+  const kind = field === 'images' ? 'album' : 'detail'
+  const body = new FormData()
+  body.append('file', option.file)
+  body.append('subDir', 'goods')
+  const result: any = await api.post('/admin/files/upload', body)
+  const added = addImage(kind, form[field], result.url)
+  if (added.error) {
+    ElMessage.warning(added.error)
+    return
+  }
+  form[field] = added.list
+}
+
+async function uploadAlbumImage(option: any) {
+  uploadingAlbum.value = true
+  try {
+    await uploadInto('images', option)
+  } finally {
+    uploadingAlbum.value = false
+  }
+}
+
+async function uploadDetailImage(option: any) {
+  uploadingDetail.value = true
+  try {
+    await uploadInto('detailImages', option)
+  } finally {
+    uploadingDetail.value = false
+  }
+}
 
 function beforeImageUpload(file: File): boolean {
   if (file.size > 5 * 1024 * 1024) {
@@ -540,6 +682,8 @@ function openCreate() {
   form.name = ''
   form.subTitle = ''
   form.mainImage = ''
+  form.images = []
+  form.detailImages = []
   form.categoryPath = undefined
   form.skus = emptySkus()
   formVisible.value = true
@@ -551,6 +695,8 @@ async function openEdit(row: any) {
   form.name = data.name || ''
   form.subTitle = data.subTitle || ''
   form.mainImage = data.mainImage || ''
+  form.images = [...(data.images || [])]
+  form.detailImages = [...(data.detailImages || [])]
   form.categoryPath = data.categoryId
   form.skus = (data.skus || []).map((sku: any) => ({
     id: sku.id,
@@ -579,6 +725,9 @@ async function doSave() {
       name: form.name,
       subTitle: form.subTitle || undefined,
       mainImage: form.mainImage || undefined,
+      // 相册与图文详情（M49）：管理端表单是完整状态，**总是传数组**——删到空也要能保存
+      images: form.images,
+      detailImages: form.detailImages,
       categoryId: form.categoryPath,
       skus: skus.map(s => ({
         id: s.id,
@@ -710,6 +859,84 @@ onMounted(() => {
   font-size: 11px;
   color: #9ca3af;
   line-height: 1.6;
+}
+
+.album-block {
+  width: 100%;
+}
+.image-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.image-cell {
+  position: relative;
+  width: 96px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fafafa;
+}
+.image-cell-detail {
+  width: 72px;
+}
+.image-cell-img {
+  width: 100%;
+  height: 96px;
+  display: block;
+  object-fit: cover;
+}
+.image-cell-detail .image-cell-img {
+  height: 108px;
+}
+.image-cell-broken {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--yc-muted);
+  background: repeating-linear-gradient(45deg, #f5f5f5, #f5f5f5 6px, #ececec 6px, #ececec 12px);
+}
+.image-cell-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  color: #fff;
+  background: rgba(64, 158, 255, 0.9);
+}
+.image-cell-ops {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  background: #fff;
+}
+.image-cell-ops .el-button {
+  margin: 0;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+.image-cell-add :deep(.el-upload) {
+  width: 96px;
+  height: 120px;
+}
+.image-cell-add-inner {
+  width: 96px;
+  height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--yc-muted);
+  font-size: 12px;
+}
+.image-cell-add-inner .el-icon {
+  font-size: 20px;
 }
 
 .filter-bar {

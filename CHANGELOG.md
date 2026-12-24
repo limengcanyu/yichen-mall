@@ -3,6 +3,22 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.46.0] - 2026-12-24
+
+### Added
+
+- **商品相册与图文详情（M49）** —— 新建 `pms_spu_image`（`V33`：`spu_id / url / type / sort_no / tenant_id / created_at / deleted`，索引 `idx_spu_type_sort`），商品从「一张主图」升级为「相册多图轮播 + 竖排图文详情」。
+- `SpuImageService` 是唯一实现：`imagesOf` 一次查两类、`urlsOf`、`replace`（先校验→逻辑删旧行→按下标写 `sort_no` 插新行）、`validate` 公开给前端同口径。
+- 契约：`POST/PUT /api/admin/spus` 加可选 `images` / `detailImages`，**整组覆盖**（`null` 不动、`[]` 清空）；`GET /api/admin/spus/{id}` 与 `GET /api/mall/spus/{id}` 下发，**列表接口不下发**（不给每页多一次 `IN` 查询）。
+- 管理端商品编辑抽屉新增「商品相册」（≤9）与「图文详情」（≤20）两段网格：缩略图、首图「封面」徽标、`←`/`→` 移动、`×` 删除、满额隐藏上传位。
+- 买家 H5 详情页顶部改 `van-swipe` 轮播（自定义「1/3」角标 + 点击看大图），商品详情区改遍历详情图竖排长图。
+- 演示数据：`demo_data.sql` 给「星辰 X5 Pro」配 3 张相册 + 2 张详情图（配套 4 个新 SVG）。
+
+### Changed
+
+- 五类图片边界校验（张数 9/20、协议 `http(s)://` 或 `/`、单条 ≤512、组内不重复）全部服务端执行，**校验失败的编辑整单不落库**。
+- 坏图按 URL 记忆：轮播里某张取不到只切那一张的首字占位，不整块塌掉；详情长图单张失败只隐藏不占位。
+
 ## [0.45.0] - 2026-12-24
 
 ### Added

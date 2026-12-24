@@ -51,6 +51,7 @@ class SpuServiceTest {
     private FlashSaleService flashSaleService;
     private SpuNoService spuNoService;
     private CatalogCountCache catalogCountCache;
+    private SpuImageService spuImageService;
     /** 可控时钟：验证 TTL 过期不必真的等 30 秒。 */
     private final java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(
             1_000_000L);
@@ -82,8 +83,12 @@ class SpuServiceTest {
         // 列表计数默认返回 0（M48-1：total 不再由 selectPage 带出，改由 selectCount 单独取）
         org.mockito.Mockito.when(spuMapper.selectCount(any())).thenReturn(0L);
         catalogCountCache = newCatalogCountCache(30L);
+        // 相册与详情图（M49）：默认空快照，详情用例不关心图片
+        spuImageService = mock(SpuImageService.class);
+        org.mockito.Mockito.when(spuImageService.imagesOf(any()))
+                .thenReturn(SpuImageService.SpuImages.EMPTY);
         service = new SpuService(spuMapper, skuMapper, categoryMapper, skuReferenceChecker,
-                flashSaleService, spuNoService, catalogCountCache);
+                flashSaleService, spuNoService, catalogCountCache, spuImageService);
     }
 
     @Test
@@ -245,6 +250,81 @@ class SpuServiceTest {
         assertEquals(1, skus.size());
         assertEquals("SKU-1023", skus.get(0).get("name"));
         assertEquals(0, detail.get("soldCount"), "soldCount 为空时按 0 输出");
+    }
+
+    @Test
+    void createWritesAlbumAndDetailImages() {
+        SpuCreateRequest request = new SpuCreateRequest();
+        request.setName("岩烧吐司");
+        request.setCategoryId(142L);
+        request.setSkus(List.of(skuItem("6 片装", "19.90", 30)));
+        request.setImages(List.of("/album-1.png", "/album-2.png"));
+        request.setDetailImages(List.of("/detail-1.png"));
+        when(spuMapper.insert(any(Spu.class))).thenAnswer(inv -> {
+            inv.getArgument(0, Spu.class).setId(300L);
+            return 1;
+        });
+        when(skuMapper.insert(any(Sku.class))).thenAnswer(inv -> {
+            inv.getArgument(0, Sku.class).setId(301L);
+            return 1;
+        });
+
+        service.create(request);
+
+        verify(spuImageService).replace(300L, SpuImageService.TYPE_ALBUM,
+                List.of("/album-1.png", "/album-2.png"));
+        verify(spuImageService).replace(300L, SpuImageService.TYPE_DETAIL, List.of("/detail-1.png"));
+    }
+
+    @Test
+    void updateWithoutImageFieldsLeavesImagesUntouched() {
+        Spu existing = spu(200L, 1);
+        when(spuMapper.selectById(200L)).thenReturn(existing);
+        Sku sku = sku(1023L, 200L, "39.00");
+        when(skuMapper.selectList(any())).thenReturn(List.of(sku));
+        SpuUpdateRequest request = new SpuUpdateRequest();
+        request.setName("改个名");
+        request.setCategoryId(142L);
+        SpuUpdateRequest.SkuItem item = new SpuUpdateRequest.SkuItem();
+        item.setId(1023L);
+        item.setName("SKU-1023");
+        item.setPrice(new BigDecimal("39.00"));
+        request.setSkus(List.of(item));
+
+        service.update(200L, request);
+
+        // 没带 images / detailImages 就传 null（replace 内部不动），不能把相册清空
+        verify(spuImageService).replace(200L, SpuImageService.TYPE_ALBUM, null);
+        verify(spuImageService).replace(200L, SpuImageService.TYPE_DETAIL, null);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void detailIncludesAlbumAndDetailImages() {
+        when(spuMapper.selectById(200L)).thenReturn(spu(200L, 0));
+        when(skuMapper.selectList(any())).thenReturn(List.of());
+        when(spuImageService.imagesOf(200L)).thenReturn(new SpuImageService.SpuImages(
+                List.of("/a1.png", "/a2.png"), List.of("/d1.png")));
+
+        Map<String, Object> detail = service.detail(200L);
+
+        assertEquals(List.of("/a1.png", "/a2.png"), detail.get("images"));
+        assertEquals(List.of("/d1.png"), detail.get("detailImages"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void pageDoesNotIncludeImages() {
+        Page<Spu> page = new Page<>();
+        page.setRecords(List.of(spu(200L, 1)));
+        page.setTotal(1);
+        when(spuMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        Map<String, Object> row = service.page(1, 10, null, null).getRecords().get(0);
+
+        // 列表只用 mainImage：每页 20 个商品各查一次图片表不划算（M49）
+        assertFalse(row.containsKey("images"));
+        assertFalse(row.containsKey("detailImages"));
     }
 
     @Test
@@ -493,7 +573,7 @@ class SpuServiceTest {
     private void recreateService(CatalogCountCache cache) {
         catalogCountCache = cache;
         service = new SpuService(spuMapper, skuMapper, categoryMapper, skuReferenceChecker,
-                flashSaleService, spuNoService, cache);
+                flashSaleService, spuNoService, cache, spuImageService);
     }
 
     private void stubEmptyMallPage() {

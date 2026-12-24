@@ -25,6 +25,12 @@ import {
 } from '../utils/commentFilter'
 import { favoriteButtonText, favoriteToast } from '../utils/favorite'
 import { countdownText, endingSoon, hasDiscount, savingLabel } from '../utils/flashSale'
+import {
+  detailGalleryOf,
+  firstCharOf,
+  galleryCountText,
+  galleryOf,
+} from '../utils/goodsGallery'
 import { formatPrice } from '../utils/money'
 
 const route = useRoute()
@@ -34,7 +40,10 @@ const goods = ref<any>(null)
 const skuId = ref<number | null>(null)
 const quantity = ref(1)
 const showSku = ref(false)
-const imgFailed = ref(false)
+/** 按 URL 记忆取不到的图：轮播里某张挂了只该那一张切占位，不能整块塌掉 */
+const brokenImages = ref<Record<string, boolean>>({})
+/** 当前轮播下标，用于右下角「2/5」角标 */
+const swipeIndex = ref(0)
 const favorited = ref(false)
 const favoriteBusy = ref(false)
 
@@ -51,6 +60,20 @@ const commentFilter = ref<CommentFilter>('all')
 const pageNo = ref(1)
 const hasMore = ref(false)
 const loadingComments = ref(false)
+
+/** 顶部轮播：相册优先，无相册回退主图单张（M49） */
+const gallery = computed(() => galleryOf(goods.value?.mainImage, goods.value?.images))
+/** 商品详情区竖排长图：详情图优先，无则回退主图 */
+const detailGallery = computed(() =>
+  detailGalleryOf(goods.value?.mainImage, goods.value?.detailImages),
+)
+const placeholderChar = computed(() => firstCharOf(goods.value?.name))
+
+function previewAt(index: number) {
+  const url = gallery.value[index]
+  if (!url || brokenImages.value[url]) return
+  showImagePreview({ images: gallery.value, startPosition: index })
+}
 
 const chosenSku = computed(() => goods.value?.skus?.find((s: any) => s.id === skuId.value))
 /** 当前规格成交价与划线原价：SKU 带促销价时以它为准，否则回落到 SPU 最低价 */
@@ -188,16 +211,28 @@ onUnmounted(() => {
 <template>
   <div v-if="goods" class="page detail">
     <van-nav-bar title="商品详情" left-arrow @click-left="router.back()" />
-    <div class="cover">
-      <img
-        v-if="goods.mainImage && !imgFailed"
-        :src="goods.mainImage"
-        :alt="goods.name"
-        @error="imgFailed = true"
-      />
-      <div v-else class="goods-img" style="height: 100%; font-size: 60px">
-        {{ goods.name?.slice(0, 1) }}
+    <div v-if="gallery.length" class="cover">
+      <van-swipe
+        :show-indicators="false"
+        @change="swipeIndex = $event"
+      >
+        <van-swipe-item v-for="(url, index) in gallery" :key="url + index">
+          <img
+            v-if="!brokenImages[url]"
+            :src="url"
+            :alt="goods.name"
+            @error="brokenImages[url] = true"
+            @click="previewAt(index)"
+          />
+          <div v-else class="goods-img cover-fallback">{{ placeholderChar }}</div>
+        </van-swipe-item>
+      </van-swipe>
+      <div v-if="galleryCountText(swipeIndex, gallery.length)" class="cover-count">
+        {{ galleryCountText(swipeIndex, gallery.length) }}
       </div>
+    </div>
+    <div v-else class="cover">
+      <div class="goods-img cover-fallback">{{ placeholderChar }}</div>
     </div>
 
     <div class="price-block">
@@ -255,15 +290,19 @@ onUnmounted(() => {
     <div class="desc">
       <p>{{ goods.subTitle || goods.name }}</p>
       <p>易宸商城精选好物，品质保障，放心购买。</p>
-      <div class="desc-imgs">
-        <img
-          v-if="goods.mainImage && !imgFailed"
-          :src="goods.mainImage"
-          :alt="goods.name"
-          loading="lazy"
-        />
-        <div v-else class="desc-empty">暂无详情图</div>
+      <div v-if="detailGallery.length" class="desc-imgs">
+        <template v-for="(url, index) in detailGallery" :key="url + index">
+          <img
+            v-if="!brokenImages[url]"
+            :src="url"
+            :alt="`${goods.name} 详情 ${index + 1}`"
+            loading="lazy"
+            @error="brokenImages[url] = true"
+          />
+          <!-- 单张加载失败只隐藏这一张，不占位（长图区的占位框会显得页尾有个空洞） -->
+        </template>
       </div>
+      <div v-else class="desc-empty">暂无详情图</div>
     </div>
 
     <div class="section-title comments-title">
@@ -381,6 +420,7 @@ onUnmounted(() => {
 
 <style scoped>
 .cover {
+  position: relative;
   width: 100%;
   aspect-ratio: 1;
   background: #f0f1f7;
@@ -389,6 +429,26 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
+}
+.cover-fallback {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 60px;
+  color: #c4c8d4;
+}
+.cover-count {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(4px);
 }
 .price-line {
   display: flex;
@@ -486,13 +546,15 @@ onUnmounted(() => {
 }
 .desc-imgs {
   margin-top: 10px;
-  border-radius: 10px;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 .desc-imgs img {
   display: block;
   width: 100%;
   border-radius: 10px;
+  background: #f0f1f7;
 }
 .desc-empty {
   height: 120px;

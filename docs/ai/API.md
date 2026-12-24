@@ -42,9 +42,10 @@ curl -X POST http://localhost:8081/api/auth/login \
 |------|------|------|
 | POST | / | 创建商品（SPU+SKU 同事务）：`{spuNo?, name, categoryId, subTitle?, mainImage?, skus:[{skuNo?, name, price, stock}]}`，新建商品默认下架(status=0)；`spuNo`/`skuNo` 留空则按 id 自动生成（`SP000100` / `SP000100-0001`），手填需通过格式与唯一性校验且不得占用 `SP+数字` 自动号段，保存后统一转大写、创建后不可修改；`skuNo` 非空时必须为 `{spuNo}-` 前缀 |
 | GET | /?pageNo=&pageSize=&categoryId=&name=&spuNo= | 分页查询，name 模糊匹配，`spuNo` 精确匹配（trim + 转大写）；列表项含 `spuNo` |
-| GET | /{id} | 详情，含 `spuNo` 与 skus 列表（每个 SKU 带 `skuNo`、`stock`、`lockedStock`、`status`） |
+| GET | /{id} | 详情，含 `spuNo`、`images`/`detailImages`（M49，按 `sort_no` 升序，无图返回空数组）与 skus 列表（每个 SKU 带 `skuNo`、`stock`、`lockedStock`、`status`） |
 | PUT | /{id} | 编辑商品（SPU 字段 + SKU diff）：`{name, categoryId, subTitle?, mainImage?, skus:[{id?, skuNo?, name, price, stock?, status?}]}`。带 id 为更新、无 id 为新增、缺失为删除；已有 SKU 的 `stock` 被忽略（走调库存接口），`skuNo` 也只对新增行生效；有订单引用的 SKU 不能删除，只能 `status=0` 停用 |
 | PUT | /{id}/status | 上/下架 `{status: 0|1}` |
+| — | 图片字段（M49） | `POST /` 与 `PUT /{id}` 都支持可选 `images`（商品相册，≤9）与 `detailImages`（图文详情，≤20）：**整组覆盖**——不传或 `null` 不动、`[]` 清空、传数组整组替换；地址需以 `http://`/`https://`/`/` 开头、单条 ≤512、组内不得重复；校验失败整单不落库 |
 | GET | /export?spuNo=&keyword=&categoryId=&status= | 导出 CSV（M44）：一行一个规格、商品级字段只在首行，带 UTF-8 BOM；筛选参数与列表同口径（`spuNo` 精确 / `keyword` 名称或副标题 / `categoryId` / `status`）；`Content-Disposition` 文件名为 `spus-yyyyMMdd-HHmm.csv`，无 SKU 的商品也输出一行（规格列留空）。**不走 `R<T>`**，直接返回 `text/csv` |
 | GET | /import-template | 下载导入模板（M44）：表头 + 2 行「新建商品」示例，同样带 BOM、直接返回 `text/csv` |
 | POST | /import/preview | 预览导入（M44）：multipart `file`，只解析与校验、**不落库**；返回 `{total, valid, invalid, willCreateSpus, willUpdateSpus, willCreateSkus, willUpdateSkus, errors[], warnings[]}`，`errors/warnings` 每项 `{line(1 基，表头是第 1 行), field, message}`。单文件 ≤2MB、≤500 数据行、表头必须含 `spuName/skuName/price`（否则业务错误）；`spuNo` 留空即新建、同一文件内重复 `spuNo`（非续行）报错；新建商品禁填 `skuNo`、单商品规格 ≤50；已有规格的 `stock` 只 warning 并按「库存列已忽略」处理；组内有错则整组不计入「将新建/更新」 |

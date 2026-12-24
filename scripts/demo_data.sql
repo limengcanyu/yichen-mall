@@ -12,6 +12,7 @@ UPDATE pms_category SET status = 0 WHERE name LIKE '%回归%' OR name LIKE '%巡
 UPDATE pms_spu SET status = 0 WHERE name LIKE '%回归%' OR name LIKE '%巡检%' OR name LIKE '%测试%' OR name LIKE '%临时%';
 
 -- ---------- 2. 清理旧演示数据（幂等） ----------
+DELETE FROM pms_spu_image WHERE spu_id BETWEEN 100 AND 199;
 DELETE FROM pms_sku WHERE id BETWEEN 1000 AND 1999;
 DELETE FROM pms_spu WHERE id BETWEEN 100 AND 199;
 DELETE FROM pms_category WHERE id BETWEEN 100 AND 199;
@@ -58,6 +59,16 @@ SET sold_count = CASE id
     WHEN 141 THEN 44 WHEN 120 THEN 32 WHEN 130 THEN 27 WHEN 110 THEN 19
     ELSE 0 END
 WHERE id BETWEEN 100 AND 199;
+
+
+-- ---------- 4.1 演示商品相册与图文详情（M49）----------
+-- 只给「星辰 X5 Pro」配齐：3 张相册 + 2 张详情图，用于演示详情页轮播与竖排长图。
+INSERT INTO pms_spu_image (spu_id, url, type, sort_no, tenant_id) VALUES
+  (100, '/goods/phone-x5.svg', 1, 0, 0),
+  (100, '/goods/phone-x5-silver.svg', 1, 1, 0),
+  (100, '/goods/phone-x5-back.svg', 1, 2, 0),
+  (100, '/goods/phone-x5-detail-1.svg', 2, 0, 0),
+  (100, '/goods/phone-x5-detail-2.svg', 2, 1, 0);
 
 -- ---------- 5. 演示商品 SKU ----------
 INSERT INTO pms_sku (id, spu_id, name, price, stock, locked_stock, status, tenant_id) VALUES
@@ -147,4 +158,5 @@ SELECT '演示数据已就绪' AS msg,
        (SELECT COUNT(*) FROM pms_category WHERE id BETWEEN 100 AND 199) AS demo_cat,
        (SELECT COUNT(*) FROM pms_comment WHERE id BETWEEN 500 AND 599) AS demo_comment,
        (SELECT COUNT(*) FROM sys_banner WHERE id BETWEEN 1 AND 9) AS demo_banner,
-       (SELECT COUNT(*) FROM mkt_coupon WHERE id BETWEEN 1 AND 9) AS demo_coupon;
+       (SELECT COUNT(*) FROM mkt_coupon WHERE id BETWEEN 1 AND 9) AS demo_coupon,
+       (SELECT COUNT(*) FROM pms_spu_image WHERE spu_id BETWEEN 100 AND 199) AS demo_spu_image;

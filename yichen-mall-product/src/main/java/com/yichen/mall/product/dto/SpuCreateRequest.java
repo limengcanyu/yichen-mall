@@ -1,5 +1,6 @@
 package com.yichen.mall.product.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
@@ -30,6 +31,21 @@ public class SpuCreateRequest {
     private String subTitle;
 
     private String mainImage;
+
+    /**
+     * 商品相册（详情页顶部轮播，M49）：最多 9 张，顺序即展示顺序。
+     * 地址校验（http(s):// 或 / 开头、不重复）在服务层统一做。
+     */
+    @Schema(description = "商品相册（≤9 张，顺序即轮播顺序，第一张当封面）；整组覆盖：不传不动、[] 清空",
+            example = "[\"/goods/phone-x5.svg\", \"/goods/phone-x5-silver.svg\"]")
+    @Size(max = 9, message = "商品相册最多 9 张")
+    private List<String> images;
+
+    /** 详情图（价格区下方长图竖排，M49）：最多 20 张，顺序即展示顺序。 */
+    @Schema(description = "详情图（≤20 张长图，竖排展示在价格区下方）；整组覆盖：不传不动、[] 清空",
+            example = "[\"/goods/phone-x5-detail-1.svg\"]")
+    @Size(max = 20, message = "详情图最多 20 张")
+    private List<String> detailImages;
 
     @Valid
     @NotEmpty(message = "至少需要一个 SKU")
@@ -131,5 +147,21 @@ public class SpuCreateRequest {
 
     public void setSkus(List<SkuItem> skus) {
         this.skus = skus;
+    }
+
+    public List<String> getImages() {
+        return images;
+    }
+
+    public void setImages(List<String> images) {
+        this.images = images;
+    }
+
+    public List<String> getDetailImages() {
+        return detailImages;
+    }
+
+    public void setDetailImages(List<String> detailImages) {
+        this.detailImages = detailImages;
     }
 }
