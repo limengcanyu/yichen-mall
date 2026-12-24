@@ -1204,6 +1204,28 @@ class OrderServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void adminPageShipsItemBriefWithOneQuery() {
+        Page<Order> page = new Page<>();
+        page.setRecords(List.of(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID)));
+        page.setTotal(1);
+        when(orderMapper.selectPage(any(Page.class), any())).thenReturn(page);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(
+                orderItem(1L, 1000L, 2), orderItem(2L, 1001L, 1)));
+
+        var row = service.adminPage(1, 10, null, null).getRecords().get(0);
+
+        List<Map<String, Object>> items = (List<Map<String, Object>>) row.get("items");
+        assertEquals(2, items.size());
+        assertEquals("SKU-1000", items.get(0).get("skuName"));
+        assertEquals(2, items.get(0).get("quantity"));
+        assertEquals(3, row.get("itemCount"));
+        assertEquals(2, row.get("lineCount"));
+        // 明细只查一次：decorateItemsBrief 下发后 decoratePackagesBrief 复用 itemCount
+        verify(orderItemMapper, times(1)).selectList(any());
+    }
+
+    @Test
     void confirmReceptionFailsWhenStatusChangedConcurrently() {
         when(orderMapper.selectById(ORDER_ID))
                 .thenReturn(order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID));

@@ -270,6 +270,22 @@ detail2 = (data(r) or {}).get("items") or []
 check("列表明细与详情明细条数一致",
       len(items2) == len(detail2) == 1, f"list={len(items2)} detail={len(detail2)}")
 
+# ---------- 2.6 管理端列表同样下发商品明细（M47-1） ----------
+_, r = call("GET", f"/api/admin/orders?pageNo=1&pageSize=50&orderNo={ORDER2_NO}", None, ADMIN)
+admin_rows = (data(r) or {}).get("records") or []
+admin_row = next((x for x in admin_rows if x.get("orderNo") == ORDER2_NO), None) or {}
+admin_items = admin_row.get("items") or []
+check("管理端列表下发商品明细且名称对齐详情",
+      len(admin_items) == 1 and admin_items[0].get("skuName") == SKU_NAME, str(admin_row)[:220])
+check("管理端 itemCount / lineCount 与买家列表同口径",
+      admin_row.get("itemCount") == (row2 or {}).get("itemCount") == 2
+      and admin_row.get("lineCount") == (row2 or {}).get("lineCount") == 1,
+      str(admin_row)[:200])
+check("管理端包裹进度字段未被子明细改写",
+      admin_row.get("packageCount") is not None and "shippedItemCount" in admin_row
+      and "allShipped" in admin_row,
+      str(admin_row)[:200])
+
 # ---------- 3. 再来一单 ----------
 call("DELETE", "/api/cart/clear", token=A)
 _, r = call("POST", f"/api/orders/{ORDER2}/reorder", None, A)

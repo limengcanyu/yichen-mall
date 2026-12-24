@@ -57,10 +57,25 @@
       </div>
       <div class="table-body">
         <el-table v-loading="loading" :data="records">
-          <el-table-column label="订单信息" min-width="220">
+          <el-table-column label="订单信息" min-width="262">
             <template #default="{ row }">
               <div class="order-cell">
                 <span class="yc-mono order-no">{{ row.orderNo }}</span>
+                <div v-if="row.items && row.items.length" class="order-goods">
+                  <img
+                    v-if="orderGoodsThumb(row)"
+                    :src="orderGoodsThumb(row)"
+                    class="goods-thumb"
+                    alt=""
+                  />
+                  <span v-else class="goods-thumb goods-thumb-empty">{{
+                    orderGoodsTitle(row).slice(0, 1)
+                  }}</span>
+                  <span class="goods-text">
+                    <span class="goods-name">{{ orderGoodsTitle(row) }}</span>
+                    <small class="goods-count">{{ orderGoodsCount(row) }}</small>
+                  </span>
+                </div>
                 <small>创建于 {{ row.createdAt || '-' }}</small>
               </div>
             </template>
@@ -460,6 +475,7 @@ import {
   type ShipLine,
 } from '../utils/shipment'
 import { orderStatusDot, orderStatusText } from '../utils/orderStatus'
+import { orderGoodsCount, orderGoodsThumb, orderGoodsTitle } from '../utils/orderGoods'
 import ShipImportDrawer from '../components/ShipImportDrawer.vue'
 
 const route = useRoute()
@@ -845,6 +861,46 @@ onMounted(() => {
   color: #374151;
 }
 .order-cell small {
+  font-size: 11px;
+  color: #9ca3af;
+}
+.order-goods {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.goods-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex: none;
+  background: #f3f4f6;
+}
+.goods-thumb-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: #9ca3af;
+}
+.goods-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.goods-name {
+  font-size: 12px;
+  color: #374151;
+  max-width: 176px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goods-count {
   font-size: 11px;
   color: #9ca3af;
 }

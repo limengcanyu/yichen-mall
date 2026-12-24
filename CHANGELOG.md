@@ -3,6 +3,24 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.44.0] - 2026-12-24
+
+### Added
+
+- **管理端订单列表商品明细（M47-1）** —— `GET /api/admin/orders` 的 `records[]` 补 `items`（最多 3 行快照：`skuId/spuId/skuName/mainImage/quantity/skuPrice`）与 `lineCount`，与买家列表 `GET /api/orders` 完全同构（复用同一 `decorateItemsBrief`）。「订单管理」页的订单信息列加商品区：34px 主图缩略 + 首件名称 + 件数徽标，无图用首字占位。
+- 新增管理端 `src/utils/orderGoods.ts`（`orderGoodsTitle` / `orderGoodsThumb` / `orderGoodsCount` / `orderGoodsHasMore`），文案规则进纯函数：单行 `×2`、多行 `×2 共 5 件 · 2 种`、`itemCount` 缺失时省略总件数。
+
+### Changed
+
+- `decoratePackagesBrief` 的件数之和改为**优先复用**已下发的 `itemCount`，本页仍有订单缺该字段时才查明细——管理端列表加明细后仍是**一次** `oms_order_item` 查询（原本一次，不处理会变两次）。
+- `itemCount` 在管理端列表继续沿用原语义（Σ quantity），只是改由 `decorateItemsBrief` 统一写入；`packageCount` / `shippedItemCount` / `allShipped` 不变。
+- 修 `decorateItemsBrief` 的防御缺口：明细 `spuId` 为空（历史脏数据）时不再对不可变 Map 调 `get(null)` 抛 NPE（买家列表 M47-0 存量代码同一处，一并修掉）。
+- `scripts/order_center_e2e.py` 42 → **45 项**（新增：管理端列表下发明细且名称对齐详情、`itemCount/lineCount` 与买家列表同口径、包裹进度字段未被明细改写）。
+
+### Tests
+
+- 后端单测 1095 → **1096**；管理端 `npx vitest run` 295 → **307**（27 文件）；`mvn -B clean verify` 全绿；管理端 `npm run build`（含 `vue-tsc --noEmit`）通过。
+
 ## [0.43.0] - 2026-12-24
 
 ### Added

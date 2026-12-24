@@ -763,7 +763,8 @@ public class OrderService {
                 map.put("skuId", item.getSkuId());
                 map.put("spuId", item.getSpuId());
                 map.put("skuName", item.getSkuName());
-                Spu spu = spuMap.get(item.getSpuId());
+                // spuId 为空（历史脏数据）时不查图，避免不可变 Map 的 get(null) 抛 NPE
+                Spu spu = item.getSpuId() == null ? null : spuMap.get(item.getSpuId());
                 map.put("mainImage", spu == null ? null : spu.getMainImage());
                 map.put("quantity", item.getQuantity());
                 map.put("skuPrice", item.getSkuPrice());
@@ -811,6 +812,8 @@ public class OrderService {
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
         List<Map<String, Object>> records = page.getRecords().stream().map(this::toMap)
                 .collect(Collectors.toList());
+        // M47-1：商品明细先下发，decoratePackagesBrief 直接复用其中的 itemCount，不再重复查一次明细
+        decorateItemsBrief(records);
         decorateAfterSale(records);
         decoratePackagesBrief(records);
         decorateCouponName(records);
@@ -856,15 +859,19 @@ public class OrderService {
                 .in(OrderPackageItem::getOrderId, orderIds))) {
             shipped.merge(row.getOrderId(), row.getQuantity(), Integer::sum);
         }
+        // itemCount 已由 decorateItemsBrief 下发时直接复用，避免同一页明细查两次
         Map<Long, Integer> total = new HashMap<>();
-        for (OrderItem item : orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
-                .in(OrderItem::getOrderId, orderIds))) {
-            total.merge(item.getOrderId(), item.getQuantity(), Integer::sum);
+        if (records.stream().anyMatch(row -> row.get("itemCount") == null)) {
+            for (OrderItem item : orderItemMapper.selectList(new LambdaQueryWrapper<OrderItem>()
+                    .in(OrderItem::getOrderId, orderIds))) {
+                total.merge(item.getOrderId(), item.getQuantity(), Integer::sum);
+            }
         }
         for (Map<String, Object> row : records) {
             Long orderId = (Long) row.get("id");
             int count = packageCount.getOrDefault(orderId, 0);
-            int totalCount = total.getOrDefault(orderId, 0);
+            Integer known = (Integer) row.get("itemCount");
+            int totalCount = known != null ? known : total.getOrDefault(orderId, 0);
             int shippedCount = shipped.getOrDefault(orderId, 0);
             if (count == 0 && row.get("shipNo") != null) {
                 // 历史订单：订单级单号即一个整单包裹
