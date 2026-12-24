@@ -1,12 +1,10 @@
 package com.yichen.mall.product.service;
 
+import com.yichen.mall.framework.cache.LocalTtlCache;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.util.Iterator;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
@@ -22,6 +20,8 @@ import java.util.function.LongSupplier;
  * <p>失效策略：不主动失效、只靠 TTL（{@code yichen.mall.catalog.count-cache-seconds<=0} 时
  * 完全回到「每次请求都计数」的旧行为，供压测对照）。容量上限防长尾筛选组合把内存撑爆：
  * 超限先清过期项，仍超限整体清空——这些条件组合不值得做 LRU。
+ *
+ * <p>M48-4 起 TTL / 容量 / 失效 / 同一条件防击穿都交给 {@link LocalTtlCache}。
  */
 @Component
 public class CatalogCountCache {
@@ -32,10 +32,7 @@ public class CatalogCountCache {
     /** 缓存条数上限。 */
     static final int DEFAULT_MAX_SIZE = 512;
 
-    private final long ttlMillis;
-    private final int maxSize;
-    private final LongSupplier clock;
-    private final Map<String, Entry> cache = new ConcurrentHashMap<>();
+    private final LocalTtlCache<String, Long> cache;
 
     @Autowired
     public CatalogCountCache(
@@ -46,9 +43,7 @@ public class CatalogCountCache {
 
     /** 测试可注入时钟，验证 TTL 过期而不必真的等 30 秒。 */
     CatalogCountCache(long ttlSeconds, int maxSize, LongSupplier clock) {
-        this.ttlMillis = ttlSeconds <= 0 ? 0L : ttlSeconds * 1000L;
-        this.maxSize = maxSize <= 0 ? DEFAULT_MAX_SIZE : maxSize;
-        this.clock = clock;
+        this.cache = new LocalTtlCache<>(ttlSeconds, maxSize, clock);
     }
 
     /**
@@ -58,18 +53,7 @@ public class CatalogCountCache {
      * @param loader 真实计数逻辑
      */
     public long total(String key, LongSupplier loader) {
-        if (ttlMillis <= 0) {
-            return loader.getAsLong();
-        }
-        long now = clock.getAsLong();
-        Entry cached = cache.get(key);
-        if (cached != null && now - cached.at() < ttlMillis) {
-            return cached.total();
-        }
-        long total = loader.getAsLong();
-        evictIfNecessary(now);
-        cache.put(key, new Entry(total, now));
-        return total;
+        return cache.get(key, loader::getAsLong);
     }
 
     /**
@@ -80,40 +64,19 @@ public class CatalogCountCache {
      * 不缓存（TTL 关闭）时什么也不做。
      */
     public void raiseTo(String key, long total) {
-        if (ttlMillis <= 0) {
-            return;
+        Long cached = cache.peek(key);
+        if (cached == null || cached < total) {
+            cache.put(key, total);
         }
-        long now = clock.getAsLong();
-        cache.compute(key, (k, old) -> old != null && old.total() >= total ? old : new Entry(total, now));
     }
 
     /** 清空缓存，供测试与将来可能的主动失效使用。 */
     public void invalidate() {
-        cache.clear();
+        cache.invalidate();
     }
 
     /** 当前缓存条数（测试与诊断用）。 */
     public int size() {
         return cache.size();
-    }
-
-    /** 超限时先清过期项；仍超限就整体清空，避免长尾条件永久占位。 */
-    private void evictIfNecessary(long now) {
-        if (cache.size() < maxSize) {
-            return;
-        }
-        Iterator<Map.Entry<String, Entry>> it = cache.entrySet().iterator();
-        while (it.hasNext()) {
-            Entry entry = it.next().getValue();
-            if (now - entry.at() >= ttlMillis) {
-                it.remove();
-            }
-        }
-        if (cache.size() >= maxSize) {
-            cache.clear();
-        }
-    }
-
-    private record Entry(long total, long at) {
     }
 }
