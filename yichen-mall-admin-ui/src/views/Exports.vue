@@ -52,7 +52,7 @@
           <el-input v-model="form.orderNo" placeholder="模糊匹配，可留空" clearable />
         </div>
         <div class="field">
-          <label>{{ report.key === 'orders' ? '下单日期从' : '结算开始日期从' }}</label>
+          <label>{{ report.dateLabel }}从</label>
           <el-date-picker
             v-model="form.from"
             type="date"
@@ -62,7 +62,7 @@
           />
         </div>
         <div class="field">
-          <label>{{ report.key === 'orders' ? '下单日期到' : '结算开始日期到' }}</label>
+          <label>{{ report.dateLabel }}到</label>
           <el-date-picker
             v-model="form.to"
             type="date"
@@ -100,7 +100,7 @@
 import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Download, RefreshLeft } from '@element-plus/icons-vue'
-import { exportOrdersCsv, exportSettlementsCsv } from '../api'
+import { exportReportCsv } from '../api'
 import { saveBlob } from '../utils/csvExport'
 import {
   EXPORT_REPORTS,
@@ -133,7 +133,7 @@ function pick(item: ExportReportMeta) {
     return
   }
   report.value = item
-  // 状态码含义两张表不同，切换时必须清掉，订单号结算单也不适用
+  // 状态码含义各表不同，切换时必须清掉；订单号对结算单不适用
   form.status = ''
   form.orderNo = ''
 }
@@ -159,10 +159,7 @@ async function doExport() {
   const params = buildQuery(report.value, filters)
   exporting.value = true
   try {
-    const file =
-      report.value.key === 'orders'
-        ? await exportOrdersCsv(params)
-        : await exportSettlementsCsv(params)
+    const file = await exportReportCsv(report.value.path, params)
     const name = file.fileName || fallbackCsvName(report.value)
     saveBlob(file.blob, name)
     ElMessage.success(`已导出 ${name}`)

@@ -13,10 +13,11 @@ import {
 
 const orders = EXPORT_REPORTS[0]
 const settlements = EXPORT_REPORTS[1]
+const orderItems = EXPORT_REPORTS[2]
 
 describe('exportCenter', () => {
-  it('两张报表的元信息与后端端点对齐', () => {
-    expect(EXPORT_REPORTS).toHaveLength(2)
+  it('三张报表的元信息与后端端点对齐', () => {
+    expect(EXPORT_REPORTS).toHaveLength(3)
     expect(orders.key).toBe('orders')
     expect(orders.path).toBe('/api/admin/orders/export')
     expect(orders.columnCount).toBe(17)
@@ -24,6 +25,13 @@ describe('exportCenter', () => {
     expect(settlements.path).toBe('/api/admin/settlements/export')
     expect(settlements.columnCount).toBe(15)
     expect(settlements.hasOrderNo).toBe(false)
+    expect(orderItems.key).toBe('orderItems')
+    expect(orderItems.path).toBe('/api/admin/orders/items/export')
+    expect(orderItems.columnCount).toBe(19)
+    expect(orderItems.hasOrderNo).toBe(true)
+    expect(orderItems.dateLabel).toBe('下单日期')
+    expect(orders.dateLabel).toBe('下单日期')
+    expect(settlements.dateLabel).toBe('结算开始日期')
     expect(MAX_EXPORT_ROWS).toBe(5000)
   })
 
@@ -94,5 +102,21 @@ describe('exportCenter', () => {
     expect(filterSummary(settlements, { ...emptyFilters(), to: '2026-12-24' })).toBe(
       '截至 2026-12-24',
     )
+  })
+  it('明细表按订单号与状态回显条件', () => {
+    expect(
+      filterSummary(orderItems, {
+        status: 2,
+        orderNo: 'Y2026',
+        from: '2026-12-01',
+        to: '2026-12-24',
+      }),
+    ).toBe('已发货 · 订单号含「Y2026」 · 2026-12-01 ~ 2026-12-24')
+  })
+
+  it('明细表兜底文件名用 order-items 前缀', () => {
+    const now = new Date(2026, 11, 24, 18, 30)
+    expect(fallbackCsvName(orderItems, now)).toBe('order-items-20261224-1830.csv')
+    expect(fallbackCsvName(settlements, now)).toBe('settlements-20261224-1830.csv')
   })
 })

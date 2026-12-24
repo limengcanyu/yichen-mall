@@ -418,6 +418,14 @@ export function exportSettlementsCsv(params: Record<string, string>): Promise<Cs
   return downloadCsvExport('/api/admin/settlements/export', params)
 }
 
+/**
+ * 按报表路径导出 CSV（M53 起三张报表共用这一个入口）。
+ * 路径来自 `EXPORT_REPORTS[].path`，新增报表只需加元信息，不必再加包装函数。
+ */
+export function exportReportCsv(path: string, params: Record<string, string>): Promise<CsvFileResult> {
+  return downloadCsvExport(path, params)
+}
+
 export function logout() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)

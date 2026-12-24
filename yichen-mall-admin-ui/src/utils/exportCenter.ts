@@ -1,12 +1,12 @@
 /**
- * 数据导出中心（M52）的前端纯逻辑。
+ * 数据导出中心（M52/M53）的前端纯逻辑。
  *
- * 后端口径：两个导出端点都直接返回 text/csv 附件（带 UTF-8 BOM），不走 `R<T>` 包装；
+ * 后端口径：三个导出端点都直接返回 text/csv 附件（带 UTF-8 BOM），不走 `R<T>` 包装；
  * 但业务错误（超 5000 行、起止日期倒挂）仍是 HTTP 200 + JSON。所以下载后**必须先看
  * Content-Type**：是 json 就把 blob 读成文本解 `msg`，不能直接把 JSON 存成 .csv。
  */
 
-export type ExportReportKey = 'orders' | 'settlements'
+export type ExportReportKey = 'orders' | 'settlements' | 'orderItems'
 
 /** 一次导出的行数上限，与后端 `ExportService.MAX_ROWS` 一致。 */
 export const MAX_EXPORT_ROWS = 5000
@@ -22,6 +22,8 @@ export interface ExportReportMeta {
   prefix: string
   /** 是否支持按订单号筛选 */
   hasOrderNo: boolean
+  /** 日期筛选项的标签前缀，界面上拼成「下单日期从 / 到」 */
+  dateLabel: string
   /** 状态码 → 中文，键是数字码 */
   statusLabels: Record<number, string>
   /** 列数提示，界面上直接给运营看 */
@@ -38,6 +40,7 @@ export const EXPORT_REPORTS: ExportReportMeta[] = [
     path: '/api/admin/orders/export',
     prefix: 'orders',
     hasOrderNo: true,
+    dateLabel: '下单日期',
     columnCount: 17,
     tips: [
       '一行一单，按订单创建时间正序（早的在上）；不含商品明细行与件数',
@@ -63,6 +66,7 @@ export const EXPORT_REPORTS: ExportReportMeta[] = [
     path: '/api/admin/settlements/export',
     prefix: 'settlements',
     hasOrderNo: false,
+    dateLabel: '结算开始日期',
     columnCount: 15,
     tips: [
       '一行一结算单，按区间开始日期倒序（最近的在上）',
@@ -71,6 +75,32 @@ export const EXPORT_REPORTS: ExportReportMeta[] = [
       '已作废的单也在结果里，靠 statusLabel 区分；作废后同区间可重新生成',
     ],
     statusLabels: { 0: '待确认', 1: '已确认', 2: '已作废' },
+  },
+  {
+    key: 'orderItems',
+    title: '订单明细',
+    desc: '一行一条商品明细，含 SKU 编码与退款件数',
+    path: '/api/admin/orders/items/export',
+    prefix: 'order-items',
+    hasOrderNo: true,
+    dateLabel: '下单日期',
+    columnCount: 19,
+    tips: [
+      '一行一条订单明细（一个 SKU 一行），同一单的明细相邻，按订单 id、明细 id 正序',
+      '订单级字段（状态 / 用户 / 时间 / 实付 / 已退）每行重复，可直接做透视与分品类汇总',
+      'skuNo 与 spuName 取商品主数据当前值（商品下线也能读到编码），skuName 是下单时快照，两者可能不同',
+      'lineAmount = skuPrice × quantity；refundedQuantity 只算已完成的售后单，申请中被拒或撤销的不计',
+      '上限按明细行算（5000 行），一单多件时会比订单表更早触顶，建议先按状态或日期缩小范围',
+    ],
+    statusLabels: {
+      0: '待支付',
+      1: '待发货',
+      2: '已发货',
+      3: '已完成',
+      4: '已取消',
+      5: '退款中',
+      6: '已退款',
+    },
   },
 ]
 
