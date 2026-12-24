@@ -157,14 +157,16 @@ cd yichen-mall
 ./scripts/dev.sh rebuild app  # 改完后端代码后重建镜像并重启该服务
 ./scripts/dev.sh stop         # 停止容器，数据保留；再 start 秒级恢复
 ./scripts/dev.sh down         # 移除容器与网络，数据卷保留
-./scripts/dev.sh demo         # 复位演示数据
+./scripts/dev.sh demo         # 复位商品种子（分类/商品/SKU/轮播/评价/券）
+./scripts/demo-seed.sh        # 演示态一键播种：再补会员/地址/订单/售后/评价/券/收藏/签到/子店
 ./scripts/dev.sh clean        # 只删数据卷，不启动（清空数据，需输入 yes 确认）
 ./scripts/dev.sh reset        # 清空数据卷并重新初始化（数据库彻底重来，会丢数据）
 ```
 
 > 表结构由 **Flyway** 在应用启动时自动迁移（`yichen-mall-server/src/main/resources/db/migration/`）。
 > 改表只需新增 `V3x__xxx.sql` 再 `./scripts/dev.sh rebuild app`，**不需要清库**。
-> `reset` / `demo` 导入的演示商品要等应用重启才补上商品编码（`SP000123`），必要时 `docker compose restart app` 触发一次。
+> `reset` / `demo` 导入的演示商品要等应用重启才补上商品编码（`SP000123`），必要时 `docker compose restart app` 触发一次（`demo-seed.sh` 已内置）。
+> `demo-seed.sh` 走真实接口造数（下单/支付/发货/收货/售后审核都由状态机推进），按订单状态**幂等补齐**，重复执行不会把订单越堆越多；`demo` 只灌商品种子，不造业务数据。
 
 统一端口：买家前台 8083 / 管理后台 8082 / API 8081 / MySQL 13306 / Redis 16380 / S3 9000（控制台 9001）。
 

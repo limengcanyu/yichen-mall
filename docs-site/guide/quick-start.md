@@ -32,11 +32,14 @@ docker compose up -d --build
 ./scripts/dev.sh stop         # 停止，数据保留
 ./scripts/dev.sh clean        # 清空数据卷（只删不启动，慎用）
 ./scripts/dev.sh reset        # 清空并重新初始化（数据库彻底重来，会丢数据）
-./scripts/dev.sh demo         # 复位演示数据（回归留下的测试商品会下架）
+./scripts/dev.sh demo         # 复位商品种子（回归留下的测试商品会下架）
+./scripts/demo-seed.sh        # 演示态一键播种：会员/地址/订单/售后/评价/券/收藏/签到/子店
 ```
 
 表结构由 **Flyway** 在应用启动时自动迁移，改表只需新增 `V2__xxx.sql` 后 `./scripts/dev.sh rebuild app`，
-不用清库。`scripts/demo_data.sql` 只是演示数据，商品表为空时首次 `start` 会自动导入。
+不用清库。`scripts/demo_data.sql` 只是商品种子，商品表为空时首次 `start` 会自动导入；
+想要「点开每个页面都有内容」的演示态（会员、11 张状态齐全的订单、3 张售后、评价、券、收藏、签到、子店），
+跑 `./scripts/demo-seed.sh`——它走真实接口造数，按订单状态幂等补齐，可重复执行。
 
 进入后台后建议按这个顺序体验：
 1. 分类管理 → 新建一个「数码」顶级分类及其子分类「手机」

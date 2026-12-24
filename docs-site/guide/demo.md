@@ -12,19 +12,21 @@
 cd yichen-mall
 ./scripts/dev.sh start      # 首次约 3~8 分钟，之后 stop/start 秒级
 ./scripts/dev.sh status     # 六个容器全部 healthy 再继续
-./scripts/dev.sh demo       # 想复位演示数据时执行（商品/分类/评价/券）
-docker compose restart app  # demo 或 reset 之后重启一次，让演示商品补上 SP 编码
+./scripts/demo-seed.sh      # 一条命令把演示态播种好（见下方说明），已内置补商品编码与重启
 ```
+
+`demo-seed.sh` 做的事：商品种子（缺了会先补）→ 走真实接口造会员/地址/订单/售后/评价/券/收藏/签到/子店 → 重启一次后端补 `SP` 编码。
+它**按订单状态幂等补齐**，重复执行不会把订单越堆越多；只想复位商品种子用 `./scripts/dev.sh demo`。
 
 | 入口 | 地址 | 账号 |
 |------|------|------|
 | 买家 H5 | http://localhost:8083 | `13900008888` / `yichen123`（演示会员「易宸」） |
 | 管理后台 | http://localhost:8082 | `admin` / `yichen123`（平台自营店长） |
 | Swagger UI | http://localhost:8081/swagger-ui.html | — |
-| 子店店长 | http://localhost:8082 | `yunqi-admin` / `yichen123`（可选） |
+| 子店店长 | http://localhost:8082 | `admin` / `yichen123` + 登录时店铺编码填 `yunqi`（可选） |
 
 <div class="demo-tip">
-演示数据里有 <b>1 家子店（云栖生活馆）</b>、<b>10 张订单</b>（待支付/待发货/已发货/已完成/已取消/退款中/已退款齐全）、<b>3 张售后单</b>（待审核 / 待买家退货 / 已退款）、<b>4 个会员</b>、<b>2 件购物车商品</b>，以及已启用的满减活动与限时折扣——不用现场造数据也能讲完整条链路。
+演示数据里有 <b>1 家子店（云栖生活馆 code=yunqi）</b>、<b>11 张订单</b>（4 待发货 / 3 已发货 / 1 已完成 / 1 已取消 / 1 退款中 / 1 已退款）、<b>3 张售后单</b>（待审核 / 待买家退货 / 已退款各一）、<b>4 个会员</b>、<b>2 件购物车商品</b>、<b>已领优惠券</b>、<b>2 个收藏</b>、<b>今日已签到</b>，以及已启用的满减活动与限时折扣——不用现场造数据也能讲完整条链路。
 </div>
 
 ## 1. 买家侧：一次真实的购买（H5，约 5 分钟）
