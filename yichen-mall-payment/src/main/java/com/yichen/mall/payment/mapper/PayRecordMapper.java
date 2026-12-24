@@ -23,6 +23,18 @@ public interface PayRecordMapper extends BaseMapper<PayRecord> {
     @Select("SELECT * FROM oms_pay_record WHERE pay_no = #{payNo} AND deleted = 0 FOR UPDATE")
     PayRecord selectForUpdate(@Param("payNo") String payNo);
 
+    /**
+     * 对账用：某渠道某账期（左闭右开）的成功支付单，按 id 升序（M54）。
+     *
+     * <p><b>只读</b>：对账是旁路，绝不写支付单——差异只标记与留痕，补救仍走退款/补录。
+     * 账期锚点是 {@code pay_time}，与看板 GMV、结算单同一口径。
+     */
+    @Select("SELECT * FROM oms_pay_record WHERE status = 1 AND deleted = 0 AND channel = #{channel} "
+            + "AND pay_time >= #{from} AND pay_time < #{to} ORDER BY id ASC")
+    java.util.List<PayRecord> selectSuccessForRecon(@Param("channel") String channel,
+                                                    @Param("from") java.time.LocalDateTime from,
+                                                    @Param("to") java.time.LocalDateTime to);
+
     /** 订单最近一笔支付成功的记录：退款时据此确定「钱是从哪个渠道进来的」。 */
     @Select("SELECT * FROM oms_pay_record WHERE order_id = #{orderId} AND status = 1 AND deleted = 0 "
             + "ORDER BY id DESC LIMIT 1")
