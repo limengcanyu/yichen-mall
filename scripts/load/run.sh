@@ -5,6 +5,7 @@
 #   bash scripts/load/run.sh --skip-build # 镜像已是最新，跳过重建
 #   bash scripts/load/run.sh --keep       # 跑完保留 perf-app 与 yichen_mall_perf，便于排障
 #   bash scripts/load/run.sh --spus 500 --vus 10 --hold 20s   # 冒烟：小数据集 + 低并发 + 短稳态
+#   bash scripts/load/run.sh --skip-build --only list --keep  # 只压一个场景（改完列表代码后的定向验收）
 #
 # 隔离承诺：只动 yichen_mall_perf 库、Redis db 5、perf-app 容器（:8092）；
 # 演示库 yichen_mall、8081/8082/8083、app/web/app-ui 容器一律不碰。
@@ -22,6 +23,7 @@ VUS=50
 HOLD=120s
 SKIP_BUILD=0
 KEEP=0
+ONLY="tree,list,detail,order"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -30,6 +32,7 @@ while [ $# -gt 0 ]; do
     --spus) SPUS="$2"; shift ;;
     --vus) VUS="$2"; shift ;;
     --hold) HOLD="$2"; shift ;;
+    --only) ONLY="$2"; shift ;;
     -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "未知参数：$1" >&2; exit 1 ;;
   esac
@@ -116,10 +119,16 @@ run_k6() {
     --summary-export "/out/$name-summary.json" 2>&1 | tee "$OUT/$name.log" | tail -40
 }
 
-run_k6 browse.js tree   -e SCENARIO=tree
-run_k6 browse.js list   -e SCENARIO=list
-run_k6 browse.js detail -e SCENARIO=detail
-run_k6 order.js  order
+# --only 逗号分隔，只跑关心的场景（改完某个接口后的定向验收，不必等满 12 分钟）
+for scenario in $(echo "$ONLY" | tr ',' ' '); do
+  case "$scenario" in
+    tree)   run_k6 browse.js tree   -e SCENARIO=tree ;;
+    list)   run_k6 browse.js list   -e SCENARIO=list ;;
+    detail) run_k6 browse.js detail -e SCENARIO=detail ;;
+    order)  run_k6 order.js  order ;;
+    *)      die "未知场景：$scenario（可选 tree,list,detail,order）" ;;
+  esac
+done
 
 # ---------- 5. 慢查询与索引证据 ----------
 log "导出 Top 慢 SQL（按累计耗时）"
@@ -145,7 +154,8 @@ trap cleanup EXIT
   echo "日期：$(date '+%Y-%m-%d %H:%M:%S %Z')"
   echo "机器：$(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -m) / $(sysctl -n hw.ncpu 2>/dev/null || nproc) 核 / $(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 )) GB"
   echo "k6：$K6_IMAGE"
-  echo "并发：$VUS VU，阶段 30s 爬坡 + $HOLD 稳态 + 30s 收尾"
+  echo "并发：$VUS VU，阶段 30s 爬坡 + $HOLD 稳态 + 30s 收尾
+场景：$ONLY"
   echo "数据集：$(cat "$OUT/dataset-count.txt")"
 } | tee "$OUT/env.txt"
 

@@ -3,6 +3,39 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.41.0] - 2026-12-24
+
+### Added
+
+- **列表分页计数缓存（M48-1）** —— 买家商品列表的 `total` 改为「同一筛选条件 30 秒本地缓存」：新增 `CatalogCountCache`（`ConcurrentHashMap` + TTL + 容量上限，风格同 `TenantDirectory`，不引 Caffeine）。key = `tenantId|categoryId|keyword|minPrice|maxPrice`，**不含 `sort/pageNo/pageSize`**（总数与它们无关，第 2…N 页与切换排序都复用同一次计数），价格用 `stripTrailingZeros().toPlainString()` 归一。配置 `yichen.mall.catalog.count-cache-seconds`（默认 30，`<=0` 完全回到旧行为，压测对照用）与 `count-cache-size`（默认 512，超限先清过期项、仍超限整体清空，不做 LRU）。
+- **`total` 一致性兜底** —— 同一响应内恒定 `total >= (pageNo-1)*pageSize + records.size()`：TTL 窗口内新上架会让缓存偏小，此时按本次已返回的记录数兜底并 `CatalogCountCache.raiseTo` 回写缓存（只在更大时生效）。滞后因此只可能「偏大」（下架后 30 秒内仍显示旧总数），不会出现「共 12 件却返回 13 条」。
+- **`scripts/load/run.sh --only tree,list,detail,order`** —— 逗号分隔，只压关心的场景（改完某个接口后的定向验收），`env.txt` 记录本次场景。
+
+### Changed
+
+- **计数与排序解耦**：`SpuService.mallPage` 把 where 拆成 `mallCondition(...)`、排序拆成 `applySort(...)`；计数单独 `selectCount` 干净的 wrapper，取数用 `page.setSearchCount(false)`。顺带修掉一个隐性放大——价格排序走 `wrapper.last("ORDER BY …")`，MyBatis-Plus 的 count 优化去不掉 `last` 里的排序，此前价格排序页的计数本身就比默认排序贵。
+- 接口契约不变（`{total, records}` 结构不变，H5 零改动），只是 `total` 语义变松：`@Operation` 写明最多滞后 30 秒、`records` 始终实时。管理端 `page(...)` 的精确计数不动。
+- `scripts/mall_e2e.py` 64 → **69 项**（新增：同条件重复请求总数一致、`pageNo/pageSize` 不影响总数、价格排序与默认排序共用同一总数、不同关键词不串 key、同响应内 `total` 不小于返回记录数）；同时修两处老问题——下单用例改用种子商品（列表第一条可能正是本脚本自造的商品）、脚本末尾清掉自造商品（无订单引用则物理删，有引用只下架），本地反复跑不再污染演示库。
+
+### 性能
+
+`bash scripts/load/run.sh --only list`（5000 SPU / 15000 SKU、50 VU、30s 爬坡 + 120s 稳态 + 30s 收尾，跑前 load 8.28）：
+
+| 指标 | v0.40.0 | v0.41.0 | 变化 |
+|------|---------|---------|------|
+| 吞吐 | 885.3 次/秒 | **1,268.7 次/秒** | **+43.3%** |
+| P95 | 90.50 ms | **59.71 ms** | −34.0% |
+| P99 | 134.23 ms | **90.58 ms** | −32.5% |
+| 分页 `COUNT(*)` 次数 | 159,561 | **66** | −99.96% |
+| 分页 `COUNT(*)` 累计 | 1,093 秒 | **0.27 秒** | −99.97% |
+| MySQL CPU 峰值 | 690% | **424%** | −38.6% |
+
+66 次而非 6 次（180s ÷ 30s）是 TTL 到期瞬间的并发击穿（放大 11 倍），绝对值可忽略，single-flight 留作后续可选项。完整对照见 `docs/性能基线_2026-12-24.md` §7。
+
+### 测试
+
+- 后端 1055 → **1072** 单测（`SpuServiceTest` 37 → 38：缓存复用 / 跨排序翻页共用 / 不同筛选各算 / 租户隔离 / TTL 过期重算 / 计数 wrapper 无 ORDER BY / TTL=0 直算 / 缓存偏小兜底；新增 `CatalogCountCacheTest` 9 例），`clean verify` 全绿、JaCoCo 门槛通过；`scripts/mall_e2e.py` 69/69 通过；无数据库变更，schema 停在 V32。
+
 ## [0.40.0] - 2026-12-23
 
 ### Added

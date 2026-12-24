@@ -5,7 +5,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.product.dto.SpuCreateRequest;
 import com.yichen.mall.product.dto.SpuUpdateRequest;
 import com.yichen.mall.product.entity.Category;
@@ -26,6 +28,7 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,6 +50,10 @@ class SpuServiceTest {
     private SkuReferenceChecker skuReferenceChecker;
     private FlashSaleService flashSaleService;
     private SpuNoService spuNoService;
+    private CatalogCountCache catalogCountCache;
+    /** 可控时钟：验证 TTL 过期不必真的等 30 秒。 */
+    private final java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(
+            1_000_000L);
     private SpuService service;
 
     @BeforeAll
@@ -72,8 +79,11 @@ class SpuServiceTest {
         org.mockito.Mockito.when(skuMapper.fillSkuNo(any(), any())).thenReturn(1);
         spuNoService = new SpuNoService(spuMapper, skuMapper,
                 mock(com.yichen.mall.framework.tenant.TenantDirectory.class));
+        // 列表计数默认返回 0（M48-1：total 不再由 selectPage 带出，改由 selectCount 单独取）
+        org.mockito.Mockito.when(spuMapper.selectCount(any())).thenReturn(0L);
+        catalogCountCache = newCatalogCountCache(30L);
         service = new SpuService(spuMapper, skuMapper, categoryMapper, skuReferenceChecker,
-                flashSaleService, spuNoService);
+                flashSaleService, spuNoService, catalogCountCache);
     }
 
     @Test
@@ -330,6 +340,109 @@ class SpuServiceTest {
     }
 
     @Test
+    void mallPageCountsOnceForSameFilterWithinTtl() {
+        stubEmptyMallPage();
+
+        service.mallPage(1, 20, null, null);
+        service.mallPage(1, 20, null, null);
+
+        // M48-1：同一筛选条件的 COUNT(*) 在 TTL 内只算一次
+        verify(spuMapper, times(1)).selectCount(any());
+    }
+
+    @Test
+    void mallPageSharesCountAcrossSortsAndPages() {
+        stubEmptyMallPage();
+
+        service.mallPage(1, 20, null, null, null, null, "newest");
+        service.mallPage(3, 20, null, null, null, null, "priceAsc");
+        service.mallPage(2, 10, null, null, null, null, "sales");
+
+        // 缓存 key 不含 sort/pageNo/pageSize：翻页与换排序都复用同一次计数
+        verify(spuMapper, times(1)).selectCount(any());
+    }
+
+    @Test
+    void mallPageCountsPerFilterCombination() {
+        stubEmptyMallPage();
+
+        service.mallPage(1, 20, null, null);
+        service.mallPage(1, 20, null, "手机", "newest");
+        service.mallPage(1, 20, null, null, new BigDecimal("100"), null, null);
+
+        // 关键词与价格区间各自的 total 不同，不能串 key
+        verify(spuMapper, times(3)).selectCount(any());
+    }
+
+    @Test
+    void mallPageCountIsScopedByTenant() {
+        stubEmptyMallPage();
+
+        TenantContext.call(0L, () -> service.mallPage(1, 20, null, null));
+        TenantContext.call(7L, () -> service.mallPage(1, 20, null, null));
+
+        // 两家店的同条件 total 必须各算一次，不能互相复用
+        verify(spuMapper, times(2)).selectCount(any());
+    }
+
+    @Test
+    void mallPageRecountsAfterTtlExpiry() {
+        stubEmptyMallPage();
+        service.mallPage(1, 20, null, null);
+
+        clock.addAndGet(30_000L);
+        service.mallPage(1, 20, null, null);
+
+        verify(spuMapper, times(2)).selectCount(any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void mallPageCountWrapperHasNoOrderBy() {
+        stubEmptyMallPage();
+
+        service.mallPage(1, 20, null, null, new BigDecimal("100"), null, "priceAsc");
+
+        ArgumentCaptor<Wrapper<Spu>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(spuMapper).selectCount(captor.capture());
+        String sql = captor.getValue().getSqlSegment().toUpperCase(java.util.Locale.ROOT);
+        // 计数语句不能带排序：价格排序走 last()，MP 的 count 优化去不掉它
+        assertFalse(sql.contains("ORDER BY"), sql);
+        // 价格区间条件仍要参与计数（口径不变）
+        assertTrue(sql.contains("MIN(LEAST(S.PRICE"), sql);
+    }
+
+    @Test
+    void mallPageCountsEveryRequestWhenCacheDisabled() {
+        recreateService(new CatalogCountCache(0L, 512, clock::get));
+        stubEmptyMallPage();
+
+        service.mallPage(1, 20, null, null);
+        service.mallPage(1, 20, null, null);
+
+        // count-cache-seconds<=0 完全回到旧行为（压测对照用）
+        verify(spuMapper, times(2)).selectCount(any());
+    }
+
+    @Test
+    void mallPageRaisesTotalWhenRecordsExceedCachedCount() {
+        // 缓存里是 1（TTL 窗口内刚上架了新商品），取数却已经能看到 3 条
+        when(spuMapper.selectCount(any())).thenReturn(1L);
+        Page<Spu> page = new Page<>();
+        page.setRecords(List.of(spu(1L, 1), spu(2L, 1), spu(3L, 1)));
+        when(spuMapper.selectPage(any(Page.class), any())).thenReturn(page);
+
+        PageResult<Map<String, Object>> result = service.mallPage(1, 20, null, null);
+
+        // 不能出现「共 1 件」但返回 3 条自相矛盾的响应
+        assertEquals(3L, result.getTotal());
+
+        // 兜底值要回写缓存，下一次请求不该再返回偏小的总数
+        assertEquals(3L, service.mallPage(1, 20, null, null).getTotal());
+        verify(spuMapper, times(1)).selectCount(any());
+    }
+
+    @Test
     void mallPageRejectsReversedPriceRange() {
         BizException ex = assertThrows(BizException.class,
                 () -> service.mallPage(1, 20, null, null, new BigDecimal("300"), new BigDecimal("100"), null));
@@ -369,6 +482,18 @@ class SpuServiceTest {
         assertTrue(sql.contains("ORDER BY"), sql);
         assertTrue(sql.contains("id DESC"), sql);
         assertTrue(!sql.contains("MIN(LEAST(s.price"), sql);
+    }
+
+    /** 每个用例一份独立缓存（改 TTL 用 newCatalogCountCache），共用可控时钟。 */
+    private CatalogCountCache newCatalogCountCache(long ttlSeconds) {
+        CatalogCountCache cache = new CatalogCountCache(ttlSeconds, 512, clock::get);
+        return cache;
+    }
+
+    private void recreateService(CatalogCountCache cache) {
+        catalogCountCache = cache;
+        service = new SpuService(spuMapper, skuMapper, categoryMapper, skuReferenceChecker,
+                flashSaleService, spuNoService, cache);
     }
 
     private void stubEmptyMallPage() {

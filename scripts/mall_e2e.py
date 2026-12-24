@@ -71,7 +71,10 @@ check("商品列表只含上架商品", all(x.get("status") == 1 for x in record
 check("商品列表带最低价字段", all("price" in x for x in records) if records else True)
 
 if records:
-    spu_id = records[0]["id"]
+    # 列表按上新倒序，第一条可能是本脚本自造的商品（后面「批量调库存」用例会把它清零），
+    # 下单链路要挑一个真实种子商品，否则首 SKU 库存 0 会让下单用例整体挂掉
+    seed_records = [x for x in records if not str(x.get("name") or "").startswith("e2e")]
+    spu_id = (seed_records or records)[0]["id"]
     st, r = call("GET", f"/api/mall/spus/{spu_id}")
     detail = r.get("data", {}) if isinstance(r, dict) else {}
     sold_before = detail.get("soldCount", 0)
@@ -90,7 +93,8 @@ st, r = call("GET", "/api/admin/categories/tree", token=TOKEN)
 check("游客令牌访问管理端被 403 拒绝", st == 403)
 
 if skus:
-    sku_id = skus[0]["id"]
+    # 列表第一条可能是本脚本自己造的商品（首 SKU 库存为 0），下单要挑真正可售的规格
+    sku_id = next((x["id"] for x in skus if int(x.get("stock") or 0) > 0), skus[0]["id"])
     # 5. 加购
     st, r = call("POST", "/api/cart/items", {"skuId": sku_id, "quantity": 2}, token=TOKEN)
     check("游客加购成功", st == 200 and ok((st, r)))
@@ -408,18 +412,24 @@ st, r = call("GET", "/api/mall/spus?keyword=" + quote("机" * 33))
 check("超长关键词被拒绝并提示上限",
       st == 200 and r.get("code") == 1000 and "32" in str(r.get("msg")), str(r)[:160])
 
+# M48-1 起 total 走 30 秒缓存，同一响应里 total 恒 >= 本页记录数，但未必等于 all_total（本条用例前面
+# 刚造过商品），所以这里用「同响应 total」而不是基线 all_total 作口径
 st, r = call("GET", "/api/mall/spus?sort=priceAsc&pageSize=100")
-asc_prices = [Decimal(str(x.get("price"))) for x in ((r.get("data") or {}).get("records") or [])]
+asc_data = r.get("data") or {}
+asc_total = int(asc_data.get("total") or 0)
+asc_prices = [Decimal(str(x.get("price"))) for x in (asc_data.get("records") or [])]
 check("价格升序排序生效",
-      st == 200 and len(asc_prices) == all_total and asc_prices == sorted(asc_prices),
-      str(asc_prices[:6]))
+      st == 200 and asc_prices == sorted(asc_prices) and 0 < len(asc_prices) <= asc_total,
+      f"len={len(asc_prices)} total={asc_total} {asc_prices[:6]}")
 
 st, r = call("GET", "/api/mall/spus?sort=priceDesc&pageSize=100")
-desc_prices = [Decimal(str(x.get("price"))) for x in ((r.get("data") or {}).get("records") or [])]
+desc_data = r.get("data") or {}
+desc_total = int(desc_data.get("total") or 0)
+desc_prices = [Decimal(str(x.get("price"))) for x in (desc_data.get("records") or [])]
 check("价格降序排序生效",
-      st == 200 and len(desc_prices) == all_total
-      and desc_prices == sorted(desc_prices, reverse=True),
-      str(desc_prices[:6]))
+      st == 200 and desc_prices == sorted(desc_prices, reverse=True)
+      and 0 < len(desc_prices) <= desc_total,
+      f"len={len(desc_prices)} total={desc_total} {desc_prices[:6]}")
 
 st, r = call("GET", "/api/mall/spus?sort=priceHigh&pageSize=5")
 unknown_records = (r.get("data") or {}).get("records") or []
@@ -427,6 +437,40 @@ st2, r2 = call("GET", "/api/mall/spus?pageSize=5")
 default_records = (r2.get("data") or {}).get("records") or []
 check("未知排序值按默认上新处理",
       st == 200 and [x.get("id") for x in unknown_records] == [x.get("id") for x in default_records])
+
+# 16.4 列表总数缓存（M48-1）：同一筛选条件的 COUNT(*) 只算一次，key 不含 sort/pageNo/pageSize
+st, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=20")
+c_first = int((r.get("data") or {}).get("total") or 0)
+st2, r2 = call("GET", "/api/mall/spus?pageNo=1&pageSize=20")
+check("同条件重复请求总数一致",
+      st == 200 and st2 == 200 and c_first == all_total
+      and int((r2.get("data") or {}).get("total") or 0) == all_total,
+      f"{c_first} vs {all_total}")
+
+st, r = call("GET", "/api/mall/spus?pageNo=3&pageSize=5&sort=newest")
+check("pageNo/pageSize 不影响总数",
+      st == 200 and int((r.get("data") or {}).get("total") or 0) == all_total,
+      str((r.get("data") or {}).get("total")))
+
+st, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=20&sort=priceAsc")
+check("价格排序与默认排序共用同一总数",
+      st == 200 and int((r.get("data") or {}).get("total") or 0) == all_total,
+      str((r.get("data") or {}).get("total")))
+
+st, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=20&keyword=" + quote("不存在的商品名zzz"))
+check("不同关键词各自计数不串 key",
+      st == 200 and int((r.get("data") or {}).get("total") or 0) == 0,
+      str((r.get("data") or {}).get("total")))
+
+# total 可以滞后，但绝不能比本次返回的记录还少（缓存偏小时服务端会按已看到的记录兜底并回写）
+consistent = True
+for q in ("", "&sort=priceAsc", "&sort=sales", "&pageNo=2&pageSize=3"):
+    st, r = call("GET", "/api/mall/spus?pageSize=100" + q)
+    d = r.get("data") or {}
+    if st != 200 or int(d.get("total") or 0) < len(d.get("records") or []):
+        consistent = False
+        break
+check("同响应内 total 不小于返回记录数", consistent)
 
 st, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=5&sort=priceAsc")
 p1 = (r.get("data") or {}).get("records") or []
@@ -525,6 +569,18 @@ try:
     )
 finally:
     mysql_exec("DELETE FROM oms_order WHERE remark = 'e2e-bulk'")
+
+# 收尾：清理用例里自造的商品——没被订单引用就物理删，被引用只下架（订单明细存的是名称快照）
+if edit_spu_id:
+    refs = mysql_exec(
+        "SELECT COUNT(*) FROM oms_order_item WHERE sku_id IN "
+        f"(SELECT id FROM pms_sku WHERE spu_id = {edit_spu_id})"
+    ).strip()
+    if refs == "0":
+        mysql_exec(f"DELETE FROM pms_sku WHERE spu_id = {edit_spu_id}")
+        mysql_exec(f"DELETE FROM pms_spu WHERE id = {edit_spu_id}")
+    else:
+        call("PUT", f"/api/admin/spus/{edit_spu_id}/status", {"status": 0}, token=ADMIN_TOKEN)
 
 left = mysql_exec("SELECT COUNT(*) FROM oms_order WHERE remark = 'e2e-bulk'")
 st, restored = overview()

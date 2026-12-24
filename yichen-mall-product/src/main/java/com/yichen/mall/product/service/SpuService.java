@@ -71,16 +71,18 @@ public class SpuService {
     private final SkuReferenceChecker skuReferenceChecker;
     private final FlashSaleService flashSaleService;
     private final SpuNoService spuNoService;
+    private final CatalogCountCache catalogCountCache;
 
     public SpuService(SpuMapper spuMapper, SkuMapper skuMapper, CategoryMapper categoryMapper,
                       SkuReferenceChecker skuReferenceChecker, FlashSaleService flashSaleService,
-                      SpuNoService spuNoService) {
+                      SpuNoService spuNoService, CatalogCountCache catalogCountCache) {
         this.spuMapper = spuMapper;
         this.skuMapper = skuMapper;
         this.categoryMapper = categoryMapper;
         this.skuReferenceChecker = skuReferenceChecker;
         this.flashSaleService = flashSaleService;
         this.spuNoService = spuNoService;
+        this.catalogCountCache = catalogCountCache;
     }
 
     /**
@@ -264,29 +266,26 @@ public class SpuService {
                                                     String keyword, BigDecimal minPrice, BigDecimal maxPrice,
                                                     String sort) {
         String kw = normalizeKeyword(keyword);
+        validatePriceRange(minPrice, maxPrice);
         String minPriceSql = minPriceSql();
-        LambdaQueryWrapper<Spu> wrapper = new LambdaQueryWrapper<Spu>()
-                .eq(Spu::getStatus, 1);
-        if (kw != null) {
-            wrapper.and(w -> w.like(Spu::getName, kw).or().like(Spu::getSubTitle, kw));
+        List<Long> categoryIds = categoryId == null ? null : categoryAndDescendantIds(categoryId);
+        // 总数与取数用两个 wrapper：计数那份不带任何排序（价格排序走 last()，MP 的 count 优化去不掉它），
+        // 且同一筛选条件在 TTL 内只算一次（M48-1）
+        String countKey = countKey(categoryId, kw, minPrice, maxPrice);
+        long total = catalogCountCache.total(countKey,
+                () -> spuMapper.selectCount(mallCondition(kw, minPriceSql, minPrice, maxPrice, categoryIds)));
+        LambdaQueryWrapper<Spu> wrapper = mallCondition(kw, minPriceSql, minPrice, maxPrice, categoryIds);
+        applySort(wrapper, sort, minPriceSql);
+        Page<Spu> page = new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_MALL_PAGE_SIZE));
+        page.setSearchCount(false);
+        List<Spu> spus = spuMapper.selectPage(page, wrapper).getRecords();
+        // 缓存总数比本次取数还小，只可能是 TTL 窗口内新上架（或缓存被别的请求写小）：
+        // 按「已看到的记录」兜底，避免出现「共 12 件」却返回 13 条这种自相矛盾，并把缓存纠正过来
+        long seenTotal = (page.getCurrent() - 1) * page.getSize() + spus.size();
+        if (total < seenTotal) {
+            total = seenTotal;
+            catalogCountCache.raiseTo(countKey, total);
         }
-        applyPriceRange(wrapper, minPriceSql, minPrice, maxPrice);
-        if ("sales".equalsIgnoreCase(sort)) {
-            wrapper.orderByDesc(Spu::getSoldCount).orderByDesc(Spu::getId);
-        } else if ("priceAsc".equalsIgnoreCase(sort)) {
-            wrapper.last("ORDER BY " + minPriceSql + " ASC, id DESC");
-        } else if ("priceDesc".equalsIgnoreCase(sort)) {
-            wrapper.last("ORDER BY " + minPriceSql + " DESC, id DESC");
-        } else {
-            wrapper.orderByDesc(Spu::getId);
-        }
-        if (categoryId != null) {
-            wrapper.in(Spu::getCategoryId, categoryAndDescendantIds(categoryId));
-        }
-        Page<Spu> page = spuMapper.selectPage(
-                new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_MALL_PAGE_SIZE)),
-                wrapper);
-        List<Spu> spus = page.getRecords();
         Map<Long, SpuPrice> prices = pricesBySpuIds(spus.stream().map(Spu::getId).toList());
         List<Map<String, Object>> records = spus.stream().map(spu -> {
             Map<String, Object> map = toMap(spu);
@@ -296,7 +295,50 @@ public class SpuService {
             map.put("promotionActive", price.promotionActive());
             return map;
         }).toList();
-        return PageResult.of(page.getTotal(), records);
+        return PageResult.of(total, records);
+    }
+
+    /**
+     * 买家列表的 where 条件（计数与取数共用）：只用 {@code status=1}、关键词、价格区间与分类子树，
+     * <b>不含任何排序</b>，保证 {@code COUNT(*)} 不会因为价格排序而退化成带 ORDER BY 的派生表。
+     */
+    private LambdaQueryWrapper<Spu> mallCondition(String kw, String minPriceSql, BigDecimal minPrice,
+                                                  BigDecimal maxPrice, List<Long> categoryIds) {
+        LambdaQueryWrapper<Spu> wrapper = new LambdaQueryWrapper<Spu>()
+                .eq(Spu::getStatus, 1);
+        if (kw != null) {
+            wrapper.and(w -> w.like(Spu::getName, kw).or().like(Spu::getSubTitle, kw));
+        }
+        applyPriceFilter(wrapper, minPriceSql, minPrice, maxPrice);
+        if (categoryIds != null) {
+            wrapper.in(Spu::getCategoryId, categoryIds);
+        }
+        return wrapper;
+    }
+
+    /** 排序只在取数时追加：{@code sales} 按已付款件数，价格排序按最低成交价，未知值回落上新。 */
+    private void applySort(LambdaQueryWrapper<Spu> wrapper, String sort, String minPriceSql) {
+        if ("sales".equalsIgnoreCase(sort)) {
+            wrapper.orderByDesc(Spu::getSoldCount).orderByDesc(Spu::getId);
+        } else if ("priceAsc".equalsIgnoreCase(sort)) {
+            wrapper.last("ORDER BY " + minPriceSql + " ASC, id DESC");
+        } else if ("priceDesc".equalsIgnoreCase(sort)) {
+            wrapper.last("ORDER BY " + minPriceSql + " DESC, id DESC");
+        } else {
+            wrapper.orderByDesc(Spu::getId);
+        }
+    }
+
+    /**
+     * 计数缓存的 key：租户 + 筛选条件，**不含 sort/pageNo/pageSize**（总数与它们无关）。
+     * 价格用 {@code stripTrailingZeros} 归一，避免 {@code 100} 与 {@code 100.0} 拆成两个 key。
+     */
+    private String countKey(Long categoryId, String kw, BigDecimal minPrice, BigDecimal maxPrice) {
+        return TenantContext.getTenantId()
+                + "|" + (categoryId == null ? "-" : categoryId)
+                + "|" + (kw == null ? "-" : kw)
+                + "|" + (minPrice == null ? "-" : minPrice.stripTrailingZeros().toPlainString())
+                + "|" + (maxPrice == null ? "-" : maxPrice.stripTrailingZeros().toPlainString());
     }
 
     /** 最低 SKU 价表达式（价格筛选与排序共用）。 */
@@ -319,15 +361,19 @@ public class SpuService {
         return kw;
     }
 
-    /** 价格区间校验与过滤条件（按最低 SKU 价，允许只给一端）。 */
-    private void applyPriceRange(LambdaQueryWrapper<Spu> wrapper, String minPriceSql,
-                                 BigDecimal minPrice, BigDecimal maxPrice) {
+    /** 价格区间校验（先校验再计数，非法参数不写缓存）；允许只给一端。 */
+    private void validatePriceRange(BigDecimal minPrice, BigDecimal maxPrice) {
         if ((minPrice != null && minPrice.signum() < 0) || (maxPrice != null && maxPrice.signum() < 0)) {
             throw new BizException("价格区间不合法：价格不能为负数");
         }
         if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
             throw new BizException("价格区间不合法：最低价不能高于最高价");
         }
+    }
+
+    /** 价格区间过滤条件（按最低 SKU 价，允许只给一端）。 */
+    private void applyPriceFilter(LambdaQueryWrapper<Spu> wrapper, String minPriceSql,
+                                  BigDecimal minPrice, BigDecimal maxPrice) {
         if (minPrice != null && maxPrice != null) {
             wrapper.apply(minPriceSql + " BETWEEN {0} AND {1}", minPrice, maxPrice);
         } else if (minPrice != null) {

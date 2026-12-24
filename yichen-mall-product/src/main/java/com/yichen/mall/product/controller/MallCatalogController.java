@@ -52,7 +52,8 @@ public class MallCatalogController {
                     + "score、commentCount、soldCount。keyword 同时匹配名称与副标题（≤32 字）；"
                     + "minPrice/maxPrice 按每个商品的最低 SKU 价过滤，可只给一端。"
                     + "排序 sort：newest=上新倒序（默认）、sales=销量倒序、priceAsc/priceDesc=按最低价升/降，"
-                    + "未知值按默认处理")
+                    + "未知值按默认处理。total 由服务端缓存 30 秒（yichen.mall.catalog.count-cache-seconds，"
+                    + "<=0 关闭），因此上架/下架后「共 N 件」最多滞后 30 秒，records 始终实时")
     @GetMapping("/spus")
     public R<PageResult<Map<String, Object>>> spus(
             @Parameter(description = "页码，从 1 开始") @RequestParam(defaultValue = "1") long pageNo,

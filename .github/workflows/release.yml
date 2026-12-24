@@ -13,6 +13,21 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-41-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.41.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.41.0
+          name: 易宸商城 YiChen Mall v0.41.0
+          body_path: docs/RELEASE_NOTES_v0.41.0.md
+          generate_release_notes: false
+          draft: false
+          prerelease: false
+
   release-v0-40-0:
     runs-on: ubuntu-latest
     steps:
