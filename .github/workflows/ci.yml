@@ -86,6 +86,9 @@ jobs:
           grep -n '^\[e2e\] ====' /tmp/e2e.log | tail -3 || true
           echo "--- 失败项（最多 40 条）---"
           grep -n '\[FAIL\]' /tmp/e2e.log | head -40 | sed 's/^/::error::/' || true
+          # 脚本中途 sys.exit / traceback / 超时不会留 [FAIL] 行，补最后 30 行到 annotations
+          echo "--- 日志末尾 30 行 ---"
+          tail -30 /tmp/e2e.log | sed 's/^/::error::/' || true
 
       # 失败时把完整输出留成 artifact（job 日志 API 需要 admin 权限，artifact 公开可下）
       - name: Upload e2e log
