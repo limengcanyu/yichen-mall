@@ -7,6 +7,8 @@ import com.yichen.mall.product.dto.CategoryTreeNode;
 import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.dto.SpuCreateRequest;
 import com.yichen.mall.product.service.CategoryService;
+import com.yichen.mall.product.service.SkuPriceImportService;
+import com.yichen.mall.product.service.SkuPriceService;
 import com.yichen.mall.product.service.SkuStockImportService;
 import com.yichen.mall.product.service.SkuStockService;
 import com.yichen.mall.product.service.SpuImportService;
@@ -19,9 +21,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -34,6 +38,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -47,6 +52,8 @@ class AdminProductControllerTest {
     private SpuService spuService;
     private SpuImportService spuImportService;
     private SkuStockImportService skuStockImportService;
+    private SkuPriceService skuPriceService;
+    private SkuPriceImportService skuPriceImportService;
     private CategoryService categoryService;
     private SkuStockService skuStockService;
     private StockLogService stockLogService;
@@ -61,6 +68,8 @@ class AdminProductControllerTest {
         spuService = mock(SpuService.class);
         spuImportService = mock(SpuImportService.class);
         skuStockImportService = mock(SkuStockImportService.class);
+        skuPriceService = mock(SkuPriceService.class);
+        skuPriceImportService = mock(SkuPriceImportService.class);
         categoryService = mock(CategoryService.class);
         skuStockService = mock(SkuStockService.class);
         stockLogService = mock(StockLogService.class);
@@ -68,7 +77,8 @@ class AdminProductControllerTest {
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         categoryMvc = MockMvcBuilders.standaloneSetup(new CategoryController(categoryService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
-        skuMvc = MockMvcBuilders.standaloneSetup(new SkuController(skuStockService, skuStockImportService))
+        skuMvc = MockMvcBuilders.standaloneSetup(
+                        new SkuController(skuStockService, skuStockImportService, skuPriceService, skuPriceImportService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         stockLogMvc = MockMvcBuilders.standaloneSetup(new StockLogController(stockLogService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
@@ -223,6 +233,41 @@ class AdminProductControllerTest {
                 .andExpect(jsonPath("$.code").value(400));
 
         verify(skuStockService, never()).adjust(any(), any());
+    }
+
+    // ---------- SKU 改价（M50） ----------
+
+    @Test
+    void changePriceBindsPriceAndReturnsBothSides() throws Exception {
+        when(skuPriceService.change(eq(5L), any())).thenReturn(new SkuPriceService.PriceChange(
+                5L, "SP000100-1000", "曜石黑", new BigDecimal("2199.00"), new BigDecimal("1999.00")));
+
+        skuMvc.perform(put("/api/admin/skus/5/price")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"price\":1999.00}"))
+                .andExpect(jsonPath("$.data.priceBefore").value(2199.00))
+                .andExpect(jsonPath("$.data.priceAfter").value(1999.00));
+
+        verify(skuPriceService).change(eq(5L), eq(new BigDecimal("1999.00")));
+    }
+
+    @Test
+    void changePriceRejectsZeroBeforeService() throws Exception {
+        skuMvc.perform(put("/api/admin/skus/5/price")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"price\":0}"))
+                .andExpect(jsonPath("$.code").value(400));
+
+        verify(skuPriceService, never()).change(any(), any());
+    }
+
+    @Test
+    void priceTemplateIsCsvAttachment() throws Exception {
+        when(skuPriceImportService.templateCsv()).thenReturn("skuNo,price\n".getBytes());
+
+        skuMvc.perform(get("/api/admin/skus/price/import-template"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", containsString("text/csv")));
     }
 
     // ---------- 库存流水 ----------

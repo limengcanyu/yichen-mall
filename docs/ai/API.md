@@ -51,7 +51,7 @@ curl -X POST http://localhost:8081/api/auth/login \
 | POST | /import/preview | 预览导入（M44）：multipart `file`，只解析与校验、**不落库**；返回 `{total, valid, invalid, willCreateSpus, willUpdateSpus, willCreateSkus, willUpdateSkus, errors[], warnings[]}`，`errors/warnings` 每项 `{line(1 基，表头是第 1 行), field, message}`。单文件 ≤2MB、≤500 数据行、表头必须含 `spuName/skuName/price`（否则业务错误）；`spuNo` 留空即新建、同一文件内重复 `spuNo`（非续行）报错；新建商品禁填 `skuNo`、单商品规格 ≤50；已有规格的 `stock` 只 warning 并按「库存列已忽略」处理；组内有错则整组不计入「将新建/更新」 |
 | POST | /import | 执行导入（M44）：multipart `file`，**任一错误整批回滚**并以业务错误返回第一处问题；返回 `{createdSpus, updatedSpus, createdSkus, updatedSkus, skippedStockCells}`。新建走自动编码，更新只改填了的字段（没填 ≠ 清空），不动已有 SKU 库存 |
 
-## SKU 库存（/api/admin/skus）
+## SKU 库存与价格（/api/admin/skus）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
@@ -60,6 +60,10 @@ curl -X POST http://localhost:8081/api/auth/login \
 | GET | /stock/import-template | 下载库存导入模板（M44-3）：表头 `skuNo,mode,value` + 2 行示例，带 BOM、直接返回 `text/csv` |
 | POST | /stock/import/preview | 预览库存调整（M44-3）：multipart `file`，只校验不落库；返回 `{total, valid, invalid, rows[]}`，每行 `{line, skuNo, spuNo, skuName, mode, value, stockBefore, stockAfter, valid, message}`。单文件 ≤2MB、≤500 行、表头必须含 `skuNo/mode/value`；`mode` 只能是 `SET`（覆盖，≥0）/`DELTA`（增减，结果不得为负），`value` 必须是整数；同一文件内 `skuNo` 重复报错；无效行 `stockAfter` 置空 |
 | POST | /stock/import | 执行库存调整（M44-3）：multipart `file`，任一行不可执行则整批拒绝并指出第一处问题；逐行调用 `SkuStockService.adjust`（同一事务，每行写一条盘点流水），返回 `{adjusted, netChange}` |
+| PUT | /{id}/price | 单条改价（M50）：`{price}`，覆盖语义，`>0`、最多两位小数、`≤99999999.99`；返回 `{id, skuNo, skuName, priceBefore, priceAfter}`。不写价格流水，只 `log.info` 一条；不改订单快照，购物车/列表即时取新价 |
+| GET | /price/import-template | 下载改价模板（M50）：表头 `skuNo,price` + 2 行示例，带 BOM、文件名 `sku-price-import-template.csv`，直接返回 `text/csv`（**不走 `R<T>`**） |
+| POST | /price/import/preview | 预览改价（M50）：multipart `file`，只校验不落库；返回 `{total, valid, invalid, rows[]}`，每行 `{line, skuNo, spuNo, skuName, priceBefore, priceAfter, valid, message}`。单文件 ≤2MB、≤500 行、表头必须含 `skuNo,price`（多余列忽略，可直接用 `/export` 的文件只改 `price` 列回传）；同一文件内 `skuNo` 重复该行报错；**价格超两位小数直接拒绝、不四舍五入**；`priceAfter == priceBefore` 视为有效（重复执行天然幂等） |
+| POST | /price/import | 执行改价（M50）：multipart `file`，任一行不可执行则整批拒绝并指出第一处问题；逐行调用 `SkuPriceService.change`（同一事务），返回 `{adjusted, raised, lowered, unchanged}` |
 | GET | /api/admin/banners | 运营位列表（含下架），按 `sort`、`id` 升序，额外返回 `status`、`updatedAt` |
 | POST | /api/admin/banners | 新增运营位：`{title, subtitle?, imageUrl?, linkType?, linkTarget?, sort?, status?}`；`title` 必填，`linkType=PRODUCT/CATEGORY` 时 `linkTarget` 必填，`NONE` 时忽略目标；返回主键 |
 | PUT | /api/admin/banners/{id} | 编辑运营位（全量覆盖可变字段）；不存在返回「运营位不存在」 |

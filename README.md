@@ -6,13 +6,13 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-1126%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/badge/coverage-85.1%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
-[![E2E](https://img.shields.io/badge/e2e-29%20suites%20%C2%B7%201823%20asserts-informational.svg)](scripts/ci-e2e.sh)
+[![Tests](https://img.shields.io/badge/tests-1155%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/coverage-85.4%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
+[![E2E](https://img.shields.io/badge/e2e-29%20suites%20%C2%B7%201845%20asserts-informational.svg)](scripts/ci-e2e.sh)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.39.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.39.0)
+[![Release](https://img.shields.io/badge/release-v0.47.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.47.0)
 
 单店 B2C 起家 · 一套部署开多家店 · 模块化单体 · Apache-2.0
 
@@ -33,7 +33,7 @@
 - **会员运营**：等级按成长值现算、积分冻结→扣减→发放→退款回滚、每日签到、评价即得积分、积分兑券
 - **一套部署多店**：业务表 `tenant_id` 由 MyBatis-Plus 插件强制隔离，平台超管建店 + 一键初始化主数据 + 跨店运营看板，子店数据互不可见
 - **批量作业**：商品/库存 CSV 导入导出、售后批量审核、订单批量发货，都是「部分成功 + 逐行原因 + 可重试」
-- **可复现的质量**：1126 后端单测（行覆盖 85.1%）+ 608 前端单测 + 29 套 e2e（1823 项断言），CI 三 job 并行
+- **可复现的质量**：1155 后端单测（行覆盖 85.4%）+ 618 前端单测 + 29 套 e2e（1845 项断言），CI 三 job 并行
 
 ## 为什么叫「易宸商城」
 
@@ -276,6 +276,7 @@ OpenAPI JSON 在 `http://localhost:8081/v3/api-docs`；生产部署请设 `SWAGG
 - [x] M48-3 分类树读缓存：全租户分类 60 秒缓存 + 买家树内存过滤 + 写路径失效，分类树 3642 → 11927 次/秒（v0.43.0）
 - [x] M48-4 缓存统一与防击穿：一份 `LocalTtlCache` + per-key 锁，到期时查库次数从「等于并发数」降到「等于窗口数」（v0.45.0）
 - [x] M49 商品相册与图文详情：新建 `pms_spu_image`、管理端加图/排序/删图、H5 轮播与竖排长图、老商品回退主图（v0.46.0）
+- [x] M50 SKU 批量改价：CSV 两列 `skuNo,price`、预览逐行当前→目标价、超两位小数直接拒绝、涨/降/未变分开计数（v0.47.0）
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质与密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 

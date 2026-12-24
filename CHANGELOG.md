@@ -3,6 +3,28 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.47.0] - 2026-12-24
+
+### Added
+
+- **SKU 批量改价（M50）** —— 价格此前只能走「编辑整个商品」，而 `PUT /api/admin/spus/{id}` 是「`skus` 里缺失的行即删除」的 diff 语义，拿它批量改价等于把增删规格的权力一起交出去。新增一条只改价格的表格通路：导出 → 改 `price` 列 → 预览 → 执行。
+- 4 个管理端端点（全挂 `SkuController`，`@Tag` 改名「SKU 库存与价格」）：`PUT /{id}/price`（单条）、`GET /price/import-template`、`POST /price/import/preview`（只校验不落库）、`POST /price/import`（逐条执行，任一行不可执行整批拒绝）。
+- **不新增导出端点**：导出复用 `GET /api/admin/skus/export`，其列已含 `skuNo,price`，改价导入忽略多余列——运营可以直接拿导出的文件只改价格列回传。
+- 管理端「库存流水」页头第三个按钮「批量改价」+ `PriceImportDrawer.vue`（三态：选文件 / 预览 / 结果），预览表按涨红 ↑、降绿 ↓ 着色，与当前价相同的行单独提示。
+
+### Changed
+
+- 价格校验只有一份实现 `SkuPriceService.normalize`：`> 0`、最多两位小数、`≤ 99999999.99`，落库统一 `setScale(2, HALF_UP)`；**超过两位小数直接拒绝，不静默四舍五入**（价格是这张表的唯一目的，静默改数会让财务对不上，与商品批量导入的「warning + 四舍五入」有意不同）。
+- `priceAfter == priceBefore` 视为有效并计入 `unchanged`：同一文件重复执行天然幂等，不会因为「价格没变」被当成错误整批拒绝。
+- 与限时折扣不联动（按 `MIN(促销价, 新价)` 现算）、不改订单 `sku_price` 快照、不需清任何缓存——购物车与商品列表实时取价，改完即生效。
+- 无数据库变更（`pms_sku.price` 早在 `V1` 就是 `DECIMAL(10,2)`），schema 停在 **V33**。
+
+### Tests
+
+- 后端 1126 → **1155** 单测（`SkuPriceServiceTest` 10、`SkuPriceImportServiceTest` 16、`AdminProductControllerTest` 13 → 16），行覆盖 85.36% / 分支 72.40%。
+- 管理端 317 → **327**（`utils/priceImport.ts` 10 例），`npm run lint` / `vitest` / `vue-tsc` / `build` 全绿；H5 291 不变。
+- 第 27 套 e2e `scripts/product_bulk_e2e.py` 76 → **98 项**（模板、导出复用、逐行当前→目标、同价有效、五类错误、整批拒绝、涨降未变计数、重复执行幂等、单条端点、还原）。
+
 ## [0.46.0] - 2026-12-24
 
 ### Added

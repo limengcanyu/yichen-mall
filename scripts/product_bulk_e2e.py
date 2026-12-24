@@ -520,6 +520,107 @@ RESTORED = {s.get("skuNo"): int(s.get("stock") or 0)
 check("库存导入：还原后与原值一致",
       RESTORED.get(FIRST_SKU_NO) == BASE_STOCK and RESTORED.get(SECOND_SKU_NO) == SECOND_STOCK, RESTORED)
 
+# ---------------------------------------------------------------- D 价格批量（M50）
+
+PRICE_HEADER = "skuNo,price"
+
+st, headers, tpl = download("/api/admin/skus/price/import-template", ADMIN)
+ptpl = [ln for ln in tpl.splitlines() if ln.strip()]
+check("改价模板表头为 skuNo,price", ptpl and ptpl[0] == PRICE_HEADER, ptpl[:1])
+check("改价模板文件名固定",
+      "sku-price-import-template.csv" in (headers.get("Content-Disposition") or ""),
+      headers.get("Content-Disposition"))
+
+st, headers, text = download(f"/api/admin/skus/export?spuId={FIRST_ID}", ADMIN)
+export_head = ([ln for ln in text.splitlines() if ln.strip()][0].split(","))
+check("改价不新增导出端点：库存导出表头已含 price 列", export_head[:2] == ["skuNo", "spuNo"] and "price" in export_head, export_head)
+
+# 以「现场读到的价格」为准：前面的商品导入改过价格
+st, body = call("GET", f"/api/admin/spus/{FIRST_ID}", token=ADMIN)
+CUR = {s.get("skuNo"): s for s in (data_of((st, body)) or {}).get("skus") or []}
+P0 = float(CUR[FIRST_SKU_NO].get("price"))
+P1 = float(CUR[SECOND_SKU_NO].get("price"))
+UP, DOWN = round(P0 + 12.5, 2), round(P1 - 3.3, 2)
+THIRD = (NEW_DETAIL.get("skus") or [{}])[0]
+THIRD_SKU_NO, THIRD_PRICE = THIRD.get("skuNo") or "", float(THIRD.get("price") or 0)
+
+PRICE_CSV = "\r\n".join([PRICE_HEADER,
+                         f"{FIRST_SKU_NO},{UP:.2f}",
+                         f"{SECOND_SKU_NO},{DOWN:.2f}",
+                         f"{THIRD_SKU_NO},{THIRD_PRICE:.2f}"]) + "\r\n"
+st, body = upload_csv("/api/admin/skus/price/import/preview", PRICE_CSV, ADMIN)
+PREPORT = data_of((st, body)) or {}
+PROWS = PREPORT.get("rows") or []
+check("改价预览：3 行全部可执行", PREPORT.get("total") == 3 and PREPORT.get("invalid") == 0, PREPORT)
+check("改价预览：逐行给当前价 → 目标价",
+      len(PROWS) == 3
+      and abs(float(PROWS[0].get("priceBefore")) - P0) < 0.001
+      and abs(float(PROWS[0].get("priceAfter")) - UP) < 0.001, PROWS[:1])
+check("改价预览：与当前价相同也算有效", len(PROWS) > 2 and PROWS[2].get("valid") is True
+      and abs(float(PROWS[2].get("priceAfter")) - THIRD_PRICE) < 0.001, PROWS[2:3])
+
+PRICE_BAD = "\r\n".join([PRICE_HEADER,
+                         "SP999999-9999,10.00",
+                         f"{FIRST_SKU_NO},0",
+                         f"{THIRD_SKU_NO},1999.999"]) + "\r\n"
+st, body = upload_csv("/api/admin/skus/price/import/preview", PRICE_BAD, ADMIN)
+PBAD = data_of((st, body)) or {}
+pmsgs = [(r.get("line"), r.get("message") or "") for r in PBAD.get("rows") or []]
+check("改价预览：不存在的规格编码无效", any("不存在" in m for _, m in pmsgs), pmsgs)
+check("改价预览：价格必须大于 0", any("大于 0" in m for _, m in pmsgs), pmsgs)
+check("改价预览：三位小数直接拒绝（不四舍五入）", any("两位小数" in m for _, m in pmsgs), pmsgs)
+check("改价预览：无效行不给目标价",
+      all(r.get("priceAfter") is None for r in PBAD.get("rows") or [] if not r.get("valid")), PBAD.get("rows"))
+
+st, body = upload_csv("/api/admin/skus/price/import/preview",
+                      "\r\n".join([PRICE_HEADER, f"{FIRST_SKU_NO},1.00", f"{FIRST_SKU_NO},2.00"]) + "\r\n", ADMIN)
+check("改价预览：同文件 skuNo 重复报错",
+      any("重复" in (r.get("message") or "") for r in (data_of((st, body)) or {}).get("rows") or []), body)
+err = biz_error(upload_csv("/api/admin/skus/price/import/preview",
+                           "\r\n".join(["skuNo,mode,value", f"{FIRST_SKU_NO},SET,1"]) + "\r\n", ADMIN))
+check("改价预览：表头缺列直接业务错误", err is not None and "缺少必需列" in str(err[1]), err)
+
+# 执行：有无效行整批拒绝，价格不动
+err = biz_error(upload_csv("/api/admin/skus/price/import", PRICE_BAD, ADMIN))
+check("改价导入：有错行整批拒绝", err is not None and "不可执行" in str(err[1]), err)
+st, body = call("GET", f"/api/admin/spus/{FIRST_ID}", token=ADMIN)
+after_reject = {s.get("skuNo"): float(s.get("price")) for s in (data_of((st, body)) or {}).get("skus") or []}
+check("改价导入：整批拒绝后价格不变", after_reject.get(FIRST_SKU_NO) == P0, after_reject)
+
+st, body = upload_csv("/api/admin/skus/price/import", PRICE_CSV, ADMIN)
+PRESULT = data_of((st, body)) or {}
+check("改价导入：改价 3 个规格", PRESULT.get("adjusted") == 3, PRESULT)
+check("改价导入：涨 / 降 / 未变分开计数",
+      PRESULT.get("raised") == 1 and PRESULT.get("lowered") == 1 and PRESULT.get("unchanged") == 1, PRESULT)
+st, body = call("GET", f"/api/admin/spus/{FIRST_ID}", token=ADMIN)
+after_import = {s.get("skuNo"): float(s.get("price")) for s in (data_of((st, body)) or {}).get("skus") or []}
+check("改价导入：涨价规格已落库", abs(after_import.get(FIRST_SKU_NO, 0) - UP) < 0.001, after_import)
+check("改价导入：降价规格已落库", abs(after_import.get(SECOND_SKU_NO, 0) - DOWN) < 0.001, after_import)
+
+# 重复执行同一文件：全部命中「未变」，天然幂等
+st, body = upload_csv("/api/admin/skus/price/import", PRICE_CSV, ADMIN)
+PREPEAT = data_of((st, body)) or {}
+check("改价导入：重复执行天然幂等（全计入未变）",
+      PREPEAT.get("adjusted") == 3 and PREPEAT.get("raised") == 0
+      and PREPEAT.get("lowered") == 0 and PREPEAT.get("unchanged") == 3, PREPEAT)
+
+# 单条改价端点
+SKU_ID = CUR[FIRST_SKU_NO].get("id")
+st, body = call("PUT", f"/api/admin/skus/{SKU_ID}/price", {"price": 1234.56}, token=ADMIN)
+check("单条改价：返回改前改后", (body or {}).get("code") == 0
+      and abs(float((data_of((st, body)) or {}).get("priceAfter") or 0) - 1234.56) < 0.001, body)
+st, body = call("PUT", f"/api/admin/skus/{SKU_ID}/price", {"price": 0}, token=ADMIN)
+check("单条改价：price=0 被参数校验拦下", (body or {}).get("code") == 400, body)
+
+# 还原价格
+st, body = upload_csv("/api/admin/skus/price/import",
+                      "\r\n".join([PRICE_HEADER, f"{FIRST_SKU_NO},{P0:.2f}", f"{SECOND_SKU_NO},{P1:.2f}"]) + "\r\n", ADMIN)
+st, body = call("GET", f"/api/admin/spus/{FIRST_ID}", token=ADMIN)
+restored = {s.get("skuNo"): float(s.get("price")) for s in (data_of((st, body)) or {}).get("skus") or []}
+check("改价导入：还原后与原价一致",
+      abs(restored.get(FIRST_SKU_NO, 0) - P0) < 0.001 and abs(restored.get(SECOND_SKU_NO, 0) - P1) < 0.001,
+      restored)
+
 # 还原商品价格与名称（更新导入时改过）
 st, body = call("PUT", f"/api/admin/spus/{FIRST_ID}", {
     "name": DETAIL.get("name"),

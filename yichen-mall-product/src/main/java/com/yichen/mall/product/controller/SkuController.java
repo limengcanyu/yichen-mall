@@ -1,9 +1,14 @@
 package com.yichen.mall.product.controller;
 
 import com.yichen.mall.common.api.R;
+import com.yichen.mall.product.dto.PriceImportReport;
+import com.yichen.mall.product.dto.PriceImportResult;
+import com.yichen.mall.product.dto.SkuPriceRequest;
 import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.dto.StockImportReport;
 import com.yichen.mall.product.dto.StockImportResult;
+import com.yichen.mall.product.service.SkuPriceImportService;
+import com.yichen.mall.product.service.SkuPriceService;
 import com.yichen.mall.product.service.SkuStockImportService;
 import com.yichen.mall.product.service.SkuStockService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -31,7 +36,7 @@ import java.util.Map;
 /**
  * SKU 管理接口。
  */
-@Tag(name = "SKU 库存", description = "后台调整 SKU 可售库存（只动可用库存，不动锁定库存）")
+@Tag(name = "SKU 库存与价格", description = "后台调整 SKU 可售库存（只动可用库存，不动锁定库存）与售价（只改价格，不动规格集合与库存）")
 @RestController
 @RequestMapping("/api/admin/skus")
 public class SkuController {
@@ -40,10 +45,15 @@ public class SkuController {
 
     private final SkuStockService skuStockService;
     private final SkuStockImportService skuStockImportService;
+    private final SkuPriceService skuPriceService;
+    private final SkuPriceImportService skuPriceImportService;
 
-    public SkuController(SkuStockService skuStockService, SkuStockImportService skuStockImportService) {
+    public SkuController(SkuStockService skuStockService, SkuStockImportService skuStockImportService,
+                         SkuPriceService skuPriceService, SkuPriceImportService skuPriceImportService) {
         this.skuStockService = skuStockService;
         this.skuStockImportService = skuStockImportService;
+        this.skuPriceService = skuPriceService;
+        this.skuPriceImportService = skuPriceImportService;
     }
 
     @Operation(summary = "调整可售库存",
@@ -88,6 +98,41 @@ public class SkuController {
     public R<StockImportResult> importStock(
             @Parameter(description = "CSV 文件") @RequestParam("file") MultipartFile file) throws IOException {
         return R.ok(skuStockImportService.execute(file.getBytes()));
+    }
+
+    @Operation(summary = "调整规格售价",
+            description = "只改售价，不动库存、库存锁定与规格集合。价格是覆盖语义（不做增减），"
+                    + "要求大于 0、最多两位小数、不超过 99999999.99；超两位小数直接拒绝而不四舍五入。"
+                    + "已生成订单用的是下单快照不受影响，购物车与商品列表实时取价立即生效")
+    @PutMapping("/{id}/price")
+    public R<SkuPriceService.PriceChange> changePrice(@Parameter(description = "SKU ID") @PathVariable Long id,
+                                                     @Valid @RequestBody SkuPriceRequest request) {
+        return R.ok(skuPriceService.change(id, request.getPrice()));
+    }
+
+    @Operation(summary = "下载改价导入模板",
+            description = "返回表头 skuNo,price 与 2 行示例。可直接用「导出当前库存」的文件改 price 列回传，"
+                    + "多余列（spuNo/stock 等）会被忽略")
+    @GetMapping("/price/import-template")
+    public ResponseEntity<byte[]> priceTemplate() {
+        return download(skuPriceImportService.templateCsv(), "sku-price-import-template.csv");
+    }
+
+    @Operation(summary = "预览批量改价",
+            description = "上传 skuNo,price 只校验不落库，逐行返回「当前价 → 目标价」与不可执行原因；"
+                    + "单文件 ≤2MB、≤500 数据行、同一 skuNo 在文件内重复即报错、价格与改前相同判有效（计入未变）")
+    @PostMapping(value = "/price/import/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public R<PriceImportReport> previewPriceImport(
+            @Parameter(description = "CSV 文件") @RequestParam("file") MultipartFile file) throws IOException {
+        return R.ok(skuPriceImportService.preview(file.getBytes()));
+    }
+
+    @Operation(summary = "执行批量改价",
+            description = "逐条走改价接口，任一行不可执行整批回滚；返回改价条数以及其中涨价 / 降价 / 未变的条数")
+    @PostMapping(value = "/price/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public R<PriceImportResult> importPrice(
+            @Parameter(description = "CSV 文件") @RequestParam("file") MultipartFile file) throws IOException {
+        return R.ok(skuPriceImportService.execute(file.getBytes()));
     }
 
     private ResponseEntity<byte[]> download(byte[] body, String filename) {

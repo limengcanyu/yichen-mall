@@ -8,6 +8,7 @@
       <div class="head-actions">
         <el-button :icon="Download" :loading="exporting" @click="doExport">导出当前库存</el-button>
         <el-button :icon="Upload" @click="stockImportVisible = true">批量调库存</el-button>
+        <el-button :icon="Money" @click="priceImportVisible = true">批量改价</el-button>
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
       </div>
     </div>
@@ -142,6 +143,7 @@
     </div>
 
     <StockImportDrawer v-model="stockImportVisible" @imported="load" />
+    <PriceImportDrawer v-model="priceImportVisible" @imported="load" />
   </div>
 </template>
 
@@ -150,8 +152,9 @@ import { onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
-import { Download, Refresh, RefreshLeft, Search, Upload } from '@element-plus/icons-vue'
+import { Download, Money, Refresh, RefreshLeft, Search, Upload } from '@element-plus/icons-vue'
 import StockImportDrawer from '../components/StockImportDrawer.vue'
+import PriceImportDrawer from '../components/PriceImportDrawer.vue'
 import { api, TOKEN_KEY } from '../api'
 import { fileNameFromDisposition, saveBlob } from '../utils/csvExport'
 import { STOCK_LOG_TYPE, stockLogTypeMeta } from '../utils/stockLogType'
@@ -165,6 +168,7 @@ const total = ref(0)
 const loading = ref(false)
 const exporting = ref(false)
 const stockImportVisible = ref(false)
+const priceImportVisible = ref(false)
 
 const query = reactive({
   pageNo: 1,

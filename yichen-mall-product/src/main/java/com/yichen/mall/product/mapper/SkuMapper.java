@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,12 @@ public interface SkuMapper extends BaseMapper<Sku> {
      */
     @Update("UPDATE pms_sku SET stock = #{stock} WHERE id = #{skuId} AND deleted = 0")
     int setStock(@Param("skuId") Long skuId, @Param("stock") Integer stock);
+
+    /**
+     * 覆盖规格售价（M50）：价格是「最终值覆盖」语义，不做增减、不加版本号，后写覆盖即预期。
+     */
+    @Update("UPDATE pms_sku SET price = #{price} WHERE id = #{skuId} AND deleted = 0")
+    int updatePrice(@Param("skuId") Long skuId, @Param("price") BigDecimal price);
 
     /**
      * 补货/纠错式增减可用库存；结果为负时不生效。
