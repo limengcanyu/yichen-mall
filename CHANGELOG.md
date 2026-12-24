@@ -3,6 +3,30 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.49.0] - 2026-12-24
+
+### Added
+
+- **数据导出中心（M52）** —— 管理端能看 20 页订单却导不出一份 CSV。新增一条「按当前筛选条件把列表导成文件」的通路，先出运营最需要的两张表：订单流水 17 列、结算单 15 列，都带 UTF-8 BOM（Excel 直开不乱码）。
+- 2 个管理端端点：`GET /api/admin/orders/export?status&orderNo&from&to`、`GET /api/admin/settlements/export?status&from&to`，响应 `Content-Type: text/csv;charset=UTF-8` + `Content-Disposition: attachment; filename="orders-yyyyMMdd-HHmm.csv"`；日期参数 `yyyy-MM-dd`、左闭右开、单边可缺省。
+- 管理端「数据导出」页（左侧菜单在「库存流水」之后）：两张报表卡，选中谁就联变筛选栏（订单流水有状态 / 订单号 / 下单日期，结算单有状态 / 结算开始日期）与「这张表包含什么」列说明卡；顶部实时回显当前条件（`全部数据` / `订单号含「Y2026」` / `下单日期 2026-12-01 起`）；导出成功 toast 带落盘文件名。
+
+### Changed
+
+- **下载通道收敛到一处**：新增 `framework/web/CsvDownload`（`CSV` 常量 + `of(bytes, filename)` + `stamped(prefix)`），`SpuController` / `SkuController` / `AdminOrderController#shipTemplate` 三处私有 `download(byte[], filename)` 方法与两套 `MediaType` 声明删除，`SpuImportService` / `SkuStockImportService` 两份 `FILE_STAMP` + `DateTimeFormatter` 删除，文件名统一 `CsvDownload.stamped("spus"|"skus")`。响应头与此前逐字节一致。
+- **导出编排放 trade**：`Order` / `Settlement` / `OrderStatus` / `SettlementView.labelOf` 都在 trade，放 server 需要开包可见性，沿用 M51 结论。`ExportService.MAX_ROWS = 5000`，超限**直接拒绝不截断**（探超用 `LIMIT 5001` 一次判定，先探超再取数）。
+- 状态输出「数字 + 中文」两列，中文只取 `OrderStatus.getLabel()` 与 `SettlementView.labelOf()`，不另写映射；金额 2 位 HALF_UP、佣金率 4 位、时间 `yyyy-MM-dd HH:mm:ss`、空值空串。
+- **不导手机号与收货人**：管理端列表本就不下发这两个字段，CSV 落盘即脱离权限，页面能看到的才导出；不导订单明细行（那是另一张报表，需 join 且列数翻倍）。
+- 管理端下载走**裸 `axios`** + `responseType: 'blob'`（`api` 实例会把响应按 `R<T>` 解包），并用 `isJsonBlob()` 先判 `Content-Type` —— 业务错误是 HTTP 200 + JSON，不判就会把错误 JSON 存成 `.csv`。
+
+### Tests
+
+- 后端 1174 → **1190** 单测（`CsvDownloadTest` 4、`ExportServiceTest` 9，两个 Controller 各补导出用例），行覆盖 85.67% / 分支 72.33%。
+- 管理端 341 → **353**（`utils/exportCenter.ts` 11 纯函数 + `exportCenter.spec.ts` 12 例）；H5 291 不变。
+- 第 8 套 `scripts/order_center_e2e.py` 45 → **55 项**、第 26 套 `scripts/dashboard_e2e.py` 93 → **103 项**，两段校验同构：未登录 401 / `Content-Type` / 附件名 / BOM / 表头逐列比对 / 行数与库内 SQL 对账 / 状态过滤后逐行校验数字与中文列一致 / 金额与费率小数位 / 日期倒挂与非法状态报错。e2e 合计 29 套 **1895 项**。
+- 两套 e2e 新增 `raw_get(path, token)` 辅助（现有 `call` 只返回 `(status, json)`，取不到响应头与二进制正文）。
+- schema 仍 **V34**（本版无 DDL，纯只读查询）。
+
 ## [0.48.0] - 2026-12-24
 
 ### Added

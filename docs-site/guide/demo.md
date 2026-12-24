@@ -84,8 +84,8 @@ cd yichen-mall
 ## 6. 工程质量：讲得清楚的部分（约 3 分钟）
 
 ```bash
-mvn -B clean verify          # 1174 单测 + JaCoCo 门禁（逐模块行 ≥70% / 分支 ≥55%）
-bash scripts/ci-e2e.sh       # 29 套回归 1875 项断言（自管启停与清卷）
+mvn -B clean verify          # 1190 单测 + JaCoCo 门禁（逐模块行 ≥70% / 分支 ≥55%）
+bash scripts/ci-e2e.sh       # 29 套回归 1895 项断言（自管启停与清卷）
 bash scripts/load/run.sh     # 隔离压测：独立库 + 独立 Redis db + 独立容器
 ```
 

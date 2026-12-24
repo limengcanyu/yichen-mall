@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-49-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.49.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.49.0
+          name: v0.49.0 · 数据导出中心
+          body_path: docs/RELEASE_NOTES_v0.49.0.md
+
   release-v0-48-0:
     runs-on: ubuntu-latest
     steps:

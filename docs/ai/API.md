@@ -526,7 +526,26 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - **单号**：`ST + yyyyMMdd(生成日) + 6 位当日序号`，共 16 位；生成后查一次占用，撞号顺延最多 5 次。
 - **状态机**：`0 待确认 → 1 已确认`、`0 待确认 → 2 已作废`；`transit` 用 `WHERE status = 0` 条件更新，命中 0 行时回查现值并报「结算单已被确认/作废，请刷新后重试」。
 - **边界报错**：`结算区间开始日期不能为空` / `结算区间结束日期不能为空` / `结算区间开始日期必须早于结束日期` / `结算区间最长 366 天` / `结算区间结束日期不能晚于明天` / `备注最多 200 字` / `结算单不存在`。
-- **不做**：分账打款提现、发票税务、按类目或按店铺配置佣金率、跨店批量结算、结算单导出、逐笔挂账表、定时自动生成。
+- **不做**：分账打款提现、发票税务、按类目或按店铺配置佣金率、跨店批量结算、逐笔挂账表、定时自动生成（结算单导出已由 M52 导出中心提供）。
+
+## 数据导出（/api/admin/*/export，M52）
+
+把列表页当前筛选条件下的数据导成 CSV。**两条端点都不走 `R<T>`**：成功时是二进制流（`Content-Type: text/csv;charset=UTF-8` + `Content-Disposition: attachment`，正文以 UTF-8 BOM 开头），失败时才是 `R`（HTTP 200 + JSON），前端必须靠 `Content-Type` 判定。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/admin/orders/export | ADMIN | 订单流水：`status`（0~6）/ `orderNo`（模糊）/ `from` / `to`（按下单时间，`yyyy-MM-dd`，左闭右开、单边可缺省），17 列、`id ASC` |
+| GET | /api/admin/settlements/export | ADMIN | 结算单：`status`（0~2）/ `from` / `to`（按 `period_start` 过滤），15 列、`periodStart DESC, id DESC` |
+
+- **订单流水 17 列**：`orderNo,status,statusLabel,userId,totalAmount,promotionAmount,couponAmount,pointsUsed,pointsAmount,freightAmount,payAmount,refundedAmount,createdAt,payTime,shipTime,shipCompany,shipNo`
+- **结算单 15 列**：`settleNo,periodStart,periodEnd,orderCount,gmv,refundCount,refundAmount,netGmv,commissionRate,commissionAmount,settleAmount,statusLabel,settledBy,settledAt,remark`
+- **格式口径**：状态给「数字 + 中文」两列，中文只取 `OrderStatus.getLabel()`（管理端口径，`2 已发货`）与 `SettlementView.labelOf()`，不另写映射；金额 2 位 HALF_UP、佣金率 4 位、时间 `yyyy-MM-dd HH:mm:ss`、空值输出空串。
+- **行数上限 5000，超限直接拒绝不截断**（截断会让人拿到半份数去对账）：探超用 `LIMIT 5001` 一次判定，先探超再取数，报 `导出结果超过 5000 行上限，请缩小时间范围或筛选条件`。
+- **只查单表、不复用分页**：`PageQuery.MAX_PAGE_SIZE = 100` 取不到 5000 行，导出走一条 `LambdaQueryWrapper`；不改表、不加索引、不落导出历史。
+- **字段口径 = 页面口径**：不导手机号与收货人（管理端列表本就不下发，CSV 落盘即脱离权限）、不导订单明细行（需 join 且列数翻倍，属另一张报表）。
+- **边界报错**：`开始日期不能晚于结束日期` / `非法订单状态：9` / `非法结算状态：3` / 未登录 401。
+- **文件名**：`CsvDownload.stamped(prefix)` → `orders-20261224-1801.csv` / `settlements-20261224-1801.csv`（`prefix-yyyyMMdd-HHmm.csv`）。
+- **不做**：xlsx（不引 POI）、异步导出、下载中心、OSS 落盘、导出历史表、列自选、分片续传、超 5000 行流式导出、订单明细行导出、买家侧导出、跨店批量导出。
 
 ## 订单状态机
 
