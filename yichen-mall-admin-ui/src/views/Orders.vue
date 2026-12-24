@@ -63,10 +63,11 @@
                 <span class="yc-mono order-no">{{ row.orderNo }}</span>
                 <div v-if="row.items && row.items.length" class="order-goods">
                   <img
-                    v-if="orderGoodsThumb(row)"
+                    v-if="orderGoodsThumb(row) && !badThumbs[orderGoodsThumb(row)]"
                     :src="orderGoodsThumb(row)"
                     class="goods-thumb"
                     alt=""
+                    @error="badThumbs[orderGoodsThumb(row)] = true"
                   />
                   <span v-else class="goods-thumb goods-thumb-empty">{{
                     orderGoodsTitle(row).slice(0, 1)
@@ -483,6 +484,11 @@ const router = useRouter()
 const records = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
+/**
+ * 商品缩略图坏图记忆（按 URL 记）。演示商品的图是 H5 容器内的 /goods/*.svg，
+ * 管理端站点拿不到（catch-all 会回 index.html 导致 decode 失败），失败后退首字占位。
+ */
+const badThumbs = ref<Record<string, boolean>>({})
 const query = reactive({
   pageNo: 1,
   pageSize: 10,

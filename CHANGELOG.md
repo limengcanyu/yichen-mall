@@ -3,6 +3,29 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.45.0] - 2026-12-24
+
+### Added
+
+- **本地缓存统一与防击穿（M48-4）** —— 新增 `framework/cache/LocalTtlCache<K,V>`，把 M48-1 分页计数、M48-2 限时折扣、M48-3 分类树三个缓存里各自写了一遍的「`Map` + TTL + 容量上限 + 失效」收敛成一份实现；三个缓存改成薄壳，**公开签名、配置项名、默认值一位不动**。
+- 同 key single-flight：per-key `ReentrantLock` + 双重检查，TTL 到期瞬间只有一个线程去加载，其余等它写完直接读。不追求严格 single-flight（极端竞态最多多查一次）、不引 Caffeine。
+- 失效代数：`invalidate()` 递增 `AtomicLong generation`，加载线程拿到结果后比对代数，不一致就不写回——修掉「写路径失效时，正在加载的线程把旧值写回缓存、新数据要等下一个 TTL 才可见」的竞态。
+
+### Fixed
+
+- **管理端订单列表商品图坏图兜底** —— 演示商品的 `mainImage` 是 H5 容器内的相对路径（`/goods/*.svg`），管理端站点没有该资源，nginx 的 SPA catch-all 会回 `index.html`（HTTP 200 但内容是 HTML），`<img>` 解码失败变成破图。`Orders.vue` 商品缩略图补 `badThumbs`（按 URL 记忆）坏图回落：加载失败即切首字占位，与评价页 `Comments.vue` 同一套做法（那条坑原本只在评价页解决了，订单页 M47-1 漏了）。
+
+### Changed
+
+- 压测验收口径从「吞吐」换成「击穿计数」（确定性指标，与宿主机 CPU 无关）：50 线程压 `/api/mall/categories` 75 秒打到 127,489 次请求，`pms_category` 只查 **2 次**（= TTL 窗口数），v0.43.0 同并发下是 **50 次**（= VU 数）。见 `docs/性能基线_2026-12-24.md` §10。
+- 基线 §6 第 4 项「`pms_sku` 明细取数」评估后**不做**，理由写进基线文档（取价必要成本，合并进分页 SQL 会拆散 M31 的唯一取价表达式并破坏 M48-1 的「计数不带排序」）。
+
+### Tests
+
+- 新增 `LocalTtlCacheTest` **12 例**（含 8 线程同时 miss → loader 只调用 1 次的并发用例、加载期间失效不写回旧值）；三个旧缓存测试文件（9 + 7 + 7 例）**一行未改**仍全绿。
+- 后端单测 1095 → **1108**；`mvn -B clean verify` BUILD SUCCESS，JaCoCo 门槛（行 ≥70% / 分支 ≥55%）未破。
+- 前端：管理端 `npx vitest run` 307 例全绿、`npm run build`（含 `vue-tsc --noEmit`）通过；接口与纯函数契约零变化。
+
 ## [0.44.0] - 2026-12-24
 
 ### Added
