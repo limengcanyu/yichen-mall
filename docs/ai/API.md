@@ -550,6 +550,31 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - **明细导出的上限单位是明细行**（5000 行）：一单多件会比订单表更早触顶，超限同样是 `LIMIT 5001` 探超后拒绝。
 - **不做**：xlsx（不引 POI）、异步导出、下载中心、OSS 落盘、导出历史表、列自选、分片续传、超 5000 行流式导出、买家侧导出、跨店批量导出。
 
+## 支付对账（/api/admin/recon，M54）
+
+按渠道 + 账期把渠道账单与库内成功支付单逐笔比对。**只做核对，不动金额、不写 `oms_pay_record`**；只标差异，不自动补单/退款/追平。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| POST | /api/admin/recon/batches | ADMIN | 执行对账：`{channel, reconDate, inject?, remark?}`。`channel` 只收 `mock`/`wechat`/`alipay`（大小写归一）；`reconDate` 为 `yyyy-MM-dd`，不晚于今天；`inject` 仅 `mock` 可用（`channelOnly`/`localOnly`/`amountMismatch` 逗号分隔） |
+| POST | /api/admin/recon/batches/import | ADMIN | 导入渠道账单（multipart `file`），query 带 `channel` / `reconDate` / `remark`；表头必须含 `outTradeNo,channelTradeNo,amount,paidAt`，≤2MB、≤5000 行 |
+| GET | /api/admin/recon/batches | ADMIN | 列表：`status`(0/1/2/9) / `channel` / `from` / `to`（按 `recon_date`） / `pageNo` / `pageSize`（≤100），`recon_date DESC, id DESC` |
+| GET | /api/admin/recon/batches/{id} | ADMIN | 详情：批次汇总 + 三类差异计数 + 状态文案 |
+| GET | /api/admin/recon/batches/{id}/diffs | ADMIN | 差异分页：`status`(0/1/2) / `diffType`(1/2/3) 可选 |
+| POST | /api/admin/recon/diffs/{id}/handle | ADMIN | 处理差异：`{status: 1 已处理 / 2 已忽略, remark?}`，只接受 `0 待处理` 的行 |
+| POST | /api/admin/recon/batches/{id}/void | ADMIN | 作废批次：`{remark?}`，只改状态、不动差异行 |
+| GET | /api/admin/recon/batches/{id}/export | ADMIN | 导出差异 CSV（不走 `R<T>`）：11 列、`recon-diffs-yyyyMMdd-HHmm.csv`、带 UTF-8 BOM |
+
+- **表结构（V35）**：`oms_recon_batch`（`recon_no` / `channel` / `recon_date` / `status` / `local_count` / `local_amount` / `channel_count` / `channel_amount` / `matched_count` / `diff_count` / `diff_amount` / `source`(1 模拟 2 导入) / `operator` / `remark` / `voided_by` / `voided_at`，索引 `idx_recon_date` / `idx_recon_channel` / `idx_recon_status`）；`oms_recon_diff`（`batch_id` / `diff_type` / `pay_id` / `pay_no` / `order_no` / `channel_trade_no` / `local_amount` / `channel_amount` / `diff_amount` / `status`(0 待处理 1 已处理 2 已忽略) / `remark` / `handled_by` / `handled_at`，索引 `idx_recon_diff_batch` / `idx_recon_diff_type`）。**均不建带 `deleted` 的唯一键**。
+- **账期口径**：`oms_pay_record.pay_time ∈ [reconDate 00:00, 次日 00:00)`，与看板 GMV、结算单同口径；只取 `status = 1`（成功）的支付单，对支付单**只读零 UPDATE**。
+- **唯一性不是键、是查询**：同渠道同账期只能有一份 `status != 9` 的批次，命中报 `该渠道该账期已有一份非作废对账批次（xxx），请先作废`；作废后可重跑同账期。
+- **三类差异**：`1 渠道独有`（渠道有、库内无，`local_amount = 0`）、`2 库内独有`（库内有、渠道无，`channel_amount = 0`）、`3 金额不符`（同商户单号两边都有但金额不同）。`diff_amount = channel_amount − local_amount` 带符号；批次级 `diff_amount` 是差异行绝对值之和（不是净额，净额会一正一负抵掉）。
+- **不变量 `matched + diffCount = 并集`，`并集 = local + channel − 两边都有的商户单号数`**：扣的是交集，不是 matched——金额不符的单号两边都有却不属于 matched（它进 diff）。README/设计文档/`compare` javadoc/单测断言四处必须一致。
+- **批次是快照**：执行后笔数与金额固化，后续新支付单不会自动刷新；要新数据就作废重跑。
+- **边界报错**：`不支持的支付渠道：xxx` / `对账账期不能晚于今天` / `对该账期不能导入账单` / `对账单表头必须包含 outTradeNo, channelTradeNo, amount, paidAt` / `对账单不能为空` / `对账单最多 5000 行` / `对账单不能超过 2MB` / `备注不能超过 200 字` / `该差异已处理或已忽略，请刷新` / 未登录 401。
+- **`page()` 的坑**：MP 条件式 `eq(condition, col, normalizeChannel(channel))` 会**无条件求值**第三个参数，`channel = null` 时直接抛「支付渠道不能为空」。必须先算 `channelFilter`（空则 null）再 `eq(channelFilter != null, ...)`。
+- **不做**：真实渠道账单下载（`wechat`/`alipay` 未配置时直接报业务错误）、自动补单/自动退款/差异自动追平、手续费与费率核对、定时自动对账、结果推送、历史归档、多币种、对账反写 `oms_pay_record`。
+
 ## 订单状态机
 
 ```

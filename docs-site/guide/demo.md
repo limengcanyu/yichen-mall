@@ -84,12 +84,12 @@ cd yichen-mall
 ## 6. 工程质量：讲得清楚的部分（约 3 分钟）
 
 ```bash
-mvn -B clean verify          # 1194 单测 + JaCoCo 门禁（逐模块行 ≥70% / 分支 ≥55%）
-bash scripts/ci-e2e.sh       # 29 套回归 1907 项断言（自管启停与清卷）
+mvn -B clean verify          # 1221 单测 + JaCoCo 门禁（逐模块行 ≥70% / 分支 ≥55%）
+bash scripts/ci-e2e.sh       # 30 套回归 1969 项断言（自管启停与清卷）
 bash scripts/load/run.sh     # 隔离压测：独立库 + 独立 Redis db + 独立容器
 ```
 
-- **CI 三个并行 job**：后端单测、E2E 回归（29 套）、前端（3 个 npm ci + 依赖审计 + lint + vitest + build，其中管理端 build 内含 `vue-tsc --noEmit`）。
+- **CI 三个并行 job**：后端单测、E2E 回归（30 套）、前端（3 个 npm ci + 依赖审计 + lint + vitest + build，其中管理端 build 内含 `vue-tsc --noEmit`）。
 - **守门测试**比覆盖率更值钱：租户条件不许手写、订单状态不许 `updateById`、支付单状态只走条件更新、批量层不许碰 Mapper、退货终态不许用渠道签收——改错立刻红。
 - **可观测**：Actuator 走独立管理端口 8091 且不对外发布，业务端口 `/actuator` 一律 404；全部接口带 OpenAPI 注解，Swagger 可在线调试，生产用 `SWAGGER_ENABLED=false` 关闭。
 

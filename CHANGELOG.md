@@ -3,6 +3,35 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.51.0] - 2026-12-24
+
+### Added
+
+- **支付对账中心（M54）** —— 看板答「卖了多少」、结算单答「该给店主结多少」，但两者都建立在「库里的支付单是真的」这个前提上；渠道账单与库内支付单对不上时，前面所有数字都失效。新增一条「按渠道 + 账期把渠道账单与库内成功支付单逐笔比对」的通路：只做核对、只标差异，**不动任何金额、不写 `oms_pay_record`**。
+- 8 个管理端端点（`/api/admin/recon`）：`POST /batches`（执行对账）、`POST /batches/import`（multipart 导入渠道账单）、`GET /batches`、`GET /batches/{id}`、`GET /batches/{id}/diffs`、`POST /diffs/{id}/handle`、`POST /batches/{id}/void`、`GET /batches/{id}/export`。
+- **三类差异**（`diff_type`）：`1 渠道独有`（渠道有、库内没有）、`2 库内独有`（库内有、渠道没有）、`3 金额不符`（两边都有单号但金额不同）；`diff_amount = 渠道金额 − 本地金额` 带符号，一眼看出是少了还是多了。
+- **`ReconChannel` 渠道抽象 + `MockReconChannel`**：默认逐笔全对；可注入 `channelOnly` / `localOnly` / `amountMismatch` 三类差异用于演示与回归。真实渠道（`wechat` / `alipay`）未配置账单下载时直接报中文业务错误，不做假成功。
+- **渠道账单 CSV 导入**：表头必须含 `outTradeNo,channelTradeNo,amount,paidAt`（顺序无关、多余列忽略），`paidAt` 支持 `yyyy-MM-dd HH:mm:ss` 与 `yyyy-MM-dd`；单文件 ≤2MB、≤5000 行。
+- **差异导出**：`recon-diffs-yyyyMMdd-HHmm.csv`，11 列 `reconNo,channel,reconDate,diffType,diffTypeLabel,payNo,orderNo,channelTradeNo,localAmount,channelAmount,diffAmount`，带 UTF-8 BOM。
+- 管理端「支付对账」页（左侧菜单在「数据导出」之后）：4 张 KPI 卡（待处理批次 / 差异笔数 / 差额合计 / 最近对账）、状态与渠道与账期筛选、执行抽屉（渠道 + 账期 + 仅模拟渠道可选的差异注入）、导入抽屉（文件 + 示例 CSV）、详情抽屉（结论句 + 不变量说明 + 分型 chips + 差异表可展开排查提示 + 逐条处理 / 忽略 + 导出 / 作废）。
+
+### Changed
+
+- **批次状态收敛为四个**：`0 待处理`（有差异未处理完）、`1 已平账`（零差异）、`2 已处理完`（差异全部处理或忽略）、`9 已作废`；作废只改状态不动差异行，历史留痕。
+- 管理端列表 KPI 的差异笔数与差额合计**排除已作废批次**（作废的差异不再参与当前口径），与「作废后不再处理」的语义对齐。
+- 对账日期口径与看板、结算单一致：`oms_pay_record.pay_time` 落在账期日 `[00:00, 次日 00:00)`。
+
+### Fixed
+
+- **`ReconService.page()` 的条件式归一化被无条件求值**：`.eq(condition, ..., normalizeChannel(channel))` 里 `normalizeChannel(null)` 会先抛「支付渠道不能为空」，导致不带 `channel` 查询列表、按账期区间过滤、按状态筛选全部报错。修法是先把 `channel` 归一成 `channelFilter`（空则 `null`）再用 `eq(channelFilter != null, ...)`，并补 2 例单测（一例断言 SQL 片段不含 channel、一例断言小写渠道被归一后进 SQL 参数）。
+
+### Tests
+
+- 后端 1194 → **1221** 单测（`MockReconChannelTest` 9、`ReconServiceTest` 18），行覆盖 85.46% / 分支 72.10%，九个模块门槛全过。
+- 管理端 355 → **369**（`utils/recon.ts` 12 纯函数 + `recon.spec.ts` 14 例）；H5 291 不变。
+- 新增第 30 套 `scripts/recon_e2e.py` **62 项**：三类差异注入与逐笔金额对账、不变量（`一致 + 差异 = 并集`）断言、CSV 导入六类校验、差异处理与忽略的状态流转、作废后不再参与口径、导出 11 列表头与行数、渠道筛选与账期区间、`pageSize` 上限、权限。e2e 合计 30 套 **1969 项**。
+- schema 到 **V35**（`V35__recon.sql`：`oms_recon_batch` + `oms_recon_diff`，均不建带 `deleted` 的唯一键）。
+
 ## [0.50.0] - 2026-12-24
 
 ### Added
