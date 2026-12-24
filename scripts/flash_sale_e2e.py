@@ -158,11 +158,13 @@ def place_order(token, sku_id, quantity=1):
     return (200, r)
 
 
-def stop_test_promotions(admin):
-    """停用历史遗留的 M31 测试满减活动，避免影响折扣金额断言。"""
+def stop_all_promotions(admin):
+    """停用所有启用中的满减：叠加断言要求全局只有本脚本建的那一条在生效。
+
+    （不依赖演示库起点——历史上跑过别的回归后，「演示满减」可能还开着，命中减免更大的一条。）"""
     _, r = call("GET", "/api/admin/promotions", token=admin)
     for row in data_of((200, r)) or []:
-        if str(row.get("name") or "").startswith("M31E2E") and row.get("enabled") == 1:
+        if row.get("enabled") == 1:
             call("PUT", f"/api/admin/promotions/{row['id']}/status", {"enabled": 0}, admin)
 
 
@@ -185,6 +187,9 @@ if not ADMIN:
     sys.exit(1)
 
 GUEST = new_guest()
+# 取材前先停掉所有活动（含种子里的「演示限时折扣」）：详情接口的 skus[].price 是**成交价**，
+# 若带着已生效的活动取材，PRICE 会取到促销价，后面按「原价」算的断言全部偏移
+stop_all(ADMIN)
 SPU, SKU, PRICE = pick_sku()
 PROMO = money(PRICE * Decimal("0.8"))
 print(f"[信息] 取材 SPU={SPU} SKU={SKU} 原价=¥{PRICE} 促销价=¥{PROMO}")
@@ -204,7 +209,7 @@ check("匿名建活动被拒", rejected((st, r)), str(r)[:140])
 
 # 基线：先全清，公开列表应为空
 stop_all(ADMIN)
-stop_test_promotions(ADMIN)
+stop_all_promotions(ADMIN)
 st, r = call("GET", "/api/mall/flash-sales")
 check("停用态下公开列表为空", data_of((st, r)) == [], str(r)[:160])
 
@@ -278,6 +283,17 @@ check("详情 SKU 带 promoPrice 与活动结束时间",
       str(sku)[:200])
 check("详情 SKU 原价保持主数据价", sku is not None and money(sku.get("originPrice")) == PRICE, str(sku)[:200])
 
+# M48-2：启用活动走 30 秒本地缓存——连续取价必须完全一致，且新建活动后立刻生效（不等 30 秒）
+st1, r1 = call("GET", f"/api/mall/spus/{SPU}")
+st2, r2 = call("GET", f"/api/mall/spus/{SPU}")
+sku1 = next((x for x in (data_of((st1, r1)) or {}).get("skus") or [] if x.get("id") == SKU), {})
+sku2 = next((x for x in (data_of((st2, r2)) or {}).get("skus") or [] if x.get("id") == SKU), {})
+check("连续两次取价完全一致（缓存不改价）",
+      money(sku1.get("price")) == money(sku2.get("price"))
+      and money(sku1.get("promoPrice")) == money(sku2.get("promoPrice")), f"{sku1} / {sku2}"[:220])
+check("新建活动后买家侧立即生效（写路径失效缓存，不等 30 秒）",
+      money(sku1.get("promoPrice")) == PROMO, str(sku1)[:200])
+
 st, r = call("GET", "/api/mall/flash-sales")
 row = next((x for x in data_of((st, r)) or [] if x.get("id") == F_MAIN), None)
 item = next((x for x in (row or {}).get("items") or [] if x.get("skuId") == SKU), None)
@@ -343,6 +359,7 @@ check("订单详情 discountAmount 与列表一致",
       money(d.get("discountAmount")) == money((PRICE - PROMO) * 2), str(d)[:220])
 
 # ---------- F. 折扣 + 满减 + 券三层叠加 ----------
+stop_all_promotions(ADMIN)
 st, r = call("POST", "/api/admin/promotions", {
     "name": f"{TAG} 满减", "startTime": ts(timedelta(minutes=-5)), "endTime": ts(timedelta(days=7)),
     "enabled": 1, "sortNo": 10, "tiers": [{"thresholdAmount": "100", "discountAmount": "50"}],
@@ -405,9 +422,18 @@ check("停用后不再返回 promoPrice", sku is not None and sku.get("promoPric
 r = estimate(GUEST, SKU, 1)
 check("停用后试算无折扣", money((data_of((200, r)) or {}).get("discountAmount")) == Decimal("0.00"), str(r)[:200])
 
+# 停用 → 停用缓存命中 → 重新启用：写路径必须立即失效，不能等 30 秒（H 段已把促销价改成 PROMO-100）
+st, r = call("PUT", f"/api/admin/flash-sales/{F_MAIN}/status", {"enabled": 1}, ADMIN)
+check("重新启用活动成功", code_of((st, r)) == 0, str(r)[:180])
+st, r = call("GET", f"/api/mall/spus/{SPU}")
+d = data_of((st, r)) or {}
+sku = next((x for x in d.get("skus") or [] if x.get("id") == SKU), None)
+check("重新启用后立即回到促销价（不等 30 秒）",
+      sku is not None and money(sku.get("promoPrice")) == PROMO - Decimal("100"), str(sku)[:200])
+
 # ---------- J. 清理 ----------
 stop_all(ADMIN)
-stop_test_promotions(ADMIN)
+stop_all_promotions(ADMIN)
 _, r = call("GET", "/api/admin/flash-sales", token=ADMIN)
 for row in data_of((200, r)) or []:
     if row.get("name") == "演示限时折扣":

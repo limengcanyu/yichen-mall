@@ -3,6 +3,7 @@ package com.yichen.mall.product.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.product.dto.FlashSaleRequest;
 import com.yichen.mall.product.entity.FlashSale;
 import com.yichen.mall.product.entity.FlashSaleItem;
@@ -18,7 +19,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -28,6 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -41,6 +47,8 @@ class FlashSaleServiceTest {
     private FlashSaleItemMapper itemMapper;
     private SkuMapper skuMapper;
     private SpuMapper spuMapper;
+    private FlashSaleCache cache;
+    private MutableClock clock;
     private FlashSaleService service;
 
     @BeforeAll
@@ -56,7 +64,9 @@ class FlashSaleServiceTest {
         itemMapper = mock(FlashSaleItemMapper.class);
         skuMapper = mock(SkuMapper.class);
         spuMapper = mock(SpuMapper.class);
-        service = new FlashSaleService(flashSaleMapper, itemMapper, skuMapper, spuMapper);
+        clock = new MutableClock(Instant.now());
+        cache = new FlashSaleCache(30, 64, clock::nowMillis);
+        service = new FlashSaleService(flashSaleMapper, itemMapper, skuMapper, spuMapper, cache, clock);
         when(flashSaleMapper.selectList(any())).thenReturn(List.of());
         when(itemMapper.selectList(any())).thenReturn(List.of());
     }
@@ -370,6 +380,108 @@ class FlashSaleServiceTest {
         when(flashSaleMapper.selectById(99L)).thenReturn(null);
         assertTrue(assertThrows(BizException.class, () -> service.updateStatus(99L, 1))
                 .getMessage().contains("活动不存在"));
+    }
+
+    // ---------- 启用活动读缓存（M48-2） ----------
+
+    @Test
+    void pricesOfReusesEnabledSaleCache() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        when(flashSaleMapper.selectList(any())).thenReturn(List.of(sale(1L, "闪促", now.minusHours(1), now.plusHours(1), 1)));
+        when(itemMapper.selectList(any())).thenReturn(List.of(item(1L, 1L, 1002L, "1299.00")));
+
+        service.pricesOf(Map.of(1002L, new BigDecimal("1499.00")));
+        FlashSaleService.FlashPrice second = service.pricesOf(Map.of(1002L, new BigDecimal("1499.00"))).get(1002L);
+
+        // 活动表只查一次；活动名称与时间窗直接取自缓存，不再 selectBatchIds
+        verify(flashSaleMapper, times(1)).selectList(any());
+        verify(flashSaleMapper, never()).selectBatchIds(any());
+        assertTrue(second.active());
+        assertEquals("闪促", second.saleName());
+    }
+
+    @Test
+    void differentTenantsLoadOnceEach() {
+        TenantContext.run(7L, () -> service.pricesOf(Map.of(1002L, new BigDecimal("1499.00"))));
+        service.pricesOf(Map.of(1002L, new BigDecimal("1499.00")));
+
+        verify(flashSaleMapper, times(2)).selectList(any());
+    }
+
+    @Test
+    void cacheExpiresAfterTtlAndReloadsSales() {
+        service.pricesOf(Map.of(1002L, new BigDecimal("1499.00")));
+        clock.plusSeconds(31);
+        service.pricesOf(Map.of(1002L, new BigDecimal("1499.00")));
+
+        verify(flashSaleMapper, times(2)).selectList(any());
+    }
+
+    @Test
+    void writePathsInvalidateSaleCache() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        service.pricesOf(Map.of(1002L, new BigDecimal("1499.00")));
+        when(flashSaleMapper.selectById(5L)).thenReturn(sale(5L, "进行中", now.minusHours(1), now.plusHours(1), 1));
+
+        service.updateStatus(5L, 0);
+        service.pricesOf(Map.of(1002L, new BigDecimal("1499.00")));
+
+        verify(flashSaleMapper, times(2)).selectList(any());
+    }
+
+    @Test
+    void cachedUpcomingSaleStartsOnTimeWithoutReload() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        // 缓存里带一条「10 秒后才开始」的活动：缓存的是启用集合，不是生效集合
+        when(flashSaleMapper.selectList(any())).thenReturn(
+                List.of(sale(1L, "即将开始", now.plusSeconds(10), now.plusHours(1), 1)));
+        when(itemMapper.selectList(any())).thenReturn(List.of(item(1L, 1L, 1002L, "1299.00")));
+
+        FlashSaleService.FlashPrice before = service.pricesOf(Map.of(1002L, new BigDecimal("1499.00"))).get(1002L);
+        assertFalse(before.active());
+        assertEquals(new BigDecimal("1499.00"), before.price());
+
+        clock.plusSeconds(15);
+        FlashSaleService.FlashPrice after = service.pricesOf(Map.of(1002L, new BigDecimal("1499.00"))).get(1002L);
+
+        assertTrue(after.active());
+        assertEquals(new BigDecimal("1299.00"), after.price());
+        // 仍在 30 秒 TTL 内，一次库都没多查——到点生效靠内存时间窗判定
+        verify(flashSaleMapper, times(1)).selectList(any());
+    }
+
+    /** 可前移的时钟：验证 TTL 与时间窗都不用真等。 */
+    private static final class MutableClock extends Clock {
+
+        private final ZoneId zone = ZoneId.systemDefault();
+        private volatile Instant instant;
+
+        private MutableClock(Instant start) {
+            this.instant = start;
+        }
+
+        private void plusSeconds(long seconds) {
+            instant = instant.plusSeconds(seconds);
+        }
+
+        private long nowMillis() {
+            return instant.toEpochMilli();
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return zone;
+        }
+
+        @Override
+        public Clock withZone(ZoneId ignored) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
     }
 
     private static List<Object> names(List<Map<String, Object>> rows) {

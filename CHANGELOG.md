@@ -3,6 +3,38 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.42.0] - 2026-12-24
+
+### Added
+
+- **限时折扣读缓存（M48-2）** —— `FlashSaleService` 是单品促销价的唯一取价入口（列表/详情/购物车/试算/下单全走它），此前每次取价都先查一遍 `mkt_flash_sale`（压测里调用量最大的语句，228,748 次 / 119 秒）。新增 `FlashSaleCache`：缓存**当前租户 `enabled=1` 的全部活动**（不是「当前生效的活动」），key = `tenantId`，TTL 30 秒。配置 `yichen.mall.flash-sale.cache-seconds`（默认 30，`<=0` 完全回到旧行为）与 `cache-size`（默认 64 个租户，超限先清过期项、仍超限整体清空）。
+- **时间窗在内存判定** —— 命中判断 `start_time <= now < end_time` 由 `FlashSaleService.inWindow(...)` 用请求时刻现算（可注入 `Clock` 供测试），因此活动的**到点开始/结束精度不变**；缓存的只是「运营的启停与编辑」，且写路径（`create`/`update`/`updateStatus`）成功后主动 `invalidate()`，单实例下管理端改完立即对买家生效。
+
+### Changed
+
+- `FlashSaleService.salesOf(...)` 改为优先从启用集合里按 id 取活动对象，取不到再 `selectBatchIds` 兜底——命中取价的活动必然是启用集合的子集，省掉命中后的第二次查询。`mallList()`（首页横条）同样改走缓存。`activeQuery(now)` 删除，换成不带时间窗的 `enabledQuery()`。
+- 契约零变化：`FlashPrice` 结构、`MIN(促销价, 原价)` 封顶、同 SKU 取最低促销价的规则全部原样；多实例部署下运营启停/编辑最多 30 秒后在其它实例生效（单实例立即生效）。
+- `scripts/flash_sale_e2e.py` 57 → **61 项**（新增：连续两次取价完全一致、新建活动后买家侧立即生效、重新启用后立即回到促销价、停用后不再返回 `promoPrice` 的对照项）；同时修两处老问题——取材前先停掉所有活动（详情 `skus[].price` 是成交价，带着已生效活动取材会让 PRICE 取到促销价）、满减断言前停用所有启用中的满减（不依赖演示库起点）。
+
+### 性能
+
+`bash scripts/load/run.sh --only list` / `--only detail`（5000 SPU / 15000 SKU、50 VU、30s 爬坡 + 120s 稳态 + 30s 收尾，跑前 load 9.09 / 7.55）：
+
+| 指标 | v0.41.0 | v0.42.0 list | v0.42.0 detail |
+|------|---------|--------------|----------------|
+| 吞吐 | 1,268.7 / 1,522 次/秒 | **1,947.6 次/秒（+53.5%）** | **2,519.4 次/秒（+65.5%）** |
+| 平均耗时 | 32.14 / 26.9 ms | **20.82 ms** | **16.16 ms** |
+| P95 | 59.71 / 62.3 ms | **38.07 ms** | **32.25 ms** |
+| P99 | 90.58 / 100.3 ms | **57.48 ms** | **53.19 ms** |
+| `mkt_flash_sale` 次数 | 228,748 | **49** | **76** |
+| `mkt_flash_sale` 累计 | 119 秒 | **0.023 秒** | **0.033 秒** |
+
+完整对照（含首次被环境挤掉的一组、口径边界）见 `docs/性能基线_2026-12-24.md` §8。
+
+### 测试
+
+- 后端 1072 → **1084** 单测（新增 `FlashSaleCacheTest` 7 例；`FlashSaleServiceTest` 21 → 26：缓存复用只查一次库、跨租户各查一次、TTL 过期重查、写路径失效、缓存里带「未开始」活动时按内存时间窗到点生效且不重查库），`clean verify` 全绿、JaCoCo 门槛通过；`scripts/flash_sale_e2e.py` 61/61、`scripts/mall_e2e.py` 69/69 通过；无数据库变更，schema 停在 V32。
+
 ## [0.41.0] - 2026-12-24
 
 ### Added

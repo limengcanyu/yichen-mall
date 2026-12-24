@@ -12,11 +12,13 @@ import com.yichen.mall.product.mapper.FlashSaleItemMapper;
 import com.yichen.mall.product.mapper.FlashSaleMapper;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -36,6 +38,9 @@ import java.util.Set;
  *   <li>成交价恒 {@code MIN(promo_price, sku.price)}，促销价不低于原价时视为未命中（不出现同价划线）；</li>
  *   <li>促销价不改 SKU 主数据、不改历史订单，订单只快照 {@code origin_price/flash_sale_id/flash_sale_name}。</li>
  * </ol>
+ *
+ * <p>M48-2：启用活动列表走 {@link FlashSaleCache}（默认 30 秒），<b>时间窗仍在内存按请求时刻判定</b>，
+ * 因此活动的到点开始/结束精度不变，缓存的只是「运营的启停与编辑」；写路径主动失效。
  */
 @Service
 public class FlashSaleService {
@@ -56,13 +61,24 @@ public class FlashSaleService {
     private final FlashSaleItemMapper itemMapper;
     private final SkuMapper skuMapper;
     private final SpuMapper spuMapper;
+    private final FlashSaleCache flashSaleCache;
+    private final Clock clock;
 
+    @Autowired
     public FlashSaleService(FlashSaleMapper flashSaleMapper, FlashSaleItemMapper itemMapper,
-                            SkuMapper skuMapper, SpuMapper spuMapper) {
+                            SkuMapper skuMapper, SpuMapper spuMapper, FlashSaleCache flashSaleCache) {
+        this(flashSaleMapper, itemMapper, skuMapper, spuMapper, flashSaleCache, Clock.systemDefaultZone());
+    }
+
+    /** 测试可注入时钟：验证「启用集合被缓存后，时间窗仍按请求时刻精确判定」。 */
+    FlashSaleService(FlashSaleMapper flashSaleMapper, FlashSaleItemMapper itemMapper,
+                     SkuMapper skuMapper, SpuMapper spuMapper, FlashSaleCache flashSaleCache, Clock clock) {
         this.flashSaleMapper = flashSaleMapper;
         this.itemMapper = itemMapper;
         this.skuMapper = skuMapper;
         this.spuMapper = spuMapper;
+        this.flashSaleCache = flashSaleCache;
+        this.clock = clock;
     }
 
     /**
@@ -126,8 +142,10 @@ public class FlashSaleService {
         if (skuIds == null || skuIds.isEmpty()) {
             return Map.of();
         }
+        LocalDateTime now = LocalDateTime.now(clock);
         Set<Long> activeSaleIds = new HashSet<>();
-        flashSaleMapper.selectList(activeQuery(LocalDateTime.now()))
+        enabledSales().stream()
+                .filter(sale -> inWindow(sale, now))
                 .forEach(sale -> activeSaleIds.add(sale.getId()));
         if (activeSaleIds.isEmpty()) {
             return Map.of();
@@ -151,16 +169,50 @@ public class FlashSaleService {
         if (saleIds == null || saleIds.isEmpty()) {
             return Map.of();
         }
+        Set<Long> ids = new HashSet<>(saleIds);
         Map<Long, FlashSale> map = new HashMap<>();
-        flashSaleMapper.selectBatchIds(new HashSet<>(saleIds)).forEach(sale -> map.put(sale.getId(), sale));
+        // 命中取价的活动必然在启用集合里：先从缓存取，省掉一次 selectBatchIds
+        for (FlashSale sale : enabledSales()) {
+            if (ids.contains(sale.getId())) {
+                map.put(sale.getId(), sale);
+            }
+        }
+        List<Long> missing = ids.stream().filter(id -> !map.containsKey(id)).toList();
+        if (!missing.isEmpty()) {
+            // 兜底：缓存刚好被别的线程清空时，不能丢活动的名称与时间窗
+            flashSaleMapper.selectBatchIds(missing).forEach(sale -> map.put(sale.getId(), sale));
+        }
         return map;
+    }
+
+    /** 当前租户的启用活动（M48-2：走 30 秒本地缓存；{@code cache-seconds<=0} 时每次都查库）。 */
+    private List<FlashSale> enabledSales() {
+        return flashSaleCache.enabled(TenantContext.getTenantId(),
+                () -> flashSaleMapper.selectList(enabledQuery()));
+    }
+
+    /** 启用活动查询：不带时间窗——时间窗在内存里按请求时刻判定（M48-2）。 */
+    private LambdaQueryWrapper<FlashSale> enabledQuery() {
+        return new LambdaQueryWrapper<FlashSale>()
+                .eq(FlashSale::getEnabled, 1)
+                .orderByAsc(FlashSale::getSortNo)
+                .orderByAsc(FlashSale::getId);
+    }
+
+    /** 时间窗与启停判定：{@code enabled=1} 且 {@code start_time <= now < end_time}。 */
+    private boolean inWindow(FlashSale sale, LocalDateTime now) {
+        return sale.getEnabled() != null && sale.getEnabled() == 1
+                && sale.getStartTime() != null && sale.getEndTime() != null
+                && !sale.getStartTime().isAfter(now)
+                && sale.getEndTime().isAfter(now);
     }
 
     // ---------- 买家 ----------
 
     /** 买家可见：只出进行中的活动，明细带 SKU / SPU 名称与原价，供首页横条与详情倒计时直接用。 */
     public List<Map<String, Object>> mallList() {
-        List<FlashSale> actives = flashSaleMapper.selectList(activeQuery(LocalDateTime.now()));
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<FlashSale> actives = enabledSales().stream().filter(sale -> inWindow(sale, now)).toList();
         if (actives.isEmpty()) {
             return List.of();
         }
@@ -218,6 +270,7 @@ public class FlashSaleService {
         apply(sale, request);
         flashSaleMapper.insert(sale);
         insertItems(sale.getId(), request.getItems());
+        flashSaleCache.invalidate();
         return sale.getId();
     }
 
@@ -233,6 +286,7 @@ public class FlashSaleService {
         // 明细整组覆盖：逻辑删旧明细再插新的，历史订单已落快照不受影响
         itemMapper.delete(new LambdaQueryWrapper<FlashSaleItem>().eq(FlashSaleItem::getSaleId, id));
         insertItems(id, request.getItems());
+        flashSaleCache.invalidate();
     }
 
     @Transactional
@@ -250,18 +304,10 @@ public class FlashSaleService {
         }
         sale.setEnabled(enabled);
         flashSaleMapper.updateById(sale);
+        flashSaleCache.invalidate();
     }
 
     // ---------- 内部 ----------
-
-    private LambdaQueryWrapper<FlashSale> activeQuery(LocalDateTime now) {
-        return new LambdaQueryWrapper<FlashSale>()
-                .eq(FlashSale::getEnabled, 1)
-                .le(FlashSale::getStartTime, now)
-                .gt(FlashSale::getEndTime, now)
-                .orderByAsc(FlashSale::getSortNo)
-                .orderByAsc(FlashSale::getId);
-    }
 
     private Map<Long, List<FlashSaleItem>> itemsOf(List<Long> saleIds) {
         if (saleIds == null || saleIds.isEmpty()) {
