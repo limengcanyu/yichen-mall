@@ -37,7 +37,7 @@ if not ADMIN_PASSWORD:
 MYSQL_CONTAINER = os.environ.get("YICHEN_MYSQL_CONTAINER", "yichen-mall-mysql-1")
 
 RESULTS = []
-TAG = f"{int(time.time()) % 100000}{random.randint(10, 99)}"
+TAG = f"{int(time.time()) % 100000:05d}{random.randint(10, 99)}"
 _PHONE_SEQ = 0
 
 

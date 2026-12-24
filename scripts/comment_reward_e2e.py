@@ -38,7 +38,7 @@ if not ADMIN_PASSWORD:
 MYSQL_CONTAINER = os.environ.get("YICHEN_MYSQL_CONTAINER", "yichen-mall-mysql-1")
 
 RESULTS = []
-TAG = f"{int(time.time()) % 100000}{random.randint(10, 99)}"
+TAG = f"{int(time.time()) % 100000:05d}{random.randint(10, 99)}"
 _PHONE_SEQ = 0
 
 # 种子规则（V27）：回归结束必须恢复成它，后续套件与演示都依赖「评价有礼 10/20 启用」
