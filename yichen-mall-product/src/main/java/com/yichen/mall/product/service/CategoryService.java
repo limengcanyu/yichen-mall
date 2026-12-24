@@ -19,6 +19,11 @@ import java.util.stream.Collectors;
 
 /**
  * 商品分类服务。
+ *
+ * <p>M48-3 起分类树的读路径走 {@link CategoryTreeCache}：缓存「当前租户全部分类」一份，
+ * 买家树在内存里过滤 {@code status=1}、管理端树用全量，建树仍然每次现算（节点可变，不共享）。
+ * 三个写路径（新建/修改/删除）结束后主动 {@code invalidate()}，单实例下改完立即生效；
+ * 关闭缓存（{@code yichen.mall.category.tree-cache-seconds<=0}）即回到每次查表的旧行为。
  */
 @Service
 public class CategoryService {
@@ -27,10 +32,12 @@ public class CategoryService {
 
     private final CategoryMapper categoryMapper;
     private final SpuMapper spuMapper;
+    private final CategoryTreeCache categoryTreeCache;
 
-    public CategoryService(CategoryMapper categoryMapper, SpuMapper spuMapper) {
+    public CategoryService(CategoryMapper categoryMapper, SpuMapper spuMapper, CategoryTreeCache categoryTreeCache) {
         this.categoryMapper = categoryMapper;
         this.spuMapper = spuMapper;
+        this.categoryTreeCache = categoryTreeCache;
     }
 
     public Long create(CategoryCreateRequest request) {
@@ -47,6 +54,7 @@ public class CategoryService {
         category.setStatus(1);
         category.setTenantId(TenantContext.getTenantId());
         categoryMapper.insert(category);
+        categoryTreeCache.invalidate();
         return category.getId();
     }
 
@@ -63,6 +71,7 @@ public class CategoryService {
             category.setStatus(request.getStatus());
         }
         categoryMapper.updateById(category);
+        categoryTreeCache.invalidate();
     }
 
     public void delete(Long id) {
@@ -77,27 +86,37 @@ public class CategoryService {
             throw new BizException("该分类下还有 " + spuCount + " 个商品，请先移走或删除商品");
         }
         categoryMapper.deleteById(id);
+        categoryTreeCache.invalidate();
     }
 
     /**
      * 买家前台分类树：仅启用（status=1）分类，按 sort 升序。
      */
     public List<CategoryTreeNode> mallTree() {
-        List<Category> all = categoryMapper.selectList(new LambdaQueryWrapper<Category>()
-                .eq(Category::getStatus, 1)
-                .orderByAsc(Category::getSort));
-        Map<Long, List<CategoryTreeNode>> byParent = all.stream()
-                .map(this::toNode)
-                .collect(Collectors.groupingBy(CategoryTreeNode::getParentId));
-        return buildSubTree(byParent, ROOT_PARENT_ID);
+        List<Category> all = allCategories().stream()
+                .filter(category -> Integer.valueOf(1).equals(category.getStatus()))
+                .toList();
+        return buildTree(all);
     }
 
     /**
      * 全量分类树（按 sort 升序）。
      */
     public List<CategoryTreeNode> tree() {
-        List<Category> all = categoryMapper.selectList(new LambdaQueryWrapper<Category>()
-                .orderByAsc(Category::getSort));
+        return buildTree(allCategories());
+    }
+
+    /**
+     * 当前租户的全部分类（含停用），走本地缓存；买家树与管理端树共用这一份。
+     */
+    private List<Category> allCategories() {
+        return categoryTreeCache.all(TenantContext.getTenantId(), () -> categoryMapper.selectList(
+                new LambdaQueryWrapper<Category>()
+                        .orderByAsc(Category::getSort)
+                        .orderByAsc(Category::getId)));
+    }
+
+    private List<CategoryTreeNode> buildTree(List<Category> all) {
         Map<Long, List<CategoryTreeNode>> byParent = all.stream()
                 .map(this::toNode)
                 .collect(Collectors.groupingBy(CategoryTreeNode::getParentId));
@@ -106,7 +125,8 @@ public class CategoryService {
 
     private List<CategoryTreeNode> buildSubTree(Map<Long, List<CategoryTreeNode>> byParent, long parentId) {
         List<CategoryTreeNode> nodes = byParent.getOrDefault(parentId, List.of()).stream()
-                .sorted(Comparator.comparing(CategoryTreeNode::getSort))
+                .sorted(Comparator.comparing(CategoryTreeNode::getSort, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(CategoryTreeNode::getId))
                 .peek(node -> node.setChildren(buildSubTree(byParent, node.getId())))
                 .toList();
         return nodes;

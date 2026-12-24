@@ -3,6 +3,39 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.43.0] - 2026-12-24
+
+### Added
+
+- **分类树读缓存（M48-3）** —— 分类树是全站最热的读接口（压测 3642 次/秒），而 `CategoryService.mallTree()` 每次请求都做一次 `pms_category` 全表查询（基线里调用量第一的语句：657,733 次 / 0.46 ms / 累计 302 秒）。新增 `CategoryTreeCache`：缓存**当前租户的全部分类**（`ORDER BY sort, id`，不过滤 `status`），key = `tenantId`，TTL 60 秒。配置 `yichen.mall.category.tree-cache-seconds`（默认 60，`<=0` 完全回到旧行为）与 `tree-cache-size`（默认 64 个租户）。
+- **一份缓存服务两个接口** —— 买家树（`GET /api/mall/categories`）在内存里过滤 `status=1`，管理端树（`GET /api/admin/categories/tree`）直接用全量；缓存的是**实体列表**而不是建好的树节点（节点可变，共享会被下游改动污染；建树只是几十条数据的内存操作）。
+
+### Changed
+
+- `CategoryService` 构造加 `CategoryTreeCache`；`create`/`update`/`delete` 成功后主动 `invalidate()`，单实例下管理端改完立即对买家生效（跨实例靠 TTL 收敛）。`TenantBootstrapService` 播种分类走的是 `create`，自动覆盖。
+- 同级排序补 `id` 兜底（`sort` 升序 → `id` 升序），顺带消除「同 `sort` 依赖数据库返回顺序」的不确定性。
+- 契约零变化：响应结构、排序、`mallTree` 只出启用分类的口径全部原样。
+- `scripts/mall_e2e.py` 69 → **75 项**（新增：二次读取完全一致、新建后买家树立即可见、停用后买家树立即消失而管理端树仍含该分类、删除后两侧都消失、用例结束后与开始时一致）。
+
+### 性能
+
+`bash scripts/load/run.sh --only tree`（5000 SPU / 15000 SKU、50 VU、30s 爬坡 + 120s 稳态 + 30s 收尾，跑前 load 9.68）：
+
+| 指标 | v0.40.0 | v0.43.0 |
+|------|---------|---------|
+| 吞吐 | 3,642 次/秒 | **11,927.4 次/秒（+227.5%）** |
+| 平均耗时 | 11.0 ms | **3.16 ms** |
+| P95 | 24.5 ms | **6.89 ms** |
+| P99 | 42.3 ms | **11.48 ms** |
+| `pms_category` 次数 | 657,733 | **50** |
+| `pms_category` 累计 | 302 秒 | **0.026 秒** |
+| MySQL CPU 峰值 | 424%（list 场景） | **36.9%** |
+
+### Tests
+
+- 后端单测 1084 → **1095**（新增 `CategoryTreeCacheTest` 7 例、`CategoryServiceTest` +4 例）。
+- `scripts/mall_e2e.py` 75 项全过；`mvn -B clean verify` 全绿（JaCoCo 门槛不变）。
+
 ## [0.42.0] - 2026-12-24
 
 ### Added

@@ -593,6 +593,62 @@ check(
     f"left={left} total={restored.get('orderTotal')} base={base_total}",
 )
 
+# 13. M48-3 分类树读缓存：响应口径不变，写路径立即生效
+def category_entries(nodes, prefix=""):
+    out = []
+    for n in nodes or []:
+        out.append((n.get("id"), n.get("name"), n.get("status")))
+        out.extend(category_entries(n.get("children"), prefix))
+    return out
+
+
+st, r = call("GET", "/api/mall/categories")
+tree_first = category_entries(r.get("data") if isinstance(r, dict) else [])
+st2, r = call("GET", "/api/mall/categories")
+tree_second = category_entries(r.get("data") if isinstance(r, dict) else [])
+check(
+    "分类树二次读取结果一致（缓存不改口径）",
+    st == 200 and st2 == 200 and len(tree_first) > 0 and tree_first == tree_second,
+    f"{len(tree_first)} vs {len(tree_second)}",
+)
+
+st, r = call("POST", "/api/admin/categories", {"name": "缓存验证类目"}, token=ADMIN_TOKEN)
+cache_cat = r.get("data") if isinstance(r, dict) else None
+st, r = call("GET", "/api/mall/categories")
+names_now = [n[1] for n in category_entries(r.get("data") if isinstance(r, dict) else [])]
+check("新建分类后买家树立即可见（不等缓存过期）", st == 200 and "缓存验证类目" in names_now, str(names_now[:8]))
+
+call("PUT", "/api/admin/categories",
+     {"id": cache_cat, "name": "缓存验证类目", "status": 0}, token=ADMIN_TOKEN)
+st, r = call("GET", "/api/mall/categories")
+names_off = [n[1] for n in category_entries(r.get("data") if isinstance(r, dict) else [])]
+st2, r = call("GET", "/api/admin/categories/tree", token=ADMIN_TOKEN)
+admin_nodes = category_entries(r.get("data") if isinstance(r, dict) else [])
+check("停用分类后买家树立即消失", st == 200 and "缓存验证类目" not in names_off)
+check(
+    "管理端树仍含停用分类（同缓存不同口径）",
+    st2 == 200 and any(n[1] == "缓存验证类目" and n[2] == 0 for n in admin_nodes),
+    str([n for n in admin_nodes if n[1] == "缓存验证类目"]),
+)
+
+call("DELETE", f"/api/admin/categories/{cache_cat}", token=ADMIN_TOKEN)
+st, r = call("GET", "/api/mall/categories")
+mall_names = [n[1] for n in category_entries(r.get("data") if isinstance(r, dict) else [])]
+st2, r = call("GET", "/api/admin/categories/tree", token=ADMIN_TOKEN)
+admin_names = [n[1] for n in category_entries(r.get("data") if isinstance(r, dict) else [])]
+check(
+    "删除分类后两侧都立即消失",
+    "缓存验证类目" not in mall_names and "缓存验证类目" not in admin_names,
+)
+
+st, r = call("GET", "/api/mall/categories")
+tail_entries = category_entries(r.get("data") if isinstance(r, dict) else [])
+check(
+    "分类树用例结束后与开始时一致（无残留）",
+    st == 200 and tail_entries == tree_first,
+    f"{len(tail_entries)} vs {len(tree_first)}",
+)
+
 print("\n" + "=" * 50)
 passed = sum(results)
 print(f"结果：{passed}/{len(results)} 通过")

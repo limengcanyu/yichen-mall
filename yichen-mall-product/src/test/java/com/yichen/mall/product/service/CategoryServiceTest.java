@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,16 +26,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 分类删除保护：有子分类、有商品时拒绝，空分类可删。
+ * 分类删除保护与分类树：读路径走 {@link CategoryTreeCache}（M48-3），写路径主动失效。
  */
 class CategoryServiceTest {
 
+    private final AtomicLong now = new AtomicLong(1_000_000L);
+
     private CategoryMapper categoryMapper;
     private SpuMapper spuMapper;
+    private CategoryTreeCache categoryTreeCache;
     private CategoryService service;
 
     @BeforeAll
@@ -48,7 +53,8 @@ class CategoryServiceTest {
     void setUp() {
         categoryMapper = mock(CategoryMapper.class);
         spuMapper = mock(SpuMapper.class);
-        service = new CategoryService(categoryMapper, spuMapper);
+        categoryTreeCache = new CategoryTreeCache(60, 16, now::get);
+        service = new CategoryService(categoryMapper, spuMapper, categoryTreeCache);
     }
 
     @Test
@@ -187,6 +193,61 @@ class CategoryServiceTest {
 
         assertTrue(service.tree().isEmpty());
         assertTrue(service.mallTree().isEmpty());
+    }
+
+    @Test
+    void mallTreeReusesCategoryCache() {
+        when(categoryMapper.selectList(any())).thenReturn(List.of(category(1L, "茶具", 0L, 1)));
+
+        service.mallTree();
+        service.mallTree();
+
+        verify(categoryMapper, times(1)).selectList(any());
+    }
+
+    @Test
+    void treeAndMallTreeShareOneLoad() {
+        Category online = category(1L, "茶具", 0L, 1);
+        Category offline = category(2L, "停用分类", 0L, 2);
+        offline.setStatus(0);
+        when(categoryMapper.selectList(any())).thenReturn(List.of(online, offline));
+
+        assertEquals(2, service.tree().size());
+        assertEquals(1, service.mallTree().size());
+
+        // 两个接口口径不同，但只回源一次
+        verify(categoryMapper, times(1)).selectList(any());
+    }
+
+    @Test
+    void writePathsInvalidateCategoryCache() {
+        when(categoryMapper.selectList(any())).thenReturn(List.of(category(1L, "茶具", 0L, 1)));
+
+        service.mallTree();
+        assertEquals(1, categoryTreeCache.size());
+
+        CategoryUpdateRequest update = new CategoryUpdateRequest();
+        update.setId(1L);
+        update.setName("茶器");
+        when(categoryMapper.selectById(1L)).thenReturn(category(1L, "茶具", 0L, 1));
+        service.update(update);
+        // 写路径把缓存清空，下一次读必须回源
+        assertEquals(0, categoryTreeCache.size());
+
+        service.mallTree();
+        assertEquals(1, categoryTreeCache.size());
+        verify(categoryMapper, times(2)).selectList(any());
+    }
+
+    @Test
+    void cacheExpiresAfterTtlAndReloads() {
+        when(categoryMapper.selectList(any())).thenReturn(List.of(category(1L, "茶具", 0L, 1)));
+
+        service.mallTree();
+        now.addAndGet(61_000L);
+        service.mallTree();
+
+        verify(categoryMapper, times(2)).selectList(any());
     }
 
     private static Category category(Long id, String name, Long parentId, int sort) {
