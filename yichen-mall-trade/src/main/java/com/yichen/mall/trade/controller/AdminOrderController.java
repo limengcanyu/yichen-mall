@@ -83,6 +83,25 @@ public class AdminOrderController {
                 exportService.ordersFileName());
     }
 
+    @Operation(summary = "导出订单明细 CSV",
+            description = "一行一条订单明细（SKU 粒度），按订单 created_at 过滤（闭开区间），同一单的明细相邻；"
+                    + "skuNo 取自商品主数据、skuName 为下单时快照、refundedQuantity 只算已完成售后单；"
+                    + "订单级金额每行重复，便于直接透视；status 精确、orderNo 模糊，与列表同口径；"
+                    + "单次上限 5000 行，超出报业务错误；不导出手机号、收货人与主图。"
+                    + "不走统一响应包装，直接返回 text/csv 附件")
+    @GetMapping("/items/export")
+    public ResponseEntity<byte[]> exportItems(
+            @Parameter(description = "订单状态：0 待支付 1 待发货 2 已发货 3 已完成 4 已取消 5 退款中 6 已退款",
+                    example = "1") @RequestParam(required = false) Integer status,
+            @Parameter(description = "订单号，模糊匹配", example = "YC2026") @RequestParam(required = false) String orderNo,
+            @Parameter(description = "下单日期不早于（yyyy-MM-dd）", example = "2026-01-01")
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate from,
+            @Parameter(description = "下单日期不晚于（yyyy-MM-dd）", example = "2026-12-31")
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate to) {
+        return CsvDownload.of(exportService.exportOrderItems(status, orderNo, from, to),
+                exportService.orderItemsFileName());
+    }
+
     /** 管理端订单详情：不校验买家归属。 */
     @Operation(summary = "管理端订单详情",
             description = "不校验买家归属。返回订单主信息、明细、包裹与物流摘要，以及金额拆解（活动/券/积分/运费/已退金额）")

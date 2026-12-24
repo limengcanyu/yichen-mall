@@ -4,6 +4,8 @@ import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.service.CsvCodec;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.Settlement;
+import com.yichen.mall.trade.mapper.OrderItemExportRow;
+import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import com.yichen.mall.trade.mapper.SettlementMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +21,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -28,6 +31,7 @@ import static org.mockito.Mockito.when;
 class ExportServiceTest {
 
     private OrderMapper orderMapper;
+    private OrderItemMapper orderItemMapper;
     private SettlementMapper settlementMapper;
     private CsvCodec csvCodec;
     private ExportService exportService;
@@ -35,10 +39,11 @@ class ExportServiceTest {
     @BeforeEach
     void setUp() {
         orderMapper = mock(OrderMapper.class);
+        orderItemMapper = mock(OrderItemMapper.class);
         settlementMapper = mock(SettlementMapper.class);
         // 真 CsvCodec：编解码逻辑本身就是被测口径的一部分，不值得 mock
         csvCodec = new CsvCodec();
-        exportService = new ExportService(orderMapper, settlementMapper, csvCodec);
+        exportService = new ExportService(orderMapper, orderItemMapper, settlementMapper, csvCodec);
     }
 
     private static Order order(String orderNo, int status) {
@@ -183,5 +188,59 @@ class ExportServiceTest {
         List<List<String>> rows = parse(exportService.exportOrders(null, null, null, null));
 
         assertThat(rows).hasSize(1);
+    }
+    // ---------- M53 订单明细导出 ----------
+
+    private static OrderItemExportRow item(String orderNo, int status, int qty) {
+        return new OrderItemExportRow(orderNo, status, 7L,
+                LocalDateTime.of(2026, 12, 24, 10, 30, 0),
+                null,
+                "SP000001-0001",
+                3L, "轻盈跑鞋", 11L, "轻盈跑鞋 42 码 白",
+                qty, new BigDecimal("199.9"), new BigDecimal("299"),
+                "双十二特惠", new BigDecimal("199.9").multiply(BigDecimal.valueOf(qty)),
+                0, new BigDecimal("199.9"), BigDecimal.ZERO);
+    }
+
+    @Test
+    void orderItemsExportHas19HeadersAndMapsFields() {
+        when(orderItemMapper.exportItems(any(), any(), any(), any(), anyInt()))
+                .thenReturn(List.of(item("Y1", 1, 2)));
+
+        String csv = new String(exportService.exportOrderItems(null, null, null, null),
+                StandardCharsets.UTF_8);
+
+        assertThat(csv).startsWith(CsvCodec.BOM);
+        String[] lines = csv.substring(1).split("\n");
+        assertThat(lines[0]).isEqualTo("orderNo,status,statusLabel,userId,createdAt,payTime,"
+                + "skuNo,spuId,spuName,skuId,skuName,quantity,skuPrice,originPrice,flashSaleName,"
+                + "lineAmount,refundedQuantity,orderPayAmount,orderRefundedAmount");
+        assertThat(lines[1]).isEqualTo("Y1,1,待发货,7,2026-12-24 10:30:00,,SP000001-0001,3,轻盈跑鞋,"
+                + "11,轻盈跑鞋 42 码 白,2,199.90,299.00,双十二特惠,399.80,0,199.90,0.00");
+    }
+
+    @Test
+    void orderItemsExportRejectsTooManyRows() {
+        List<OrderItemExportRow> many = new ArrayList<>();
+        for (int i = 0; i <= ExportService.MAX_ROWS; i++) {
+            many.add(item("Y" + i, 1, 1));
+        }
+        when(orderItemMapper.exportItems(any(), any(), any(), any(), anyInt())).thenReturn(many);
+
+        assertThatThrownBy(() -> exportService.exportOrderItems(null, null, null, null))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("5000 行上限");
+    }
+
+    @Test
+    void orderItemsExportRejectsReversedRangeAndIllegalStatus() {
+        assertThatThrownBy(() -> exportService.exportOrderItems(null, null,
+                LocalDate.of(2026, 12, 31), LocalDate.of(2026, 12, 1)))
+                .isInstanceOf(BizException.class)
+                .hasMessage("开始日期不能晚于结束日期");
+
+        assertThatThrownBy(() -> exportService.exportOrderItems(9, null, null, null))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("非法订单状态");
     }
 }

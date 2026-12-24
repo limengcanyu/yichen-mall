@@ -135,6 +135,20 @@ class AdminOrderShipImportControllerTest {
         verify(exportService).exportOrders(eq(1), any(), any(), any());
     }
 
+    @Test
+    void exportItemsReturnsCsvAttachment() throws Exception {
+        byte[] body = "\uFEFForderNo,status\nY1,1\n".getBytes(StandardCharsets.UTF_8);
+        when(exportService.exportOrderItems(any(), any(), any(), any())).thenReturn(body);
+        when(exportService.orderItemsFileName()).thenReturn("order-items-20261224-1830.csv");
+
+        mvc.perform(get("/api/admin/orders/items/export").param("orderNo", "Y2026"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", org.hamcrest.Matchers.startsWith("text/csv")))
+                .andExpect(header().string("Content-Disposition",
+                        org.hamcrest.Matchers.containsString("order-items-20261224-1830.csv")));
+        verify(exportService).exportOrderItems(any(), eq("Y2026"), any(), any());
+    }
+
     private static MockMultipartFile csvFile(String content) {
         return new MockMultipartFile("file", "ship.csv", "text/csv",
                 content.getBytes(StandardCharsets.UTF_8));
