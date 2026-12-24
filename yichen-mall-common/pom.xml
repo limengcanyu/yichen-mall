@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.yichen</groupId>
         <artifactId>yichen-mall</artifactId>
-        <version>0.49.0</version>
+        <version>0.50.0</version>
     </parent>
 
     <artifactId>yichen-mall-common</artifactId>

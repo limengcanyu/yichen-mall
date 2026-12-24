@@ -3,6 +3,36 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.50.0] - 2026-12-24
+
+### Added
+
+- **订单明细导出（M53）** —— M52 的两张表都是「一行一单」，回答不了「卖了哪些货」。新增数据导出中心第 3 张报表：一行一条订单明细，19 列，同一单的明细相邻，订单级字段每行重复，拿到就能直接做品类透视与退款件数分析。
+- 端点 `GET /api/admin/orders/items/export?status&orderNo&from&to`，文件名 `order-items-yyyyMMdd-HHmm.csv`；参数、日期口径（`yyyy-MM-dd`、左闭右开、单边可缺省）、超限报错与订单流水完全一致。
+- 19 列：`orderNo,status,statusLabel,userId,createdAt,payTime,skuNo,spuId,spuName,skuId,skuName,quantity,skuPrice,originPrice,flashSaleName,lineAmount,refundedQuantity,orderPayAmount,orderRefundedAmount`，排序 `o.id ASC, i.id ASC`。
+- 管理端「数据导出」页第 3 张报表卡（订单明细 / 19 列）：筛选栏变「状态 + 订单号 + 下单日期」，列口径说明 5 条。
+
+### Changed
+
+- **编排放同一个 `ExportService`**：新增 `exportOrderItems` 为第 3 个方法，与订单流水/结算单共用 `MAX_ROWS = 5000` 探超、同一套日期倒挂与非法状态校验、同一份 `CsvCodec` 编码与 `CsvDownload.stamped()` 文件名；构造器从 3 参改 4 参（加 `OrderItemMapper`）。
+- **join 用原生 `@Select`**：明细必须 join 商品主数据（`pms_sku` / `pms_spu`）与退款件数派生表，wrapper 表达不了；租户条件仍由插件追加，SQL 里不手写。
+- **两套取值口径都说清**：`skuName` / `skuPrice` 是下单快照，`skuNo` / `spuName` 取商品主数据**当前值**（`pms_sku` / `pms_spu` 不带 `deleted = 0`，商品下线仍能读到编码，行不存在时输出空串）。
+- **`refundedQuantity` 只算已完成售后单**（`oms_refund.status = 1`）：申请中、待买家退货、待商家收货、待补发都不算，用一张 `GROUP BY ri.order_item_id` 的派生表一次聚合，避免 5000 行跑 5000 次子查询。
+- **明细行上限单位是明细行**：`LIMIT 5001` 探超，一单多件会比订单流水更早触顶，报错文案沿用同一条。
+- 管理端报表元信息加 `dateLabel` 字段（`下单日期` / `结算开始日期`），页面不再用 `key === 'orders' ? ... : ...` 猜标签；导出调用收敛为 `exportReportCsv(report.path, params)` 单入口，删掉 `exportOrdersCsv` / `exportSettlementsCsv` 的分支选择。
+
+### Fixed
+
+- **优惠券 e2e 不再假设「库里没有进行中的促销」**：`scripts/coupon_e2e.py` 开跑前调用新增的 `quiet_promotions(admin)`，把进行中的满减与限时折扣逐条停用（演示态 `scripts/demo-seed.sh` 会主动启用种子活动，运营库里也可能有），否则「实付 = 商品总额 − 券额」这类断言会被活动减免带偏。此前该耦合只在 `promotion_e2e` / `flash_sale_e2e` 内部处理过，券套没防。
+- **MyBatis 映射 record 按位置不按别名**：首次实现把 `skuNo` 排在 select 第 14 位、`skuId` 第 6 位，与 `OrderItemExportRow` 字段顺序不一致，真机报 `Cannot determine value type from string '...'`（`spu_id` 落进了 `spuName`）。修法是把 select 列表逐列对齐 record 字段顺序，并在方法注释里写明这条约束——单测用 mock 覆盖不到，只能靠真机 curl + e2e 行数对账发现。
+
+### Tests
+
+- 后端 1190 → **1194** 单测（`ExportServiceTest` 9 → 12：19 列表头与字段映射、超 5000 行拒绝、倒挂与非法状态；`AdminOrderShipImportControllerTest` 5 → 6：明细导出附件名与 `verify` 入参），行覆盖 **85.71%** / 分支 **72.29%**。
+- 管理端 353 → **355**（`exportCenter.spec.ts` 12 → 14：三张报表元信息与端点对齐、明细表条件回显、`order-items` 兜底文件名）；H5 291 不变。
+- 第 8 套 `scripts/order_center_e2e.py` 55 → **67 项**，新增明细导出段：未登录 401 / `Content-Type` / 附件名 / BOM / 19 列表头逐列 / 行数与库内明细数 SQL 对账 / 同一订单明细行连续不交错 / `lineAmount = skuPrice × quantity` / 状态过滤逐行 / 退款件数与库内已完成售后单对账 / 日期倒挂与非法状态。e2e 合计 29 套 **1907 项**。
+- schema 仍 **V34**（本版无 DDL，纯只读查询）。
+
 ## [0.49.0] - 2026-12-24
 
 ### Added
