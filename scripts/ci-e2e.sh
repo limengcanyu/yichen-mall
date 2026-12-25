@@ -159,6 +159,8 @@ run "跨店运营看板" scripts/shop_dashboard_e2e.py
 run "店铺数据隔离" scripts/tenant_isolation_e2e.py
 # 库存补货会临时把演示 SKU 库存调低/调零再恢复，放在看板与店铺系列之后，避免中途失败污染前面的取数
 run "库存补货" scripts/replenish_e2e.py
+# 采购到货接着补货跑：它要拿补货单做入库，同样只动演示 SKU 库存并在收尾还原
+run "采购到货" scripts/replenish_receipt_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
