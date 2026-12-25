@@ -41,7 +41,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -88,52 +87,52 @@ class ReplenishServiceTest {
     // ---------- 算法 ----------
 
     @Test
-    void suggestQty_returnsZeroWhenStockIsEnough() {
+    void suggestQtyReturnsZeroWhenStockIsEnough() {
         int qty = ReplenishService.suggestQty(new BigDecimal("1.00"), 15, 5, 100, 1);
         assertEquals(0, qty);
     }
 
     @Test
-    void suggestQty_roundsUpToMinOrderQty() {
+    void suggestQtyRoundsUpToMinOrderQty() {
         // target = ceil(1.20 × 15) + 5 = 23；可售 8 → 缺 15；起订量 6 → 18
         int qty = ReplenishService.suggestQty(new BigDecimal("1.20"), 15, 5, 8, 6);
         assertEquals(18, qty);
     }
 
     @Test
-    void suggestQty_fallsBackToSafetyStockWhenNoSales() {
+    void suggestQtyFallsBackToSafetyStockWhenNoSales() {
         int qty = ReplenishService.suggestQty(BigDecimal.ZERO, 15, 5, 0, 1);
         assertEquals(5, qty);
     }
 
     @Test
-    void suggestQty_ceilsFractionalDemand() {
+    void suggestQtyCeilsFractionalDemand() {
         // 0.34 × 15 = 5.10 → ceil 6，安全库存 0、可售 0
         int qty = ReplenishService.suggestQty(new BigDecimal("0.34"), 15, 0, 0, 1);
         assertEquals(6, qty);
     }
 
     @Test
-    void suggestQty_normalizesInvalidArguments() {
+    void suggestQtyNormalizesInvalidArguments() {
         // 覆盖天数 0 兜底 1 天、起订量 0 兜底 1、安全库存负数按 0
         assertEquals(3, ReplenishService.suggestQty(new BigDecimal("3.00"), 0, -8, 0, 0));
     }
 
     @Test
-    void suggestQty_treatsNullSalesAsZero() {
+    void suggestQtyTreatsNullSalesAsZero() {
         assertEquals(5, ReplenishService.suggestQty(null, 15, 5, 0, 1));
     }
 
     // ---------- 规则保存 ----------
 
     @Test
-    void saveRules_rejectsEmptyBatch() {
+    void saveRulesRejectsEmptyBatch() {
         BizException ex = assertThrows(BizException.class, () -> service.saveRules(List.of()));
         assertEquals("至少要有一条补货参数", ex.getMessage());
     }
 
     @Test
-    void saveRules_rejectsTooManyItems() {
+    void saveRulesRejectsTooManyItems() {
         List<ReplenishRequests.RuleItem> items = java.util.stream.LongStream.rangeClosed(1, 51)
                 .mapToObj(id -> new ReplenishRequests.RuleItem(id, 5, 15, 1, 1, null))
                 .toList();
@@ -142,7 +141,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void saveRules_rejectsDuplicatedSku() {
+    void saveRulesRejectsDuplicatedSku() {
         List<ReplenishRequests.RuleItem> items = List.of(
                 new ReplenishRequests.RuleItem(7L, 5, 15, 1, 1, null),
                 new ReplenishRequests.RuleItem(7L, 6, 15, 1, 1, null));
@@ -151,7 +150,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void saveRules_rejectsUnknownSku() {
+    void saveRulesRejectsUnknownSku() {
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of());
         BizException ex = assertThrows(BizException.class,
                 () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 5, 15, 1, 1, null))));
@@ -159,7 +158,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void saveRules_validatesNumbers() {
+    void saveRulesValidatesNumbers() {
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0)));
         assertThrows(BizException.class,
                 () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, -1, 15, 1, 1, null))));
@@ -174,7 +173,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void saveRules_insertsNewRuleWithDefaults() {
+    void saveRulesInsertsNewRuleWithDefaults() {
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0)));
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
 
@@ -193,7 +192,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void saveRules_updatesExistingRule() {
+    void saveRulesUpdatesExistingRule() {
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0)));
         ReplenishRule existing = rule(9L, 7L);
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(existing));
@@ -205,7 +204,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void updateRule_rejectsMissingRule() {
+    void updateRuleRejectsMissingRule() {
         when(ruleMapper.selectById(99L)).thenReturn(null);
         BizException ex = assertThrows(BizException.class,
                 () -> service.updateRule(99L, new ReplenishRequests.RuleUpdate(5, 15, 1, null)));
@@ -213,7 +212,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void updateRule_returnsFreshView() {
+    void updateRuleReturnsFreshView() {
         ReplenishRule existing = rule(9L, 7L);
         when(ruleMapper.selectById(9L)).thenReturn(existing);
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(existing));
@@ -230,12 +229,12 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void updateRuleStatus_rejectsInvalidValue() {
+    void updateRuleStatusRejectsInvalidValue() {
         assertThrows(BizException.class, () -> service.updateRuleStatus(9L, 3));
     }
 
     @Test
-    void updateRuleStatus_rejectsMissingRule() {
+    void updateRuleStatusRejectsMissingRule() {
         when(ruleMapper.update(isNull(), any(Wrapper.class))).thenReturn(0);
         BizException ex = assertThrows(BizException.class, () -> service.updateRuleStatus(9L, 0));
         assertTrue(ex.getMessage().contains("补货参数不存在"));
@@ -244,7 +243,7 @@ class ReplenishServiceTest {
     // ---------- 预览 ----------
 
     @Test
-    void preview_rejectsOutOfRangeDays() {
+    void previewRejectsOutOfRangeDays() {
         assertThrows(BizException.class, () -> service.preview(0, null, null, null));
         assertThrows(BizException.class, () -> service.preview(91, null, null, null));
         assertThrows(BizException.class, () -> service.preview(null, 0, null, null));
@@ -252,7 +251,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void preview_sumsSuggestionsAndSortsByQty() {
+    void previewSumsSuggestionsAndSortsByQty() {
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1L, 7L), rule(2L, 8L)));
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0), sku(8L, 0)));
         when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of(
@@ -272,7 +271,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void preview_filtersRowsWithoutSuggestionWhenOnlyLow() {
+    void previewFiltersRowsWithoutSuggestionWhenOnlyLow() {
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1L, 7L), rule(2L, 8L)));
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0), sku(8L, 500)));
         when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of(new SkuSalesRow(7L, 30)));
@@ -285,7 +284,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void preview_returnsEmptyWhenNoEnabledRule() {
+    void previewReturnsEmptyWhenNoEnabledRule() {
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
         when(queryMapper.countLowStockWithoutRule(10)).thenReturn(3);
 
@@ -298,7 +297,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void preview_skipsNoRuleCountWhenThresholdDisabled() {
+    void previewSkipsNoRuleCountWhenThresholdDisabled() {
         ReplenishService noThreshold =
                 new ReplenishService(ruleMapper, orderMapper, itemMapper, queryMapper, new CsvCodec(), -1);
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
@@ -312,14 +311,14 @@ class ReplenishServiceTest {
     // ---------- 生成补货单 ----------
 
     @Test
-    void createOrder_rejectsEmptySelection() {
+    void createOrderRejectsEmptySelection() {
         BizException ex = assertThrows(BizException.class,
                 () -> service.createOrder(new ReplenishRequests.OrderCreate(List.of(), null, null), "admin"));
         assertEquals("请至少选择一个 SKU", ex.getMessage());
     }
 
     @Test
-    void createOrder_rejectsTooManySkus() {
+    void createOrderRejectsTooManySkus() {
         List<Long> ids = java.util.stream.LongStream.rangeClosed(1, 201).boxed().toList();
         BizException ex = assertThrows(BizException.class,
                 () -> service.createOrder(new ReplenishRequests.OrderCreate(ids, null, null), "admin"));
@@ -327,7 +326,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void createOrder_skipsUnknownNoRuleBusyAndEnoughStock() {
+    void createOrderSkipsUnknownNoRuleBusyAndEnoughStock() {
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0), sku(8L, 0), sku(9L, 0)));
         when(ruleMapper.selectList(any(Wrapper.class)))
                 .thenReturn(List.of(rule(1L, 7L), rule(2L, 8L), rule(3L, 9L)));
@@ -356,7 +355,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void createOrder_skipsSkuWithoutRuleAndWithEnoughStock() {
+    void createOrderSkipsSkuWithoutRuleAndWithEnoughStock() {
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 900), sku(8L, 0)));
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1L, 7L)));
         when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
@@ -373,7 +372,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void createOrder_writesOrderHeaderAndItems() {
+    void createOrderWritesOrderHeaderAndItems() {
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0)));
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1L, 7L)));
         when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of(new SkuSalesRow(7L, 30)));
@@ -405,7 +404,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void createOrder_rejectsInvalidSalesDays() {
+    void createOrderRejectsInvalidSalesDays() {
         assertThrows(BizException.class,
                 () -> service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 0, null), "admin"));
         assertThrows(BizException.class,
@@ -415,7 +414,7 @@ class ReplenishServiceTest {
     // ---------- 状态流转 ----------
 
     @Test
-    void markOrdered_rejectsNonPendingOrder() {
+    void markOrderedRejectsNonPendingOrder() {
         ReplenishOrder order = order(5L, 1);
         when(orderMapper.selectById(5L)).thenReturn(order);
         BizException ex = assertThrows(BizException.class, () -> service.markOrdered(5L, null, "admin"));
@@ -423,7 +422,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void markOrdered_reportsConcurrentChange() {
+    void markOrderedReportsConcurrentChange() {
         when(orderMapper.selectById(5L)).thenReturn(order(5L, 0));
         when(orderMapper.update(isNull(), any(Wrapper.class))).thenReturn(0);
         BizException ex = assertThrows(BizException.class, () -> service.markOrdered(5L, null, "admin"));
@@ -431,7 +430,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void markOrdered_updatesStatusAndOperator() {
+    void markOrderedUpdatesStatusAndOperator() {
         ReplenishOrder pending = order(5L, 0);
         ReplenishOrder done = order(5L, 1);
         when(orderMapper.selectById(5L)).thenReturn(pending, done);
@@ -444,14 +443,14 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void cancel_rejectsNonPendingOrder() {
+    void cancelRejectsNonPendingOrder() {
         when(orderMapper.selectById(5L)).thenReturn(order(5L, 2));
         BizException ex = assertThrows(BizException.class, () -> service.cancel(5L, null));
         assertTrue(ex.getMessage().contains("只有待下单的补货单可以取消"));
     }
 
     @Test
-    void cancel_marksCancelled() {
+    void cancelMarksCancelled() {
         when(orderMapper.selectById(5L)).thenReturn(order(5L, 0), order(5L, 2));
         when(orderMapper.update(isNull(), any(Wrapper.class))).thenReturn(1);
 
@@ -461,20 +460,20 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void orderDetail_rejectsMissingOrder() {
+    void orderDetailRejectsMissingOrder() {
         when(orderMapper.selectById(404L)).thenReturn(null);
         assertThrows(BizException.class, () -> service.orderDetail(404L));
     }
 
     @Test
-    void orders_rejectsReversedRange() {
+    void ordersRejectsReversedRange() {
         BizException ex = assertThrows(BizException.class,
                 () -> service.orders(null, LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 24), 1, 10));
         assertEquals("开始日期不能晚于结束日期", ex.getMessage());
     }
 
     @Test
-    void orders_mapsRecords() {
+    void ordersMapsRecords() {
         Page<ReplenishOrder> page = new Page<>(1, 10);
         page.setRecords(List.of(order(5L, 0)));
         page.setTotal(1);
@@ -489,7 +488,7 @@ class ReplenishServiceTest {
     // ---------- 导出 ----------
 
     @Test
-    void exportCsv_writesHeaderAndRows() {
+    void exportCsvWritesHeaderAndRows() {
         when(orderMapper.selectById(5L)).thenReturn(order(5L, 0));
         ReplenishOrderItem item = new ReplenishOrderItem();
         item.setSkuId(7L);
@@ -513,7 +512,7 @@ class ReplenishServiceTest {
     }
 
     @Test
-    void exportCsv_keepsBlankForNullFields() {
+    void exportCsvKeepsBlankForNullFields() {
         when(orderMapper.selectById(5L)).thenReturn(order(5L, 0));
         ReplenishOrderItem item = new ReplenishOrderItem();
         item.setSkuId(7L);
