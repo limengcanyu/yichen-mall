@@ -25,6 +25,8 @@
 
 - **`ReplenishQueryMapper.selectSkuRows` 同名列名冲突**：`select s.name, p.name ...` 两列同名，MyBatis 按列名映射把 SKU 名同时填进 `skuName` 与 `spuName`，导出 CSV 里两列一模一样（单测用 mock 覆盖不到，真机 curl 才发现）。改成 `s.name AS sku_name, p.name AS spu_name`。
 
+- **`ci-e2e.sh` 第二次 `dev.sh demo`（看板回归前复位）后漏补商品编码**：`demo` 会把演示商品重插回无 `spu_no`/`sku_no` 状态，而编码只由启动时的 `ProductNoBackfillRunner` 补，于是复位之后的看板 / 多租户 / 店铺隔离 / 补货几套都在无编码数据上跑——第 31 套补货回归因此 73/83（keyword 按 SKU 编码检索命中 0 条，连带把空记录的 `id` 当 `None` 拼进 URL 报 500）。把「重启 app + 等第一条商品带出 SP 编码」抽成 `wait_product_codes()`，首次 demo 与看板前复位后各调一次。
+
 ### Tests
 
 - 后端 1221 → **1259** 单测（`ReplenishServiceTest` 38 例，含算法边界、规则 upsert、跳过原因、状态流转），行覆盖 85.26% / 分支 71.96%，九个模块门槛全过。

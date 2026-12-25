@@ -85,24 +85,31 @@ done
 # 演示数据由 SQL 直插，不带 spu_no / sku_no（编码在 M44 起由接口生成）；商品编码的启动补齐
 # （ProductNoBackfillRunner）只跑在应用启动时，所以这里重启一次 app 让演示商品拿到编码，
 # 否则「商品批量维护」回归看不到 SP0001xx 编码。
-printf '[e2e] 重启后端触发商品编码补齐 …\n'
-docker compose restart app >/dev/null 2>&1 || true
-# 判据不能只看 /api/ping：ApplicationRunner（补码）在 Web 起得来之后才跑，ping 通时可能还没补。
-# 补码是一条批量 UPDATE，所以「第一条演示商品带出 SP 编码」即可认为已完成。
-enc_ready=0
-for i in $(seq 1 180); do
-  if curl -fsS -m 2 "$YICHEN_API/api/mall/spus?pageSize=1" 2>/dev/null \
-    | python3 -c 'import json,sys;d=json.load(sys.stdin).get("data",{}).get("records") or [];no=(d[0].get("spuNo") if d else "") or "";sys.exit(0 if no.startswith("SP") else 1)' 2>/dev/null; then
-    enc_ready=1
-    break
+# 注意：`dev.sh demo` 每执行一次都会把商品重插回无编码状态，任何一次 demo 复位之后都要再补一次码
+# （曾漏在「看板回归前复位演示数据」那次，导致后面依赖 sku_no 的补货回归整片失败）。
+wait_product_codes() {
+  printf '[e2e] 重启后端触发商品编码补齐 …\n'
+  docker compose restart app >/dev/null 2>&1 || true
+  # 判据不能只看 /api/ping：ApplicationRunner（补码）在 Web 起得来之后才跑，ping 通时可能还没补。
+  # 补码是一条批量 UPDATE，所以「第一条演示商品带出 SP 编码」即可认为已完成。
+  local enc_ready=0
+  local i
+  for i in $(seq 1 180); do
+    if curl -fsS -m 2 "$YICHEN_API/api/mall/spus?pageSize=1" 2>/dev/null \
+      | python3 -c 'import json,sys;d=json.load(sys.stdin).get("data",{}).get("records") or [];no=(d[0].get("spuNo") if d else "") or "";sys.exit(0 if no.startswith("SP") else 1)' 2>/dev/null; then
+      enc_ready=1
+      break
+    fi
+    sleep 1
+  done
+  if [ "$enc_ready" -ne 1 ]; then
+    printf '[e2e] 重启后 180s 内未等到演示商品编码（补码未完成）\n' >&2
+    exit 1
   fi
-  sleep 1
-done
-if [ "$enc_ready" -ne 1 ]; then
-  printf '[e2e] 重启后 180s 内未等到演示商品编码（补码未完成）\n' >&2
-  exit 1
-fi
-printf '[e2e] 演示商品编码已补齐\n'
+  printf '[e2e] 演示商品编码已补齐\n'
+}
+
+wait_product_codes
 
 run() {
   printf '\n[e2e] ==== %s ====\n' "$1"
@@ -140,6 +147,8 @@ run "支付对账"   scripts/recon_e2e.py
 # 看板要按「可售库存」取数，前面十套已经买掉不少库存，先复位演示数据保证有货可选
 printf '\n[e2e] 看板回归前复位演示数据 …\n'
 bash scripts/dev.sh demo
+# 复位会把商品重插回无编码状态，后面几套（尤其补货）要读 sku_no，必须再补一次码
+wait_product_codes
 run "运营看板"   scripts/dashboard_e2e.py
 # 多租户与多店铺入口放最后：它们会建临时店铺、切启停状态，收尾时把自己建的数据清理干净
 run "多租户店铺" scripts/tenant_e2e.py
