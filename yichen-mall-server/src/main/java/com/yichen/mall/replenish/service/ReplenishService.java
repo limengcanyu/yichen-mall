@@ -312,7 +312,8 @@ public class ReplenishService {
             rows.add(new ReplenishViews.PreviewRow(sku.skuId(), sku.skuNo(), sku.skuName(), sku.spuName(),
                     sku.available(), daily, cover, rule.getSafetyStock(), rule.getMinOrderQty(), qty, true,
                     sku.supplierId(), supplier == null ? null : supplier.getName(),
-                    supplier != null && supplier.getStatus() != null && supplier.getStatus() == Supplier.DISABLED));
+                    supplier != null && supplier.getStatus() != null && supplier.getStatus() == Supplier.DISABLED,
+                    Integer.valueOf(1).equals(rule.getInspectRequired()) ? 1 : 0));
         }
         rows.sort(Comparator.comparing(ReplenishViews.PreviewRow::suggestQty).reversed()
                 .thenComparing(ReplenishViews.PreviewRow::skuId));
@@ -453,8 +454,15 @@ public class ReplenishService {
         List<ReplenishOrderItem> items = itemMapper.selectList(new LambdaQueryWrapper<ReplenishOrderItem>()
                 .eq(ReplenishOrderItem::getOrderId, id)
                 .orderByAsc(ReplenishOrderItem::getSkuId));
+        // M58：明细带该 SKU 的质检开关，前端据此决定「单输入」还是「合格/让步/拒收」三输入
+        Map<Long, ReplenishRule> rules = rulesBySkuIds(
+                items.stream().map(ReplenishOrderItem::getSkuId).filter(Objects::nonNull).distinct().toList());
         return new ReplenishViews.OrderDetailView(ReplenishViews.OrderView.of(order),
-                items.stream().map(ReplenishViews.OrderItemView::of).toList(),
+                items.stream().map(item -> {
+                    ReplenishRule rule = rules.get(item.getSkuId());
+                    return ReplenishViews.OrderItemView.of(item,
+                            rule == null ? null : rule.getInspectRequired());
+                }).toList(),
                 receiptService.receiptsOf(id));
     }
 

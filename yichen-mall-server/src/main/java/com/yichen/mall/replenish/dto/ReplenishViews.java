@@ -60,7 +60,8 @@ public final class ReplenishViews {
             @Schema(description = "是否已配置启用规则", example = "true") Boolean hasRule,
             @Schema(description = "主供应商 ID（M57，空表示未指定）", example = "1") Long supplierId,
             @Schema(description = "主供应商名称，未指定时为空") String supplierName,
-            @Schema(description = "供应商已停用（不阻断补货，仅提示）", example = "false") Boolean supplierInactive) {
+            @Schema(description = "供应商已停用（不阻断补货，仅提示）", example = "false") Boolean supplierInactive,
+            @Schema(description = "该 SKU 到货是否需质检（M58）：1 需检 0 免检", example = "0") Integer inspectRequired) {
     }
 
     /** 预览整体：汇总 + 行。 */
@@ -137,16 +138,23 @@ public final class ReplenishViews {
             @Schema(description = "该行累计已到件数（含拒收）", example = "20") Integer arrivedQty,
             @Schema(description = "该行累计入库件数（M58）", example = "18") Integer receivedQty,
             @Schema(description = "该行累计拒收件数（M58）", example = "2") Integer rejectedQty,
-            @Schema(description = "该行剩余可到件数", example = "4") Integer remainQty) {
+            @Schema(description = "该行剩余可到件数", example = "4") Integer remainQty,
+            @Schema(description = "该 SKU 到货是否需质检（M58）：1 需检 0 免检", example = "0") Integer inspectRequired) {
 
         public static OrderItemView of(ReplenishOrderItem item) {
+            return of(item, null);
+        }
+
+        /** @param inspectRequired 该 SKU 规则的质检开关，null 视为免检 */
+        public static OrderItemView of(ReplenishOrderItem item, Integer inspectRequired) {
             int suggest = item.getSuggestQty() == null ? 0 : item.getSuggestQty();
             int arrived = item.getArrivedQty() == null ? 0 : item.getArrivedQty();
             return new OrderItemView(item.getId(), item.getSkuId(), item.getSkuNo(), item.getSkuName(),
                     item.getSpuName(), item.getAvailableStock(), item.getDailySales(),
                     item.getCoverDays(), item.getSafetyStock(), item.getMinOrderQty(),
                     item.getSuggestQty(), arrived, item.getReceivedQty(), item.getRejectedQty(),
-                    Math.max(suggest - arrived, 0));
+                    Math.max(suggest - arrived, 0),
+                    Integer.valueOf(1).equals(inspectRequired) ? 1 : 0);
         }
     }
 

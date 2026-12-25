@@ -112,6 +112,7 @@
               <div class="sku-main">
                 <span class="yc-mono">{{ row.skuNo }}</span>
                 <span v-if="!row.hasRule" class="rule-tag">未配参数</span>
+                <span v-else-if="Number(row.inspectRequired ?? 0) === 1" class="inspect-tag">需检</span>
               </div>
               <div class="sub-line">
                 <span>{{ row.skuName }}</span>
@@ -198,6 +199,9 @@
             <template #default="{ row }">
               <strong>{{ row.arrivedQty }}</strong> / {{ row.totalQty }} 件
               <div class="sub-line muted">剩 {{ row.remainQty }} 件</div>
+              <div v-if="Number(row.rejectedQty ?? 0) > 0" class="sub-line rejected-line">
+                拒 {{ row.rejectedQty }} 件
+              </div>
             </template>
           </el-table-column>
           <el-table-column label="状态" width="124">
@@ -281,6 +285,11 @@
               <label>启用</label>
               <el-switch v-model="draft.enabled" :active-value="1" :inactive-value="0" />
             </div>
+            <div class="draft-field">
+              <label>到货需质检</label>
+              <el-switch v-model="draft.inspectRequired" :active-value="1" :inactive-value="0" />
+              <div class="field-note">开启后登记到货要填「合格/让步/拒收」三数</div>
+            </div>
             <div class="draft-field wide">
               <label>备注</label>
               <el-input v-model="draft.remark" maxlength="200" show-word-limit placeholder="例如：供应商 3 天到货" />
@@ -304,7 +313,7 @@
     </el-drawer>
 
     <!-- 补货单详情 -->
-    <el-drawer v-model="detail.visible" title="补货单详情" size="720px" destroy-on-close>
+    <el-drawer v-model="detail.visible" title="补货单详情" size="880px" destroy-on-close>
       <div v-if="detail.data" class="drawer-body">
         <div class="detail-head">
           <div>
@@ -347,8 +356,18 @@
           <el-table-column label="建议" width="64" align="right">
             <template #default="{ row }"><strong>{{ row.suggestQty }}</strong></template>
           </el-table-column>
-          <el-table-column label="已到" width="60" align="right">
+          <el-table-column label="已到" width="56" align="right">
             <template #default="{ row }">{{ row.arrivedQty }}</template>
+          </el-table-column>
+          <el-table-column label="已入库" width="70" align="right">
+            <template #default="{ row }">{{ Number(row.receivedQty ?? 0) }}</template>
+          </el-table-column>
+          <el-table-column label="已拒收" width="70" align="right">
+            <template #default="{ row }">
+              <span :class="{ 'rejected-line': Number(row.rejectedQty ?? 0) > 0 }">
+                {{ Number(row.rejectedQty ?? 0) }}
+              </span>
+            </template>
           </el-table-column>
           <el-table-column label="剩余" width="60" align="right">
             <template #default="{ row }">
@@ -388,10 +407,17 @@
               <div class="receipt-line">
                 <span class="yc-mono">{{ entry.receiptNo }}</span>
                 <strong>{{ entry.arrivedQty }} 件</strong>
+                <span
+                  v-if="entryConclusion(entry) > 1"
+                  class="status-chip"
+                  :class="conclusionTone(entryConclusion(entry))"
+                >
+                  {{ entryLabel(entry) }}
+                </span>
                 <span class="muted">{{ entry.createdBy || '—' }}</span>
               </div>
               <div class="sub-line muted">
-                {{ receiptLineText(entry) }}
+                {{ receiptLineTextOf(entry) }}
                 <template v-if="entry.remark"> · {{ entry.remark }}</template>
               </div>
             </el-timeline-item>
@@ -431,31 +457,57 @@
     </el-drawer>
 
     <!-- 登记到货（M56）：登记一件就真入库一件 -->
-    <el-drawer v-model="receipt.visible" title="登记采购到货" size="640px" destroy-on-close>
+    <el-drawer v-model="receipt.visible" title="登记采购到货" size="780px" destroy-on-close>
       <div class="drawer-body">
         <p class="drawer-tip">
-          登记一件就真入库一件：可用库存 +n 并写「采购入库」流水。默认按剩余量填满，也可以只到一部分；
+          入库件数就真进可用库存并写「采购入库」流水。默认按剩余量填满，也可以只到一部分；
           超过剩余可到会被服务端拒绝，<strong>不做冲销</strong>（数错请去「库存流水」用批量调库存，留人工调整流水）。
+          <template v-if="receiptInspectCount > 0">
+            标了「需检」的 SKU 要填<strong>合格 / 让步 / 拒收</strong>三数（合计即本次实到），<strong>只入库合格与让步</strong>，拒收件数只记账不补库存。
+          </template>
         </p>
         <div v-if="receipt.order" class="receipt-order">
           <span class="yc-mono">{{ receipt.order.replenishNo }}</span>
           <span class="muted">{{ arrivalProgressText(receipt.order) }}</span>
         </div>
         <el-table :data="receipt.rows" size="small" empty-text="没有剩余可到的明细">
-          <el-table-column label="SKU · 商品" min-width="180">
+          <el-table-column label="SKU · 商品" min-width="176">
             <template #default="{ row }">
-              <span class="yc-mono">{{ row.skuNo }}</span>
+              <div class="sku-main">
+                <span class="yc-mono">{{ row.skuNo }}</span>
+                <span v-if="row.inspectRequired" class="inspect-tag">需检</span>
+              </div>
               <div class="sub-line muted">{{ row.skuName }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="建议" width="66" align="right" prop="suggestQty" />
-          <el-table-column label="已到" width="66" align="right" prop="arrivedQty" />
-          <el-table-column label="可到" width="66" align="right" prop="remainQty" />
-          <el-table-column label="本次到货" width="152">
+          <el-table-column label="建议" width="62" align="right" prop="suggestQty" />
+          <el-table-column label="已到" width="62" align="right" prop="arrivedQty" />
+          <el-table-column label="可到" width="62" align="right" prop="remainQty" />
+          <el-table-column label="本次到货" width="96" align="right">
             <template #default="{ row }">
-              <el-input v-model="row.qty" size="small" inputmode="numeric" placeholder="0" />
-              <div v-if="receiveQtyError(row as ReceiptDraft)" class="field-error">
-                {{ receiveQtyError(row as ReceiptDraft) }}
+              <el-input
+                v-if="!row.inspectRequired"
+                v-model="row.qty"
+                size="small"
+                inputmode="numeric"
+                placeholder="0"
+              />
+              <strong v-else class="arrived-readonly">{{ arrivedOf(row as ReceiptDraft) || 0 }}</strong>
+            </template>
+          </el-table-column>
+          <el-table-column label="检验拆数（合格 / 让步 / 拒收）" width="286">
+            <template #default="{ row }">
+              <template v-if="row.inspectRequired">
+                <div class="split-row">
+                  <el-input v-model="row.qualified" size="small" inputmode="numeric" placeholder="合格" />
+                  <el-input v-model="row.conceded" size="small" inputmode="numeric" placeholder="让步" />
+                  <el-input v-model="row.rejected" size="small" inputmode="numeric" placeholder="拒收" />
+                </div>
+                <div class="split-legend">拒收只记账，不入库</div>
+              </template>
+              <span v-else class="muted small">免检，按本次到货全数入库</span>
+              <div v-if="receiptRowError(row as ReceiptDraft)" class="field-error">
+                {{ receiptRowError(row as ReceiptDraft) }}
               </div>
             </template>
           </el-table-column>
@@ -469,7 +521,11 @@
           show-word-limit
           placeholder="备注（例如物流单号、破损情况），可留空"
         />
-        <p class="drawer-tip">本次合计 <strong>{{ receiptValue }}</strong> 件；空白行表示这一行暂时不到。</p>
+        <p class="drawer-tip">
+          本次合计 <strong>{{ receiptSummary.arrived }}</strong> 件（入库 {{ receiptSummary.received
+          }}<template v-if="receiptSummary.rejected > 0"> · 拒收 {{ receiptSummary.rejected }}</template>）；
+          空白行表示这一行暂时不到。
+        </p>
       </div>
       <template #footer>
         <div class="drawer-footer">
@@ -517,6 +573,9 @@ import {
   arrivalProgressText,
   canReceive,
   canSubmitReceipt,
+  conclusionOf,
+  conclusionText,
+  conclusionTone,
   coverDaysHint,
   coverSentence,
   createSentence,
@@ -524,9 +583,11 @@ import {
   noRuleLowSentence,
   parseCoverDays,
   receiptDefaults,
+  arrivedOf,
+  receiptLineText,
   receiptPayload,
-  receiptTotal,
-  receiveQtyError,
+  receiptRowError,
+  receiptTotals,
   receiveSentence,
   rowSelectable,
   salesDaysHint,
@@ -553,6 +614,8 @@ interface RuleDraft {
   coverDays: number
   minOrderQty: number
   enabled: number
+  /** 到货是否需质检（M58）：1 需检 0 免检 */
+  inspectRequired: number
   remark: string
 }
 
@@ -604,7 +667,8 @@ const coverHint = computed(() => coverDaysHint(coverInput.value))
 const selected = computed(() => selectedSummary(preview.value.rows, selectedIds.value))
 const selectState = computed(() => selectAllState(preview.value.rows, selectedIds.value))
 const canBatchRule = computed(() => selectedIds.value.length > 0 || selectState.value !== 'none')
-const receiptValue = computed(() => receiptTotal(receipt.rows))
+const receiptSummary = computed(() => receiptTotals(receipt.rows))
+const receiptInspectCount = computed(() => receipt.rows.filter(row => row.inspectRequired).length)
 const receiptSubmittable = computed(() => canSubmitReceipt(receipt.rows))
 
 function onSelectionChange(rows: ReplenishPreviewRow[]) {
@@ -767,6 +831,7 @@ async function openRules(rows: ReplenishPreviewRow[], title: string) {
       coverDays: rule?.coverDays ?? 15,
       minOrderQty: rule?.minOrderQty ?? 1,
       enabled: rule?.enabled ?? 1,
+      inspectRequired: Number(rule?.inspectRequired ?? 0) === 1 ? 1 : 0,
       remark: rule?.remark || '',
     }
   })
@@ -791,6 +856,7 @@ async function saveRules() {
       coverDays: draft.coverDays,
       minOrderQty: draft.minOrderQty,
       enabled: draft.enabled,
+      inspectRequired: draft.inspectRequired,
       remark: draft.remark,
     }))
     const saved = await adminReplenishSaveRules(items)
@@ -905,10 +971,26 @@ function shortTime(value?: string | null): string {
   return full.length >= 16 ? full.slice(5) : full
 }
 
-/** 到货记录一行的明细摘要：'SP000100-1000 × 10、SP000100-1001 × 5'。 */
-function receiptLineText(receiptRow: ReplenishReceipt): string {
+/** 到货记录一行的明细摘要：逐行拼 utils 的同款文案（带入库/拒收与结论）。 */
+function receiptLineTextOf(receiptRow: ReplenishReceipt): string {
   if (!receiptRow.items.length) return '无明细'
-  return receiptRow.items.map(item => `${item.skuNo || item.skuName} × ${item.arrivedQty}`).join('、')
+  return receiptRow.items.map(item => receiptLineText(item)).join('、')
+}
+
+/** 一条到货记录的结论文案：明细里后端已下发 conclusionLabel，缺失时按三数现算。 */
+function entryLabel(entry: ReplenishReceipt): string {
+  const first = entry.items[0]
+  return first?.conclusionLabel || conclusionText(entryConclusion(entry))
+}
+
+/** 一条到货记录的结论（后端已下发，旧数据现算）：1 全合格 … 4 全拒收。 */
+function entryConclusion(entry: ReplenishReceipt): number {
+  const first = entry.items[0]
+  if (first?.conclusion) return first.conclusion
+  const qualified = entry.items.reduce((sum, item) => sum + Number(item.qualifiedQty ?? 0), 0)
+  const conceded = entry.items.reduce((sum, item) => sum + Number(item.concededQty ?? 0), 0)
+  const rejected = entry.items.reduce((sum, item) => sum + Number(item.rejectedQty ?? 0), 0)
+  return conclusionOf(qualified, conceded, rejected)
 }
 
 /** 打开登记到货抽屉：默认把剩余量填满（最常碰到的就是一次到齐）。 */
@@ -1262,6 +1344,39 @@ onMounted(reloadAll)
 }
 .draft-field :deep(.el-input-number) {
   width: 100%;
+}
+.rejected-line {
+  color: #dc2626;
+  font-weight: 600;
+}
+.inspect-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 10px;
+  font-weight: 600;
+}
+.split-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.split-legend {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #9ca3af;
+}
+.arrived-readonly {
+  font-size: 15px;
+  color: #b45309;
+  font-variant-numeric: tabular-nums;
+}
+.field-note {
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #9ca3af;
 }
 .draft-preview {
   margin-top: 12px;

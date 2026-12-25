@@ -185,7 +185,7 @@ export function createSentence(result: {
   return `已生成 ${result.replenishNo}，${result.created} 个 SKU 共 ${result.totalQty} 件`
 }
 
-// ---------- 到货回填（M56） ----------
+// ---------- 到货回填（M56）/ 到货质检（M58） ----------
 
 /** 登记到货抽屉的一行草稿。 */
 export interface ReceiptDraft {
@@ -194,30 +194,58 @@ export interface ReceiptDraft {
   skuName: string
   /** 建议量（快照） */
   suggestQty: number
-  /** 已到件数 */
+  /** 已到件数（含拒收） */
   arrivedQty: number
   /** 剩余可到件数 */
   remainQty: number
-  /** 输入框值：默认按「剩余全部」填，可改成部分 */
+  /**
+   * 该 SKU 到货是否需质检（M58）。
+   *
+   * <p>需检行填「合格 / 让步 / 拒收」三数（实到 = 三数之和），免检行只填 {@link qty}。
+   * 两条通道互斥：免检行带三数会被服务端拒绝，需检行缺三数同样会被拒。
+   */
+  inspectRequired: boolean
+  /** 免检行的本次到货件数；需检行留空 */
   qty: string
+  /** 需检行的合格件数 */
+  qualified: string
+  /** 需检行的让步接收件数（让步也入库） */
+  conceded: string
+  /** 需检行的拒收件数（不入库） */
+  rejected: string
 }
 
-/** 到货进度文案：'已到 20 / 40 件 · 剩 20 件'。 */
+/** 空串按 0，非纯数字回 NaN（让校验报「只能填 0 或正整数」）。 */
+function countOf(value: string | null | undefined): number {
+  const raw = String(value ?? '').trim()
+  if (raw === '') return 0
+  return /^\d+$/.test(raw) ? Number(raw) : Number.NaN
+}
+
+/** 到货进度文案：'已到 20 / 40 件 · 剩 20 件'，有拒收时补入库与拒收（M58）。 */
 export function arrivalProgressText(order: {
   arrivedQty?: number | null
   totalQty?: number | null
+  receivedQty?: number | null
+  rejectedQty?: number | null
 }): string {
   const arrived = Number(order.arrivedQty ?? 0)
   const total = Number(order.totalQty ?? 0)
-  const remain = Math.max(total - arrived, 0)
   if (total <= 0) return '—'
+  const remain = Math.max(total - arrived, 0)
+  const rejected = Number(order.rejectedQty ?? 0)
+  if (rejected > 0) {
+    const received = Number(order.receivedQty ?? arrived)
+    return `已到 ${arrived} / ${total} 件 · 入库 ${received} · 拒 ${rejected} · 剩 ${remain} 件`
+  }
   return `已到 ${arrived} / ${total} 件 · 剩 ${remain} 件`
 }
 
 /**
  * 到货登记草稿：只列还有剩余可到的行，默认把剩余量填上（一次到齐最常见）。
  *
- * <p>不动原数组，返回新对象，方便抽屉反复打开/取消。
+ * <p>需检行默认「合格 = 剩余、让步 0、拒收 0」——全合格是绝大多数到货的结论，
+ * 真验收时只改拒收/让步两个格子。不动原数组，返回新对象，方便抽屉反复打开/取消。
  */
 export function receiptDefaults(
   items: Array<{
@@ -227,6 +255,7 @@ export function receiptDefaults(
     suggestQty?: number | null
     arrivedQty?: number | null
     remainQty?: number | null
+    inspectRequired?: number | null
   }>,
 ): ReceiptDraft[] {
   return items
@@ -234,6 +263,7 @@ export function receiptDefaults(
       const suggest = Number(item.suggestQty ?? 0)
       const arrived = Number(item.arrivedQty ?? 0)
       const remain = Math.max(Number(item.remainQty ?? suggest - arrived), 0)
+      const inspect = Number(item.inspectRequired ?? 0) === 1
       return {
         orderItemId: item.id,
         skuNo: item.skuNo ?? '',
@@ -241,18 +271,25 @@ export function receiptDefaults(
         suggestQty: suggest,
         arrivedQty: arrived,
         remainQty: remain,
-        qty: remain > 0 ? String(remain) : '',
+        inspectRequired: inspect,
+        qty: !inspect && remain > 0 ? String(remain) : '',
+        qualified: inspect && remain > 0 ? String(remain) : '',
+        conceded: inspect && remain > 0 ? '0' : '',
+        rejected: inspect && remain > 0 ? '0' : '',
       }
     })
     .filter(row => row.remainQty > 0)
 }
 
-/** 草稿合计件数（空/非法当 0，仅供参考，落库以服务端为准）。 */
-export function receiptTotal(drafts: ReceiptDraft[]): number {
-  return drafts.reduce((sum, row) => sum + (receiveQtyError(row) ? 0 : Number(row.qty || 0)), 0)
+/** 单行本次实到件数：免检行取 qty，需检行 = 合格 + 让步 + 拒收（空按 0，非法回 NaN）。 */
+export function arrivedOf(row: ReceiptDraft): number {
+  if (!row.inspectRequired) {
+    return String(row.qty ?? '').trim() === '' ? 0 : countOf(row.qty)
+  }
+  return countOf(row.qualified) + countOf(row.conceded) + countOf(row.rejected)
 }
 
-/** 单行校验：空值不算错（这一行就是不到），填了就必须是 1~剩余可到的整数。 */
+/** 免检行校验：空值不算错（这一行就是不到），填了就必须是 1~剩余可到的整数。 */
 export function receiveQtyError(row: ReceiptDraft): string | null {
   const raw = String(row.qty ?? '').trim()
   if (raw === '') return null
@@ -263,33 +300,166 @@ export function receiveQtyError(row: ReceiptDraft): string | null {
   return null
 }
 
-/** 是否有可提交的行（至少一行填了合法数量，且没有非法行）。 */
+/**
+ * 需检行校验（M58）：三数全空表示「这一行暂时不到」；填了就必须都是 0 或正整数，
+ * 且合计 1~剩余可到。合计即本次实到，所以「三数和 = 本次到货」由输入形态天然保证。
+ */
+export function inspectError(row: ReceiptDraft): string | null {
+  if (!row.inspectRequired) return null
+  const cells = [row.qualified, row.conceded, row.rejected].map(v => String(v ?? '').trim())
+  if (cells.every(v => v === '')) return null
+  // 留空的格子按 0 算（只填合格、让步与拒收留空是常态）
+  if (!cells.every(v => v === '' || /^\d+$/.test(v))) return '只能填 0 或正整数'
+  const total = cells.reduce((sum, v) => sum + Number(v), 0)
+  if (total < 1) return '合格 + 让步 + 拒收合计至少 1 件'
+  if (total > row.remainQty) return `合计最多 ${row.remainQty} 件（超收会被拒）`
+  return null
+}
+
+/** 单行校验入口：需检行走三数、免检行走单值。 */
+export function receiptRowError(row: ReceiptDraft): string | null {
+  return row.inspectRequired ? inspectError(row) : receiveQtyError(row)
+}
+
+/** 抽屉合计：本次到货 / 入库 / 拒收（都只算合法且有量的行，落库仍以服务端为准）。 */
+export interface ReceiptTotals {
+  rows: number
+  arrived: number
+  received: number
+  rejected: number
+}
+
+/** 草稿合计（空/非法行忽略）。 */
+export function receiptTotals(drafts: ReceiptDraft[]): ReceiptTotals {
+  const totals: ReceiptTotals = { rows: 0, arrived: 0, received: 0, rejected: 0 }
+  for (const row of drafts) {
+    if (receiptRowError(row) !== null) continue
+    const arrived = arrivedOf(row)
+    if (!(arrived > 0)) continue
+    totals.rows += 1
+    totals.arrived += arrived
+    if (row.inspectRequired) {
+      totals.received += countOf(row.qualified) + countOf(row.conceded)
+      totals.rejected += countOf(row.rejected)
+    } else {
+      totals.received += arrived
+    }
+  }
+  return totals
+}
+
+/** 本次实到合计（旧口径，等价 `receiptTotals().arrived`）。 */
+export function receiptTotal(drafts: ReceiptDraft[]): number {
+  return receiptTotals(drafts).arrived
+}
+
+/** 是否有可提交的行（至少一行有合法数量，且没有任何一行非法）。 */
 export function canSubmitReceipt(drafts: ReceiptDraft[]): boolean {
-  const filled = drafts.filter(row => String(row.qty ?? '').trim() !== '')
-  if (filled.length === 0) return false
-  return filled.every(row => receiveQtyError(row) === null)
+  if (drafts.some(row => receiptRowError(row) !== null)) return false
+  return receiptTotals(drafts).rows > 0
 }
 
-/** 提交体：只带填了数的行。 */
-export function receiptPayload(drafts: ReceiptDraft[]): Array<{ orderItemId: number; arrivedQty: number }> {
+/** 提交体：只带合法且有量的行；需检行按需带三数，免检行不带（带了会被服务端拒绝）。 */
+export function receiptPayload(drafts: ReceiptDraft[]): Array<{
+  orderItemId: number
+  arrivedQty: number
+  qualifiedQty?: number
+  concededQty?: number
+  rejectedQty?: number
+}> {
   return drafts
-    .filter(row => String(row.qty ?? '').trim() !== '' && receiveQtyError(row) === null)
-    .map(row => ({ orderItemId: row.orderItemId, arrivedQty: Number(row.qty) }))
+    .filter(row => receiptRowError(row) === null && arrivedOf(row) > 0)
+    .map(row => {
+      const arrivedQty = arrivedOf(row)
+      if (!row.inspectRequired) return { orderItemId: row.orderItemId, arrivedQty }
+      return {
+        orderItemId: row.orderItemId,
+        arrivedQty,
+        qualifiedQty: countOf(row.qualified),
+        concededQty: countOf(row.conceded),
+        rejectedQty: countOf(row.rejected),
+      }
+    })
 }
 
-/** 登记结果的结论句。 */
+/** 登记结果的结论句（M58 起区分入库与拒收）。 */
 export function receiveSentence(result: {
   receiptNo?: string | null
   arrivedQty?: number | null
+  receivedQty?: number | null
+  rejectedQty?: number | null
   order?: { statusLabel?: string | null; arrivedQty?: number | null; totalQty?: number | null }
 }): string {
-  const no = result.receiptNo ? `${result.receiptNo} 已入库 ${Number(result.arrivedQty ?? 0)} 件` : '到货已登记'
+  const arrived = Number(result.arrivedQty ?? 0)
+  const received = Number(result.receivedQty ?? arrived)
+  const rejected = Number(result.rejectedQty ?? 0)
+  const amount = rejected > 0
+    ? `已到 ${arrived} 件（入库 ${received}、拒收 ${rejected}）`
+    : `已入库 ${received} 件`
+  const no = result.receiptNo
+    ? `${result.receiptNo} ${amount}`
+    : rejected > 0 ? `到货已登记（入库 ${received}、拒收 ${rejected}）` : '到货已登记'
   const order = result.order
   if (!order) return no
   const label = order.statusLabel ?? ''
-  const arrived = Number(order.arrivedQty ?? 0)
+  const orderArrived = Number(order.arrivedQty ?? 0)
   const total = Number(order.totalQty ?? 0)
-  return `${no}；补货单 ${label}（${arrived} / ${total} 件）`
+  return `${no}；补货单 ${label}（${orderArrived} / ${total} 件）`
+}
+
+/** 检验结论（与后端 ReceiptItemView.conclusionOf 同口径）：1 全合格 2 含让步 3 部分拒收 4 全拒收。 */
+export function conclusionOf(
+  qualified: number | null | undefined,
+  conceded: number | null | undefined,
+  rejected: number | null | undefined,
+): number {
+  const q = Number(qualified ?? 0)
+  const c = Number(conceded ?? 0)
+  const r = Number(rejected ?? 0)
+  if (r > 0) return q + c === 0 ? 4 : 3
+  return c > 0 ? 2 : 1
+}
+
+/** 结论文案（后端已下发 conclusionLabel，旧数据或前端现算时用这份）。 */
+export function conclusionText(conclusion: number | null | undefined): string {
+  if (conclusion === 1) return '全合格'
+  if (conclusion === 2) return '含让步'
+  if (conclusion === 3) return '部分拒收'
+  if (conclusion === 4) return '全拒收'
+  return ''
+}
+
+/** 结论色：全合格绿、含让步/部分拒收黄、全拒收红。 */
+export function conclusionTone(conclusion: number | null | undefined): 'ok' | 'warn' | 'danger' {
+  if (conclusion === 1) return 'ok'
+  if (conclusion === 4) return 'danger'
+  return 'warn'
+}
+
+/** 到货记录一行明细的摘要：'SP000100-1000 × 7 件（入库 5 / 拒 2）'。 */
+export function receiptLineText(line: {
+  skuNo?: string | null
+  skuName?: string | null
+  arrivedQty?: number | null
+  qualifiedQty?: number | null
+  concededQty?: number | null
+  rejectedQty?: number | null
+  conclusion?: number | null
+  conclusionLabel?: string | null
+}): string {
+  const name = line.skuNo || line.skuName || '未知规格'
+  const arrived = Number(line.arrivedQty ?? 0)
+  const conclusion = line.conclusion ?? conclusionOf(line.qualifiedQty, line.concededQty, line.rejectedQty)
+  const label = line.conclusionLabel || conclusionText(conclusion)
+  if (conclusion === 1 || !label) return `${name} × ${arrived} 件`
+  if (conclusion === 2) {
+    return `${name} × ${arrived} 件（合格 ${Number(line.qualifiedQty ?? 0)} / 让步 ${Number(line.concededQty ?? 0)}）`
+  }
+  if (conclusion === 3) {
+    const received = Number(line.qualifiedQty ?? 0) + Number(line.concededQty ?? 0)
+    return `${name} × ${arrived} 件（入库 ${received} / 拒 ${Number(line.rejectedQty ?? 0)}）`
+  }
+  return `${name} × ${arrived} 件（${label}）`
 }
 
 /** 未配置规则的低库存提示句（KPI 卡与参数条共用）。 */

@@ -190,7 +190,11 @@ public class ReplenishReceiptService {
         return new ReplenishViews.ReceiveResult(receipt.getId(), receiptNo, totalQty,
                 totalReceived, totalRejected,
                 ReplenishViews.OrderView.of(latest),
-                latestItems.stream().map(ReplenishViews.OrderItemView::of).toList());
+                latestItems.stream().map(item -> {
+                    ReplenishRule rule = rules.get(item.getSkuId());
+                    return ReplenishViews.OrderItemView.of(item,
+                            rule == null ? null : rule.getInspectRequired());
+                }).toList());
     }
 
     /** 某补货单的到货记录：最近 20 条、按 id 倒序，每条带自己的明细行。 */

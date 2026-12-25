@@ -592,6 +592,8 @@ export interface ReplenishRuleItem {
   minOrderQty: number
   /** 1 启用 0 停用 */
   enabled: number
+  /** 到货是否需质检（M58）：1 需检 0 免检 */
+  inspectRequired?: number | null
   remark?: string | null
   updatedAt?: string | null
 }
@@ -651,6 +653,8 @@ export interface ReplenishPreviewRow {
   supplierName?: string | null
   /** 供应商已停用（只提示，不阻断生成） */
   supplierInactive?: boolean
+  /** 该 SKU 到货是否需质检（M58）：1 需检 0 免检 */
+  inspectRequired?: number | null
 }
 
 export interface ReplenishPreview {
@@ -673,8 +677,12 @@ export interface ReplenishOrderItem {
   /** 供应商（M57）：生成时快照 */
   supplierId?: number | null
   supplierName?: string | null
-  /** 累计已到件数（M56） */
+  /** 累计已到件数（M56，含拒收） */
   arrivedQty: number
+  /** 累计入库件数（M58，= 合格 + 让步） */
+  receivedQty?: number | null
+  /** 累计拒收件数（M58，不入库） */
+  rejectedQty?: number | null
   /** 剩余未到件数 = totalQty - arrivedQty */
   remainQty: number
   /** 首次全部到齐时间，部分到货时为 null */
@@ -700,10 +708,16 @@ export interface ReplenishOrderLine {
   safetyStock?: number | null
   minOrderQty?: number | null
   suggestQty?: number | null
-  /** 该行累计已到件数 */
+  /** 该行累计已到件数（含拒收） */
   arrivedQty: number
+  /** 该行累计入库件数（M58） */
+  receivedQty?: number | null
+  /** 该行累计拒收件数（M58） */
+  rejectedQty?: number | null
   /** 该行剩余可到件数 */
   remainQty: number
+  /** 该 SKU 到货是否需质检（M58）：1 需检 0 免检 */
+  inspectRequired?: number | null
 }
 
 export interface ReplenishOrderPage {
@@ -711,13 +725,23 @@ export interface ReplenishOrderPage {
   records: ReplenishOrderItem[]
 }
 
-/** 到货单里的一行明细。 */
+/** 到货单里的一行明细（M58 起带检验三数与结论）。 */
 export interface ReplenishReceiptLine {
   orderItemId: number
   skuId: number
   skuNo?: string | null
   skuName?: string | null
+  /** 本次到货件数（实到，含拒收） */
   arrivedQty: number
+  /** 本次合格件数 */
+  qualifiedQty?: number | null
+  /** 本次让步接收件数 */
+  concededQty?: number | null
+  /** 本次拒收件数（不入库） */
+  rejectedQty?: number | null
+  /** 检验结论：1 全合格 2 含让步 3 部分拒收 4 全拒收 */
+  conclusion?: number | null
+  conclusionLabel?: string | null
 }
 
 /** 到货单（一次登记一张，按 id 倒序）。 */
@@ -744,7 +768,12 @@ export interface ReplenishOrderDetail {
 export interface ReplenishReceiveResult {
   receiptId: number
   receiptNo: string
+  /** 本次到货件数（实到，含拒收） */
   arrivedQty: number
+  /** 本次入库件数（M58，= 合格 + 让步） */
+  receivedQty?: number | null
+  /** 本次拒收件数（M58，不入库） */
+  rejectedQty?: number | null
   order: ReplenishOrderItem
   items: ReplenishOrderLine[]
 }
@@ -822,6 +851,7 @@ export function adminReplenishSaveRules(
     coverDays?: number | null
     minOrderQty?: number | null
     enabled?: number | null
+    inspectRequired?: number | null
     remark?: string | null
   }>,
 ): Promise<number> {
@@ -831,7 +861,13 @@ export function adminReplenishSaveRules(
 /** 修改单条补货参数（null 字段表示不改）。 */
 export function adminReplenishUpdateRule(
   id: number | string,
-  body: { safetyStock?: number | null; coverDays?: number | null; minOrderQty?: number | null; remark?: string | null },
+  body: {
+    safetyStock?: number | null
+    coverDays?: number | null
+    minOrderQty?: number | null
+    inspectRequired?: number | null
+    remark?: string | null
+  },
 ): Promise<ReplenishRuleItem> {
   return api.put(`/admin/replenish/rules/${id}`, body) as any
 }
@@ -884,10 +920,24 @@ export function adminReplenishCancel(id: number | string, remark?: string): Prom
   return api.put(`/admin/replenish/orders/${id}/cancel`, remark ? { remark } : {}) as any
 }
 
-/** 登记采购到货：逐行回填并真入库，服务端校验剩余可到量。 */
+/**
+ * 登记采购到货：逐行回填并真入库，服务端校验剩余可到量。
+ *
+ * 需检 SKU 必须带 qualifiedQty / concededQty / rejectedQty 且三者和 = arrivedQty；
+ * 免检 SKU 不得带这三个字段（带了会被服务端拒绝）。
+ */
 export function adminReplenishCreateReceipt(
   id: number | string,
-  body: { items: Array<{ orderItemId: number; arrivedQty: number }>; remark?: string },
+  body: {
+    items: Array<{
+      orderItemId: number
+      arrivedQty: number
+      qualifiedQty?: number
+      concededQty?: number
+      rejectedQty?: number
+    }>
+    remark?: string
+  },
 ): Promise<ReplenishReceiveResult> {
   return api.post(`/admin/replenish/orders/${id}/receipts`, body) as any
 }

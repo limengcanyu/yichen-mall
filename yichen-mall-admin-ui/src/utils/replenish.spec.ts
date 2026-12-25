@@ -3,30 +3,56 @@ import type { ReplenishPreviewRow } from '../api'
 import {
   STATUS_OPTIONS,
   arrivalProgressText,
+  arrivedOf,
   canReceive,
   canSubmitReceipt,
+  conclusionOf,
+  conclusionText,
+  conclusionTone,
   coverDaysHint,
   coverSentence,
   createSentence,
   formatDaily,
+  inspectError,
   noRuleLowSentence,
   parseCoverDays,
+  receiptDefaults,
+  receiptLineText,
+  receiptPayload,
+  receiptRowError,
+  receiptTotal,
+  receiptTotals,
+  receiveQtyError,
+  receiveSentence,
   rowSelectable,
   salesDaysHint,
   selectAllState,
   selectableSkuIds,
   selectedSummary,
-  receiptDefaults,
-  receiptPayload,
-  receiptTotal,
-  receiveQtyError,
-  receiveSentence,
   skippedSentence,
   statusTone,
   supplierGroupCount,
   suggestQtyLocal,
   type ReceiptDraft,
 } from './replenish'
+
+/** 到货草稿的构造器：默认是免检行，只看单值 qty。 */
+function draft(over: Partial<ReceiptDraft> = {}): ReceiptDraft {
+  return {
+    orderItemId: 1,
+    skuNo: 'SP1-01',
+    skuName: '红 L',
+    suggestQty: 10,
+    arrivedQty: 0,
+    remainQty: 4,
+    inspectRequired: false,
+    qty: '',
+    qualified: '',
+    conceded: '',
+    rejected: '',
+    ...over,
+  }
+}
 
 function row(over: Partial<ReplenishPreviewRow> = {}): ReplenishPreviewRow {
   return {
@@ -264,15 +290,7 @@ describe('结论句', () => {
   })
 
   it('单行校验：空行不算错，超收与非法字符报错', () => {
-    const base: ReceiptDraft = {
-      orderItemId: 1,
-      skuNo: 'SP1-01',
-      skuName: '红 L',
-      suggestQty: 10,
-      arrivedQty: 0,
-      remainQty: 4,
-      qty: '',
-    }
+    const base = draft()
     expect(receiveQtyError(base)).toBeNull()
     expect(receiveQtyError({ ...base, qty: '3' })).toBeNull()
     expect(receiveQtyError({ ...base, qty: '5' })).toContain('最多 4 件')
@@ -283,9 +301,9 @@ describe('结论句', () => {
 
   it('合计与提交只算填好的合法行', () => {
     const rows: ReceiptDraft[] = [
-      { orderItemId: 1, skuNo: 'A', skuName: 'a', suggestQty: 10, arrivedQty: 0, remainQty: 10, qty: '6' },
-      { orderItemId: 2, skuNo: 'B', skuName: 'b', suggestQty: 8, arrivedQty: 0, remainQty: 8, qty: '' },
-      { orderItemId: 3, skuNo: 'C', skuName: 'c', suggestQty: 4, arrivedQty: 0, remainQty: 4, qty: '9' },
+      draft({ orderItemId: 1, skuNo: 'A', suggestQty: 10, remainQty: 10, qty: '6' }),
+      draft({ orderItemId: 2, skuNo: 'B', suggestQty: 8, remainQty: 8 }),
+      draft({ orderItemId: 3, skuNo: 'C', suggestQty: 4, remainQty: 4, qty: '9' }),
     ]
     expect(receiptTotal(rows)).toBe(6)
     expect(receiptPayload(rows)).toEqual([{ orderItemId: 1, arrivedQty: 6 }])
@@ -303,5 +321,108 @@ describe('结论句', () => {
     expect(text).toContain('RR20261225000001 已入库 20 件')
     expect(text).toContain('部分到货（20 / 40 件）')
     expect(receiveSentence({})).toBe('到货已登记')
+  })
+
+  it('需检行默认合格填满剩余，让步与拒收归零', () => {
+    const rows = receiptDefaults([
+      { id: 1, skuNo: 'A', suggestQty: 10, arrivedQty: 4, remainQty: 6, inspectRequired: 1 },
+      { id: 2, skuNo: 'B', suggestQty: 8, arrivedQty: 0, remainQty: 8, inspectRequired: 0 },
+    ])
+    expect(rows[0]).toMatchObject({ inspectRequired: true, qty: '', qualified: '6', conceded: '0', rejected: '0' })
+    expect(rows[1]).toMatchObject({ inspectRequired: false, qty: '8', qualified: '', conceded: '', rejected: '' })
+  })
+
+  it('实到件数：免检取单值，需检取三数之和', () => {
+    expect(arrivedOf(draft({ qty: '3' }))).toBe(3)
+    expect(arrivedOf(draft({ qty: '' }))).toBe(0)
+    expect(arrivedOf(draft({ inspectRequired: true, qualified: '4', conceded: '1', rejected: '2' }))).toBe(7)
+    expect(arrivedOf(draft({ inspectRequired: true, qualified: '4', conceded: '', rejected: '' }))).toBe(4)
+  })
+
+  it('需检行校验：全空就是不到，非数字/合计为 0/超剩余都报错', () => {
+    const need = (over: Partial<ReceiptDraft>) => draft({ inspectRequired: true, ...over })
+    expect(inspectError(need({}))).toBeNull()
+    expect(inspectError(need({ qualified: '3', conceded: '1', rejected: '0' }))).toBeNull()
+    expect(inspectError(need({ qualified: 'a' }))).toContain('0 或正整数')
+    expect(inspectError(need({ qualified: '0', conceded: '0', rejected: '0' }))).toContain('至少 1 件')
+    expect(inspectError(need({ qualified: '4', rejected: '1' }))).toContain('最多 4 件')
+    expect(inspectError(draft({ qty: '99' }))).toBeNull()
+  })
+
+  it('逐行校验按需检开关分流', () => {
+    expect(receiptRowError(draft({ qty: '9' }))).toContain('最多 4 件')
+    expect(receiptRowError(draft({ inspectRequired: true, qualified: '9' }))).toContain('最多 4 件')
+    expect(receiptRowError(draft({ inspectRequired: true, qualified: '2', conceded: '0', rejected: '2' }))).toBeNull()
+  })
+
+  it('抽屉合计分本次到货/入库/拒收，拒收不计入库', () => {
+    const rows = [
+      draft({ orderItemId: 1, remainQty: 10, qty: '6' }),
+      draft({ orderItemId: 2, inspectRequired: true, remainQty: 10, qualified: '3', conceded: '1', rejected: '2' }),
+      draft({ orderItemId: 3, inspectRequired: true, remainQty: 10, qualified: '0', conceded: '0', rejected: '5' }),
+      draft({ orderItemId: 4, remainQty: 10 }),
+    ]
+    const totals = receiptTotals(rows)
+    expect(totals).toEqual({ rows: 3, arrived: 17, received: 10, rejected: 7 })
+    expect(receiptTotal(rows)).toBe(17)
+    expect(canSubmitReceipt(rows)).toBe(true)
+    expect(canSubmitReceipt([rows[3]])).toBe(false)
+  })
+
+  it('提交体：需检行带三数、免检行不带（带了会被服务端拒）', () => {
+    const payload = receiptPayload([
+      draft({ orderItemId: 1, qty: '3' }),
+      draft({ orderItemId: 2, inspectRequired: true, qualified: '3', conceded: '1', rejected: '0' }),
+      draft({ orderItemId: 3, inspectRequired: true }),
+    ])
+    expect(payload).toEqual([
+      { orderItemId: 1, arrivedQty: 3 },
+      { orderItemId: 2, arrivedQty: 4, qualifiedQty: 3, concededQty: 1, rejectedQty: 0 },
+    ])
+  })
+
+  it('登记结果结论句区分入库与拒收', () => {
+    const text = receiveSentence({
+      receiptNo: 'RR20261225000009',
+      arrivedQty: 7,
+      receivedQty: 5,
+      rejectedQty: 2,
+      order: { statusLabel: '部分到货', arrivedQty: 7, totalQty: 20 },
+    })
+    expect(text).toContain('RR20261225000009 已到 7 件（入库 5、拒收 2）')
+    expect(text).toContain('部分到货（7 / 20 件）')
+    expect(receiveSentence({ receivedQty: 3, rejectedQty: 1 })).toContain('到货已登记（入库 3、拒收 1）')
+  })
+
+  it('检验结论与后端同口径', () => {
+    expect(conclusionOf(5, 0, 0)).toBe(1)
+    expect(conclusionOf(4, 1, 0)).toBe(2)
+    expect(conclusionOf(4, 0, 2)).toBe(3)
+    expect(conclusionOf(0, 0, 2)).toBe(4)
+    expect([1, 2, 3, 4].map(conclusionText)).toEqual(['全合格', '含让步', '部分拒收', '全拒收'])
+    expect(conclusionText(null)).toBe('')
+    expect(conclusionTone(1)).toBe('ok')
+    expect(conclusionTone(3)).toBe('warn')
+    expect(conclusionTone(4)).toBe('danger')
+  })
+
+  it('到货记录摘要按结论换文案', () => {
+    expect(receiptLineText({ skuNo: 'A', arrivedQty: 5, qualifiedQty: 5 })).toBe('A × 5 件')
+    expect(receiptLineText({ skuNo: 'B', arrivedQty: 5, qualifiedQty: 4, concededQty: 1 })).toBe(
+      'B × 5 件（合格 4 / 让步 1）',
+    )
+    expect(receiptLineText({ skuNo: 'C', arrivedQty: 5, qualifiedQty: 3, rejectedQty: 2 })).toBe(
+      'C × 5 件（入库 3 / 拒 2）',
+    )
+    expect(receiptLineText({ skuName: '蓝 M', arrivedQty: 2, rejectedQty: 2 })).toBe('蓝 M × 2 件（全拒收）')
+  })
+
+  it('到货进度在有拒收时补入库与拒收，无拒收保持原样', () => {
+    expect(
+      arrivalProgressText({ arrivedQty: 20, totalQty: 40, receivedQty: 17, rejectedQty: 3 }),
+    ).toBe('已到 20 / 40 件 · 入库 17 · 拒 3 · 剩 20 件')
+    expect(arrivalProgressText({ arrivedQty: 20, totalQty: 40, receivedQty: 20, rejectedQty: 0 })).toBe(
+      '已到 20 / 40 件 · 剩 20 件',
+    )
   })
 })
