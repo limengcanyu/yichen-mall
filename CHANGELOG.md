@@ -3,6 +3,35 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.52.0] - 2026-12-25
+
+### Added
+
+- **库存预警与补货建议（M55）** —— 工作台能报「哪些 SKU 库存见底了」，却答不了「那该补多少」。本版补上这一环：给每个 SKU 配安全库存 / 覆盖天数 / 起订量，系统按最近 N 天的**真实已付款件数**算日均，推出建议补货量并一键生成补货单。**补货单只是意向单，全程不动库存**。
+- **`V36__replenish.sql`** 三张表：`pms_replenish_rule`（一 SKU 一条：`safety_stock` 默认 5 / `cover_days` 默认 15 / `min_order_qty` 默认 1 / `enabled` / `remark`）、`pms_replenish_order`（`replenish_no` = `RP` + `yyyyMMdd` + 6 位 / `item_count` / `total_qty` / `status` 0 待下单 1 已下单 2 已取消 / `sales_days` / `created_by` / `ordered_by` / `ordered_at` / `remark`）、`pms_replenish_order_item`（逐 SKU 快照 `available_stock/daily_sales/cover_days/safety_stock/min_order_qty/suggest_qty`）。**三表均不建带 `deleted` 的唯一键**，「同 SKU 同时只允许一张待下单」由服务层现查。
+- **11 个管理端端点（`/api/admin/replenish`）**：规则列表 / 批量保存 / 单条改 / 启停、建议量预览、生成补货单、补货单列表 / 详情 / 标记已下单 / 取消、明细导出（10 列 CSV 带 BOM）。
+- **建议量算法只有一份**（`ReplenishService.suggestQty`，package-private static）：`dailySales = 窗口内已付款件数 ÷ salesDays`（2 位 HALF_UP，窗口 `pay_time ∈ [now − salesDays, now)`，只看 `pay_time` 非空）→ `target = ceil(dailySales × coverDays) + safetyStock` → `raw = target − (stock − locked_stock)`，`raw <= 0` 返回 0 → `ceil(raw / minOrderQty) × minOrderQty`。**预览与生成共用这段代码，前端传的数值不被采信**。
+- **`skipped` 逐条给原因**：`SKU 不存在` / `未配置补货参数` / `已有待下单的补货单` / `库存充足，无需补货`；`created = 0` 时不落单。
+- **`preview.noRuleLowCount`**：未配置启用规则、且可售不高于低库存阈值（`(stock − locked_stock) <= 阈值`，复用 `yichen.mall.dashboard.low-stock-threshold`，默认 10，`<0` 关闭该提示）的 SKU 数，提示「这些货还没设规则」。
+- 管理端「补货建议」页（左侧菜单在「库存流水」之后）：4 张 KPI 卡（待下单 / 建议 SKU / 建议件数 / 未配规则低库存）+ 参数条（销售窗口 / 覆盖天数试算 / 只看缺货 / 关键词）+ 可勾选建议表（行内试算）+ 补货单列表 + 规则抽屉（安全库存 / 覆盖天数 / 起订量 + 试算结论句）+ 详情抽屉（明细 + 导出 CSV）。
+
+### Changed
+
+- **补货单不改库存、不写 `pms_stock_log`**：货还没到，改 `pms_sku.stock` 会造成「系统认为有货、实际没有」的假账并引发超卖；真入库仍走 `SkuStockService.adjust`（写盘点流水 type=4）。e2e 已断言生成 / 标记 / 取消任何状态都不动 `stock`。
+- **同一 SKU 只允许一张待下单**：两张待下单会让采购重复下单；已有待下单时再勾选进 `skipped`（「已有待下单的补货单」），要重算先取消旧单。已下单（1）不占名额，可再生成新单。
+- **`ci-e2e.sh` 把第 31 套排在店铺生命周期之前**：该套会临时把演示 SKU 库存调低甚至调零再恢复，放在看板与店铺系列之后，避免中途失败污染前面的取数断言。
+
+### Fixed
+
+- **`ReplenishQueryMapper.selectSkuRows` 同名列名冲突**：`select s.name, p.name ...` 两列同名，MyBatis 按列名映射把 SKU 名同时填进 `skuName` 与 `spuName`，导出 CSV 里两列一模一样（单测用 mock 覆盖不到，真机 curl 才发现）。改成 `s.name AS sku_name, p.name AS spu_name`。
+
+### Tests
+
+- 后端 1221 → **1259** 单测（`ReplenishServiceTest` 38 例，含算法边界、规则 upsert、跳过原因、状态流转），行覆盖 85.26% / 分支 71.96%，九个模块门槛全过。
+- 管理端 369 → **389**（`utils/replenish.ts` 14 纯函数 + `replenish.spec.ts` 20 例）；H5 291 不变。
+- 新增第 31 套 `scripts/replenish_e2e.py` **83 项**：权限、规则四类校验与 upsert、算法护栏（日均 2 位、建议量为起订量整数倍、零销量兜底安全库存）、预览与生成同口径、重复勾选跳过、明细快照字段、状态流转（0→1→不可取消、0→2、重复操作被拒）、列表状态与日期筛选、导出 BOM/10 列/行数/日均两位/不存在单报错、**不改 `stock` 不写 `pms_stock_log`**、清场还原库存与规则。e2e 合计 31 套 **2052 项**。
+- schema 到 **V36**（`V36__replenish.sql`）。
+
 ## [0.51.0] - 2026-12-24
 
 ### Added
