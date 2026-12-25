@@ -34,8 +34,14 @@ public class ReplenishOrder {
     /** 0 待下单 1 已下单 2 已取消 3 部分到货 4 已到货 */
     private Integer status;
 
-    /** 累计已到件数（M56，= Σ 明细 arrivedQty） */
+    /** 累计已到件数（M56，= Σ 明细 arrivedQty），含拒收件数 */
     private Integer arrivedQty;
+
+    /** 累计入库件数（M58，= Σ 明细 receivedQty） */
+    private Integer receivedQty;
+
+    /** 累计拒收件数（M58，= Σ 明细 rejectedQty） */
+    private Integer rejectedQty;
 
     /** 首次「全部到齐」的时间，部分到货时为空 */
     private LocalDateTime receivedAt;
@@ -125,6 +131,22 @@ public class ReplenishOrder {
 
     public void setArrivedQty(Integer arrivedQty) {
         this.arrivedQty = arrivedQty;
+    }
+
+    public Integer getReceivedQty() {
+        return receivedQty;
+    }
+
+    public void setReceivedQty(Integer receivedQty) {
+        this.receivedQty = receivedQty;
+    }
+
+    public Integer getRejectedQty() {
+        return rejectedQty;
+    }
+
+    public void setRejectedQty(Integer rejectedQty) {
+        this.rejectedQty = rejectedQty;
     }
 
     public LocalDateTime getReceivedAt() {

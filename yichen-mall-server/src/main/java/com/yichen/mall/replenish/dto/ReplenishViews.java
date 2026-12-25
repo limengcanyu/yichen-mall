@@ -32,6 +32,7 @@ public final class ReplenishViews {
             @Schema(description = "覆盖天数", example = "15") Integer coverDays,
             @Schema(description = "起订量", example = "1") Integer minOrderQty,
             @Schema(description = "1 启用 0 停用", example = "1") Integer enabled,
+            @Schema(description = "到货是否需质检（M58）：1 需检 0 免检", example = "0") Integer inspectRequired,
             String remark,
             LocalDateTime updatedAt) {
 
@@ -39,7 +40,8 @@ public final class ReplenishViews {
                                   Integer availableStock, BigDecimal dailySales) {
             return new RuleView(rule.getId(), rule.getSkuId(), skuNo, skuName, spuName,
                     availableStock, dailySales, rule.getSafetyStock(), rule.getCoverDays(),
-                    rule.getMinOrderQty(), rule.getEnabled(), rule.getRemark(), rule.getUpdatedAt());
+                    rule.getMinOrderQty(), rule.getEnabled(), rule.getInspectRequired(),
+                    rule.getRemark(), rule.getUpdatedAt());
         }
     }
 
@@ -80,7 +82,9 @@ public final class ReplenishViews {
             String statusLabel,
             @Schema(description = "供应商 ID（M57，空表示未指定）", example = "1") Long supplierId,
             @Schema(description = "供应商名称快照（生成当时的名称）") String supplierName,
-            @Schema(description = "累计已到件数（M56）", example = "20") Integer arrivedQty,
+            @Schema(description = "累计已到件数（M56，含拒收）", example = "20") Integer arrivedQty,
+            @Schema(description = "累计入库件数（M58，= 合格 + 让步）", example = "18") Integer receivedQty,
+            @Schema(description = "累计拒收件数（M58，不入库）", example = "2") Integer rejectedQty,
             @Schema(description = "剩余未到件数 = totalQty - arrivedQty", example = "36") Integer remainQty,
             @Schema(description = "首次全部到齐时间，部分到货时为空") LocalDateTime receivedAt,
             @Schema(description = "生成时使用的销售窗口", example = "30") Integer salesDays,
@@ -95,7 +99,8 @@ public final class ReplenishViews {
             int arrived = order.getArrivedQty() == null ? 0 : order.getArrivedQty();
             return new OrderView(order.getId(), order.getReplenishNo(), order.getItemCount(),
                     order.getTotalQty(), order.getStatus(), labelOf(order.getStatus()),
-                    order.getSupplierId(), order.getSupplierName(), arrived, Math.max(total - arrived, 0), order.getReceivedAt(),
+                    order.getSupplierId(), order.getSupplierName(), arrived,
+                    order.getReceivedQty(), order.getRejectedQty(), Math.max(total - arrived, 0), order.getReceivedAt(),
                     order.getSalesDays(), order.getCreatedBy(), order.getCreatedAt(),
                     order.getOrderedBy(), order.getOrderedAt(), order.getRemark());
         }
@@ -129,7 +134,9 @@ public final class ReplenishViews {
             Integer safetyStock,
             Integer minOrderQty,
             Integer suggestQty,
-            @Schema(description = "该行累计已到件数", example = "20") Integer arrivedQty,
+            @Schema(description = "该行累计已到件数（含拒收）", example = "20") Integer arrivedQty,
+            @Schema(description = "该行累计入库件数（M58）", example = "18") Integer receivedQty,
+            @Schema(description = "该行累计拒收件数（M58）", example = "2") Integer rejectedQty,
             @Schema(description = "该行剩余可到件数", example = "4") Integer remainQty) {
 
         public static OrderItemView of(ReplenishOrderItem item) {
@@ -138,21 +145,54 @@ public final class ReplenishViews {
             return new OrderItemView(item.getId(), item.getSkuId(), item.getSkuNo(), item.getSkuName(),
                     item.getSpuName(), item.getAvailableStock(), item.getDailySales(),
                     item.getCoverDays(), item.getSafetyStock(), item.getMinOrderQty(),
-                    item.getSuggestQty(), arrived, Math.max(suggest - arrived, 0));
+                    item.getSuggestQty(), arrived, item.getReceivedQty(), item.getRejectedQty(),
+                    Math.max(suggest - arrived, 0));
         }
     }
 
-    /** 到货单一行明细。 */
+    /** 到货单一行明细（M58 起带检验三数与结论）。 */
     public record ReceiptItemView(
             @Schema(description = "补货明细行ID", example = "7") Long orderItemId,
             Long skuId,
             String skuNo,
             String skuName,
-            @Schema(description = "本次到货件数", example = "10") Integer arrivedQty) {
+            @Schema(description = "本次到货件数（实到，含拒收）", example = "10") Integer arrivedQty,
+            @Schema(description = "本次合格件数", example = "8") Integer qualifiedQty,
+            @Schema(description = "本次让步接收件数", example = "1") Integer concededQty,
+            @Schema(description = "本次拒收件数（不入库）", example = "1") Integer rejectedQty,
+            @Schema(description = "检验结论：1 全合格 2 含让步 3 部分拒收 4 全拒收", example = "3") Integer conclusion,
+            @Schema(description = "检验结论中文名", example = "部分拒收") String conclusionLabel) {
 
         public static ReceiptItemView of(ReplenishReceiptItem item) {
+            int qualified = item.getQualifiedQty() == null ? 0 : item.getQualifiedQty();
+            int conceded = item.getConcededQty() == null ? 0 : item.getConcededQty();
+            int rejected = item.getRejectedQty() == null ? 0 : item.getRejectedQty();
+            Integer conclusion = conclusionOf(qualified, conceded, rejected);
             return new ReceiptItemView(item.getOrderItemId(), item.getSkuId(), item.getSkuNo(),
-                    item.getSkuName(), item.getArrivedQty());
+                    item.getSkuName(), item.getArrivedQty(), qualified, conceded, rejected,
+                    conclusion, conclusionLabelOf(conclusion));
+        }
+
+        /** 检验结论：拒收占满 → 4；有拒收 → 3；有让步 → 2；否则 1（现算，不落列）。 */
+        public static int conclusionOf(int qualified, int conceded, int rejected) {
+            if (rejected > 0) {
+                return qualified + conceded == 0 ? 4 : 3;
+            }
+            return conceded > 0 ? 2 : 1;
+        }
+
+        /** 结论中文名（对外唯一实现）。 */
+        public static String conclusionLabelOf(Integer conclusion) {
+            if (conclusion == null) {
+                return "";
+            }
+            return switch (conclusion) {
+                case 1 -> "全合格";
+                case 2 -> "含让步";
+                case 3 -> "部分拒收";
+                case 4 -> "全拒收";
+                default -> "未知";
+            };
         }
     }
 
@@ -184,7 +224,9 @@ public final class ReplenishViews {
     public record ReceiveResult(
             @Schema(description = "到货单ID", example = "3") Long receiptId,
             @Schema(description = "到货单号", example = "RR20261225000003") String receiptNo,
-            @Schema(description = "本次到货件数", example = "20") Integer arrivedQty,
+            @Schema(description = "本次到货件数（实到，含拒收）", example = "20") Integer arrivedQty,
+            @Schema(description = "本次入库件数（M58，= 合格 + 让步）", example = "18") Integer receivedQty,
+            @Schema(description = "本次拒收件数（M58，不入库）", example = "2") Integer rejectedQty,
             OrderView order,
             List<OrderItemView> items) {
     }

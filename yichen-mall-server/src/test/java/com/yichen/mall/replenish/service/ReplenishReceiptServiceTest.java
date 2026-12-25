@@ -14,10 +14,12 @@ import com.yichen.mall.replenish.entity.ReplenishOrder;
 import com.yichen.mall.replenish.entity.ReplenishOrderItem;
 import com.yichen.mall.replenish.entity.ReplenishReceipt;
 import com.yichen.mall.replenish.entity.ReplenishReceiptItem;
+import com.yichen.mall.replenish.entity.ReplenishRule;
 import com.yichen.mall.replenish.mapper.ReplenishOrderItemMapper;
 import com.yichen.mall.replenish.mapper.ReplenishOrderMapper;
 import com.yichen.mall.replenish.mapper.ReplenishReceiptItemMapper;
 import com.yichen.mall.replenish.mapper.ReplenishReceiptMapper;
+import com.yichen.mall.replenish.mapper.ReplenishRuleMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -72,6 +74,9 @@ class ReplenishReceiptServiceTest {
     private ReplenishReceiptItemMapper receiptItemMapper;
 
     @Mock
+    private ReplenishRuleMapper ruleMapper;
+
+    @Mock
     private SkuMapper skuMapper;
 
     @Mock
@@ -92,16 +97,17 @@ class ReplenishReceiptServiceTest {
     @BeforeEach
     void setUp() {
         service = new ReplenishReceiptService(orderMapper, itemMapper, receiptMapper, receiptItemMapper,
-                skuMapper, skuStockService);
+                ruleMapper, skuMapper, skuStockService);
         when(receiptMapper.selectCount(any(Wrapper.class))).thenReturn(0L);
         when(receiptMapper.insert(any(ReplenishReceipt.class))).thenAnswer(inv -> {
             inv.<ReplenishReceipt>getArgument(0).setId(9L);
             return 1;
         });
         when(receiptItemMapper.insert(any(ReplenishReceiptItem.class))).thenReturn(1);
-        when(itemMapper.addArrived(anyLong(), anyInt())).thenReturn(1);
+        when(itemMapper.addArrived(anyLong(), anyInt(), anyInt(), anyInt())).thenReturn(1);
         when(orderMapper.update(isNull(), any(Wrapper.class))).thenReturn(1);
         when(skuMapper.selectById(SKU_ID)).thenReturn(sku());
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
     }
 
     // ---------- 状态门禁 ----------
@@ -165,8 +171,8 @@ class ReplenishReceiptServiceTest {
     void receiveRejectsDuplicateOrderItem() {
         when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0));
         ReplenishRequests.ReceiptCreate request = new ReplenishRequests.ReceiptCreate(
-                List.of(new ReplenishRequests.ReceiptItem(ITEM_ID, 2),
-                        new ReplenishRequests.ReceiptItem(ITEM_ID, 3)), null);
+                List.of(new ReplenishRequests.ReceiptItem(ITEM_ID, 2, null, null, null),
+                        new ReplenishRequests.ReceiptItem(ITEM_ID, 3, null, null, null)), null);
 
         BizException ex = assertThrows(BizException.class, () -> service.receive(ORDER_ID, request, "admin"));
 
@@ -193,7 +199,7 @@ class ReplenishReceiptServiceTest {
                 () -> service.receive(ORDER_ID, create(3), "admin"));
 
         assertEquals("「SP000111-0010」 剩余可到 2 件，本次填了 3 件", ex.getMessage());
-        verify(itemMapper, never()).addArrived(anyLong(), anyInt());
+        verify(itemMapper, never()).addArrived(anyLong(), anyInt(), anyInt(), anyInt());
     }
 
     @Test
@@ -215,7 +221,7 @@ class ReplenishReceiptServiceTest {
 
         BizException ex = assertThrows(BizException.class,
                 () -> service.receive(ORDER_ID, new ReplenishRequests.ReceiptCreate(
-                        List.of(new ReplenishRequests.ReceiptItem(ITEM_ID, 1)), "备".repeat(201)), "admin"));
+                        List.of(new ReplenishRequests.ReceiptItem(ITEM_ID, 1, null, null, null)), "备".repeat(201)), "admin"));
 
         assertEquals("备注最多 200 字", ex.getMessage());
     }
@@ -273,7 +279,7 @@ class ReplenishReceiptServiceTest {
 
         ReplenishViews.ReceiveResult result = service.receive(ORDER_ID,
                 new ReplenishRequests.ReceiptCreate(
-                        List.of(new ReplenishRequests.ReceiptItem(ITEM_ID, 2)), "  首批到货  "), "buyer01");
+                        List.of(new ReplenishRequests.ReceiptItem(ITEM_ID, 2, null, null, null)), "  首批到货  "), "buyer01");
 
         assertEquals(9L, result.receiptId());
         assertEquals("RR" + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
@@ -318,8 +324,8 @@ class ReplenishReceiptServiceTest {
         when(skuMapper.selectById(1002L)).thenReturn(sku());
 
         service.receive(ORDER_ID, new ReplenishRequests.ReceiptCreate(List.of(
-                new ReplenishRequests.ReceiptItem(ITEM_ID, 2),
-                new ReplenishRequests.ReceiptItem(12L, 3)), null), "admin");
+                new ReplenishRequests.ReceiptItem(ITEM_ID, 2, null, null, null),
+                new ReplenishRequests.ReceiptItem(12L, 3, null, null, null)), null), "admin");
 
         ArgumentCaptor<String> receiptNo = ArgumentCaptor.forClass(String.class);
         verify(skuStockService, times(2)).receive(anyLong(), anyInt(), eq(REPLENISH_NO), eq("admin"),
@@ -332,7 +338,7 @@ class ReplenishReceiptServiceTest {
     void receiveFailsWhenArrivalTakenByConcurrentRequest() {
         when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0));
         when(itemMapper.selectList(any(Wrapper.class))).thenReturn(List.of(item(ITEM_ID, 10, 0)));
-        when(itemMapper.addArrived(ITEM_ID, 2)).thenReturn(0);
+        when(itemMapper.addArrived(ITEM_ID, 2, 2, 0)).thenReturn(0);
         when(itemMapper.selectById(ITEM_ID)).thenReturn(item(ITEM_ID, 10, 9));
 
         BizException ex = assertThrows(BizException.class,
@@ -412,7 +418,211 @@ class ReplenishReceiptServiceTest {
         assertNull(view.receivedAt());
     }
 
+    // ---------- M58 检验拆数 ----------
+
+    @Test
+    void receiveRejectsInspectNumbersWhenRuleIsFree() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0));
+        when(itemMapper.selectList(any(Wrapper.class))).thenReturn(List.of(item(ITEM_ID, 10, 0)));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(0)));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.receive(ORDER_ID, createInspect(2, 2, 0, 0), "admin"));
+
+        assertTrue(ex.getMessage().contains("未开启到货质检"));
+        verify(receiptMapper, never()).insert(any(ReplenishReceipt.class));
+        verify(skuStockService, never()).receive(anyLong(), anyInt(), any(), any(), any());
+    }
+
+    @Test
+    void receiveTreatsAllArrivedAsQualifiedWithoutRule() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0), order(3, 2));
+        when(itemMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 0)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 2)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 2)));
+
+        service.receive(ORDER_ID, create(2), "admin");
+
+        ArgumentCaptor<ReplenishReceiptItem> captor = ArgumentCaptor.forClass(ReplenishReceiptItem.class);
+        verify(receiptItemMapper).insert(captor.capture());
+        assertEquals(2, captor.getValue().getQualifiedQty());
+        assertEquals(0, captor.getValue().getConcededQty());
+        assertEquals(0, captor.getValue().getRejectedQty());
+        verify(itemMapper).addArrived(ITEM_ID, 2, 2, 0);
+        verify(skuStockService).receive(eq(SKU_ID), eq(2), eq(REPLENISH_NO), eq("admin"), any());
+    }
+
+    @Test
+    void receiveRejectsMissingInspectSplitWhenRequired() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0));
+        when(itemMapper.selectList(any(Wrapper.class))).thenReturn(List.of(item(ITEM_ID, 10, 0)));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1)));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.receive(ORDER_ID, create(2), "admin"));
+
+        assertTrue(ex.getMessage().contains("需要到货质检"));
+    }
+
+    @Test
+    void receiveRejectsInspectSumMismatch() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0));
+        when(itemMapper.selectList(any(Wrapper.class))).thenReturn(List.of(item(ITEM_ID, 10, 0)));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1)));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.receive(ORDER_ID, createInspect(4, 3, 0, 0), "admin"));
+
+        assertTrue(ex.getMessage().contains("合格 + 让步 + 拒收需等于本次到货 4 件"));
+        assertTrue(ex.getMessage().contains("当前合计 3 件"));
+    }
+
+    @Test
+    void receiveRejectsNegativeInspectQty() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0));
+        when(itemMapper.selectList(any(Wrapper.class))).thenReturn(List.of(item(ITEM_ID, 10, 0)));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1)));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.receive(ORDER_ID, createInspect(2, -1, 1, 2), "admin"));
+
+        assertTrue(ex.getMessage().contains("不能为负数"));
+    }
+
+    @Test
+    void receiveCountsConcededAsReceived() {
+        ReplenishOrderItem arrivedRow = item(ITEM_ID, 10, 10);
+        arrivedRow.setReceivedQty(10);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0), order(4, 10));
+        when(itemMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 0)))
+                .thenReturn(List.of(arrivedRow))
+                .thenReturn(List.of(arrivedRow));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1)));
+
+        ReplenishViews.ReceiveResult result = service.receive(ORDER_ID, createInspect(10, 8, 2, 0), "admin");
+
+        assertEquals(10, result.arrivedQty());
+        assertEquals(10, result.receivedQty());
+        assertEquals(0, result.rejectedQty());
+        verify(itemMapper).addArrived(ITEM_ID, 10, 10, 0);
+        verify(skuStockService).receive(eq(SKU_ID), eq(10), eq(REPLENISH_NO), eq("admin"), any());
+        assertEquals(4, result.order().status());
+    }
+
+    @Test
+    void receiveStocksOnlyReceivedOnPartialReject() {
+        ReplenishOrderItem arrivedRow = item(ITEM_ID, 10, 10);
+        arrivedRow.setReceivedQty(6);
+        arrivedRow.setRejectedQty(4);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0), order(4, 10));
+        when(itemMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 0)))
+                .thenReturn(List.of(arrivedRow))
+                .thenReturn(List.of(arrivedRow));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1)));
+
+        ReplenishViews.ReceiveResult result = service.receive(ORDER_ID, createInspect(10, 6, 0, 4), "admin");
+
+        verify(itemMapper).addArrived(ITEM_ID, 10, 6, 4);
+        verify(skuStockService).receive(eq(SKU_ID), eq(6), eq(REPLENISH_NO), eq("admin"), any());
+        assertEquals(6, result.receivedQty());
+        assertEquals(4, result.rejectedQty());
+        assertEquals(4, result.items().get(0).rejectedQty());
+        assertEquals(6, result.items().get(0).receivedQty());
+    }
+
+    @Test
+    void receiveAllRejectedSkipsStockButStillClosesOrder() {
+        ReplenishOrderItem arrivedRow = item(ITEM_ID, 10, 10);
+        arrivedRow.setReceivedQty(0);
+        arrivedRow.setRejectedQty(10);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0), order(4, 10));
+        when(itemMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 0)))
+                .thenReturn(List.of(arrivedRow))
+                .thenReturn(List.of(arrivedRow));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1)));
+
+        ReplenishViews.ReceiveResult result = service.receive(ORDER_ID, createInspect(10, 0, 0, 10), "admin");
+
+        verify(skuStockService, never()).receive(anyLong(), anyInt(), any(), any(), any());
+        assertEquals(4, result.order().status());
+        assertEquals(0, result.receivedQty());
+        assertEquals(10, result.rejectedQty());
+        ArgumentCaptor<ReplenishReceipt> receiptCaptor = ArgumentCaptor.forClass(ReplenishReceipt.class);
+        verify(receiptMapper).insert(receiptCaptor.capture());
+        assertEquals(10, receiptCaptor.getValue().getArrivedQty());
+    }
+
+    @Test
+    void receiveAccumulatesHeadReceivedAndRejected() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0), order(3, 5));
+        when(itemMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 0)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 5)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 5)));
+
+        service.receive(ORDER_ID, create(5), "admin");
+
+        ArgumentCaptor<Wrapper> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(orderMapper).update(isNull(), captor.capture());
+        String sqlSet = ((LambdaUpdateWrapper<ReplenishOrder>) captor.getValue()).getSqlSet();
+        assertTrue(sqlSet.contains("received_qty"));
+        assertTrue(sqlSet.contains("rejected_qty"));
+    }
+
+    @Test
+    void receiptItemViewComputesConclusion() {
+        assertEquals(1, ReplenishViews.ReceiptItemView.conclusionOf(10, 0, 0));
+        assertEquals(2, ReplenishViews.ReceiptItemView.conclusionOf(8, 2, 0));
+        assertEquals(3, ReplenishViews.ReceiptItemView.conclusionOf(6, 0, 4));
+        assertEquals(4, ReplenishViews.ReceiptItemView.conclusionOf(0, 0, 5));
+
+        ReplenishReceiptItem item = receiptItem(21L, 20L, ITEM_ID, 10);
+        item.setQualifiedQty(6);
+        item.setConcededQty(0);
+        item.setRejectedQty(4);
+        ReplenishViews.ReceiptItemView view = ReplenishViews.ReceiptItemView.of(item);
+        assertEquals(3, view.conclusion());
+        assertEquals("部分拒收", view.conclusionLabel());
+        assertEquals("全合格", ReplenishViews.ReceiptItemView.conclusionLabelOf(1));
+        assertEquals("含让步", ReplenishViews.ReceiptItemView.conclusionLabelOf(2));
+        assertEquals("全拒收", ReplenishViews.ReceiptItemView.conclusionLabelOf(4));
+        assertEquals("未知", ReplenishViews.ReceiptItemView.conclusionLabelOf(9));
+        assertEquals("", ReplenishViews.ReceiptItemView.conclusionLabelOf(null));
+    }
+
+    @Test
+    void orderViewExposesReceivedAndRejected() {
+        ReplenishOrder order = order(4, 10);
+        order.setTotalQty(10);
+        order.setReceivedQty(9);
+        order.setRejectedQty(1);
+
+        ReplenishViews.OrderView view = ReplenishViews.OrderView.of(order);
+
+        assertEquals(10, view.arrivedQty());
+        assertEquals(9, view.receivedQty());
+        assertEquals(1, view.rejectedQty());
+        assertEquals(0, view.remainQty());
+    }
+
     // ---------- helpers ----------
+
+    private static ReplenishRule rule(int inspectRequired) {
+        ReplenishRule rule = new ReplenishRule();
+        rule.setSkuId(SKU_ID);
+        rule.setInspectRequired(inspectRequired);
+        return rule;
+    }
+
+    private static ReplenishRequests.ReceiptCreate createInspect(int arrived, int qualified,
+                                                                 int conceded, int rejected) {
+        return new ReplenishRequests.ReceiptCreate(List.of(new ReplenishRequests.ReceiptItem(
+                ITEM_ID, arrived, qualified, conceded, rejected)), null);
+    }
 
     private static ReplenishRequests.ReceiptCreate create(int qty) {
         return create(qty, ITEM_ID);
@@ -420,7 +630,7 @@ class ReplenishReceiptServiceTest {
 
     private static ReplenishRequests.ReceiptCreate create(int qty, long orderItemId) {
         return new ReplenishRequests.ReceiptCreate(
-                List.of(new ReplenishRequests.ReceiptItem(orderItemId, qty)), null);
+                List.of(new ReplenishRequests.ReceiptItem(orderItemId, qty, null, null, null)), null);
     }
 
     private static ReplenishOrder order(int status, int arrivedQty) {

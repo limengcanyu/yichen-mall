@@ -180,6 +180,9 @@ public class ReplenishService {
             if (item.enabled() != null && item.enabled() != 0 && item.enabled() != 1) {
                 throw new BizException("启停只能是 0 或 1");
             }
+            if (item.inspectRequired() != null && item.inspectRequired() != 0 && item.inspectRequired() != 1) {
+                throw new BizException("到货质检只能是 0 或 1");
+            }
             validateRemark(item.remark());
             skuIds.add(item.skuId());
         }
@@ -199,6 +202,7 @@ public class ReplenishService {
                 created.setCoverDays(item.coverDays() == null ? DEFAULT_COVER_DAYS : item.coverDays());
                 created.setMinOrderQty(item.minOrderQty() == null ? DEFAULT_MIN_ORDER_QTY : item.minOrderQty());
                 created.setEnabled(item.enabled() == null ? 1 : item.enabled());
+                created.setInspectRequired(item.inspectRequired() == null ? 0 : item.inspectRequired());
                 created.setRemark(trimToNull(item.remark()));
                 ruleMapper.insert(created);
             } else {
@@ -208,6 +212,8 @@ public class ReplenishService {
                         .set(item.coverDays() != null, ReplenishRule::getCoverDays, item.coverDays())
                         .set(item.minOrderQty() != null, ReplenishRule::getMinOrderQty, item.minOrderQty())
                         .set(item.enabled() != null, ReplenishRule::getEnabled, item.enabled())
+                        .set(item.inspectRequired() != null, ReplenishRule::getInspectRequired,
+                                item.inspectRequired())
                         .set(item.remark() != null, ReplenishRule::getRemark, trimToNull(item.remark()));
                 ruleMapper.update(null, update);
             }
@@ -220,12 +226,17 @@ public class ReplenishService {
     public ReplenishViews.RuleView updateRule(Long id, ReplenishRequests.RuleUpdate request) {
         ReplenishRule rule = requireRule(id);
         validateRuleNumbers(request.safetyStock(), request.coverDays(), request.minOrderQty());
+        if (request.inspectRequired() != null && request.inspectRequired() != 0 && request.inspectRequired() != 1) {
+            throw new BizException("到货质检只能是 0 或 1");
+        }
         validateRemark(request.remark());
         LambdaUpdateWrapper<ReplenishRule> update = new LambdaUpdateWrapper<ReplenishRule>()
                 .eq(ReplenishRule::getId, rule.getId())
                 .set(request.safetyStock() != null, ReplenishRule::getSafetyStock, request.safetyStock())
                 .set(request.coverDays() != null, ReplenishRule::getCoverDays, request.coverDays())
                 .set(request.minOrderQty() != null, ReplenishRule::getMinOrderQty, request.minOrderQty())
+                .set(request.inspectRequired() != null, ReplenishRule::getInspectRequired,
+                        request.inspectRequired())
                 .set(request.remark() != null, ReplenishRule::getRemark, trimToNull(request.remark()));
         ruleMapper.update(null, update);
         ReplenishRule fresh = ruleMapper.selectById(id);

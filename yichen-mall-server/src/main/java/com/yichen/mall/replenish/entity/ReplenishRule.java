@@ -31,6 +31,9 @@ public class ReplenishRule {
     /** 1 启用 0 停用 */
     private Integer enabled;
 
+    /** 到货是否需质检（M58）：1 需检（到货必须填合格/让步/拒收） 0 免检（全部视为合格） */
+    private Integer inspectRequired;
+
     /** 备注 */
     private String remark;
     private Long tenantId;
@@ -88,6 +91,14 @@ public class ReplenishRule {
 
     public void setEnabled(Integer enabled) {
         this.enabled = enabled;
+    }
+
+    public Integer getInspectRequired() {
+        return inspectRequired;
+    }
+
+    public void setInspectRequired(Integer inspectRequired) {
+        this.inspectRequired = inspectRequired;
     }
 
     public String getRemark() {

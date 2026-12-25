@@ -1,6 +1,7 @@
 package com.yichen.mall.replenish.service;
 
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -157,7 +158,7 @@ class ReplenishServiceTest {
     @Test
     void saveRulesRejectsTooManyItems() {
         List<ReplenishRequests.RuleItem> items = java.util.stream.LongStream.rangeClosed(1, 51)
-                .mapToObj(id -> new ReplenishRequests.RuleItem(id, 5, 15, 1, 1, null))
+                .mapToObj(id -> new ReplenishRequests.RuleItem(id, 5, 15, 1, 1, null, null))
                 .toList();
         BizException ex = assertThrows(BizException.class, () -> service.saveRules(items));
         assertTrue(ex.getMessage().contains("一次最多保存 50 条"));
@@ -166,8 +167,8 @@ class ReplenishServiceTest {
     @Test
     void saveRulesRejectsDuplicatedSku() {
         List<ReplenishRequests.RuleItem> items = List.of(
-                new ReplenishRequests.RuleItem(7L, 5, 15, 1, 1, null),
-                new ReplenishRequests.RuleItem(7L, 6, 15, 1, 1, null));
+                new ReplenishRequests.RuleItem(7L, 5, 15, 1, 1, null, null),
+                new ReplenishRequests.RuleItem(7L, 6, 15, 1, 1, null, null));
         BizException ex = assertThrows(BizException.class, () -> service.saveRules(items));
         assertTrue(ex.getMessage().contains("同一 SKU 重复提交"));
     }
@@ -176,7 +177,7 @@ class ReplenishServiceTest {
     void saveRulesRejectsUnknownSku() {
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of());
         BizException ex = assertThrows(BizException.class,
-                () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 5, 15, 1, 1, null))));
+                () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 5, 15, 1, 1, null, null))));
         assertTrue(ex.getMessage().contains("不存在或已停用"));
     }
 
@@ -184,15 +185,15 @@ class ReplenishServiceTest {
     void saveRulesValidatesNumbers() {
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0)));
         assertThrows(BizException.class,
-                () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, -1, 15, 1, 1, null))));
+                () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, -1, 15, 1, 1, null, null))));
         assertThrows(BizException.class,
-                () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 5, 0, 1, 1, null))));
+                () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 5, 0, 1, 1, null, null))));
         assertThrows(BizException.class,
-                () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 5, 15, 0, 1, null))));
+                () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 5, 15, 0, 1, null, null))));
         assertThrows(BizException.class,
-                () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 5, 15, 1, 3, null))));
+                () -> service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 5, 15, 1, 3, null, null))));
         assertThrows(BizException.class, () -> service.saveRules(List.of(
-                new ReplenishRequests.RuleItem(7L, 5, 15, 1, 1, "字".repeat(201)))));
+                new ReplenishRequests.RuleItem(7L, 5, 15, 1, 1, null, "字".repeat(201)))));
     }
 
     @Test
@@ -200,7 +201,7 @@ class ReplenishServiceTest {
         when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0)));
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
 
-        int saved = service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, null, null, null, null, "首单")));
+        int saved = service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, null, null, null, null, null, "首单")));
 
         assertEquals(1, saved);
         ArgumentCaptor<ReplenishRule> captor = ArgumentCaptor.forClass(ReplenishRule.class);
@@ -210,6 +211,7 @@ class ReplenishServiceTest {
         assertEquals(15, rule.getCoverDays());
         assertEquals(1, rule.getMinOrderQty());
         assertEquals(1, rule.getEnabled());
+        assertEquals(0, rule.getInspectRequired());
         assertEquals("首单", rule.getRemark());
         verify(ruleMapper, never()).update(any(), any(Wrapper.class));
     }
@@ -220,17 +222,65 @@ class ReplenishServiceTest {
         ReplenishRule existing = rule(9L, 7L);
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(existing));
 
-        service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 20, 40, 6, 0, null)));
+        service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 20, 40, 6, 0, null, null)));
 
         verify(ruleMapper, never()).insert(any(ReplenishRule.class));
         verify(ruleMapper).update(isNull(), any(Wrapper.class));
     }
 
     @Test
+    void saveRulesPersistsInspectRequired() {
+        when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0)));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+
+        service.saveRules(List.of(new ReplenishRequests.RuleItem(7L, 5, 15, 1, 1, 1, null)));
+
+        ArgumentCaptor<ReplenishRule> captor = ArgumentCaptor.forClass(ReplenishRule.class);
+        verify(ruleMapper).insert(captor.capture());
+        assertEquals(1, captor.getValue().getInspectRequired());
+    }
+
+    @Test
+    void saveRulesRejectsInvalidInspectRequired() {
+        when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0)));
+
+        BizException ex = assertThrows(BizException.class, () -> service.saveRules(
+                List.of(new ReplenishRequests.RuleItem(7L, 5, 15, 1, 1, 2, null))));
+
+        assertEquals("到货质检只能是 0 或 1", ex.getMessage());
+    }
+
+    @Test
+    void updateRuleRejectsInvalidInspectRequired() {
+        when(ruleMapper.selectById(9L)).thenReturn(rule(9L, 7L));
+
+        BizException ex = assertThrows(BizException.class, () -> service.updateRule(9L,
+                new ReplenishRequests.RuleUpdate(5, 15, 1, 3, null)));
+
+        assertEquals("到货质检只能是 0 或 1", ex.getMessage());
+    }
+
+    @Test
+    void updateRulePersistsInspectRequired() {
+        ReplenishRule existing = rule(9L, 7L);
+        when(ruleMapper.selectById(9L)).thenReturn(existing);
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(existing));
+        when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 3)));
+        when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
+
+        service.updateRule(9L, new ReplenishRequests.RuleUpdate(null, null, null, 1, null));
+
+        ArgumentCaptor<Wrapper> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(ruleMapper).update(isNull(), captor.capture());
+        String sqlSet = ((LambdaUpdateWrapper<ReplenishRule>) captor.getValue()).getSqlSet();
+        assertTrue(sqlSet.contains("inspect_required"));
+    }
+
+    @Test
     void updateRuleRejectsMissingRule() {
         when(ruleMapper.selectById(99L)).thenReturn(null);
         BizException ex = assertThrows(BizException.class,
-                () -> service.updateRule(99L, new ReplenishRequests.RuleUpdate(5, 15, 1, null)));
+                () -> service.updateRule(99L, new ReplenishRequests.RuleUpdate(5, 15, 1, null, null)));
         assertTrue(ex.getMessage().contains("补货参数不存在"));
     }
 
@@ -243,7 +293,7 @@ class ReplenishServiceTest {
         when(queryMapper.sumPaidQuantityBySku(any(), any()))
                 .thenReturn(List.of(new SkuSalesRow(7L, 60)));
 
-        ReplenishViews.RuleView view = service.updateRule(9L, new ReplenishRequests.RuleUpdate(8, 20, 4, "备注"));
+        ReplenishViews.RuleView view = service.updateRule(9L, new ReplenishRequests.RuleUpdate(8, 20, 4, null, "备注"));
 
         assertEquals(7L, view.skuId());
         assertEquals("SKU-7", view.skuNo());

@@ -50,8 +50,14 @@ public class ReplenishOrderItem {
     /** 建议补货量（已按起订量取整，快照） */
     private Integer suggestQty;
 
-    /** 该行累计已到件数（M56），恒 <= suggestQty */
+    /** 该行累计已到件数（M56），恒 <= suggestQty；含拒收件数 */
     private Integer arrivedQty;
+
+    /** 该行累计入库件数（M58，= 合格 + 让步），恒 <= arrivedQty */
+    private Integer receivedQty;
+
+    /** 该行累计拒收件数（M58，不入库），恒满足 arrivedQty = receivedQty + rejectedQty */
+    private Integer rejectedQty;
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -163,6 +169,22 @@ public class ReplenishOrderItem {
 
     public void setArrivedQty(Integer arrivedQty) {
         this.arrivedQty = arrivedQty;
+    }
+
+    public Integer getReceivedQty() {
+        return receivedQty;
+    }
+
+    public void setReceivedQty(Integer receivedQty) {
+        this.receivedQty = receivedQty;
+    }
+
+    public Integer getRejectedQty() {
+        return rejectedQty;
+    }
+
+    public void setRejectedQty(Integer rejectedQty) {
+        this.rejectedQty = rejectedQty;
     }
 
     public Long getTenantId() {

@@ -31,8 +31,17 @@ public class ReplenishReceiptItem {
     /** SKU 名称（快照） */
     private String skuName;
 
-    /** 本次该行到货件数 */
+    /** 本次该行到货件数（实到，含拒收） */
     private Integer arrivedQty;
+
+    /** 本次合格件数（M58） */
+    private Integer qualifiedQty;
+
+    /** 本次让步接收件数（M58） */
+    private Integer concededQty;
+
+    /** 本次拒收件数（M58，不入库） */
+    private Integer rejectedQty;
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -96,6 +105,30 @@ public class ReplenishReceiptItem {
 
     public void setArrivedQty(Integer arrivedQty) {
         this.arrivedQty = arrivedQty;
+    }
+
+    public Integer getQualifiedQty() {
+        return qualifiedQty;
+    }
+
+    public void setQualifiedQty(Integer qualifiedQty) {
+        this.qualifiedQty = qualifiedQty;
+    }
+
+    public Integer getConcededQty() {
+        return concededQty;
+    }
+
+    public void setConcededQty(Integer concededQty) {
+        this.concededQty = concededQty;
+    }
+
+    public Integer getRejectedQty() {
+        return rejectedQty;
+    }
+
+    public void setRejectedQty(Integer rejectedQty) {
+        this.rejectedQty = rejectedQty;
     }
 
     public Long getTenantId() {

@@ -12,20 +12,24 @@ import com.yichen.mall.replenish.entity.ReplenishOrder;
 import com.yichen.mall.replenish.entity.ReplenishOrderItem;
 import com.yichen.mall.replenish.entity.ReplenishReceipt;
 import com.yichen.mall.replenish.entity.ReplenishReceiptItem;
+import com.yichen.mall.replenish.entity.ReplenishRule;
 import com.yichen.mall.replenish.mapper.ReplenishOrderItemMapper;
 import com.yichen.mall.replenish.mapper.ReplenishOrderMapper;
 import com.yichen.mall.replenish.mapper.ReplenishReceiptItemMapper;
 import com.yichen.mall.replenish.mapper.ReplenishReceiptMapper;
+import com.yichen.mall.replenish.mapper.ReplenishRuleMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -41,7 +45,10 @@ import java.util.stream.Collectors;
  *   <li><b>库存只走 {@link SkuStockService#receive}</b>：可用 +n 且写 {@code 采购入库(8)} 流水，
  *       这里不直接碰 {@code SkuMapper.adjustStock}；</li>
  *   <li><b>状态现算</b>：全部到齐 → 已到货(4) 并写 {@code received_at}（只写第一次），
- *       否则 → 部分到货(3)。状态与件数都用条件 UPDATE（{@code status in (1,3)}）抢流转权。</li>
+ *       否则 → 部分到货(3)。状态与件数都用条件 UPDATE（{@code status in (1,3)}）抢流转权；</li>
+ *   <li><b>入库只认合格 + 让步（M58）</b>：到货行拆 {@code qualified / conceded / rejected}，
+ *       三者之和恒等于实到；拒收件数只留痕，不入 {@code stock}、不写流水、不改状态机，
+ *       {@code arrived = received + rejected} 由同一条条件 UPDATE 原子维护。</li>
  * </ol>
  */
 @Service
@@ -59,6 +66,7 @@ public class ReplenishReceiptService {
     private final ReplenishOrderItemMapper itemMapper;
     private final ReplenishReceiptMapper receiptMapper;
     private final ReplenishReceiptItemMapper receiptItemMapper;
+    private final ReplenishRuleMapper ruleMapper;
     private final SkuMapper skuMapper;
     private final SkuStockService skuStockService;
 
@@ -66,12 +74,14 @@ public class ReplenishReceiptService {
                                    ReplenishOrderItemMapper itemMapper,
                                    ReplenishReceiptMapper receiptMapper,
                                    ReplenishReceiptItemMapper receiptItemMapper,
+                                   ReplenishRuleMapper ruleMapper,
                                    SkuMapper skuMapper,
                                    SkuStockService skuStockService) {
         this.orderMapper = orderMapper;
         this.itemMapper = itemMapper;
         this.receiptMapper = receiptMapper;
         this.receiptItemMapper = receiptItemMapper;
+        this.ruleMapper = ruleMapper;
         this.skuMapper = skuMapper;
         this.skuStockService = skuStockService;
     }
@@ -101,6 +111,7 @@ public class ReplenishReceiptService {
 
         List<ReplenishRequests.ReceiptItem> lines = normalizeLines(request.items());
         Map<Long, ReplenishOrderItem> rows = itemsOfOrder(orderId);
+        Map<Long, ReplenishRule> rules = rulesOfRows(rows.values());
 
         // 预检：先把所有行校验完，避免写了一半才发现某行超收（虽然事务会回滚，但报错更清楚）
         List<Plan> plans = new ArrayList<>();
@@ -120,15 +131,18 @@ public class ReplenishReceiptService {
             if (sku == null) {
                 throw new BizException(nameOf(row) + " 已删除，无法登记到货（错数请走批量调库存）");
             }
-            plans.add(new Plan(row, qty));
+            plans.add(inspectSplit(row, qty, line, rules.get(row.getSkuId())));
         }
-        int totalQty = plans.stream().mapToInt(Plan::qty).sum();
+        int totalQty = plans.stream().mapToInt(Plan::arrived).sum();
+        int totalReceived = plans.stream().mapToInt(Plan::received).sum();
+        int totalRejected = plans.stream().mapToInt(Plan::rejected).sum();
         String receiptNo = nextReceiptNo();
         String remark = trimToNull(request.remark());
 
-        // 明细累加：条件 UPDATE 守 arrived_qty + n <= suggest_qty
+        // 明细累加：一条条件 UPDATE 同时守 arrived/received/rejected（拆三次写会留下坏数据）
         for (Plan plan : plans) {
-            int affected = itemMapper.addArrived(plan.row().getId(), plan.qty());
+            int affected = itemMapper.addArrived(plan.row().getId(), plan.arrived(),
+                    plan.received(), plan.rejected());
             if (affected == 0) {
                 ReplenishOrderItem latest = itemMapper.selectById(plan.row().getId());
                 int remain = latest == null ? 0
@@ -153,14 +167,20 @@ public class ReplenishReceiptService {
             item.setSkuId(plan.row().getSkuId());
             item.setSkuNo(plan.row().getSkuNo());
             item.setSkuName(plan.row().getSkuName());
-            item.setArrivedQty(plan.qty());
+            item.setArrivedQty(plan.arrived());
+            item.setQualifiedQty(plan.qualified());
+            item.setConcededQty(plan.conceded());
+            item.setRejectedQty(plan.rejected());
             receiptItemMapper.insert(item);
         }
 
         refreshOrderProgress(order.getId(), order.getStatus());
         for (Plan plan : plans) {
-            skuStockService.receive(plan.row().getSkuId(), plan.qty(), order.getReplenishNo(),
-                    operator, receiptNo);
+            // 只入库合格 + 让步；全拒收的行不调 receive，因此不写采购入库流水（零件流水是噪音）
+            if (plan.received() > 0) {
+                skuStockService.receive(plan.row().getSkuId(), plan.received(), order.getReplenishNo(),
+                        operator, receiptNo);
+            }
         }
 
         ReplenishOrder latest = requireOrder(orderId);
@@ -168,6 +188,7 @@ public class ReplenishReceiptService {
                 .eq(ReplenishOrderItem::getOrderId, orderId)
                 .orderByAsc(ReplenishOrderItem::getSkuId));
         return new ReplenishViews.ReceiveResult(receipt.getId(), receiptNo, totalQty,
+                totalReceived, totalRejected,
                 ReplenishViews.OrderView.of(latest),
                 latestItems.stream().map(ReplenishViews.OrderItemView::of).toList());
     }
@@ -203,12 +224,16 @@ public class ReplenishReceiptService {
         List<ReplenishOrderItem> items = itemMapper.selectList(new LambdaQueryWrapper<ReplenishOrderItem>()
                 .eq(ReplenishOrderItem::getOrderId, orderId));
         int arrivedTotal = items.stream().mapToInt(i -> nz(i.getArrivedQty())).sum();
+        int receivedTotal = items.stream().mapToInt(i -> nz(i.getReceivedQty())).sum();
+        int rejectedTotal = items.stream().mapToInt(i -> nz(i.getRejectedQty())).sum();
         int suggestTotal = items.stream().mapToInt(i -> nz(i.getSuggestQty())).sum();
         boolean allArrived = arrivedTotal >= suggestTotal;
         LambdaUpdateWrapper<ReplenishOrder> wrapper = new LambdaUpdateWrapper<ReplenishOrder>()
                 .eq(ReplenishOrder::getId, orderId)
                 .in(ReplenishOrder::getStatus, ReplenishService.STATUS_ORDERED, ReplenishService.STATUS_PARTIAL)
                 .set(ReplenishOrder::getArrivedQty, arrivedTotal)
+                .set(ReplenishOrder::getReceivedQty, receivedTotal)
+                .set(ReplenishOrder::getRejectedQty, rejectedTotal)
                 .set(ReplenishOrder::getStatus,
                         allArrived ? ReplenishService.STATUS_RECEIVED : ReplenishService.STATUS_PARTIAL);
         if (allArrived) {
@@ -218,6 +243,52 @@ public class ReplenishReceiptService {
         if (rows == 0) {
             throw new BizException("补货单状态已被其他操作改变，请刷新后重试（登记前状态：" + before + "）");
         }
+    }
+
+    /**
+     * 按行拆检验数（M58）：免检行必须不填检验字段、全部视为合格；需检行必须填且三数和 = 实到。
+     *
+     * <p>免检行不允许只入一部分：若真要「到 100 只收 90」，就把该 SKU 的规则打开需检，
+     * 否则「免检 = 全部合格」与「免检也能部分入库」会变成两套口径。
+     */
+    private static Plan inspectSplit(ReplenishOrderItem row, int arrived, ReplenishRequests.ReceiptItem line,
+                                     ReplenishRule rule) {
+        boolean inspect = rule != null && Integer.valueOf(1).equals(rule.getInspectRequired());
+        if (!inspect) {
+            if (line.qualifiedQty() != null || line.concededQty() != null || line.rejectedQty() != null) {
+                throw new BizException(nameOf(row) + " 未开启到货质检，请勿填写合格 / 让步 / 拒收件数");
+            }
+            return new Plan(row, arrived, arrived, 0, 0);
+        }
+        if (line.qualifiedQty() == null && line.concededQty() == null && line.rejectedQty() == null) {
+            throw new BizException(nameOf(row) + " 需要到货质检，请填写合格 / 让步 / 拒收件数");
+        }
+        int qualified = nz(line.qualifiedQty());
+        int conceded = nz(line.concededQty());
+        int rejected = nz(line.rejectedQty());
+        if (qualified < 0 || conceded < 0 || rejected < 0) {
+            throw new BizException(nameOf(row) + " 合格 / 让步 / 拒收件数不能为负数");
+        }
+        if (qualified + conceded + rejected != arrived) {
+            throw new BizException(nameOf(row) + " 合格 + 让步 + 拒收需等于本次到货 " + arrived
+                    + " 件，当前合计 " + (qualified + conceded + rejected) + " 件");
+        }
+        return new Plan(row, arrived, qualified, conceded, rejected);
+    }
+
+    /** 一次批量取这批明细对应 SKU 的补货规则（只用到 {@code inspect_required}，不逐行查）。 */
+    private Map<Long, ReplenishRule> rulesOfRows(Collection<ReplenishOrderItem> rows) {
+        List<Long> skuIds = rows.stream().map(ReplenishOrderItem::getSkuId)
+                .filter(Objects::nonNull).distinct().toList();
+        if (skuIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, ReplenishRule> map = new LinkedHashMap<>();
+        for (ReplenishRule rule : ruleMapper.selectList(new LambdaQueryWrapper<ReplenishRule>()
+                .in(ReplenishRule::getSkuId, skuIds))) {
+            map.put(rule.getSkuId(), rule);
+        }
+        return map;
     }
 
     private Map<Long, ReplenishOrderItem> itemsOfOrder(Long orderId) {
@@ -290,7 +361,12 @@ public class ReplenishReceiptService {
         return value == null ? 0 : value;
     }
 
-    /** 一条待写入的到货行。 */
-    private record Plan(ReplenishOrderItem row, int qty) {
+    /** 一条待写入的到货行（M58：实到拆成合格 / 让步 / 拒收）。 */
+    private record Plan(ReplenishOrderItem row, int arrived, int qualified, int conceded, int rejected) {
+
+        /** 真入库件数 = 合格 + 让步；拒收不入库。 */
+        int received() {
+            return qualified + conceded;
+        }
     }
 }

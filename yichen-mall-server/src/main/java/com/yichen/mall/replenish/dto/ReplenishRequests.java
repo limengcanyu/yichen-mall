@@ -35,6 +35,9 @@ public final class ReplenishRequests {
             @Schema(description = "1 启用 0 停用，缺省启用", example = "1")
             @Min(value = 0, message = "启停只能是 0 或 1")
             @Max(value = 1, message = "启停只能是 0 或 1") Integer enabled,
+            @Schema(description = "到货是否需质检（M58）：1 需检 0 免检，缺省免检", example = "0")
+            @Min(value = 0, message = "到货质检只能是 0 或 1")
+            @Max(value = 1, message = "到货质检只能是 0 或 1") Integer inspectRequired,
             @Schema(description = "备注，最多 200 字") @Size(max = 200, message = "备注最多 200 字") String remark) {
     }
 
@@ -52,6 +55,8 @@ public final class ReplenishRequests {
             @Max(value = 90, message = "覆盖天数最多 90 天") Integer coverDays,
             @Min(value = 1, message = "起订量至少 1")
             @Max(value = 9999, message = "起订量最多 9999") Integer minOrderQty,
+            @Min(value = 0, message = "到货质检只能是 0 或 1")
+            @Max(value = 1, message = "到货质检只能是 0 或 1") Integer inspectRequired,
             @Size(max = 200, message = "备注最多 200 字") String remark) {
     }
 
@@ -76,10 +81,19 @@ public final class ReplenishRequests {
     public record ReceiptItem(
             @Schema(description = "补货明细行ID", example = "7")
             @NotNull(message = "请选择补货明细行") Long orderItemId,
-            @Schema(description = "本次到货件数，1~99999", example = "10")
+            @Schema(description = "本次到货件数（实到，含拒收），1~99999", example = "10")
             @NotNull(message = "到货件数不能为空")
             @Min(value = 1, message = "到货件数至少 1")
-            @Max(value = 99999, message = "到货件数过大") Integer arrivedQty) {
+            @Max(value = 99999, message = "到货件数过大") Integer arrivedQty,
+            @Schema(description = "本次合格件数（M58，仅需检 SKU；免检 SKU 不得填写）", example = "8")
+            @Min(value = 0, message = "合格件数不能为负数")
+            @Max(value = 99999, message = "合格件数过大") Integer qualifiedQty,
+            @Schema(description = "本次让步接收件数（M58，仅需检 SKU，缺省 0）", example = "1")
+            @Min(value = 0, message = "让步接收件数不能为负数")
+            @Max(value = 99999, message = "让步接收件数过大") Integer concededQty,
+            @Schema(description = "本次拒收件数（M58，仅需检 SKU，缺省 0；不入库）", example = "1")
+            @Min(value = 0, message = "拒收件数不能为负数")
+            @Max(value = 99999, message = "拒收件数过大") Integer rejectedQty) {
     }
 
     /** 登记到货：一次最多 200 行，可只填部分明细（部分到货）。 */
