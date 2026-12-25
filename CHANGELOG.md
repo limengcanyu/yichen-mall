@@ -3,6 +3,32 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.53.0] - 2026-12-25
+
+### Added
+
+- **采购到货回填（M56）** —— 上一版的补货单只是「意向单」，货真到了以后系统里没有落脚点：库存不见涨，单子永远停在「已下单」。本版补上到货登记：按明细行填报到件数，**每次登记都把件数真实加进 `pms_sku.stock` 并写「采购入库(8)」流水**，支持分批到货（部分到货 → 已到货）。
+- **`V37__replenish_receipt.sql`**：`pms_replenish_order` 加 `arrived_qty`（默认 0）与 `received_at`（首次全部到齐时写入，之后不再改），`status` 注释扩到 0~4；`pms_replenish_order_item` 加 `arrived_qty`；新表 `pms_replenish_receipt`（`receipt_no` = `RR` + `yyyyMMdd` + 6 位 / `order_id` / `replenish_no` 快照 / `arrived_qty` / `remark` / `created_by` / `created_at`）与 `pms_replenish_receipt_item`（逐行快照 `order_item_id` / `sku_id` / `sku_no` / `sku_name` / `arrived_qty`）。**均不建带 `deleted` 的唯一键**，单号撞号现查顺延。
+- **状态机扩两态**：`0 待下单 → 1 已下单 →（到货）3 部分到货 → 4 已到货`，`0 → 2 已取消` 不变。只有 1 / 3 可登记到货，只有 0 可取消。
+- **2 个管理端端点**：`POST /api/admin/replenish/orders/{id}/receipts`（body `{items:[{orderItemId, arrivedQty}], remark}`）、`GET /api/admin/replenish/orders/{id}/receipts`（倒序，最多 20 条）。补货单列表 / 详情新增 `arrivedQty / remainQty / receivedAt`，每行明细带 `arrivedQty / remainQty`，详情另带 `receipts[]`。
+- **`SkuStockService.receive`** —— 采购入库的唯一入口：`adjustStock(+qty)` 加库存并写 `StockLogType.PURCHASE_IN(8, "采购入库")`，`order_no` 记补货单号、`remark` 记到货单号。**只加不减**，错数走批量调库存留「人工调整(4)」流水。
+- **`ReplenishReceiptService`（唯一实现）** —— 状态门禁 → 逐行预检（行属于本单、件数 1~99999、未超剩余）→ 明细条件累加 → 落到货单与明细快照 → 刷新单头进度（`received_at` 用 `IFNULL(received_at, NOW())` 只在首达写）→ 逐行入库，全在一个事务里。
+- 管理端「补货建议」页：补货单列表「已到 / 建议」列（副行「剩 N 件」）、状态胶囊 3 部分到货 / 4 已到货（副行「齐于……」）、行内与详情 footer 的「登记到货」；详情抽屉补「到货进度」、明细「已到 / 剩余」两列、「到货记录」倒序时间线；新增「登记采购到货」抽屉（默认填剩余量、逐行超收红字、备注 200 字、合计件数、提交后回详情）。
+- **「库存流水」页补齐类型文案**：原先只认 1~4，`5 退款回补 / 6 换货回补 / 7 换货补发` 一直显示「未知类型」，本版连同 `8 采购入库` 一起补全（文案与后端 `StockLogType.label` 逐字对齐）。
+
+### Changed
+
+- **超收一律拒，不做冲收（冲销）**：明细累加走条件 UPDATE `arrived_qty + n <= suggest_qty`，0 行回查报「`{skuNo}` 剩余可到 X 件，本次填了 Y 件」并回滚整单；错数统一走批量调库存，不引入负到货。
+- **已删除 SKU 拒绝到货、停用 SKU 放行**：SKU 被删时无法回填库存，报「已删除，无法登记到货（错数请走批量调库存）」；停用只是停售，仓里到货该记就得记。
+- **`received_at` 只写第一次全齐**：补齐那一刻写一次，之后任何操作都不刷（e2e 断言再登记不会改它）。
+
+### Tests
+
+- 后端 1259 → **1285** 单测（`ReplenishReceiptServiceTest` 22 例、`SkuStockServiceTest` +4 例），行覆盖 **85.42%** / 分支 **72.35%**，九个模块门槛全过。
+- 管理端 389 → **398**（`replenish.spec.ts` 补 9 例到 29 例、`stockLogType.spec.ts` 补 5~8 断言）；H5 291 不变。
+- 新增第 32 套 `scripts/replenish_receipt_e2e.py` **69 项**：权限、状态门禁（0 / 2 / 4 各一条）、校验（空行 / 超 200 行 / 行重复 / 件数 0 缺 超限 / 备注 201 字 / 行不属于本单 / 单不存在）、部分到货（只到一行 → 状态 3、`received_at` 仍空、单头累计、单号格式）、超收拒绝且库存与明细都不变、补齐进已到货（`received_at` 只写一次、再登记被拒）、到货记录倒序与快照、列表 status 3/4 筛选、停用放行 / 已删拒绝（恢复后同单可再登记）、库存与 8 类流水（`stock_after` 递增、`order_no` 是补货单号、`remark` 是到货单号）、收尾按单号精确删流水并还原库存。e2e 合计 32 套 **2121 项**。
+- schema 到 **V37**（`V37__replenish_receipt.sql`）。
+
 ## [0.52.0] - 2026-12-25
 
 ### Added

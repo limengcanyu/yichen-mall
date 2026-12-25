@@ -81,20 +81,20 @@ python3 scripts/functest.py
 库存对账通过 `docker exec` 实查数据库；docker 不可用时自动跳过该项。默认查 Compose 栈的
 `yichen-mall-mysql-1`，若换过项目名/容器名则 `export YICHEN_MYSQL_CONTAINER=<你的容器名>`。
 
-### 一键跑全部回归（CI 同款，31 套 / 2052 项断言）
+### 一键跑全部回归（CI 同款，32 套 / 2121 项断言）
 
 ```bash
 bash scripts/ci-e2e.sh
 ```
 
-脚本自动以最小服务集（mysql / redis / s3 / app）启动，依次跑完 31 套回归：商城、会员、评价、支付并发、售后退款、售后 v2、优惠券、订单中心、收藏足迹、物流轨迹、退货轨迹、运费规则、满减活动、评价运营、售后原因、限时折扣、会员积分、评价激励、签到、积分兑券、支付对账、运营看板、退货物流、多租户、多店铺入口、跨店看板、店铺生命周期、店铺隔离、商品批量维护、售后批量、订单批量发货、库存补货。
+脚本自动以最小服务集（mysql / redis / s3 / app）启动，依次跑完 32 套回归：商城、会员、评价、支付并发、售后退款、售后 v2、优惠券、订单中心、收藏足迹、物流轨迹、退货轨迹、运费规则、满减活动、评价运营、售后原因、限时折扣、会员积分、评价激励、签到、积分兑券、支付对账、运营看板、退货物流、多租户、多店铺入口、跨店看板、店铺生命周期、店铺隔离、商品批量维护、售后批量、订单批量发货、库存补货、采购到货。
 
 任一失败即返回非 0 并 dump 容器日志，最后复位演示数据并清理数据卷；本地跑完如需继续开发，再 `./scripts/dev.sh start` 恢复六服务全栈。该流程已接入 GitHub Actions 的 `E2E regression` job，与单测 job 并行。
 
 ### 单元测试与覆盖率门槛
 
 ```bash
-mvn -B clean verify                          # 1259 项后端单测 + JaCoCo 门禁
+mvn -B clean verify                          # 1285 项后端单测 + JaCoCo 门禁
 cd yichen-mall-admin-ui && npx vitest run     # 341 项
 cd yichen-mall-app-ui   && npx vitest run     # 291 项
 ```
