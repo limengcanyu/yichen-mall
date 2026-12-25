@@ -3,6 +3,33 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.54.0] - 2026-12-25
+
+### Added
+
+- **供应商主数据与补货拆单（M57）** —— M55 能算出「补多少」、M56 能记「到了多少」，但补货单上一直没回答「向谁买」。本版补上供应商主数据：一家供应商一行、SKU 挂一个主供应商，**生成补货单时按供应商自动拆成多张单**，采购拿到手就是能直接发出去的分单。补货单仍是意向单，拆单不改变状态机、不动库存。
+- **`V38__supplier.sql`**：新表 `pms_supplier`（`code` 可空 / `name` / `contact` / `phone` / `address` / `status` 1 启用 0 停用 / `remark` / `tenant_id` / 时间戳 / `deleted`，索引 `idx_supplier_code`、`idx_supplier_name`、`idx_supplier_status`，**不建带 `deleted` 的唯一键**）；`pms_sku` 加 `supplier_id`（可空）+ `idx_sku_supplier`；`pms_replenish_order` 加 `supplier_id` / `supplier_name`（下单快照）+ `idx_replenish_order_supplier`。种子 3 家幂等写入：`SUP0001 华东数码供应链`、`SUP0002 深圳优选电子`、`SUP0003 云栖自营仓`。
+- **供应商编码（`SupplierNoService`，唯一实现）**：留空按 id 生成 `SUP{id:04d}`（先插后回写、0 行回查兜底）；手填需 `^[A-Z0-9][A-Z0-9_-]{1,31}$`、统一转大写、**不得占用 `SUP+数字` 自动号段**（`SUP001` 也算）；**创建后不可改码**。
+- **4 个管理端端点**：`GET /api/admin/suppliers`（`keyword` 同时匹配编码 / 名称 / 联系人，`status` 筛选，分页 ≤100，每行带 `skuCount`）、`POST`、`PUT /{id}`（无 `code` 字段）、`PUT /{id}/status`（只启停不删除）。
+- **按供应商拆单**：生成补货单按 `supplier_id` 分组（升序、未指定排最后）逐组落单；`CreateResult` 新增 `orderCount` 与 `orders[]`（每张带 `orderId / replenishNo / supplierId / supplierName / itemCount / totalQty`），多张时 `splitHint = 按供应商拆成 N 张补货单（其中 1 张未指定供应商）`。预览行与补货单列表 / 详情下发 `supplierId / supplierName / supplierInactive`。
+- 管理端「供应商」主数据页（启停计数图例、状态筛选、关键词、行内启停 + 二次确认、抽屉表单、跳商品页）；商品抽屉 SKU 表新增「主供应商」下拉与详情列；补货页预览「供应商」列（停用橙色）、单列表 / 详情供应商、确认框动态提示拆单张数。
+
+### Changed
+
+- **`skus[].supplierId` 三态**：缺省 = 不动、`0` = 清空、正数 = 设置。清空走 `LambdaUpdateWrapper.set()`——`updateById` 会跳过 null，清不掉。
+- **「同 SKU 只允许一张待下单」仍按 SKU 判定**，不按供应商，拆单不影响这条去重。
+- **供应商停用不阻断补货**：预览给 `supplierInactive` 提示、单头仍按名字快照，补货照常生成、到货照常登记（停用只是「不再优先联系」，历史链路不能断）。
+- **`created` 语义保持 M55 不变**（明细总行数），拆单张数另给 `orderCount`；单张时顶层仍回填 `orderId / replenishNo`，旧调用方零改动。
+- **CSV 不加供应商列**：M44-2 商品导入导出 11 列、M44-3 库存调整 3 列保持原样，供应商维护走页面。
+- **`ci-e2e.sh` 套数文案纠偏**：脚本里一直写着「三十套 / 开始 30 套」，实际 M56 已 32 套，本版连第 33 套一起改成 33。
+
+### Tests
+
+- 后端 1285 → **1315** 单测（`SupplierServiceTest` 15 例、`SupplierNoServiceTest` 9 例、`SpuServiceTest` +2、`ReplenishServiceTest` +4），行覆盖 **85.55%** / 分支 **72.65%**，九个模块门槛全过。
+- 管理端 398 → **415**（`supplier.spec.ts` 13 例、`replenish.spec.ts` +4 拆单分组），34 个文件；H5 291 不变。
+- 新增第 33 套 `scripts/supplier_e2e.py` **89 项**：权限（匿名 401 / 会员 403）、编码生成与 `SUP+数字` 号段保留、唯一性、DTO 校验（名称空 / 1 字 / 65 字、电话非法、备注 201 字）、可空字段清空、启停与幽灵 id、keyword / status / 分页列表与 `skuCount` 库内核对、SKU 三态（设置 / 缺省不动 / 0 清空 / 不存在整单回滚 / 负数 400）、预览三字段与 `supplierInactive`、拆单（3 SKU 分属 2 家 + 1 未指定 → 3 张、分组顺序、单头快照、单头件数与明细一致、顶层为 null 与 `splitHint`）、单供应商合成 1 张且顶层回填、全部未指定合成 1 张、同 SKU 去重仍生效、拆单后各单独立到货与流水挂各自单号、停用不阻断补货并可收货、清场断言（单 / 到货 / 规则 / 8 类流水归零，SKU 库存与主供应商还原）。e2e 合计 33 套 **2210 项**。
+- schema 到 **V38**（`V38__supplier.sql`）。
+
 ## [0.53.0] - 2026-12-25
 
 ### Added

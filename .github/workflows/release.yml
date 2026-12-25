@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-54-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.54.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.54.0
+          name: v0.54.0 · 供应商主数据与补货拆单
+          body_path: docs/RELEASE_NOTES_v0.54.0.md
+
   release-v0-53-0:
     runs-on: ubuntu-latest
     steps:
@@ -187,18 +199,4 @@ jobs:
           draft: false
           prerelease: false
 
-  release-v0-39-0:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Ensure v0.39.0 Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.39.0
-          name: 易宸商城 YiChen Mall v0.39.0
-          body_path: docs/RELEASE_NOTES_v0.39.0.md
-          generate_release_notes: false
-          draft: false
-          prerelease: false
 

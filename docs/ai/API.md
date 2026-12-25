@@ -575,6 +575,24 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - **`page()` 的坑**：MP 条件式 `eq(condition, col, normalizeChannel(channel))` 会**无条件求值**第三个参数，`channel = null` 时直接抛「支付渠道不能为空」。必须先算 `channelFilter`（空则 null）再 `eq(channelFilter != null, ...)`。
 - **不做**：真实渠道账单下载（`wechat`/`alipay` 未配置时直接报业务错误）、自动补单/自动退款/差异自动追平、手续费与费率核对、定时自动对账、结果推送、历史归档、多币种、对账反写 `oms_pay_record`。
 
+## 供应商主数据（/api/admin/suppliers，M57）
+
+补货链路的「向谁买」。一家供应商一行，**只启停不删除**；一个 SKU 只挂一个主供应商（`pms_sku.supplier_id` 可空）。
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| GET | /api/admin/suppliers | ADMIN | 列表：`keyword`（编码 / 名称 / 联系人）、`status`(0/1)、`pageNo`、`pageSize`（≤100），`id ASC`；每行带 `skuCount`（聚合 `pms_sku` 在用数） |
+| POST | /api/admin/suppliers | ADMIN | 新建：`{code?, name(2~64), contact?(≤32), phone?(`^[0-9+\- ]{5,20}$`), address?(≤256), remark?(≤200)}`；`code` 留空按 id 生成 `SUP{id:04d}` |
+| PUT | /api/admin/suppliers/{id} | ADMIN | 编辑：同字段但**没有 `code`**（创建后不可改码）；可空字段传 `null` 能清空 |
+| PUT | /api/admin/suppliers/{id}/status | ADMIN | 启停：`{enabled: 0|1}`，不存在报「供应商不存在，请刷新后重试」 |
+
+- **表结构（V38）**：`pms_supplier`（`code` / `name` / `contact` / `phone` / `address` / `status`(1 启用 0 停用) / `remark` / `tenant_id` / 时间戳 / `deleted`，索引 `idx_supplier_code` / `idx_supplier_name` / `idx_supplier_status`）。**不建带 `deleted` 的唯一键**，编码与名称唯一性由服务层现查。种子 3 家：`SUP0001 华东数码供应链` / `SUP0002 深圳优选电子` / `SUP0003 云栖自营仓`。
+- **编码规则（`SupplierNoService` 唯一实现）**：手填需 `^[A-Z0-9][A-Z0-9_-]{1,31}$`、统一转大写；**不得占用 `SUP+数字` 自动号段**（`SUP001` 也算，防止「看着像自动码实为手填」）；自动码「先插后回写」（插入后按 id 条件 UPDATE `SUP{id:04d}`，0 行回查兜底）。
+- **SKU 挂供应商走商品编辑**：`POST/PUT /api/admin/spus` 的 `skus[].supplierId` 是**三态**——字段缺省 = 不动、`0` = 清空、正数 = 设置（进服务后 `require()` 校验存在性，不存在报「供应商不存在，请刷新后重试」并整单回滚）；`PUT` 侧 `@Min(0)` 拦负数。清空必须走 `LambdaUpdateWrapper.set()`（`updateById` 会跳过 null）。商品详情 `skus[]` 下发 `supplierId` / `supplierName`（一次 `IN` 补齐，不逐行查）。
+- **补货拆单**：`POST /api/admin/replenish/orders` 按 `supplier_id` 分组落单（升序、未指定最后）；返回体见下一节的 `orderCount` / `orders[]` / `splitHint`。
+- **不做**：删除供应商、批量导入导出、供应商结算与对账、一 SKU 多供应商与报价比价。
+- **边界报错**：`供应商编码已存在：X` / `供应商名称已存在：X` / `供应商编码不能占用自动号段（SUP+数字）` / `供应商编码需以字母或数字开头，且只含字母、数字、下划线、中划线` / `供应商不存在，请刷新后重试` / 未登录 401。
+
 ## 库存预警与补货建议（/api/admin/replenish，M55）
 
 答「该补多少货」。规则是每个 SKU 一条（安全库存 / 覆盖天数 / 起订量），建议量按销售窗口实时算；**补货单只是意图，不改库存**。
@@ -586,7 +604,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | PUT | /api/admin/replenish/rules/{id} | ADMIN | 改单条（`safetyStock`/`coverDays`/`minOrderQty`/`enabled`/`remark`） |
 | PUT | /api/admin/replenish/rules/{id}/status | ADMIN | 启停：`{enabled: 0|1}` |
 | GET | /api/admin/replenish/preview | ADMIN | 实时预览（不落库）：`salesDays`(1~90，缺省 30) / `coverDays`(传值则覆盖各 SKU 规则，试算用) / `keyword` / `onlyLow` |
-| POST | /api/admin/replenish/orders | ADMIN | 生成补货单：`{skuIds[]（去重后 1~200）, salesDays?, remark?}`，服务端重算，不缺货的不写明细 |
+| POST | /api/admin/replenish/orders | ADMIN | 生成补货单：`{skuIds[]（去重后 1~200）, salesDays?, remark?}`，服务端重算，不缺货的不写明细；**按 `supplier_id` 自动拆单**，返回 `{orderId, replenishNo, created, totalQty, orderCount, splitHint, orders[], skipped[]}`（单张时顶层回填 `orderId/replenishNo`，多张时这两个为 null；`created` 恒为明细总行数） |
 | GET | /api/admin/replenish/orders | ADMIN | 列表：`status`(0 待下单 / 1 已下单 / 2 已取消 / 3 部分到货 / 4 已到货) / `from` / `to`（创建日期，`to` 含当天）/ `pageNo` / `pageSize`，`created_at DESC, id DESC`；每行带 `arrivedQty/remainQty/receivedAt` |
 | GET | /api/admin/replenish/orders/{id} | ADMIN | 详情：单头 + 明细快照（按 SKU 升序，每行带 `arrivedQty/remainQty`）+ `receipts[]`（到货记录，倒序最多 20 条） |
 | PUT | /api/admin/replenish/orders/{id}/markOrdered | ADMIN | 标记已下单：0 → 1，记 `orderedBy/orderedAt`，可顺带改 `remark` |
@@ -598,7 +616,7 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - **表结构（V36）**：`pms_replenish_rule`（`sku_id` / `safety_stock` / `cover_days` / `min_order_qty` / `enabled` / `remark`）；`pms_replenish_order`（`replenish_no`(`RP` + `yyyyMMdd` + 6 位) / `item_count` / `total_qty` / `status`(0/1/2，V37 扩到 0~4) / `sales_days` / `created_by` / `ordered_by` / `ordered_at` / `remark`）；`pms_replenish_order_item`（`replenish_id` / `sku_id` / `sku_no` / `sku_name` / `spu_name` / `available_stock` / `daily_sales` / `cover_days` / `safety_stock` / `min_order_qty` / `suggest_qty`）。**均不建带 `deleted` 的唯一键**，「同 SKU 同时只允许一张待下单」由服务现查。
 - **到货回填（V37，M56）**：`pms_replenish_order` 加 `arrived_qty`（默认 0）/ `received_at`（首次全部到齐写一次、之后不刷），`pms_replenish_order_item` 加 `arrived_qty`；新表 `pms_replenish_receipt`（`receipt_no`(`RR` + `yyyyMMdd` + 6 位) / `order_id` / `replenish_no` / `arrived_qty` / `remark` / `created_by` / `created_at`）与 `pms_replenish_receipt_item`（`receipt_id` / `order_item_id` / `sku_id` / `sku_no` / `sku_name` / `arrived_qty`）。状态机 `0 待下单 → 1 已下单 → 3 部分到货 → 4 已到货`、`0 → 2 已取消`；到货入库只走 `SkuStockService.receive`（加库存 + `StockLogType.PURCHASE_IN(8)` 流水，`order_no` 记补货单号、`remark` 记到货单号），错数不改到货单、走批量调库存留「人工调整(4)」流水。
 - **算法只有一份**（`ReplenishService.suggestQty`，package-private static）：`dailySales = 窗口内已付款件数 ÷ salesDays`（2 位 HALF_UP，窗口 `pay_time ∈ [now − salesDays, now)`，只看 `pay_time` 非空）→ `target = ceil(dailySales × coverDays) + safetyStock` → `raw = target − (stock − locked_stock)`，`raw <= 0` 返回 0 → `ceil(raw / minOrderQty) × minOrderQty`。**预览与生成共用这一段代码**，前端传的数值不被采信。
-- **不变量**：`suggest_qty` 恒为 `min_order_qty` 的整数倍且 > 0；停用规则、停用 SKU、已删除 SKU 不出建议；同 SKU 已有待下单补货单时再次勾选进 `skipped`（原因「已有待下单的补货单」）；补货单任何状态都**不改 `pms_sku.stock`、不写 `pms_stock_log`**。
+- **不变量**：`suggest_qty` 恒为 `min_order_qty` 的整数倍且 > 0；拆单分组顺序固定 `supplier_id ASC` 且未指定供应商排最后（同组内按 `sku_id` 升序），**「同 SKU 只允许一张待下单」按 SKU 判定、与供应商无关**，供应商停用不阻断补货（预览给 `supplierInactive`、单头仍写名字快照）；停用规则、停用 SKU、已删除 SKU 不出建议；同 SKU 已有待下单补货单时再次勾选进 `skipped`（原因「已有待下单的补货单」）；补货单任何状态都**不改 `pms_sku.stock`、不写 `pms_stock_log`**。
 - **`skipped` 有原因才可解释**：`SKU 不存在` / `未配置补货参数` / `已有待下单的补货单` / `库存充足，无需补货`；`created = 0` 时不落单。
 - **未配规则的看板口径**：`preview.noRuleLowCount` = 未配置启用规则、且可售 ≤ 低库存阈值（沿用 `yichen.mall.dashboard.low-stock-threshold`，默认 10）的 SKU 数，用来提示「这些货你还没设规则」。
 - **边界报错**：`销售窗口必须在 1~90 天之间` / `覆盖天数必须在 1~90 天之间` / `安全库存不能为负数` / `起订量至少 1` / `一次最多保存 50 条补货参数` / `一次最多选择 200 个 SKU` / `开始日期不能晚于结束日期` / `补货单不存在` / `重复标记已下单，请刷新` / `已下单的补货单不能取消` / 未登录 401。
