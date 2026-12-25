@@ -197,6 +197,25 @@ def main():
     original = {int(r[0]): int(r[3]) for r in rows}
     created_orders = []
 
+    # 「零销量兜底」必须用一个近 30 天真没卖过的 SKU：全量回归里前面的套件会买走演示 SKU
+    # （日均 > 0），拿 base 当零销量样本必然算错。这里按「窗口内无已付款明细」现挑一个，
+    # 并把库存纳入快照以便清场还原。
+    others = ",".join(str(x) for x in (base_sku, second_sku, rich_sku, no_rule_sku))
+    zero_rows = db_rows(
+        "select s.id, s.stock from yichen_mall.pms_sku s "
+        "where s.deleted = 0 and s.status = 1 and s.id not in (" + others + ") "
+        "  and not exists (select 1 from yichen_mall.oms_order_item i "
+        "                  join yichen_mall.oms_order o on o.id = i.order_id "
+        "                  where i.sku_id = s.id and i.deleted = 0 "
+        "                    and o.pay_time is not null "
+        "                    and o.pay_time >= now() - interval 30 day) "
+        "order by s.id limit 1;"
+    )
+    if not zero_rows:
+        sys.exit("找不到近 30 天零销量的在售 SKU，无法验证零销量兜底（演示数据不足？）")
+    zero_sku = int(zero_rows[0][0])
+    original[zero_sku] = int(zero_rows[0][1])
+
     # ---------- 1. 权限 ----------
     st, r = call("GET", "/api/admin/replenish/preview")
     check("匿名访问补货建议被拒（401）", st == 401, f"{st} {r}")
@@ -261,9 +280,12 @@ def main():
     check("启停非法值被 400 拦下", code_of((st, r)) == 400 and "启停只能是 0 或 1" in msg_of((st, r)), f"{st} {r}")
 
     # ---------- 4. 建议算法 ----------
+    # 零销量 SKU：安全 40 / 起订 5，库存清零 → 目标 = 0 + 40，按 5 取整仍是 40
+    save_rules([{"skuId": zero_sku, "safetyStock": 40, "coverDays": 15, "minOrderQty": 5}])
     set_stock(base_sku, 0)
     set_stock(second_sku, 0)
     set_stock(rich_sku, 5000)
+    set_stock(zero_sku, 0)
     st, r = preview(salesDays=30)
     rows_now = (data_of((st, r)) or {}).get("rows") or []
     base_row = preview_row(rows_now, base_sku)
@@ -273,8 +295,10 @@ def main():
               base_row.get("dailySales"), 45, 40, 0, 5), base_row)
     check("建议量是起订量的整数倍",
           base_row and base_row.get("suggestQty") % 5 == 0, base_row)
-    check("零销量兜底为安全库存（base 40 / moq 5 → 40）",
-          base_row and base_row.get("suggestQty") == 40, base_row)
+    zero_row = preview_row(rows_now, zero_sku)
+    check("零销量兜底为安全库存（日均 0 / 安全 40 / moq 5 → 40）",
+          zero_row and float(zero_row.get("dailySales")) == 0 and zero_row.get("suggestQty") == 40,
+          zero_row)
     rich_row = preview_row(rows_now, rich_sku)
     check("库存充足的行建议量为 0", rich_row and rich_row.get("suggestQty") == 0, rich_row)
 
