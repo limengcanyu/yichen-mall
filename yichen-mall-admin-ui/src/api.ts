@@ -742,6 +742,10 @@ export interface ReplenishReceiptLine {
   /** 检验结论：1 全合格 2 含让步 3 部分拒收 4 全拒收 */
   conclusion?: number | null
   conclusionLabel?: string | null
+  /** 该行已退供应商件数（M59） */
+  returnedQty?: number | null
+  /** 剩余可退件数 = 拒收 − 已退（M59） */
+  returnableQty?: number | null
 }
 
 /** 到货单（一次登记一张，按 id 倒序）。 */
@@ -952,6 +956,132 @@ export function exportReplenishCsv(id: number | string): Promise<CsvFileResult> 
   return downloadCsvExport(`/api/admin/replenish/orders/${id}/export`, {})
 }
 
+/** 采购退货单列表行（M59），也用于详情头部。 */
+export interface PurchaseReturnRow {
+  id: number
+  returnNo: string
+  /** 来源补货单 */
+  orderId: number
+  replenishNo: string
+  supplierId?: number | null
+  supplierName?: string | null
+  /** 0 待退货 1 已退货 2 已取消 */
+  status: number
+  statusLabel: string
+  totalQty: number
+  itemCount: number
+  reason?: string | null
+  remark?: string | null
+  createdBy?: string | null
+  createdAt?: string | null
+  finishedAt?: string | null
+  finishedBy?: string | null
+  canceledAt?: string | null
+  canceledBy?: string | null
+}
+
+/** 退货单明细行：一条到货批次的拒收集。 */
+export interface PurchaseReturnLine {
+  id: number
+  receiptItemId: number
+  receiptNo?: string | null
+  orderItemId?: number | null
+  skuId?: number | null
+  skuNo?: string | null
+  skuName?: string | null
+  /** 该到货行拒收总数快照 */
+  rejectedQty: number
+  /** 本次退货件数 */
+  returnQty: number
+}
+
+export interface PurchaseReturnDetail {
+  order: PurchaseReturnRow
+  items: PurchaseReturnLine[]
+}
+
+export interface PurchaseReturnPage {
+  total: number
+  records: PurchaseReturnRow[]
+}
+
+/** 可退清单的一行：一张到货批次的可退额度。 */
+export interface PurchaseReturnableRow {
+  receiptItemId: number
+  receiptId?: number | null
+  receiptNo?: string | null
+  receiptCreatedAt?: string | null
+  orderItemId?: number | null
+  skuId?: number | null
+  skuNo?: string | null
+  skuName?: string | null
+  /** 该批拒收件数 */
+  rejectedQty: number
+  /** 已退件数 */
+  returnedQty: number
+  /** 剩余可退 = 拒收 − 已退 */
+  returnableQty: number
+}
+
+/** 建单结果：建完恒为「待退货」，去「采购退货」页确认已退。 */
+export interface PurchaseReturnCreated {
+  id: number
+  returnNo: string
+  totalQty: number
+  status: number
+  statusLabel: string
+}
+
+/** 退货单列表：keyword 同时匹配退货单号与补货单号，to 含当天。 */
+export function adminPurchaseReturns(
+  params: {
+    status?: number
+    orderId?: number
+    supplierId?: number
+    keyword?: string
+    from?: string
+    to?: string
+    pageNo?: number
+    pageSize?: number
+  } = {},
+): Promise<PurchaseReturnPage> {
+  return api.get('/admin/purchase-returns', { params }) as any
+}
+
+export function adminPurchaseReturnDetail(id: number | string): Promise<PurchaseReturnDetail> {
+  return api.get(`/admin/purchase-returns/${id}`) as any
+}
+
+/** 某张补货单的可退清单：只出「拒收 − 已退 > 0」的到货行。 */
+export function adminPurchaseReturnable(
+  orderId: number | string,
+): Promise<PurchaseReturnableRow[]> {
+  return api.get('/admin/purchase-returns/returnable', { params: { orderId } }) as any
+}
+
+/**
+ * 建退货单：服务端按到货批次重算额度并抢占，不写任何库存流水。
+ *
+ * 一件也退不了/超额度/到货行不属于该单都会被拒。
+ */
+export function adminPurchaseReturnCreate(body: {
+  orderId: number
+  reason: string
+  remark?: string
+  items: Array<{ receiptItemId: number; returnQty: number }>
+}): Promise<PurchaseReturnCreated> {
+  return api.post('/admin/purchase-returns', body) as any
+}
+
+/** 确认已退（只 0→1，重复调用幂等）。 */
+export function adminPurchaseReturnConfirm(id: number | string): Promise<PurchaseReturnRow> {
+  return api.post(`/admin/purchase-returns/${id}/confirm`) as any
+}
+
+/** 取消退货单（只 0→2，释放已占额度）。 */
+export function adminPurchaseReturnCancel(id: number | string): Promise<PurchaseReturnRow> {
+  return api.post(`/admin/purchase-returns/${id}/cancel`) as any
+}
 export function logout() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)

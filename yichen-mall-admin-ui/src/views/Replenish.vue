@@ -438,6 +438,9 @@
           >
             登记到货
           </el-button>
+          <el-button v-if="detailReturnableQty > 0" type="warning" @click="openPurchaseReturn">
+            申请退货（{{ detailReturnableQty }} 件）
+          </el-button>
           <el-button
             v-if="detail.data?.order.status === 0"
             type="warning"
@@ -541,6 +544,13 @@
         </div>
       </template>
     </el-drawer>
+
+    <PurchaseReturnDrawer
+      v-model="purchaseReturn.visible"
+      :order-id="purchaseReturn.orderId"
+      :replenish-no="purchaseReturn.replenishNo"
+      @created="onPurchaseReturnCreated"
+    />
   </div>
 </template>
 
@@ -602,6 +612,7 @@ import {
 import { formatDateTime } from '../utils/settlement'
 import { saveBlob } from '../utils/csvExport'
 import { skuSupplierText, skuSupplierWarn, supplierLabel } from '../utils/supplier'
+import PurchaseReturnDrawer from '../components/PurchaseReturnDrawer.vue'
 
 interface RuleDraft {
   skuId: number
@@ -651,6 +662,27 @@ const ruleDrawer = reactive({
 const detail = reactive({
   visible: false,
   data: null as ReplenishOrderDetail | null,
+})
+
+/** 采购退货抽屉（M59）：只能从补货单详情里的拒收行发起。 */
+const purchaseReturn = reactive({
+  visible: false,
+  orderId: null as number | null,
+  replenishNo: null as string | null,
+})
+
+/** 详情里到货记录还能退的件数合计（0 表示没有拒收或已全额退完）。 */
+const detailReturnableQty = computed(() => {
+  const receipts = detail.data?.receipts || []
+  return receipts.reduce(
+    (sum, entry) =>
+      sum +
+      (entry.items || []).reduce(
+        (lineSum, item) => lineSum + Math.max(0, Number(item.returnableQty ?? 0)),
+        0,
+      ),
+    0,
+  )
 })
 
 const receiving = ref(false)
@@ -1050,6 +1082,27 @@ async function submitReceipt() {
   } finally {
     receiving.value = false
   }
+}
+
+/** 打开采购退货抽屉：来源固定为当前详情里的补货单（退货额度按到货批次算）。 */
+function openPurchaseReturn() {
+  const order = detail.data?.order
+  if (!order) return
+  if (detailReturnableQty.value <= 0) {
+    ElMessage.info('这张单没有可退的拒收件')
+    return
+  }
+  purchaseReturn.orderId = order.id
+  purchaseReturn.replenishNo = order.replenishNo
+  // 两层抽屉上下叠着会把背景压成一条缝，跟登记到货一样先收起详情
+  detail.visible = false
+  purchaseReturn.visible = true
+}
+
+/** 建完退货单：列表刷新即可，退货不改变补货单状态与库存。 */
+function onPurchaseReturnCreated() {
+  loadOrders()
+  loadPendingCount()
 }
 
 onMounted(reloadAll)
