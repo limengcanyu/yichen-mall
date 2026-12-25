@@ -12,7 +12,8 @@
 #      refund-batch / ship-batch / coupon / order-center / favorite / logistics / return-trace / freight /
 #      promotion / flash-sale /
 #      product-bulk / points / comment-reward / sign-in / point-exchange / recon / dashboard / tenant /
-#      shop-entry / shop-dashboard / tenant-expire / tenant-isolation 三十套回归
+#      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
+#      tenant-expire 三十三套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -117,7 +118,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 30 套端到端回归 …\n'
+printf '\n[e2e] 开始 33 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -161,6 +162,9 @@ run "店铺数据隔离" scripts/tenant_isolation_e2e.py
 run "库存补货" scripts/replenish_e2e.py
 # 采购到货接着补货跑：它要拿补货单做入库，同样只动演示 SKU 库存并在收尾还原
 run "采购到货" scripts/replenish_receipt_e2e.py
+# 供应商与拆单：临时建 3 家供应商挂到演示 SKU 上，验证三态赋值与按供应商拆单，
+# 收尾删自己建的供应商并还原 SKU 的主供应商与库存
+run "供应商与拆单" scripts/supplier_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
