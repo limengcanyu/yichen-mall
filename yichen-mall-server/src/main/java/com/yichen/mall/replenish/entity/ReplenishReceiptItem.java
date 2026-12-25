@@ -42,6 +42,9 @@ public class ReplenishReceiptItem {
 
     /** 本次拒收件数（M58，不入库） */
     private Integer rejectedQty;
+
+    /** 累计已退件数（M59，生成退货单 +N / 取消 -N；可退 = rejectedQty − returnedQty） */
+    private Integer returnedQty;
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -129,6 +132,14 @@ public class ReplenishReceiptItem {
 
     public void setRejectedQty(Integer rejectedQty) {
         this.rejectedQty = rejectedQty;
+    }
+
+    public Integer getReturnedQty() {
+        return returnedQty;
+    }
+
+    public void setReturnedQty(Integer returnedQty) {
+        this.returnedQty = returnedQty;
     }
 
     public Long getTenantId() {

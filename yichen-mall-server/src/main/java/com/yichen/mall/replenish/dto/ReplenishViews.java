@@ -169,16 +169,20 @@ public final class ReplenishViews {
             @Schema(description = "本次让步接收件数", example = "1") Integer concededQty,
             @Schema(description = "本次拒收件数（不入库）", example = "1") Integer rejectedQty,
             @Schema(description = "检验结论：1 全合格 2 含让步 3 部分拒收 4 全拒收", example = "3") Integer conclusion,
-            @Schema(description = "检验结论中文名", example = "部分拒收") String conclusionLabel) {
+            @Schema(description = "检验结论中文名", example = "部分拒收") String conclusionLabel,
+            @Schema(description = "该到货行累计已退件数（M59）", example = "1") Integer returnedQty,
+            @Schema(description = "该到货行剩余可退件数 = 拒收 − 已退（M59）", example = "1") Integer returnableQty) {
 
         public static ReceiptItemView of(ReplenishReceiptItem item) {
             int qualified = item.getQualifiedQty() == null ? 0 : item.getQualifiedQty();
             int conceded = item.getConcededQty() == null ? 0 : item.getConcededQty();
             int rejected = item.getRejectedQty() == null ? 0 : item.getRejectedQty();
+            int returned = item.getReturnedQty() == null ? 0 : item.getReturnedQty();
             Integer conclusion = conclusionOf(qualified, conceded, rejected);
             return new ReceiptItemView(item.getOrderItemId(), item.getSkuId(), item.getSkuNo(),
                     item.getSkuName(), item.getArrivedQty(), qualified, conceded, rejected,
-                    conclusion, conclusionLabelOf(conclusion));
+                    conclusion, conclusionLabelOf(conclusion),
+                    returned, Math.max(rejected - returned, 0));
         }
 
         /** 检验结论：拒收占满 → 4；有拒收 → 3；有让步 → 2；否则 1（现算，不落列）。 */
