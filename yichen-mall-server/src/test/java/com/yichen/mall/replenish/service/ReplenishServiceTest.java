@@ -7,7 +7,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.product.entity.Supplier;
 import com.yichen.mall.product.service.CsvCodec;
+import com.yichen.mall.product.service.SupplierService;
 import com.yichen.mall.replenish.dto.ReplenishRequests;
 import com.yichen.mall.replenish.dto.ReplenishViews;
 import com.yichen.mall.replenish.entity.ReplenishOrder;
@@ -34,9 +36,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -55,6 +59,9 @@ import static org.mockito.Mockito.when;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class ReplenishServiceTest {
 
+    private static final java.util.concurrent.atomic.AtomicLong NEXT_ORDER_ID =
+            new java.util.concurrent.atomic.AtomicLong(900L);
+
     @Mock
     private ReplenishRuleMapper ruleMapper;
 
@@ -70,6 +77,9 @@ class ReplenishServiceTest {
     @Mock
     private ReplenishReceiptService receiptService;
 
+    @Mock
+    private SupplierService supplierService;
+
     private ReplenishService service;
 
     /** LambdaUpdateWrapper 需要实体元数据缓存；纯单测无 Spring 容器，手动初始化。 */
@@ -84,8 +94,17 @@ class ReplenishServiceTest {
     @BeforeEach
     void setUp() {
         service = new ReplenishService(ruleMapper, orderMapper, itemMapper, queryMapper,
-                new CsvCodec(), receiptService, 10);
+                new CsvCodec(), receiptService, supplierService, 10);
         when(orderMapper.selectCount(any(Wrapper.class))).thenReturn(0L);
+        when(supplierService.byIds(any())).thenReturn(Map.of());
+        // 插入不回填自增 id，这里补上：拆单结果的 orderId 就是插入后拿到的 id
+        when(orderMapper.insert(any(ReplenishOrder.class))).thenAnswer(invocation -> {
+            ReplenishOrder inserted = invocation.getArgument(0);
+            if (inserted.getId() == null) {
+                inserted.setId(NEXT_ORDER_ID.incrementAndGet());
+            }
+            return 1;
+        });
     }
 
     // ---------- 算法 ----------
@@ -304,7 +323,7 @@ class ReplenishServiceTest {
     void previewSkipsNoRuleCountWhenThresholdDisabled() {
         ReplenishService noThreshold =
                 new ReplenishService(ruleMapper, orderMapper, itemMapper, queryMapper,
-                        new CsvCodec(), receiptService, -1);
+                        new CsvCodec(), receiptService, supplierService, -1);
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
 
         ReplenishViews.PreviewView view = noThreshold.preview(null, null, null, null);
@@ -414,6 +433,99 @@ class ReplenishServiceTest {
                 () -> service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 0, null), "admin"));
         assertThrows(BizException.class,
                 () -> service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 91, null), "admin"));
+    }
+
+    @Test
+    void createOrderSplitsBySupplierAndKeepsTopLevelForSingleOrder() {
+        when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(
+                sku(7L, 0, 1L), sku(8L, 0, 2L), sku(9L, 0, null)));
+        when(ruleMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(rule(1L, 7L), rule(2L, 8L), rule(3L, 9L)));
+        when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
+        when(orderMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+        when(supplierService.byIds(any())).thenReturn(Map.of(
+                1L, supplier(1L, "华东数码供应链", 1),
+                2L, supplier(2L, "深圳优选电子", 1)));
+
+        ReplenishViews.CreateResult result = service.createOrder(
+                new ReplenishRequests.OrderCreate(List.of(9L, 8L, 7L), 30, null), "admin");
+
+        // 三家（含未指定）→ 三张单，顺序 = supplier_id 升序、未指定排最后
+        assertEquals(3, result.created());
+        assertEquals(3, result.orderCount());
+        assertEquals(3, result.orders().size());
+        assertNull(result.orderId());
+        assertNull(result.replenishNo());
+        assertTrue(result.splitHint().contains("3 张补货单"));
+        assertTrue(result.splitHint().contains("未指定供应商"));
+        assertEquals(java.util.Arrays.asList(1L, 2L, null), result.orders().stream()
+                .map(ReplenishViews.CreatedOrder::supplierId).toList());
+        assertEquals("华东数码供应链", result.orders().get(0).supplierName());
+        assertNull(result.orders().get(2).supplierName());
+        assertEquals(15, result.totalQty());
+        verify(orderMapper, times(3)).insert(any(ReplenishOrder.class));
+        verify(itemMapper, times(3)).insert(any(ReplenishOrderItem.class));
+    }
+
+    @Test
+    void createOrderReturnsTopLevelFieldsWhenSingleSupplier() {
+        when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0, 5L), sku(8L, 0, 5L)));
+        when(ruleMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(rule(1L, 7L), rule(2L, 8L)));
+        when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
+        when(orderMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+        when(supplierService.byIds(any())).thenReturn(Map.of(5L, supplier(5L, "云栖自营仓", 1)));
+
+        ReplenishViews.CreateResult result = service.createOrder(
+                new ReplenishRequests.OrderCreate(List.of(7L, 8L), 30, null), "admin");
+
+        assertEquals(1, result.orderCount());
+        assertNotNull(result.orderId());
+        assertNotNull(result.replenishNo());
+        assertNull(result.splitHint());
+        assertEquals(5L, result.orders().get(0).supplierId());
+        assertEquals(2, result.orders().get(0).itemCount());
+        verify(orderMapper).insert(any(ReplenishOrder.class));
+    }
+
+    @Test
+    void createOrderSnapshotsSupplierNameOnHeader() {
+        when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0, 3L)));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1L, 7L)));
+        when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
+        when(orderMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+        when(supplierService.byIds(any())).thenReturn(Map.of(3L, supplier(3L, "云栖自营仓", 1)));
+
+        service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 30, null), "admin");
+
+        ArgumentCaptor<ReplenishOrder> captor = ArgumentCaptor.forClass(ReplenishOrder.class);
+        verify(orderMapper).insert(captor.capture());
+        assertEquals(3L, captor.getValue().getSupplierId());
+        assertEquals("云栖自营仓", captor.getValue().getSupplierName());
+    }
+
+    @Test
+    void previewMarksInactiveSupplierWithoutBlocking() {
+        when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(sku(7L, 0, 2L), sku(8L, 0, 1L)));
+        when(ruleMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(rule(1L, 7L), rule(2L, 8L)));
+        when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
+        when(queryMapper.countLowStockWithoutRule(10)).thenReturn(0);
+        when(supplierService.byIds(any())).thenReturn(Map.of(
+                1L, supplier(1L, "华东数码供应链", 1),
+                2L, supplier(2L, "深圳优选电子", 0)));
+
+        ReplenishViews.PreviewView view = service.preview(30, 15, null, null);
+
+        ReplenishViews.PreviewRow stopped = view.rows().stream()
+                .filter(row -> row.skuId().equals(7L)).findFirst().orElseThrow();
+        ReplenishViews.PreviewRow active = view.rows().stream()
+                .filter(row -> row.skuId().equals(8L)).findFirst().orElseThrow();
+        assertEquals("深圳优选电子", stopped.supplierName());
+        assertTrue(stopped.supplierInactive());
+        assertEquals("华东数码供应链", active.supplierName());
+        assertFalse(active.supplierInactive());
+        assertEquals(2, view.suggestCount());
     }
 
     // ---------- 状态流转 ----------
@@ -534,8 +646,22 @@ class ReplenishServiceTest {
     // ---------- 夹具 ----------
 
     private static ReplenishSkuRow sku(Long skuId, int stock) {
+        return sku(skuId, stock, null);
+    }
+
+    private static ReplenishSkuRow sku(Long skuId, int stock, Long supplierId) {
         return new ReplenishSkuRow(skuId, 100L + skuId, "SKU-" + skuId, "规格" + skuId,
-                "商品" + skuId, stock, 0, 1);
+                "商品" + skuId, stock, 0, 1, supplierId);
+    }
+
+    private static Supplier supplier(Long id, String name, int status) {
+        Supplier supplier = new Supplier();
+        supplier.setId(id);
+        supplier.setCode("SUP" + String.format("%04d", id));
+        supplier.setName(name);
+        supplier.setStatus(status);
+        supplier.setTenantId(0L);
+        return supplier;
     }
 
     private static ReplenishRule rule(Long id, Long skuId) {

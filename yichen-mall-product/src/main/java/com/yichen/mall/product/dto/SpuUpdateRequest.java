@@ -78,6 +78,10 @@ public class SpuUpdateRequest {
         @Max(value = 1, message = "SKU 状态非法")
         private Integer status;
 
+        /** 主供应商 ID（M57）：null/缺省 = 不动，0 = 清空，正数 = 设为该供应商 */
+        @Min(value = 0, message = "供应商 ID 非法")
+        private Long supplierId;
+
         public Long getId() {
             return id;
         }
@@ -116,6 +120,14 @@ public class SpuUpdateRequest {
 
         public void setStock(Integer stock) {
             this.stock = stock;
+        }
+
+        public Long getSupplierId() {
+            return supplierId;
+        }
+
+        public void setSupplierId(Long supplierId) {
+            this.supplierId = supplierId;
         }
 
         public Integer getStatus() {

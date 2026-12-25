@@ -26,7 +26,7 @@ public interface ReplenishQueryMapper {
             <script>
             SELECT s.id AS sku_id, s.spu_id, s.sku_no,
                    s.name AS sku_name, p.name AS spu_name,
-                   s.stock, s.locked_stock, s.status
+                   s.stock, s.locked_stock, s.status, s.supplier_id
             FROM pms_sku s
             JOIN pms_spu p ON p.id = s.spu_id
             WHERE s.deleted = 0 AND p.deleted = 0 AND s.status = 1

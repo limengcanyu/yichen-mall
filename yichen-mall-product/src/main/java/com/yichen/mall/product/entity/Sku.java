@@ -22,6 +22,9 @@ public class Sku {
 
     private Long spuId;
 
+    /** 主供应商 ID（M57，pms_supplier.id，可空：一个 SKU 一个主供应商，不做多供应商/报价） */
+    private Long supplierId;
+
     private String name;
 
     private BigDecimal price;
@@ -58,6 +61,14 @@ public class Sku {
 
     public void setSkuNo(String skuNo) {
         this.skuNo = skuNo;
+    }
+
+    public Long getSupplierId() {
+        return supplierId;
+    }
+
+    public void setSupplierId(Long supplierId) {
+        this.supplierId = supplierId;
     }
 
     public Long getSpuId() {

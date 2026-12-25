@@ -98,6 +98,18 @@ INSERT INTO pms_sku (id, spu_id, name, price, stock, locked_stock, status, tenan
   (1023, 141, '500g 装', 39.00, 600, 0, 1, 0),
   (1024, 141, '1kg 装', 69.00, 400, 0, 1, 0);
 
+-- 4.3 演示 SKU 的主供应商（M57）：数码/平板挂华东、穿戴/电脑配件挂深圳优选、
+-- 服饰家居挂云栖自营；咖啡与灰枣（1021~1024）**故意不设**，用来演示补货单里的
+-- 「未指定供应商」分组。供应商由 V38 播种，这里按编码 JOIN 取 id（VALUES 里不支持子查询）。
+UPDATE pms_sku s
+    JOIN pms_supplier p ON p.deleted = 0 AND p.code = CASE
+        WHEN s.id IN (1000, 1001, 1002, 1003, 1004, 1005) THEN 'SUP0001'
+        WHEN s.id IN (1006, 1007, 1008, 1009, 1010, 1011) THEN 'SUP0002'
+        WHEN s.id BETWEEN 1012 AND 1020 THEN 'SUP0003'
+        ELSE NULL END
+SET s.supplier_id = p.id
+WHERE s.id BETWEEN 1000 AND 1024;
+
 -- ---------- 6. 演示评价 ----------
 -- 说明：这些是「展示用」评价，不绑定真实订单——
 --   order_id / order_item_id 用负数占位（真实订单与明细都是自增正数），

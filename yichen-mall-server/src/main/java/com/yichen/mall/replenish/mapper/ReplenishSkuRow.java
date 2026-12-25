@@ -15,7 +15,9 @@ public record ReplenishSkuRow(
         String spuName,
         Integer stock,
         Integer lockedStock,
-        Integer status) {
+        Integer status,
+        /** 主供应商 ID（M57，可空） */
+        Long supplierId) {
 
     /** 可售 = stock − locked_stock，全仓唯一口径（与看板低库存、商品列表一致）。 */
     public int available() {

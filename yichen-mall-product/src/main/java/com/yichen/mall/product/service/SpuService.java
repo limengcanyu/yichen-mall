@@ -1,6 +1,7 @@
 package com.yichen.mall.product.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.PageQuery;
@@ -12,6 +13,7 @@ import com.yichen.mall.product.dto.SpuUpdateRequest;
 import com.yichen.mall.product.entity.Category;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
+import com.yichen.mall.product.entity.Supplier;
 import com.yichen.mall.product.mapper.CategoryMapper;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
@@ -27,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -73,11 +76,12 @@ public class SpuService {
     private final SpuNoService spuNoService;
     private final CatalogCountCache catalogCountCache;
     private final SpuImageService spuImageService;
+    private final SupplierService supplierService;
 
     public SpuService(SpuMapper spuMapper, SkuMapper skuMapper, CategoryMapper categoryMapper,
                       SkuReferenceChecker skuReferenceChecker, FlashSaleService flashSaleService,
                       SpuNoService spuNoService, CatalogCountCache catalogCountCache,
-                      SpuImageService spuImageService) {
+                      SpuImageService spuImageService, SupplierService supplierService) {
         this.spuMapper = spuMapper;
         this.skuMapper = skuMapper;
         this.categoryMapper = categoryMapper;
@@ -86,6 +90,7 @@ public class SpuService {
         this.spuNoService = spuNoService;
         this.catalogCountCache = catalogCountCache;
         this.spuImageService = spuImageService;
+        this.supplierService = supplierService;
     }
 
     /**
@@ -119,6 +124,8 @@ public class SpuService {
             sku.setPrice(item.getPrice());
             sku.setStock(item.getStock());
             sku.setStatus(1);
+            // 主供应商（M57）：0 与 null 同义（未指定），正数必须是存在的供应商
+            sku.setSupplierId(supplierService.normalizeSkuSupplier(normalizeSupplierId(item.getSupplierId())));
             sku.setTenantId(TenantContext.getTenantId());
             skuMapper.insert(sku);
             spuNoService.ensureSkuNo(sku, spuNo);
@@ -172,6 +179,14 @@ public class SpuService {
                 target.setStatus(item.getStatus());
             }
             skuMapper.updateById(target);
+            // 供应商（M57）：null 不动、0 清空、正数设置——清空必须走 set()，
+            // updateById 会跳过 null 写不进去
+            if (item.getSupplierId() != null) {
+                Long supplierId = normalizeSupplierId(item.getSupplierId());
+                skuMapper.update(null, new LambdaUpdateWrapper<Sku>()
+                        .eq(Sku::getId, target.getId())
+                        .set(Sku::getSupplierId, supplierService.normalizeSkuSupplier(supplierId)));
+            }
         }
         for (Sku old : existing) {
             if (seenIds.contains(old.getId())) {
@@ -193,6 +208,11 @@ public class SpuService {
         spuImageService.replace(id, SpuImageService.TYPE_DETAIL, request.getDetailImages());
     }
 
+    /** 供应商 ID 归一：null 与 0 都表示「未指定供应商」，其余原样（存在性由 SupplierService 校验）。 */
+    private static Long normalizeSupplierId(Long supplierId) {
+        return supplierId == null || supplierId == 0L ? null : supplierId;
+    }
+
     private Sku newSku(Long spuId, SpuUpdateRequest.SkuItem item) {
         Sku sku = new Sku();
         sku.setSpuId(spuId);
@@ -200,6 +220,7 @@ public class SpuService {
         sku.setPrice(item.getPrice());
         sku.setStock(item.getStock() == null ? 0 : item.getStock());
         sku.setStatus(item.getStatus() == null ? 1 : item.getStatus());
+        sku.setSupplierId(supplierService.normalizeSkuSupplier(normalizeSupplierId(item.getSupplierId())));
         sku.setTenantId(TenantContext.getTenantId());
         return sku;
     }
@@ -235,12 +256,18 @@ public class SpuService {
         putImages(result, id);
         // 管理端详情看主数据原价（活动价只在买家侧生效），故不传限时折扣；
         // 锁定库存与 SKU 状态只在管理端下发，买家侧 skuToMap 不带（避免内部数据外泄）
-        List<Map<String, Object>> skus = skuMapper.selectList(new LambdaQueryWrapper<Sku>()
-                        .eq(Sku::getSpuId, id)).stream()
+        List<Sku> skuList = skuMapper.selectList(new LambdaQueryWrapper<Sku>().eq(Sku::getSpuId, id));
+        // 主供应商名称一次 IN 取回（不给每行一次单查）
+        Map<Long, Supplier> suppliers = supplierService.byIds(skuList.stream()
+                .map(Sku::getSupplierId).filter(Objects::nonNull).toList());
+        List<Map<String, Object>> skus = skuList.stream()
                 .map(sku -> {
                     Map<String, Object> row = skuToMap(sku, null);
                     row.put("lockedStock", sku.getLockedStock() == null ? 0 : sku.getLockedStock());
                     row.put("status", sku.getStatus());
+                    row.put("supplierId", sku.getSupplierId());
+                    Supplier supplier = sku.getSupplierId() == null ? null : suppliers.get(sku.getSupplierId());
+                    row.put("supplierName", supplier == null ? null : supplier.getName());
                     return row;
                 })
                 .toList();

@@ -68,6 +68,9 @@ public class SpuCreateRequest {
         @Min(value = 0, message = "SKU 库存不能为负数")
         private Integer stock;
 
+        /** 主供应商 ID（M57，可空）：0 与 null 都按「未指定供应商」处理，非 0 必须是存在的供应商 */
+        private Long supplierId;
+
         public String getSkuNo() {
             return skuNo;
         }
@@ -98,6 +101,14 @@ public class SpuCreateRequest {
 
         public void setStock(Integer stock) {
             this.stock = stock;
+        }
+
+        public Long getSupplierId() {
+            return supplierId;
+        }
+
+        public void setSupplierId(Long supplierId) {
+            this.supplierId = supplierId;
         }
     }
 

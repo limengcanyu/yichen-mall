@@ -29,6 +29,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,6 +53,7 @@ class SpuServiceTest {
     private SpuNoService spuNoService;
     private CatalogCountCache catalogCountCache;
     private SpuImageService spuImageService;
+    private SupplierService supplierService;
     /** 可控时钟：验证 TTL 过期不必真的等 30 秒。 */
     private final java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(
             1_000_000L);
@@ -87,8 +89,11 @@ class SpuServiceTest {
         spuImageService = mock(SpuImageService.class);
         org.mockito.Mockito.when(spuImageService.imagesOf(any()))
                 .thenReturn(SpuImageService.SpuImages.EMPTY);
+        // 供应商（M57）：默认没有供应商，SKU 的 supplierId 走「未指定」
+        supplierService = mock(SupplierService.class);
+        org.mockito.Mockito.when(supplierService.byIds(any())).thenReturn(java.util.Map.of());
         service = new SpuService(spuMapper, skuMapper, categoryMapper, skuReferenceChecker,
-                flashSaleService, spuNoService, catalogCountCache, spuImageService);
+                flashSaleService, spuNoService, catalogCountCache, spuImageService, supplierService);
     }
 
     @Test
@@ -127,6 +132,55 @@ class SpuServiceTest {
         assertEquals("SP000200", spuCaptor.getValue().getSpuNo());
         assertEquals("SP000200-0201", skuCaptor.getAllValues().get(0).getSkuNo());
         assertEquals("SP000200-0202", skuCaptor.getAllValues().get(1).getSkuNo());
+    }
+
+    @Test
+    void createStoresSkuSupplierAndTreatsZeroAsUnset() {
+        SpuCreateRequest request = new SpuCreateRequest();
+        request.setName("新疆灰枣");
+        request.setCategoryId(142L);
+        SpuCreateRequest.SkuItem withSupplier = skuItem("500g", "39.00", 100);
+        withSupplier.setSupplierId(9L);
+        SpuCreateRequest.SkuItem zeroPicksNoSupplier = skuItem("1kg", "69.00", 50);
+        zeroPicksNoSupplier.setSupplierId(0L);
+        request.setSkus(List.of(withSupplier, zeroPicksNoSupplier));
+        when(spuMapper.insert(any(Spu.class))).thenAnswer(inv -> {
+            inv.getArgument(0, Spu.class).setId(200L);
+            return 1;
+        });
+        when(skuMapper.insert(any(Sku.class))).thenReturn(1);
+        org.mockito.Mockito.when(supplierService.normalizeSkuSupplier(any()))
+                .thenAnswer(inv -> inv.getArgument(0));
+
+        service.create(request);
+
+        ArgumentCaptor<Sku> skuCaptor = ArgumentCaptor.forClass(Sku.class);
+        verify(skuMapper, times(2)).insert(skuCaptor.capture());
+        assertEquals(9L, skuCaptor.getAllValues().get(0).getSupplierId());
+        // 0 与 null 同义：不挂供应商，也不报错
+        assertNull(skuCaptor.getAllValues().get(1).getSupplierId());
+    }
+
+    @Test
+    void updateClearsSkuSupplierWithZero() {
+        when(spuMapper.selectById(200L)).thenReturn(spu(200L, 1));
+        Sku target = sku(1023L, 200L, "39.00");
+        target.setSupplierId(9L);
+        when(skuMapper.selectList(any())).thenReturn(List.of(target));
+        SpuUpdateRequest request = new SpuUpdateRequest();
+        request.setName("改个名");
+        request.setCategoryId(142L);
+        SpuUpdateRequest.SkuItem item = new SpuUpdateRequest.SkuItem();
+        item.setId(1023L);
+        item.setName("SKU-1023");
+        item.setPrice(new BigDecimal("39.00"));
+        item.setSupplierId(0L);
+        request.setSkus(List.of(item));
+
+        service.update(200L, request);
+
+        // 清空必须走 set()：updateById 会跳过 null，直接改实体清不掉
+        verify(skuMapper).update(org.mockito.ArgumentMatchers.isNull(), any());
     }
 
     @Test
@@ -573,7 +627,7 @@ class SpuServiceTest {
     private void recreateService(CatalogCountCache cache) {
         catalogCountCache = cache;
         service = new SpuService(spuMapper, skuMapper, categoryMapper, skuReferenceChecker,
-                flashSaleService, spuNoService, cache, spuImageService);
+                flashSaleService, spuNoService, cache, spuImageService, supplierService);
     }
 
     private void stubEmptyMallPage() {

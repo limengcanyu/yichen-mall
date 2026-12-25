@@ -6,7 +6,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.product.entity.Supplier;
 import com.yichen.mall.product.service.CsvCodec;
+import com.yichen.mall.product.service.SupplierService;
 import com.yichen.mall.replenish.dto.ReplenishRequests;
 import com.yichen.mall.replenish.dto.ReplenishViews;
 import com.yichen.mall.replenish.entity.ReplenishOrder;
@@ -28,6 +30,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -35,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -91,6 +95,7 @@ public class ReplenishService {
     private final ReplenishQueryMapper queryMapper;
     private final CsvCodec csvCodec;
     private final ReplenishReceiptService receiptService;
+    private final SupplierService supplierService;
     private final int lowStockThreshold;
 
     public ReplenishService(ReplenishRuleMapper ruleMapper,
@@ -99,6 +104,7 @@ public class ReplenishService {
                             ReplenishQueryMapper queryMapper,
                             CsvCodec csvCodec,
                             ReplenishReceiptService receiptService,
+                            SupplierService supplierService,
                             @Value("${yichen.mall.dashboard.low-stock-threshold:10}") int lowStockThreshold) {
         this.ruleMapper = ruleMapper;
         this.orderMapper = orderMapper;
@@ -106,6 +112,7 @@ public class ReplenishService {
         this.queryMapper = queryMapper;
         this.csvCodec = csvCodec;
         this.receiptService = receiptService;
+        this.supplierService = supplierService;
         this.lowStockThreshold = lowStockThreshold;
     }
 
@@ -269,6 +276,8 @@ public class ReplenishService {
                 : queryMapper.selectSkuRows(kw, new ArrayList<>(ruleSkuIds));
         Map<Long, BigDecimal> sales = dailySales(skuRows.stream().map(ReplenishSkuRow::skuId).toList(), days);
         Map<Long, ReplenishRule> rules = rulesBySkuIds(skuRows.stream().map(ReplenishSkuRow::skuId).toList());
+        // 主供应商（M57）：一次 IN 取回名称与启停，停用只提示、不阻断生成
+        Map<Long, Supplier> suppliers = suppliersOf(skuRows);
 
         List<ReplenishViews.PreviewRow> rows = new ArrayList<>();
         int suggestCount = 0;
@@ -288,8 +297,11 @@ public class ReplenishService {
             if (Boolean.TRUE.equals(onlyLow) && qty <= 0) {
                 continue;
             }
+            Supplier supplier = sku.supplierId() == null ? null : suppliers.get(sku.supplierId());
             rows.add(new ReplenishViews.PreviewRow(sku.skuId(), sku.skuNo(), sku.skuName(), sku.spuName(),
-                    sku.available(), daily, cover, rule.getSafetyStock(), rule.getMinOrderQty(), qty, true));
+                    sku.available(), daily, cover, rule.getSafetyStock(), rule.getMinOrderQty(), qty, true,
+                    sku.supplierId(), supplier == null ? null : supplier.getName(),
+                    supplier != null && supplier.getStatus() != null && supplier.getStatus() == Supplier.DISABLED));
         }
         rows.sort(Comparator.comparing(ReplenishViews.PreviewRow::suggestQty).reversed()
                 .thenComparing(ReplenishViews.PreviewRow::skuId));
@@ -357,23 +369,54 @@ public class ReplenishService {
             items.add(item);
         }
         if (items.isEmpty()) {
-            return new ReplenishViews.CreateResult(null, null, 0, 0, skipped);
+            return new ReplenishViews.CreateResult(null, null, 0, 0, 0, null, List.of(), skipped);
         }
         int totalQty = items.stream().mapToInt(ReplenishOrderItem::getSuggestQty).sum();
-        ReplenishOrder order = new ReplenishOrder();
-        order.setReplenishNo(nextReplenishNo());
-        order.setItemCount(items.size());
-        order.setTotalQty(totalQty);
-        order.setStatus(STATUS_PENDING);
-        order.setSalesDays(days);
-        order.setCreatedBy(operator);
-        order.setRemark(trimToNull(request.remark()));
-        orderMapper.insert(order);
+        Map<Long, Supplier> suppliers = suppliersOf(skus.values());
+
+        // 按主供应商拆单（M57）：分组顺序 = supplier_id 升序、未指定供应商的一组排最后；
+        // 「同 SKU 只允许一张待下单」在分组之前就按 SKU 判过，拆单不会产生漏检
+        items.sort(Comparator
+                .comparing((ReplenishOrderItem item) -> supplierIdOf(skus, item), Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(ReplenishOrderItem::getSkuId));
+        Map<Long, List<ReplenishOrderItem>> groups = new LinkedHashMap<>();
         for (ReplenishOrderItem item : items) {
-            item.setOrderId(order.getId());
-            itemMapper.insert(item);
+            groups.computeIfAbsent(supplierIdOf(skus, item), key -> new ArrayList<>()).add(item);
         }
-        return new ReplenishViews.CreateResult(order.getId(), order.getReplenishNo(), items.size(), totalQty, skipped);
+
+        List<ReplenishViews.CreatedOrder> created = new ArrayList<>();
+        for (Map.Entry<Long, List<ReplenishOrderItem>> group : groups.entrySet()) {
+            Long supplierId = group.getKey();
+            List<ReplenishOrderItem> groupItems = group.getValue();
+            ReplenishOrder order = new ReplenishOrder();
+            order.setReplenishNo(nextReplenishNo());
+            Supplier supplier = supplierId == null ? null : suppliers.get(supplierId);
+            order.setSupplierId(supplierId);
+            order.setSupplierName(supplier == null ? null : supplier.getName());
+            order.setItemCount(groupItems.size());
+            order.setTotalQty(groupItems.stream().mapToInt(ReplenishOrderItem::getSuggestQty).sum());
+            order.setStatus(STATUS_PENDING);
+            order.setSalesDays(days);
+            order.setCreatedBy(operator);
+            order.setRemark(trimToNull(request.remark()));
+            orderMapper.insert(order);
+            for (ReplenishOrderItem item : groupItems) {
+                item.setOrderId(order.getId());
+                itemMapper.insert(item);
+            }
+            created.add(new ReplenishViews.CreatedOrder(order.getId(), order.getReplenishNo(),
+                    supplierId, order.getSupplierName(), order.getItemCount(), order.getTotalQty()));
+        }
+
+        // 兼容旧调用方：只有一张单时顶层仍回填 orderId/replenishNo，多张时交给 orders[]
+        boolean single = created.size() == 1;
+        String splitHint = single ? null
+                : "按供应商拆成 " + created.size() + " 张补货单"
+                + (groups.containsKey(null) ? "（其中 1 张未指定供应商）" : "");
+        return new ReplenishViews.CreateResult(
+                single ? created.get(0).orderId() : null,
+                single ? created.get(0).replenishNo() : null,
+                items.size(), totalQty, created.size(), splitHint, created, skipped);
     }
 
     /** 补货单列表（按 id 倒序，`from`/`to` 都是日期且 `to` 含当天）。 */
@@ -509,6 +552,18 @@ public class ReplenishService {
                     .divide(BigDecimal.valueOf(days), SCALE_SALES, RoundingMode.HALF_UP));
         }
         return result;
+    }
+
+    /** SKU 行里出现的主供应商（一次 IN，空集合返回空 Map）。 */
+    private Map<Long, Supplier> suppliersOf(Collection<ReplenishSkuRow> rows) {
+        return supplierService.byIds(rows.stream().map(ReplenishSkuRow::supplierId)
+                .filter(Objects::nonNull).distinct().toList());
+    }
+
+    /** 明细行所属供应商（未指定时返回 null，用于拆单分组）。 */
+    private static Long supplierIdOf(Map<Long, ReplenishSkuRow> skus, ReplenishOrderItem item) {
+        ReplenishSkuRow sku = skus.get(item.getSkuId());
+        return sku == null ? null : sku.supplierId();
     }
 
     private Map<Long, ReplenishSkuRow> skuMap(List<Long> skuIds) {

@@ -19,6 +19,12 @@ public class ReplenishOrder {
     /** 补货单号：RP+yyyyMMdd+6 位序号 */
     private String replenishNo;
 
+    /** 供应商 ID（M57，可空：未指定供应商的单） */
+    private Long supplierId;
+
+    /** 供应商名称快照（M57，生成当时的名称，改名不回刷） */
+    private String supplierName;
+
     /** 明细行数（快照） */
     private Integer itemCount;
 
@@ -71,6 +77,22 @@ public class ReplenishOrder {
 
     public void setReplenishNo(String replenishNo) {
         this.replenishNo = replenishNo;
+    }
+
+    public Long getSupplierId() {
+        return supplierId;
+    }
+
+    public void setSupplierId(Long supplierId) {
+        this.supplierId = supplierId;
+    }
+
+    public String getSupplierName() {
+        return supplierName;
+    }
+
+    public void setSupplierName(String supplierName) {
+        this.supplierName = supplierName;
     }
 
     public Integer getItemCount() {

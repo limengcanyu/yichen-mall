@@ -55,7 +55,10 @@ public final class ReplenishViews {
             Integer safetyStock,
             Integer minOrderQty,
             @Schema(description = "建议补货量（已按起订量取整），0 表示不缺货", example = "24") Integer suggestQty,
-            @Schema(description = "是否已配置启用规则", example = "true") Boolean hasRule) {
+            @Schema(description = "是否已配置启用规则", example = "true") Boolean hasRule,
+            @Schema(description = "主供应商 ID（M57，空表示未指定）", example = "1") Long supplierId,
+            @Schema(description = "主供应商名称，未指定时为空") String supplierName,
+            @Schema(description = "供应商已停用（不阻断补货，仅提示）", example = "false") Boolean supplierInactive) {
     }
 
     /** 预览整体：汇总 + 行。 */
@@ -75,6 +78,8 @@ public final class ReplenishViews {
             @Schema(description = "建议补货总量", example = "56") Integer totalQty,
             @Schema(description = "0 待下单 1 已下单 2 已取消 3 部分到货 4 已到货", example = "1") Integer status,
             String statusLabel,
+            @Schema(description = "供应商 ID（M57，空表示未指定）", example = "1") Long supplierId,
+            @Schema(description = "供应商名称快照（生成当时的名称）") String supplierName,
             @Schema(description = "累计已到件数（M56）", example = "20") Integer arrivedQty,
             @Schema(description = "剩余未到件数 = totalQty - arrivedQty", example = "36") Integer remainQty,
             @Schema(description = "首次全部到齐时间，部分到货时为空") LocalDateTime receivedAt,
@@ -90,7 +95,7 @@ public final class ReplenishViews {
             int arrived = order.getArrivedQty() == null ? 0 : order.getArrivedQty();
             return new OrderView(order.getId(), order.getReplenishNo(), order.getItemCount(),
                     order.getTotalQty(), order.getStatus(), labelOf(order.getStatus()),
-                    arrived, Math.max(total - arrived, 0), order.getReceivedAt(),
+                    order.getSupplierId(), order.getSupplierName(), arrived, Math.max(total - arrived, 0), order.getReceivedAt(),
                     order.getSalesDays(), order.getCreatedBy(), order.getCreatedAt(),
                     order.getOrderedBy(), order.getOrderedAt(), order.getRemark());
         }
@@ -188,12 +193,31 @@ public final class ReplenishViews {
     public record Skipped(Long skuId, String skuNo, String reason) {
     }
 
-    /** 生成补货单的结果。 */
+    /** 拆单后的一张补货单（M57）。 */
+    public record CreatedOrder(
+            @Schema(description = "补货单ID", example = "12") Long orderId,
+            @Schema(description = "补货单号", example = "RP20261225000012") String replenishNo,
+            @Schema(description = "供应商 ID，空表示未指定供应商", example = "1") Long supplierId,
+            @Schema(description = "供应商名称快照，未指定时为空") String supplierName,
+            @Schema(description = "该单明细行数", example = "2") Integer itemCount,
+            @Schema(description = "该单建议补货总量", example = "36") Integer totalQty) {
+    }
+
+    /**
+     * 生成补货单的结果（M57 起按供应商自动拆单）。
+     *
+     * <p><b>兼容旧字段</b>：{@code created}/{@code totalQty} 仍是「明细总行数 / 总件数」；
+     * 只生成一张单时顶层回填 {@code orderId}/{@code replenishNo}，多张时为 null 并附 {@code splitHint}，
+     * 调用方以 {@code orders[]} 为准。
+     */
     public record CreateResult(
-            @Schema(description = "补货单ID，全部被跳过时为 null") Long orderId,
-            @Schema(description = "补货单号，全部被跳过时为 null") String replenishNo,
-            @Schema(description = "实际写入的明细行数", example = "3") Integer created,
+            @Schema(description = "补货单ID：仅生成一张时有值，拆成多张时为 null") Long orderId,
+            @Schema(description = "补货单号：仅生成一张时有值，拆成多张时为 null") String replenishNo,
+            @Schema(description = "实际写入的明细总行数", example = "3") Integer created,
             @Schema(description = "建议补货总量", example = "56") Integer totalQty,
+            @Schema(description = "生成的补货单张数", example = "2") Integer orderCount,
+            @Schema(description = "拆单提示，只有一张单时为 null", example = "按供应商拆成 2 张补货单") String splitHint,
+            @Schema(description = "逐张补货单，按供应商 ID 升序（未指定供应商的在最后）") List<CreatedOrder> orders,
             List<Skipped> skipped) {
     }
 }

@@ -103,7 +103,9 @@ public class AdminReplenishController {
     @Operation(summary = "生成补货单",
             description = "按勾选的 skuIds（去重后 1~200 个）逐个重算建议量，只把确实缺货的写入明细；"
                     + "SKU 不存在、未配置规则、已有待下单补货单、库存充足都会进 skipped 并说明原因。"
-                    + "服务端重算，前端传的数值不被采信；补货单不改库存。")
+                    + "服务端重算，前端传的数值不被采信；补货单不改库存。"
+                    + "M57 起按 SKU 的主供应商自动拆单（未指定供应商的一组单独成单、不阻断）："
+                    + "orders[] 逐张返回，只生成一张时顶层仍回填 orderId/replenishNo，多张时为 null 并给 splitHint。")
     @PostMapping("/orders")
     public R<ReplenishViews.CreateResult> createOrder(@Valid @RequestBody ReplenishRequests.OrderCreate request) {
         return R.ok(replenishService.createOrder(request, operator()));
