@@ -264,8 +264,12 @@ def main():
               preview.get(sku_a, {}).get("inspectRequired") == 1
               and preview.get(sku_c, {}).get("inspectRequired") == 0,
               {k: v.get("inspectRequired") for k, v in preview.items()})
-        check("preview 建议量：零库存 + 安全 40 → 每行 40 件",
-              preview.get(sku_a, {}).get("suggestQty") == 40, preview.get(sku_a))
+        # 建议量算式吃「近 N 天日销」，全量序列里前面的购买类回归会给这枚 SKU 留销量，
+        # 所以只断言自洽口径（不低于安全库存缺口、按起订量取整），不硬编码件数
+        row_a = preview.get(sku_a, {})
+        check("preview 建议量：零库存下不低于安全库存缺口且按起订量取整",
+              (row_a.get("suggestQty") or 0) >= (row_a.get("safetyStock") or 0) - (row_a.get("availableStock") or 0)
+              and (row_a.get("suggestQty") or 0) % (row_a.get("minOrderQty") or 1) == 0, row_a)
 
         # a+b 混单（两行都需检）、c 单（免检）
         order_ab, detail_ab = new_order([sku_a, sku_b], expect_items=2)
@@ -433,9 +437,11 @@ def main():
         check("全拒收登记成功", code_of((st, r)) == 0, f"{st} {msg_of((st, r))}")
         check("全拒收后整单进「已到货(4)」",
               done.get("status") == 4 and done.get("statusLabel") == "已到货", done)
-        # a 行入库 7 + 剩余 30 = 37，b 行含让步入库 10 → 累计入库 47
+        # a 行入库 7 + 剩余 suggest_a-10，b 行含让步入库 10
+        received_expect = 17 + suggest_a - 10
         check("单头 receivedQty 不变、rejectedQty 累加",
-              done.get("receivedQty") == 47 and done.get("rejectedQty") == 3 + suggest_b - 10, done)
+              done.get("receivedQty") == received_expect
+              and done.get("rejectedQty") == 3 + suggest_b - 10, done)
         check("全拒收不动库存", stock_of(sku_b) == stock_b_before, stock_of(sku_b))
         check("全拒收不写采购入库流水", len(stock_logs(sku_b)) == logs_b_before, stock_logs(sku_b))
         record_all_reject = [x for x in receipts_of(order_ab)
@@ -486,10 +492,10 @@ def main():
         hit = [x for x in received_rows if x["id"] == order_ab]
         check("status=4 能查到「全拒收也到齐」的单", bool(hit), [x["id"] for x in received_rows][:5])
         check("列表行 receivedQty / rejectedQty 与详情一致",
-              bool(hit) and hit[0]["receivedQty"] == 47
+              bool(hit) and hit[0]["receivedQty"] == received_expect
               and hit[0]["rejectedQty"] == 3 + suggest_b - 10, hit[:1])
         check("列表行 arrivedQty = 入库 + 拒收",
-              bool(hit) and hit[0]["arrivedQty"] == 47 + 3 + suggest_b - 10, hit[:1])
+              bool(hit) and hit[0]["arrivedQty"] == received_expect + 3 + suggest_b - 10, hit[:1])
 
         st, r = call("GET", "/api/admin/replenish/orders?status=3&pageSize=100", token=ADMIN)
         partial_rows = (data_of((st, r)) or {}).get("records") or []
