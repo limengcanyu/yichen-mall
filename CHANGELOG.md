@@ -25,7 +25,7 @@
 
 - **`ReplenishQueryMapper.selectSkuRows` 同名列名冲突**：`select s.name, p.name ...` 两列同名，MyBatis 按列名映射把 SKU 名同时填进 `skuName` 与 `spuName`，导出 CSV 里两列一模一样（单测用 mock 覆盖不到，真机 curl 才发现）。改成 `s.name AS sku_name, p.name AS spu_name`。
 
-- **`ci-e2e.sh` 第二次 `dev.sh demo`（看板回归前复位）后漏补商品编码**：`demo` 会把演示商品重插回无 `spu_no`/`sku_no` 状态，而编码只由启动时的 `ProductNoBackfillRunner` 补，于是复位之后的看板 / 多租户 / 店铺隔离 / 补货几套都在无编码数据上跑——第 31 套补货回归因此 73/83（keyword 按 SKU 编码检索命中 0 条，连带把空记录的 `id` 当 `None` 拼进 URL 报 500）。把「重启 app + 等第一条商品带出 SP 编码」抽成 `wait_product_codes()`，首次 demo 与看板前复位后各调一次。
+- **`ci-e2e.sh` 第二次 `dev.sh demo`（看板回归前复位）后漏补商品编码**：`demo` 会把演示商品重插回无 `spu_no`/`sku_no` 状态，而编码只由启动时的 `ProductNoBackfillRunner` 补，于是复位之后的看板 / 多租户 / 店铺隔离 / 补货几套都在无编码数据上跑——第 31 套补货回归因此 73/83（keyword 按 SKU 编码检索命中 0 条，连带把空记录的 `id` 当 `None` 拼进 URL 报 500）。把「重启 app + 等第一条商品带出 SP 编码」抽成 `wait_product_codes()`，首次 demo 与看板前复位后各调一次。补货回归的「零销量兜底」也从 `base` 改成按「近 30 天窗口内无已付款明细」现挑 SKU——全量跑时前面套件已把 base 买到日均 0.13，拿它当零销量样本会算出 50 而非 40。
 
 ### Tests
 
