@@ -1,0 +1,165 @@
+package com.yichen.mall.replenish.entity;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
+import com.baomidou.mybatisplus.annotation.TableName;
+
+import java.time.LocalDateTime;
+
+/**
+ * 补货单（M55）。只记录采购意向，不改任何库存。
+ */
+@TableName("pms_replenish_order")
+public class ReplenishOrder {
+
+    @TableId(type = IdType.AUTO)
+    private Long id;
+
+    /** 补货单号：RP+yyyyMMdd+6 位序号 */
+    private String replenishNo;
+
+    /** 明细行数（快照） */
+    private Integer itemCount;
+
+    /** 建议补货总量（快照） */
+    private Integer totalQty;
+
+    /** 0 待下单 1 已下单 2 已取消 */
+    private Integer status;
+
+    /** 生成时使用的销售窗口（快照） */
+    private Integer salesDays;
+
+    /** 生成人 */
+    private String createdBy;
+
+    /** 标记已下单的人 */
+    private String orderedBy;
+
+    /** 标记已下单的时间 */
+    private LocalDateTime orderedAt;
+
+    /** 备注 */
+    private String remark;
+    private Long tenantId;
+
+    private LocalDateTime createdAt;
+
+    private LocalDateTime updatedAt;
+
+    @TableLogic
+    private Integer deleted;
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getReplenishNo() {
+        return replenishNo;
+    }
+
+    public void setReplenishNo(String replenishNo) {
+        this.replenishNo = replenishNo;
+    }
+
+    public Integer getItemCount() {
+        return itemCount;
+    }
+
+    public void setItemCount(Integer itemCount) {
+        this.itemCount = itemCount;
+    }
+
+    public Integer getTotalQty() {
+        return totalQty;
+    }
+
+    public void setTotalQty(Integer totalQty) {
+        this.totalQty = totalQty;
+    }
+
+    public Integer getStatus() {
+        return status;
+    }
+
+    public void setStatus(Integer status) {
+        this.status = status;
+    }
+
+    public Integer getSalesDays() {
+        return salesDays;
+    }
+
+    public void setSalesDays(Integer salesDays) {
+        this.salesDays = salesDays;
+    }
+
+    public String getCreatedBy() {
+        return createdBy;
+    }
+
+    public void setCreatedBy(String createdBy) {
+        this.createdBy = createdBy;
+    }
+
+    public String getOrderedBy() {
+        return orderedBy;
+    }
+
+    public void setOrderedBy(String orderedBy) {
+        this.orderedBy = orderedBy;
+    }
+
+    public LocalDateTime getOrderedAt() {
+        return orderedAt;
+    }
+
+    public void setOrderedAt(LocalDateTime orderedAt) {
+        this.orderedAt = orderedAt;
+    }
+
+    public String getRemark() {
+        return remark;
+    }
+
+    public void setRemark(String remark) {
+        this.remark = remark;
+    }
+
+    public Long getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(Long tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(LocalDateTime updatedAt) {
+        this.updatedAt = updatedAt;
+    }
+
+    public Integer getDeleted() {
+        return deleted;
+    }
+
+    public void setDeleted(Integer deleted) {
+        this.deleted = deleted;
+    }
+}

@@ -1,0 +1,161 @@
+package com.yichen.mall.replenish.controller;
+
+import com.yichen.mall.common.api.PageResult;
+import com.yichen.mall.common.api.R;
+import com.yichen.mall.framework.security.LoginContext;
+import com.yichen.mall.framework.web.CsvDownload;
+import com.yichen.mall.replenish.dto.ReplenishRequests;
+import com.yichen.mall.replenish.dto.ReplenishViews;
+import com.yichen.mall.replenish.service.ReplenishService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
+
+/**
+ * 管理端库存预警与补货建议（M55，仅 ADMIN）。
+ *
+ * <p>补货单只记录采购意向，**不改任何库存**：库存的唯一写路径仍是 {@code SkuStockService.adjust}
+ * （并写 {@code pms_stock_log}）。建议量与预览共用同一段算法，前端传的数值不被信任。
+ */
+@Tag(name = "管理端补货建议", description = "补货参数、建议补货量预览、补货单生成与状态流转、明细导出")
+@RestController
+@RequestMapping("/api/admin/replenish")
+public class AdminReplenishController {
+
+    private final ReplenishService replenishService;
+
+    public AdminReplenishController(ReplenishService replenishService) {
+        this.replenishService = replenishService;
+    }
+
+    @Operation(summary = "补货参数列表",
+            description = "按 SKU 查看补货参数，附带 SKU 编码/名称、当前可售与近 30 天日均销量；"
+                    + "keyword 同时匹配 SKU 编码、SKU 名称与商品名，无命中时返回空页。")
+    @GetMapping("/rules")
+    public R<PageResult<ReplenishViews.RuleView>> rules(
+            @Parameter(description = "关键词：SKU 编码 / SKU 名称 / 商品名") @RequestParam(required = false) String keyword,
+            @Parameter(description = "页码，最小 1", example = "1") @RequestParam(defaultValue = "1") long pageNo,
+            @Parameter(description = "每页条数，1~100", example = "10") @RequestParam(defaultValue = "10") long pageSize) {
+        return R.ok(replenishService.rules(keyword, pageNo, pageSize));
+    }
+
+    @Operation(summary = "批量保存补货参数",
+            description = "按 skuId upsert，一次最多 50 条；同一 SKU 重复提交直接拒绝；"
+                    + "安全库存 >=0、覆盖天数 1~90、起订量 1~9999。SKU 不存在或已停用时整批拒绝。")
+    @PostMapping("/rules")
+    public R<Integer> saveRules(@Valid @RequestBody ReplenishRequests.RuleBatch request) {
+        return R.ok(replenishService.saveRules(request.items()));
+    }
+
+    @Operation(summary = "修改补货参数",
+            description = "只改参数不改 SKU 绑定；字段为 null 表示不修改。")
+    @PutMapping("/rules/{id}")
+    public R<ReplenishViews.RuleView> updateRule(
+            @Parameter(description = "规则ID") @PathVariable Long id,
+            @Valid @RequestBody ReplenishRequests.RuleUpdate request) {
+        return R.ok(replenishService.updateRule(id, request));
+    }
+
+    @Operation(summary = "启停补货参数",
+            description = "只收 0/1；停用后该 SKU 不再出现在建议与补货单里。")
+    @PutMapping("/rules/{id}/status")
+    public R<Void> updateRuleStatus(
+            @Parameter(description = "规则ID") @PathVariable Long id,
+            @Valid @RequestBody ReplenishRequests.Status request) {
+        replenishService.updateRuleStatus(id, request.enabled());
+        return R.ok(null);
+    }
+
+    @Operation(summary = "建议补货量预览",
+            description = "实时计算，不落库。salesDays 为销售窗口（1~90，缺省 30），口径是"
+                    + "「窗口内已付款件数 ÷ 天数」；coverDays 传值时覆盖各 SKU 的规则值（试算用）。"
+                    + "建议量 = ceil(日均 × 覆盖天数) + 安全库存 − 可售，再按起订量向上取整；"
+                    + "不缺货返回 0。noRuleLowCount 是未配置启用规则且可售低于低库存阈值的 SKU 数。")
+    @GetMapping("/preview")
+    public R<ReplenishViews.PreviewView> preview(
+            @Parameter(description = "销售窗口天数，1~90", example = "30") @RequestParam(required = false) Integer salesDays,
+            @Parameter(description = "覆盖天数覆盖值，1~90，留空按各 SKU 规则", example = "15")
+            @RequestParam(required = false) Integer coverDays,
+            @Parameter(description = "关键词：SKU 编码 / SKU 名称 / 商品名") @RequestParam(required = false) String keyword,
+            @Parameter(description = "只看缺货（建议量 > 0）", example = "true") @RequestParam(required = false) Boolean onlyLow) {
+        return R.ok(replenishService.preview(salesDays, coverDays, keyword, onlyLow));
+    }
+
+    @Operation(summary = "生成补货单",
+            description = "按勾选的 skuIds（去重后 1~200 个）逐个重算建议量，只把确实缺货的写入明细；"
+                    + "SKU 不存在、未配置规则、已有待下单补货单、库存充足都会进 skipped 并说明原因。"
+                    + "服务端重算，前端传的数值不被采信；补货单不改库存。")
+    @PostMapping("/orders")
+    public R<ReplenishViews.CreateResult> createOrder(@Valid @RequestBody ReplenishRequests.OrderCreate request) {
+        return R.ok(replenishService.createOrder(request, operator()));
+    }
+
+    @Operation(summary = "补货单列表",
+            description = "按创建时间倒序；from/to 为日期且 to 含当天，倒挂报「开始日期不能晚于结束日期」。")
+    @GetMapping("/orders")
+    public R<PageResult<ReplenishViews.OrderView>> orders(
+            @Parameter(description = "0 待下单 1 已下单 2 已取消") @RequestParam(required = false) Integer status,
+            @Parameter(description = "创建日期起（含）") @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @Parameter(description = "创建日期止（含当天）") @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @Parameter(description = "页码", example = "1") @RequestParam(defaultValue = "1") long pageNo,
+            @Parameter(description = "每页条数", example = "10") @RequestParam(defaultValue = "10") long pageSize) {
+        return R.ok(replenishService.orders(status, from, to, pageNo, pageSize));
+    }
+
+    @Operation(summary = "补货单详情", description = "单头 + 明细快照（按 SKU 升序）。")
+    @GetMapping("/orders/{id}")
+    public R<ReplenishViews.OrderDetailView> orderDetail(@Parameter(description = "补货单ID") @PathVariable Long id) {
+        return R.ok(replenishService.orderDetail(id));
+    }
+
+    @Operation(summary = "标记补货单已下单",
+            description = "只允许 0 待下单 → 1 已下单；条件更新失败会给「状态已被其他操作改变」提示。")
+    @PutMapping("/orders/{id}/markOrdered")
+    public R<ReplenishViews.OrderView> markOrdered(
+            @Parameter(description = "补货单ID") @PathVariable Long id,
+            @Valid @RequestBody(required = false) ReplenishRequests.Remark request) {
+        return R.ok(replenishService.markOrdered(id, request == null ? null : request.remark(), operator()));
+    }
+
+    @Operation(summary = "取消补货单", description = "只允许 0 待下单 → 2 已取消。")
+    @PutMapping("/orders/{id}/cancel")
+    public R<ReplenishViews.OrderView> cancel(
+            @Parameter(description = "补货单ID") @PathVariable Long id,
+            @Valid @RequestBody(required = false) ReplenishRequests.Remark request) {
+        return R.ok(replenishService.cancel(id, request == null ? null : request.remark()));
+    }
+
+    @Operation(summary = "导出补货单明细",
+            description = "CSV，10 列 replenishNo/skuNo/skuName/spuName/availableStock/dailySales/"
+                    + "coverDays/safetyStock/minOrderQty/suggestQty，UTF-8 BOM；文件名 replenish-明细号.csv。")
+    @GetMapping("/orders/{id}/export")
+    public ResponseEntity<byte[]> export(@Parameter(description = "补货单ID") @PathVariable Long id) {
+        ReplenishViews.OrderDetailView detail = replenishService.orderDetail(id);
+        byte[] body = replenishService.exportCsv(id);
+        return CsvDownload.of(body, "replenish-" + detail.order().replenishNo() + ".csv");
+    }
+
+    /** 操作人记到补货单上；拿不到登录名时落 system（定时/脚本场景）。 */
+    private static String operator() {
+        LoginContext.LoginUser user = LoginContext.get();
+        if (user == null || user.username() == null || user.username().isBlank()) {
+            return "system";
+        }
+        return user.username();
+    }
+}
