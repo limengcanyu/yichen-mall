@@ -148,6 +148,8 @@ run "跨店运营看板" scripts/shop_dashboard_e2e.py
 # 店铺数据隔离自建甲乙两店（商品/买家/订单/售后/运营配置各做一遍再用另一家令牌去取），
 # 收尾把自己建的数据删干净；放在多租户三套之后，语义上接着店铺体系走
 run "店铺数据隔离" scripts/tenant_isolation_e2e.py
+# 库存补货会临时把演示 SKU 库存调低/调零再恢复，放在看板与店铺系列之后，避免中途失败污染前面的取数
+run "库存补货" scripts/replenish_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
