@@ -13,7 +13,7 @@
 #      promotion / flash-sale /
 #      product-bulk / points / comment-reward / sign-in / point-exchange / recon / dashboard / tenant /
 #      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
-#      tenant-expire 三十三套回归
+#      replenish-inspect / tenant-expire 三十四套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -165,6 +165,9 @@ run "采购到货" scripts/replenish_receipt_e2e.py
 # 供应商与拆单：临时建 3 家供应商挂到演示 SKU 上，验证三态赋值与按供应商拆单，
 # 收尾删自己建的供应商并还原 SKU 的主供应商与库存
 run "供应商与拆单" scripts/supplier_e2e.py
+# 采购到货质检（M58）：需检 SKU 走「合格/让步/拒收」三数、免检 SKU 传三数被拒，
+# 部分拒收/含让步/全拒收/全合格四种结论各走一遍，收尾删单并还原库存
+run "采购到货质检" scripts/replenish_inspect_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
