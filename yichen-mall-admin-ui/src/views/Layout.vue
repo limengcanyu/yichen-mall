@@ -142,6 +142,7 @@ import {
   TrendCharts,
   Download,
   Wallet,
+  Box,
 } from '@element-plus/icons-vue'
 import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
 
@@ -171,6 +172,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/freight', title: '运费规则', icon: Van },
   { path: '/banners', title: '首页运营位', icon: PictureFilled },
   { path: '/stock-logs', title: '库存流水', icon: Tickets },
+  { path: '/replenish', title: '补货建议', icon: Box },
   { path: '/exports', title: '数据导出', icon: Download },
   { path: '/recon', title: '支付对账', icon: Wallet },
   { path: '/comments', title: '评价管理', icon: ChatDotRound },

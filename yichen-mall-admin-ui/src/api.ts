@@ -576,6 +576,193 @@ export function exportReconDiffsCsv(id: number | string): Promise<CsvFileResult>
   return downloadCsvExport(`/api/admin/recon/batches/${id}/export`, {})
 }
 
+// ---------- M55 库存预警与补货建议 ----------
+
+/** 补货参数一行：规则 + SKU 信息 + 可售 + 近 30 天日均。 */
+export interface ReplenishRuleItem {
+  id: number
+  skuId: number
+  skuNo?: string | null
+  skuName?: string | null
+  spuName?: string | null
+  availableStock?: number | null
+  dailySales?: number | null
+  safetyStock: number
+  coverDays: number
+  minOrderQty: number
+  /** 1 启用 0 停用 */
+  enabled: number
+  remark?: string | null
+  updatedAt?: string | null
+}
+
+export interface ReplenishRulePage {
+  total: number
+  records: ReplenishRuleItem[]
+}
+
+/** 预览一行（不落库）。 */
+export interface ReplenishPreviewRow {
+  skuId: number
+  skuNo?: string | null
+  skuName?: string | null
+  spuName?: string | null
+  availableStock: number
+  dailySales: number
+  coverDays: number
+  safetyStock: number
+  minOrderQty: number
+  /** 0 表示不缺货 */
+  suggestQty: number
+  hasRule: boolean
+}
+
+export interface ReplenishPreview {
+  suggestCount: number
+  suggestQty: number
+  noRuleLowCount: number
+  salesDays: number
+  rows: ReplenishPreviewRow[]
+}
+
+/** 补货单一行。 */
+export interface ReplenishOrderItem {
+  id: number
+  replenishNo: string
+  itemCount: number
+  totalQty: number
+  /** 0 待下单 1 已下单 2 已取消 */
+  status: number
+  statusLabel: string
+  salesDays: number
+  createdBy?: string | null
+  createdAt?: string | null
+  orderedBy?: string | null
+  orderedAt?: string | null
+  remark?: string | null
+}
+
+export interface ReplenishOrderLine {
+  skuId: number
+  skuNo?: string | null
+  skuName?: string | null
+  spuName?: string | null
+  availableStock?: number | null
+  dailySales?: number | null
+  coverDays?: number | null
+  safetyStock?: number | null
+  minOrderQty?: number | null
+  suggestQty?: number | null
+}
+
+export interface ReplenishOrderPage {
+  total: number
+  records: ReplenishOrderItem[]
+}
+
+export interface ReplenishOrderDetail {
+  order: ReplenishOrderItem
+  items: ReplenishOrderLine[]
+}
+
+export interface ReplenishSkipped {
+  skuId: number
+  skuNo?: string | null
+  reason: string
+}
+
+export interface ReplenishCreateResult {
+  orderId: number | null
+  replenishNo: string | null
+  created: number
+  totalQty: number
+  skipped: ReplenishSkipped[]
+}
+
+/** 补货参数列表（keyword 命中 SKU 编码/名称与商品名）。 */
+export function adminReplenishRules(params: {
+  keyword?: string
+  pageNo?: number
+  pageSize?: number
+} = {}): Promise<ReplenishRulePage> {
+  return api.get('/admin/replenish/rules', { params }) as any
+}
+
+/** 批量保存补货参数（按 skuId upsert，一次最多 50 条）。 */
+export function adminReplenishSaveRules(
+  items: Array<{
+    skuId: number
+    safetyStock?: number | null
+    coverDays?: number | null
+    minOrderQty?: number | null
+    enabled?: number | null
+    remark?: string | null
+  }>,
+): Promise<number> {
+  return api.post('/admin/replenish/rules', { items }) as any
+}
+
+/** 修改单条补货参数（null 字段表示不改）。 */
+export function adminReplenishUpdateRule(
+  id: number | string,
+  body: { safetyStock?: number | null; coverDays?: number | null; minOrderQty?: number | null; remark?: string | null },
+): Promise<ReplenishRuleItem> {
+  return api.put(`/admin/replenish/rules/${id}`, body) as any
+}
+
+/** 启停补货参数（0/1）。 */
+export function adminReplenishRuleStatus(id: number | string, enabled: number): Promise<void> {
+  return api.put(`/admin/replenish/rules/${id}/status`, { enabled }) as any
+}
+
+/** 建议补货量预览：coverDays 传值覆盖各 SKU 规则值，onlyLow 只看缺货。 */
+export function adminReplenishPreview(params: {
+  salesDays?: number
+  coverDays?: number
+  keyword?: string
+  onlyLow?: boolean
+} = {}): Promise<ReplenishPreview> {
+  return api.get('/admin/replenish/preview', { params }) as any
+}
+
+/** 生成补货单：服务端按当前规则与销量重算，只写确实缺货的行。 */
+export function adminReplenishCreateOrder(body: {
+  skuIds: number[]
+  salesDays?: number
+  remark?: string
+}): Promise<ReplenishCreateResult> {
+  return api.post('/admin/replenish/orders', body) as any
+}
+
+export function adminReplenishOrders(params: {
+  status?: number
+  from?: string
+  to?: string
+  pageNo?: number
+  pageSize?: number
+} = {}): Promise<ReplenishOrderPage> {
+  return api.get('/admin/replenish/orders', { params }) as any
+}
+
+export function adminReplenishOrderDetail(id: number | string): Promise<ReplenishOrderDetail> {
+  return api.get(`/admin/replenish/orders/${id}`) as any
+}
+
+/** 标记已下单（只 0→1）。 */
+export function adminReplenishMarkOrdered(id: number | string, remark?: string): Promise<ReplenishOrderItem> {
+  return api.put(`/admin/replenish/orders/${id}/markOrdered`, remark ? { remark } : {}) as any
+}
+
+/** 取消补货单（只 0→2）。 */
+export function adminReplenishCancel(id: number | string, remark?: string): Promise<ReplenishOrderItem> {
+  return api.put(`/admin/replenish/orders/${id}/cancel`, remark ? { remark } : {}) as any
+}
+
+/** 导出补货单明细 CSV（10 列，走裸 axios 二进制通道）。 */
+export function exportReplenishCsv(id: number | string): Promise<CsvFileResult> {
+  return downloadCsvExport(`/api/admin/replenish/orders/${id}/export`, {})
+}
+
 export function logout() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
