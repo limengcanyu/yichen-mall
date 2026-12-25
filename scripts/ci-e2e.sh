@@ -13,7 +13,7 @@
 #      promotion / flash-sale /
 #      product-bulk / points / comment-reward / sign-in / point-exchange / recon / dashboard / tenant /
 #      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
-#      replenish-inspect / tenant-expire 三十四套回归
+#      replenish-inspect / purchase-return / tenant-expire 三十五套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -118,7 +118,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 33 套端到端回归 …\n'
+printf '\n[e2e] 开始 35 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -168,6 +168,9 @@ run "供应商与拆单" scripts/supplier_e2e.py
 # 采购到货质检（M58）：需检 SKU 走「合格/让步/拒收」三数、免检 SKU 传三数被拒，
 # 部分拒收/含让步/全拒收/全合格四种结论各走一遍，收尾删单并还原库存
 run "采购到货质检" scripts/replenish_inspect_e2e.py
+# 采购退货（M59）：拒收件退供应商走纯单据流（不动库存、不写库存流水），
+# 覆盖可退额度递减 / 用尽 / 确认 / 取消释放 / 列表筛选，收尾删单并还原库存
+run "采购退货" scripts/purchase_return_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
