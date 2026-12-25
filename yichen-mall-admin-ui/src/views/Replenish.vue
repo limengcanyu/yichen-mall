@@ -180,14 +180,20 @@
           <el-table-column label="明细" width="88" align="right">
             <template #default="{ row }">{{ row.itemCount }} 行</template>
           </el-table-column>
-          <el-table-column label="建议总量" width="104" align="right">
-            <template #default="{ row }">{{ row.totalQty }} 件</template>
+          <el-table-column label="已到 / 建议" width="126" align="right">
+            <template #default="{ row }">
+              <strong>{{ row.arrivedQty }}</strong> / {{ row.totalQty }} 件
+              <div class="sub-line muted">剩 {{ row.remainQty }} 件</div>
+            </template>
           </el-table-column>
-          <el-table-column label="状态" width="112">
+          <el-table-column label="状态" width="124">
             <template #default="{ row }">
               <span class="status-chip" :class="statusTone(row.status)">{{ row.statusLabel }}</span>
               <div v-if="row.status === 1" class="sub-line muted">
-                {{ row.orderedBy || '—' }} · {{ formatDateTime(row.orderedAt) }}
+                下单 {{ shortTime(row.orderedAt) }}
+              </div>
+              <div v-else-if="row.status === 4 && row.receivedAt" class="sub-line muted">
+                齐于 {{ shortTime(row.receivedAt) }}
               </div>
             </template>
           </el-table-column>
@@ -196,9 +202,17 @@
               <span class="muted">{{ row.remark || '—' }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="240" align="right">
+          <el-table-column label="操作" width="336" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openDetail(row as ReplenishOrderItem)">详情</el-button>
+              <el-button
+                v-if="canReceive(row.status)"
+                link
+                type="success"
+                @click="openReceiptFromRow(row as ReplenishOrderItem)"
+              >
+                登记到货
+              </el-button>
               <el-button v-if="row.status === 0" link type="success" @click="markOrdered(row as ReplenishOrderItem)">
                 标记已下单
               </el-button>
@@ -294,38 +308,90 @@
           <div><span class="muted">明细行</span><strong>{{ detail.data.order.itemCount }}</strong></div>
           <div><span class="muted">建议总量</span><strong>{{ detail.data.order.totalQty }} 件</strong></div>
           <div>
+            <span class="muted">到货进度</span>
+            <strong>{{ arrivalProgressText(detail.data.order) }}</strong>
+          </div>
+          <div>
             <span class="muted">标记已下单</span>
             <strong>{{ detail.data.order.orderedAt ? formatDateTime(detail.data.order.orderedAt) : '—' }}</strong>
           </div>
         </div>
         <p v-if="detail.data.order.remark" class="detail-remark">备注：{{ detail.data.order.remark }}</p>
         <el-table :data="detail.data.items" size="small" empty-text="没有明细">
-          <el-table-column label="SKU · 商品" min-width="200">
+          <el-table-column label="SKU · 商品" min-width="170">
             <template #default="{ row }">
               <span class="yc-mono">{{ row.skuNo }}</span>
               <div class="sub-line muted">{{ row.skuName }} · {{ row.spuName }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="可售" width="72" align="right" prop="availableStock" />
-          <el-table-column label="日均" width="76" align="right">
-            <template #default="{ row }">{{ formatDaily(row.dailySales) }}</template>
-          </el-table-column>
-          <el-table-column label="覆盖" width="72" align="right">
-            <template #default="{ row }">{{ row.coverDays }} 天</template>
-          </el-table-column>
-          <el-table-column label="安全" width="72" align="right" prop="safetyStock" />
-          <el-table-column label="起订" width="72" align="right" prop="minOrderQty" />
-          <el-table-column label="建议" width="80" align="right">
+          <el-table-column label="建议" width="64" align="right">
             <template #default="{ row }"><strong>{{ row.suggestQty }}</strong></template>
           </el-table-column>
+          <el-table-column label="已到" width="60" align="right">
+            <template #default="{ row }">{{ row.arrivedQty }}</template>
+          </el-table-column>
+          <el-table-column label="剩余" width="60" align="right">
+            <template #default="{ row }">
+              <span :class="{ 'remain-zero': row.remainQty === 0 }">{{ row.remainQty }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="可售" width="60" align="right" prop="availableStock" />
+          <el-table-column label="日均" width="64" align="right">
+            <template #default="{ row }">
+              {{ formatDaily(row.dailySales) }}
+              <div class="sub-line muted">{{ row.coverDays }} 天</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="安全" width="60" align="right" prop="safetyStock" />
+          <el-table-column label="起订" width="60" align="right" prop="minOrderQty" />
         </el-table>
+
+        <div class="receipt-block">
+          <div class="receipt-head">
+            <h4>到货记录</h4>
+            <span class="muted">
+              {{ detail.data.receipts.length }} 次登记 · 共 {{ detail.data.order.arrivedQty }} 件
+            </span>
+          </div>
+          <el-empty
+            v-if="!detail.data.receipts.length"
+            description="还没有登记到货（标记已下单后货到了再登记）"
+            :image-size="56"
+          />
+          <el-timeline v-else class="receipt-timeline">
+            <el-timeline-item
+              v-for="entry in detail.data.receipts"
+              :key="entry.id"
+              :timestamp="formatDateTime(entry.createdAt)"
+              placement="top"
+            >
+              <div class="receipt-line">
+                <span class="yc-mono">{{ entry.receiptNo }}</span>
+                <strong>{{ entry.arrivedQty }} 件</strong>
+                <span class="muted">{{ entry.createdBy || '—' }}</span>
+              </div>
+              <div class="sub-line muted">
+                {{ receiptLineText(entry) }}
+                <template v-if="entry.remark"> · {{ entry.remark }}</template>
+              </div>
+            </el-timeline-item>
+          </el-timeline>
+        </div>
         <p class="drawer-tip">
-          这张单是生成时的快照：之后卖货、改参数、调库存都不会回刷它；<strong>它也不会改任何库存</strong>。
+          这张单是生成时的快照：之后卖货、改参数、调库存都不会回刷它；<strong>补货单本身不改库存</strong>，
+          只有「登记到货」才真入库（可用 +n 并写「采购入库」流水）。
         </p>
       </div>
       <template #footer>
         <div class="drawer-footer">
           <el-button :icon="Download" :loading="exporting" @click="exportDetail">导出明细 CSV</el-button>
+          <el-button
+            v-if="detail.data && canReceive(detail.data.order.status)"
+            type="success"
+            @click="openReceipt(detail.data.order, detail.data.items, true)"
+          >
+            登记到货
+          </el-button>
           <el-button
             v-if="detail.data?.order.status === 0"
             type="warning"
@@ -343,6 +409,62 @@
         </div>
       </template>
     </el-drawer>
+
+    <!-- 登记到货（M56）：登记一件就真入库一件 -->
+    <el-drawer v-model="receipt.visible" title="登记采购到货" size="640px" destroy-on-close>
+      <div class="drawer-body">
+        <p class="drawer-tip">
+          登记一件就真入库一件：可用库存 +n 并写「采购入库」流水。默认按剩余量填满，也可以只到一部分；
+          超过剩余可到会被服务端拒绝，<strong>不做冲销</strong>（数错请去「库存流水」用批量调库存，留人工调整流水）。
+        </p>
+        <div v-if="receipt.order" class="receipt-order">
+          <span class="yc-mono">{{ receipt.order.replenishNo }}</span>
+          <span class="muted">{{ arrivalProgressText(receipt.order) }}</span>
+        </div>
+        <el-table :data="receipt.rows" size="small" empty-text="没有剩余可到的明细">
+          <el-table-column label="SKU · 商品" min-width="180">
+            <template #default="{ row }">
+              <span class="yc-mono">{{ row.skuNo }}</span>
+              <div class="sub-line muted">{{ row.skuName }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="建议" width="66" align="right" prop="suggestQty" />
+          <el-table-column label="已到" width="66" align="right" prop="arrivedQty" />
+          <el-table-column label="可到" width="66" align="right" prop="remainQty" />
+          <el-table-column label="本次到货" width="152">
+            <template #default="{ row }">
+              <el-input v-model="row.qty" size="small" inputmode="numeric" placeholder="0" />
+              <div v-if="receiveQtyError(row as ReceiptDraft)" class="field-error">
+                {{ receiveQtyError(row as ReceiptDraft) }}
+              </div>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-input
+          v-model="receipt.remark"
+          class="receipt-remark"
+          type="textarea"
+          :rows="2"
+          maxlength="200"
+          show-word-limit
+          placeholder="备注（例如物流单号、破损情况），可留空"
+        />
+        <p class="drawer-tip">本次合计 <strong>{{ receiptValue }}</strong> 件；空白行表示这一行暂时不到。</p>
+      </div>
+      <template #footer>
+        <div class="drawer-footer">
+          <el-button @click="receipt.visible = false">取消</el-button>
+          <el-button
+            type="primary"
+            :loading="receiving"
+            :disabled="!receiptSubmittable"
+            @click="submitReceipt"
+          >
+            登记到货
+          </el-button>
+        </div>
+      </template>
+    </el-drawer>
   </div>
 </template>
 
@@ -353,6 +475,7 @@ import { Download, Plus, Refresh, RefreshLeft, Search, Setting } from '@element-
 import {
   adminReplenishCancel,
   adminReplenishCreateOrder,
+  adminReplenishCreateReceipt,
   adminReplenishMarkOrdered,
   adminReplenishOrderDetail,
   adminReplenishOrders,
@@ -362,6 +485,8 @@ import {
   exportReplenishCsv,
   type ReplenishOrderDetail,
   type ReplenishOrderItem,
+  type ReplenishOrderLine,
+  type ReplenishReceipt,
   type ReplenishPreview,
   type ReplenishPreviewRow,
   type ReplenishRuleItem,
@@ -369,12 +494,20 @@ import {
 import {
   SALES_DAY_OPTIONS,
   STATUS_OPTIONS,
+  arrivalProgressText,
+  canReceive,
+  canSubmitReceipt,
   coverDaysHint,
   coverSentence,
   createSentence,
   formatDaily,
   noRuleLowSentence,
   parseCoverDays,
+  receiptDefaults,
+  receiptPayload,
+  receiptTotal,
+  receiveQtyError,
+  receiveSentence,
   rowSelectable,
   salesDaysHint,
   selectAllState,
@@ -382,6 +515,7 @@ import {
   skippedSentence,
   statusTone,
   suggestQtyLocal,
+  type ReceiptDraft,
 } from '../utils/replenish'
 import { formatDateTime } from '../utils/settlement'
 import { saveBlob } from '../utils/csvExport'
@@ -434,10 +568,22 @@ const detail = reactive({
   data: null as ReplenishOrderDetail | null,
 })
 
+const receiving = ref(false)
+const receipt = reactive({
+  visible: false,
+  order: null as ReplenishOrderItem | null,
+  rows: [] as ReceiptDraft[],
+  remark: '',
+  /** 从详情抽屉进来的：提交后回到详情，方便核对到货记录。 */
+  backToDetail: false,
+})
+
 const coverHint = computed(() => coverDaysHint(coverInput.value))
 const selected = computed(() => selectedSummary(preview.value.rows, selectedIds.value))
 const selectState = computed(() => selectAllState(preview.value.rows, selectedIds.value))
 const canBatchRule = computed(() => selectedIds.value.length > 0 || selectState.value !== 'none')
+const receiptValue = computed(() => receiptTotal(receipt.rows))
+const receiptSubmittable = computed(() => canSubmitReceipt(receipt.rows))
 
 function onSelectionChange(rows: ReplenishPreviewRow[]) {
   selectedIds.value = rows.map(r => r.skuId)
@@ -629,14 +775,18 @@ async function saveRules() {
   }
 }
 
-async function openDetail(order: ReplenishOrderItem) {
+async function showDetail(orderId: number) {
   detail.visible = true
   detail.data = null
   try {
-    detail.data = await adminReplenishOrderDetail(order.id)
+    detail.data = await adminReplenishOrderDetail(orderId)
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '加载详情失败')
   }
+}
+
+async function openDetail(order: ReplenishOrderItem) {
+  await showDetail(order.id)
 }
 
 /** 带备注输入的确认框：取消返回 null，确认返回（可能为空的）备注。 */
@@ -717,6 +867,78 @@ async function exportOrder(order: ReplenishOrderItem) {
 
 function exportDetail() {
   if (detail.data) exportOrder(detail.data.order)
+}
+
+/** 列表状态列副行只放得下 '12-25 11:02' 这么长。 */
+function shortTime(value?: string | null): string {
+  const full = formatDateTime(value)
+  // formatDateTime 是 'YYYY-MM-DD HH:mm'，去掉年份
+  return full.length >= 16 ? full.slice(5) : full
+}
+
+/** 到货记录一行的明细摘要：'SP000100-1000 × 10、SP000100-1001 × 5'。 */
+function receiptLineText(receiptRow: ReplenishReceipt): string {
+  if (!receiptRow.items.length) return '无明细'
+  return receiptRow.items.map(item => `${item.skuNo || item.skuName} × ${item.arrivedQty}`).join('、')
+}
+
+/** 打开登记到货抽屉：默认把剩余量填满（最常碰到的就是一次到齐）。 */
+function openReceipt(order: ReplenishOrderItem, items: ReplenishOrderLine[], fromDetail = false) {
+  if (!canReceive(order.status)) {
+    ElMessage.warning('只有「已下单」「部分到货」的补货单可以登记到货')
+    return
+  }
+  const rows = receiptDefaults(items)
+  if (!rows.length) {
+    ElMessage.info('这张单没有剩余可到的明细')
+    return
+  }
+  receipt.order = order
+  receipt.rows = rows
+  receipt.remark = ''
+  receipt.backToDetail = fromDetail
+  // 详情与登记上下叠着两层抽屉会把背景压成一条缝，从详情进来的先把它收起来
+  if (fromDetail) detail.visible = false
+  receipt.visible = true
+}
+
+/** 列表行没有明细，先拉一次详情再开抽屉。 */
+async function openReceiptFromRow(order: ReplenishOrderItem) {
+  try {
+    const data = await adminReplenishOrderDetail(order.id)
+    openReceipt(data.order, data.items)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '加载明细失败')
+  }
+}
+
+async function submitReceipt() {
+  if (!receipt.order) return
+  if (!receiptSubmittable.value) {
+    ElMessage.warning('请先修正到货件数（空白行表示这一行暂时不到）')
+    return
+  }
+  const orderId = receipt.order.id
+  receiving.value = true
+  try {
+    const result = await adminReplenishCreateReceipt(orderId, {
+      items: receiptPayload(receipt.rows),
+      remark: receipt.remark.trim() || undefined,
+    })
+    ElMessage.success(receiveSentence(result))
+    receipt.visible = false
+    await Promise.all([loadOrders(), loadPendingCount(), loadPreview()])
+    if (receipt.backToDetail) {
+      await new Promise(resolve => setTimeout(resolve, 220))
+      await showDetail(orderId)
+    } else if (detail.visible) {
+      detail.data = await adminReplenishOrderDetail(orderId)
+    }
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '登记到货失败')
+  } finally {
+    receiving.value = false
+  }
 }
 
 onMounted(reloadAll)
@@ -899,6 +1121,64 @@ onMounted(reloadAll)
 .status-chip.muted {
   background: #f3f4f6;
   color: #6b7280;
+}
+.remain-zero {
+  color: #15803d;
+  font-weight: 600;
+}
+.receipt-block {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(17, 24, 39, 0.1);
+}
+.receipt-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.receipt-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #111827;
+}
+.receipt-head .muted {
+  font-size: 12px;
+}
+.receipt-timeline {
+  padding-left: 2px;
+  margin-top: 6px;
+}
+.receipt-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+}
+.receipt-line strong {
+  color: #15803d;
+}
+.receipt-order {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: 13px;
+}
+.receipt-remark {
+  margin-top: 12px;
+}
+.field-error {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #dc2626;
+  line-height: 1.4;
 }
 .pager {
   display: flex;

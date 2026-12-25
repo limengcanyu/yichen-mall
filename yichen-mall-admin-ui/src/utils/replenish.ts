@@ -16,14 +16,21 @@ export const STATUS_OPTIONS = [
   { value: -1, label: '全部' },
   { value: 0, label: '待下单' },
   { value: 1, label: '已下单' },
+  { value: 3, label: '部分到货' },
+  { value: 4, label: '已到货' },
   { value: 2, label: '已取消' },
 ] as const
 
-/** 状态色：待下单要盯、已下单收尾、已取消灰掉。 */
+/** 状态色：待下单与部分到货要盯、已下单/已到货收尾、已取消灰掉。 */
 export function statusTone(status: number): 'warn' | 'ok' | 'muted' {
-  if (status === 0) return 'warn'
-  if (status === 1) return 'ok'
+  if (status === 0 || status === 3) return 'warn'
+  if (status === 1 || status === 4) return 'ok'
   return 'muted'
+}
+
+/** 只有「已下单 / 部分到货」能登记到货（与后端门禁一致）。 */
+export function canReceive(status: number | null | undefined): boolean {
+  return status === 1 || status === 3
 }
 
 /** 日均销量的展示（两位小数，null 当 0）。 */
@@ -145,6 +152,113 @@ export function createSentence(result: {
 }): string {
   if (!result.replenishNo) return '这次没有需要补货的 SKU，未生成补货单'
   return `已生成 ${result.replenishNo}，${result.created} 个 SKU 共 ${result.totalQty} 件`
+}
+
+// ---------- 到货回填（M56） ----------
+
+/** 登记到货抽屉的一行草稿。 */
+export interface ReceiptDraft {
+  orderItemId: number
+  skuNo: string
+  skuName: string
+  /** 建议量（快照） */
+  suggestQty: number
+  /** 已到件数 */
+  arrivedQty: number
+  /** 剩余可到件数 */
+  remainQty: number
+  /** 输入框值：默认按「剩余全部」填，可改成部分 */
+  qty: string
+}
+
+/** 到货进度文案：'已到 20 / 40 件 · 剩 20 件'。 */
+export function arrivalProgressText(order: {
+  arrivedQty?: number | null
+  totalQty?: number | null
+}): string {
+  const arrived = Number(order.arrivedQty ?? 0)
+  const total = Number(order.totalQty ?? 0)
+  const remain = Math.max(total - arrived, 0)
+  if (total <= 0) return '—'
+  return `已到 ${arrived} / ${total} 件 · 剩 ${remain} 件`
+}
+
+/**
+ * 到货登记草稿：只列还有剩余可到的行，默认把剩余量填上（一次到齐最常见）。
+ *
+ * <p>不动原数组，返回新对象，方便抽屉反复打开/取消。
+ */
+export function receiptDefaults(
+  items: Array<{
+    id: number
+    skuNo?: string | null
+    skuName?: string | null
+    suggestQty?: number | null
+    arrivedQty?: number | null
+    remainQty?: number | null
+  }>,
+): ReceiptDraft[] {
+  return items
+    .map(item => {
+      const suggest = Number(item.suggestQty ?? 0)
+      const arrived = Number(item.arrivedQty ?? 0)
+      const remain = Math.max(Number(item.remainQty ?? suggest - arrived), 0)
+      return {
+        orderItemId: item.id,
+        skuNo: item.skuNo ?? '',
+        skuName: item.skuName ?? '',
+        suggestQty: suggest,
+        arrivedQty: arrived,
+        remainQty: remain,
+        qty: remain > 0 ? String(remain) : '',
+      }
+    })
+    .filter(row => row.remainQty > 0)
+}
+
+/** 草稿合计件数（空/非法当 0，仅供参考，落库以服务端为准）。 */
+export function receiptTotal(drafts: ReceiptDraft[]): number {
+  return drafts.reduce((sum, row) => sum + (receiveQtyError(row) ? 0 : Number(row.qty || 0)), 0)
+}
+
+/** 单行校验：空值不算错（这一行就是不到），填了就必须是 1~剩余可到的整数。 */
+export function receiveQtyError(row: ReceiptDraft): string | null {
+  const raw = String(row.qty ?? '').trim()
+  if (raw === '') return null
+  if (!/^\d+$/.test(raw)) return '只能填正整数'
+  const n = Number(raw)
+  if (n < 1) return '至少 1 件'
+  if (n > row.remainQty) return `最多 ${row.remainQty} 件（超收会被拒）`
+  return null
+}
+
+/** 是否有可提交的行（至少一行填了合法数量，且没有非法行）。 */
+export function canSubmitReceipt(drafts: ReceiptDraft[]): boolean {
+  const filled = drafts.filter(row => String(row.qty ?? '').trim() !== '')
+  if (filled.length === 0) return false
+  return filled.every(row => receiveQtyError(row) === null)
+}
+
+/** 提交体：只带填了数的行。 */
+export function receiptPayload(drafts: ReceiptDraft[]): Array<{ orderItemId: number; arrivedQty: number }> {
+  return drafts
+    .filter(row => String(row.qty ?? '').trim() !== '' && receiveQtyError(row) === null)
+    .map(row => ({ orderItemId: row.orderItemId, arrivedQty: Number(row.qty) }))
+}
+
+/** 登记结果的结论句。 */
+export function receiveSentence(result: {
+  receiptNo?: string | null
+  arrivedQty?: number | null
+  order?: { statusLabel?: string | null; arrivedQty?: number | null; totalQty?: number | null }
+}): string {
+  const no = result.receiptNo ? `${result.receiptNo} 已入库 ${Number(result.arrivedQty ?? 0)} 件` : '到货已登记'
+  const order = result.order
+  if (!order) return no
+  const label = order.statusLabel ?? ''
+  const arrived = Number(order.arrivedQty ?? 0)
+  const total = Number(order.totalQty ?? 0)
+  return `${no}；补货单 ${label}（${arrived} / ${total} 件）`
 }
 
 /** 未配置规则的低库存提示句（KPI 卡与参数条共用）。 */

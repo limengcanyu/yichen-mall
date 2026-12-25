@@ -631,9 +631,15 @@ export interface ReplenishOrderItem {
   replenishNo: string
   itemCount: number
   totalQty: number
-  /** 0 待下单 1 已下单 2 已取消 */
+  /** 0 待下单 1 已下单 2 已取消 3 部分到货 4 已到货 */
   status: number
   statusLabel: string
+  /** 累计已到件数（M56） */
+  arrivedQty: number
+  /** 剩余未到件数 = totalQty - arrivedQty */
+  remainQty: number
+  /** 首次全部到齐时间，部分到货时为 null */
+  receivedAt?: string | null
   salesDays: number
   createdBy?: string | null
   createdAt?: string | null
@@ -643,6 +649,8 @@ export interface ReplenishOrderItem {
 }
 
 export interface ReplenishOrderLine {
+  /** 明细行 ID（登记到货要用） */
+  id: number
   skuId: number
   skuNo?: string | null
   skuName?: string | null
@@ -653,6 +661,10 @@ export interface ReplenishOrderLine {
   safetyStock?: number | null
   minOrderQty?: number | null
   suggestQty?: number | null
+  /** 该行累计已到件数 */
+  arrivedQty: number
+  /** 该行剩余可到件数 */
+  remainQty: number
 }
 
 export interface ReplenishOrderPage {
@@ -660,7 +672,40 @@ export interface ReplenishOrderPage {
   records: ReplenishOrderItem[]
 }
 
+/** 到货单里的一行明细。 */
+export interface ReplenishReceiptLine {
+  orderItemId: number
+  skuId: number
+  skuNo?: string | null
+  skuName?: string | null
+  arrivedQty: number
+}
+
+/** 到货单（一次登记一张，按 id 倒序）。 */
+export interface ReplenishReceipt {
+  id: number
+  receiptNo: string
+  orderId: number
+  replenishNo: string
+  arrivedQty: number
+  remark?: string | null
+  createdBy?: string | null
+  createdAt?: string | null
+  items: ReplenishReceiptLine[]
+}
+
 export interface ReplenishOrderDetail {
+  order: ReplenishOrderItem
+  items: ReplenishOrderLine[]
+  /** 最近 20 条到货记录，倒序（M56） */
+  receipts: ReplenishReceipt[]
+}
+
+/** 登记到货的结果：本次到货单 + 登记后的单头与明细。 */
+export interface ReplenishReceiveResult {
+  receiptId: number
+  receiptNo: string
+  arrivedQty: number
   order: ReplenishOrderItem
   items: ReplenishOrderLine[]
 }
@@ -756,6 +801,19 @@ export function adminReplenishMarkOrdered(id: number | string, remark?: string):
 /** 取消补货单（只 0→2）。 */
 export function adminReplenishCancel(id: number | string, remark?: string): Promise<ReplenishOrderItem> {
   return api.put(`/admin/replenish/orders/${id}/cancel`, remark ? { remark } : {}) as any
+}
+
+/** 登记采购到货：逐行回填并真入库，服务端校验剩余可到量。 */
+export function adminReplenishCreateReceipt(
+  id: number | string,
+  body: { items: Array<{ orderItemId: number; arrivedQty: number }>; remark?: string },
+): Promise<ReplenishReceiveResult> {
+  return api.post(`/admin/replenish/orders/${id}/receipts`, body) as any
+}
+
+/** 补货单到货记录（倒序，最多 20 条）。 */
+export function adminReplenishReceipts(id: number | string): Promise<ReplenishReceipt[]> {
+  return api.get(`/admin/replenish/orders/${id}/receipts`) as any
 }
 
 /** 导出补货单明细 CSV（10 列，走裸 axios 二进制通道）。 */

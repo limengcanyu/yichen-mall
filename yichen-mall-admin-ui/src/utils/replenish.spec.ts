@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { ReplenishPreviewRow } from '../api'
 import {
+  STATUS_OPTIONS,
+  arrivalProgressText,
+  canReceive,
+  canSubmitReceipt,
   coverDaysHint,
   coverSentence,
   createSentence,
@@ -12,9 +16,15 @@ import {
   selectAllState,
   selectableSkuIds,
   selectedSummary,
+  receiptDefaults,
+  receiptPayload,
+  receiptTotal,
+  receiveQtyError,
+  receiveSentence,
   skippedSentence,
   statusTone,
   suggestQtyLocal,
+  type ReceiptDraft,
 } from './replenish'
 
 function row(over: Partial<ReplenishPreviewRow> = {}): ReplenishPreviewRow {
@@ -161,5 +171,92 @@ describe('结论句', () => {
   it('未配置规则的低库存提示', () => {
     expect(noRuleLowSentence(0)).toContain('没有')
     expect(noRuleLowSentence(3)).toContain('3 个 SKU')
+  })
+
+  // ---------- M56 到货回填 ----------
+
+  it('状态筛选项覆盖 0~4 五种状态', () => {
+    expect(STATUS_OPTIONS.map(o => o.value)).toEqual([-1, 0, 1, 3, 4, 2])
+  })
+
+  it('状态色：待下单与部分到货要盯，已到货算收尾', () => {
+    expect(statusTone(0)).toBe('warn')
+    expect(statusTone(3)).toBe('warn')
+    expect(statusTone(1)).toBe('ok')
+    expect(statusTone(4)).toBe('ok')
+    expect(statusTone(2)).toBe('muted')
+  })
+
+  it('只有已下单与部分到货能登记到货', () => {
+    expect(canReceive(0)).toBe(false)
+    expect(canReceive(1)).toBe(true)
+    expect(canReceive(2)).toBe(false)
+    expect(canReceive(3)).toBe(true)
+    expect(canReceive(4)).toBe(false)
+    expect(canReceive(null)).toBe(false)
+  })
+
+  it('到货进度文案带上剩余量', () => {
+    expect(arrivalProgressText({ arrivedQty: 20, totalQty: 40 })).toBe('已到 20 / 40 件 · 剩 20 件')
+    expect(arrivalProgressText({ arrivedQty: 0, totalQty: 10 })).toContain('剩 10 件')
+    expect(arrivalProgressText({ arrivedQty: null, totalQty: null })).toBe('—')
+  })
+
+  it('草稿默认填满剩余量，已到齐的行不出现', () => {
+    const rows = receiptDefaults([
+      { id: 1, skuNo: 'SP1-01', skuName: '红 L', suggestQty: 10, arrivedQty: 4, remainQty: 6 },
+      { id: 2, skuNo: 'SP1-02', skuName: '蓝 M', suggestQty: 5, arrivedQty: 5, remainQty: 0 },
+    ])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ orderItemId: 1, remainQty: 6, qty: '6' })
+  })
+
+  it('草稿在缺 remainQty 时按 suggest-arrived 现算', () => {
+    const rows = receiptDefaults([{ id: 7, suggestQty: 9, arrivedQty: 2 } as any])
+    expect(rows[0].remainQty).toBe(7)
+    expect(rows[0].qty).toBe('7')
+    expect(rows[0].skuNo).toBe('')
+  })
+
+  it('单行校验：空行不算错，超收与非法字符报错', () => {
+    const base: ReceiptDraft = {
+      orderItemId: 1,
+      skuNo: 'SP1-01',
+      skuName: '红 L',
+      suggestQty: 10,
+      arrivedQty: 0,
+      remainQty: 4,
+      qty: '',
+    }
+    expect(receiveQtyError(base)).toBeNull()
+    expect(receiveQtyError({ ...base, qty: '3' })).toBeNull()
+    expect(receiveQtyError({ ...base, qty: '5' })).toContain('最多 4 件')
+    expect(receiveQtyError({ ...base, qty: '0' })).toContain('至少 1 件')
+    expect(receiveQtyError({ ...base, qty: '1.5' })).toContain('正整数')
+    expect(receiveQtyError({ ...base, qty: 'abc' })).toContain('正整数')
+  })
+
+  it('合计与提交只算填好的合法行', () => {
+    const rows: ReceiptDraft[] = [
+      { orderItemId: 1, skuNo: 'A', skuName: 'a', suggestQty: 10, arrivedQty: 0, remainQty: 10, qty: '6' },
+      { orderItemId: 2, skuNo: 'B', skuName: 'b', suggestQty: 8, arrivedQty: 0, remainQty: 8, qty: '' },
+      { orderItemId: 3, skuNo: 'C', skuName: 'c', suggestQty: 4, arrivedQty: 0, remainQty: 4, qty: '9' },
+    ]
+    expect(receiptTotal(rows)).toBe(6)
+    expect(receiptPayload(rows)).toEqual([{ orderItemId: 1, arrivedQty: 6 }])
+    expect(canSubmitReceipt(rows)).toBe(false)
+    expect(canSubmitReceipt([rows[0], rows[1]])).toBe(true)
+    expect(canSubmitReceipt([rows[1]])).toBe(false)
+  })
+
+  it('登记结果结论句带状态与进度', () => {
+    const text = receiveSentence({
+      receiptNo: 'RR20261225000001',
+      arrivedQty: 20,
+      order: { statusLabel: '部分到货', arrivedQty: 20, totalQty: 40 },
+    })
+    expect(text).toContain('RR20261225000001 已入库 20 件')
+    expect(text).toContain('部分到货（20 / 40 件）')
+    expect(receiveSentence({})).toBe('到货已登记')
   })
 })
