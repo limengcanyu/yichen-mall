@@ -76,6 +76,11 @@ const router = createRouter({
           meta: { title: '库存流水' },
         },
         {
+          path: 'suppliers',
+          component: () => import('./views/Suppliers.vue'),
+          meta: { title: '供应商' },
+        },
+        {
           path: 'replenish',
           component: () => import('./views/Replenish.vue'),
           meta: { title: '补货建议' },

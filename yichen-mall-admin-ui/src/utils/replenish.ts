@@ -144,12 +144,43 @@ export function skippedSentence(skipped: ReplenishSkipped[]): string {
   return `${skipped.length} 个 SKU 未进单：${parts.join('、')}`
 }
 
-/** 生成结果的结论句。 */
+/**
+ * 勾选的行会按供应商拆成几张单（M57）：把 `supplierId` 去重，未指定算一组。
+ *
+ * <p>只用于确认框提示「会拆成 N 张」，真正拆单在服务端，前端不参与分组。
+ */
+export function supplierGroupCount(
+  rows: ReplenishPreviewRow[],
+  skuIds: number[],
+): number {
+  if (skuIds.length === 0) return 0
+  const picked = new Set(skuIds)
+  const groups = new Set<string>()
+  for (const row of rows) {
+    if (!picked.has(row.skuId)) continue
+    groups.add(row.supplierId ? `s${row.supplierId}` : 'none')
+  }
+  return groups.size
+}
+
+/**
+ * 生成结果的结论句。
+ *
+ * <p>M57 起服务端按供应商自动拆单：一张单回落到「已生成 单号」，多张单必须点出拆了几张、
+ * 分别给谁（`orders` 缺失时不猜，退回 `orderCount`）。
+ */
 export function createSentence(result: {
   replenishNo?: string | null
   created: number
   totalQty: number
+  orderCount?: number | null
+  orders?: { supplierName?: string | null }[]
 }): string {
+  const orders = result.orders ?? []
+  if ((result.orderCount ?? orders.length) > 1 && orders.length > 0) {
+    const names = orders.map(order => order.supplierName?.trim() || '未指定供应商').join('、')
+    return `按供应商拆成 ${orders.length} 张补货单（${names}），${result.created} 个 SKU 共 ${result.totalQty} 件`
+  }
   if (!result.replenishNo) return '这次没有需要补货的 SKU，未生成补货单'
   return `已生成 ${result.replenishNo}，${result.created} 个 SKU 共 ${result.totalQty} 件`
 }

@@ -23,6 +23,7 @@ import {
   receiveSentence,
   skippedSentence,
   statusTone,
+  supplierGroupCount,
   suggestQtyLocal,
   type ReceiptDraft,
 } from './replenish'
@@ -146,6 +147,26 @@ describe('勾选逻辑', () => {
   })
 })
 
+describe('拆单分组数（M57）', () => {
+  it('未勾选返回 0', () => {
+    expect(supplierGroupCount([row({ skuId: 1, supplierId: 1 })], [])).toBe(0)
+  })
+
+  it('同一供应商的多行算一组，未指定单独一组', () => {
+    const rows = [
+      row({ skuId: 1, supplierId: 1 }),
+      row({ skuId: 2, supplierId: 1 }),
+      row({ skuId: 3, supplierId: null }),
+      row({ skuId: 4, supplierId: 2 }),
+    ]
+    expect(supplierGroupCount(rows, [1, 2])).toBe(1)
+    expect(supplierGroupCount(rows, [1, 2, 3])).toBe(2)
+    expect(supplierGroupCount(rows, [1, 2, 3, 4])).toBe(3)
+    // 勾选里没出现在预览行的 id 不参与
+    expect(supplierGroupCount(rows, [99])).toBe(0)
+  })
+})
+
 describe('结论句', () => {
   it('全部被跳过时说明未生成', () => {
     expect(createSentence({ replenishNo: null, created: 0, totalQty: 0 })).toContain('未生成补货单')
@@ -155,6 +176,30 @@ describe('结论句', () => {
     expect(createSentence({ replenishNo: 'RP20261225000001', created: 2, totalQty: 46 })).toBe(
       '已生成 RP20261225000001，2 个 SKU 共 46 件',
     )
+  })
+
+  it('按供应商拆成多张时点出张数与供应商（M57）', () => {
+    expect(
+      createSentence({
+        replenishNo: null,
+        created: 3,
+        totalQty: 40,
+        orderCount: 2,
+        orders: [{ supplierName: '华东数码供应链' }, { supplierName: null }],
+      }),
+    ).toBe('按供应商拆成 2 张补货单（华东数码供应链、未指定供应商），3 个 SKU 共 40 件')
+  })
+
+  it('只有一张单时不提拆单', () => {
+    expect(
+      createSentence({
+        replenishNo: 'RP20261225000002',
+        created: 2,
+        totalQty: 20,
+        orderCount: 1,
+        orders: [{ supplierName: '云栖自营仓' }],
+      }),
+    ).toBe('已生成 RP20261225000002，2 个 SKU 共 20 件')
   })
 
   it('跳过原因按原因归类', () => {

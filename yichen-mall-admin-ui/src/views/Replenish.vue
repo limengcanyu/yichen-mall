@@ -133,6 +133,13 @@
             </template>
           </el-table-column>
           <el-table-column label="起订量" width="80" align="right" prop="minOrderQty" />
+          <el-table-column label="供应商" width="140">
+            <template #default="{ row }">
+              <span :class="{ 'supplier-off': skuSupplierWarn(row as ReplenishPreviewRow) }">{{
+                skuSupplierText(row as ReplenishPreviewRow)
+              }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="建议补货" width="104" align="right">
             <template #default="{ row }">
               <strong :class="{ 'suggest-strong': row.suggestQty > 0 }">{{ row.suggestQty }}</strong>
@@ -175,6 +182,13 @@
               <div class="sub-line">
                 <span class="muted">{{ row.createdBy || '—' }} · {{ formatDateTime(row.createdAt) }}</span>
               </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="供应商" width="150">
+            <template #default="{ row }">
+              <span :class="{ muted: !row.supplierName }">{{
+                supplierLabel((row as ReplenishOrderItem).supplierName)
+              }}</span>
             </template>
           </el-table-column>
           <el-table-column label="明细" width="88" align="right">
@@ -305,6 +319,12 @@
           </span>
         </div>
         <div class="detail-facts">
+          <div>
+            <span class="muted">供应商</span>
+            <strong :class="{ 'supplier-off': !detail.data.order.supplierName }">{{
+              supplierLabel(detail.data.order.supplierName)
+            }}</strong>
+          </div>
           <div><span class="muted">明细行</span><strong>{{ detail.data.order.itemCount }}</strong></div>
           <div><span class="muted">建议总量</span><strong>{{ detail.data.order.totalQty }} 件</strong></div>
           <div>
@@ -514,11 +534,13 @@ import {
   selectedSummary,
   skippedSentence,
   statusTone,
+  supplierGroupCount,
   suggestQtyLocal,
   type ReceiptDraft,
 } from '../utils/replenish'
 import { formatDateTime } from '../utils/settlement'
 import { saveBlob } from '../utils/csvExport'
+import { skuSupplierText, skuSupplierWarn, supplierLabel } from '../utils/supplier'
 
 interface RuleDraft {
   skuId: number
@@ -673,9 +695,14 @@ async function loadPendingCount() {
 async function generateOrder() {
   if (!selectedIds.value.length) return
   const { count, qty } = selected.value
+  const groups = supplierGroupCount(preview.value.rows, selectedIds.value)
+  const splitNote =
+    groups > 1
+      ? `将按供应商拆成 ${groups} 张补货单（选中的 ${count} 个 SKU 分属 ${groups} 组，未指定供应商单独成单）`
+      : `将为选中的 ${count} 个 SKU 生成一张补货单`
   try {
     await ElMessageBox.confirm(
-      `将为选中的 ${count} 个 SKU 生成一张补货单，服务端会按当前规则与销量再算一次（前端合计 ${qty} 件仅供参考）。补货单不改库存。`,
+      `${splitNote}，服务端会按当前规则与销量再算一次（前端合计 ${qty} 件仅供参考）。补货单不改库存。`,
       '生成补货单',
       { type: 'warning', confirmButtonText: '生成', cancelButtonText: '再看看' },
     )
@@ -689,7 +716,9 @@ async function generateOrder() {
       salesDays: query.salesDays,
     })
     const skipped = skippedSentence(result.skipped)
-    if (result.orderId) {
+    // 拆成多张时顶层 orderId 为 null（M57），成功与否看 orderCount/orders 而不是单号
+    const madeOrders = (result.orderCount ?? 0) > 0 || (result.orders?.length ?? 0) > 0
+    if (result.orderId || madeOrders) {
       ElMessage.success(createSentence(result) + (skipped ? `；${skipped}` : ''))
     } else {
       ElMessage.warning(`${createSentence(result)}${skipped ? `；${skipped}` : ''}`)
@@ -1082,6 +1111,9 @@ onMounted(reloadAll)
 .amount-inline {
   margin-left: 2px;
   color: #9ca3af;
+}
+.supplier-off {
+  color: #b45309;
 }
 .low-stock {
   color: #dc2626;

@@ -150,7 +150,7 @@
     <el-dialog
       v-model="formVisible"
       :title="editingId ? `编辑商品 #${editingId}` : '新增商品'"
-      width="660px"
+      width="840px"
     >
       <div class="dialog-section">
         <div class="section-title"><span class="section-index">1</span>基础信息</div>
@@ -303,12 +303,13 @@
             type="primary"
             :icon="Plus"
             class="add-sku"
-            @click="form.skus.push({ name: '', price: 0.01, stock: 1 })"
+            @click="form.skus.push({ name: '', price: 0.01, stock: 1, supplierId: null })"
             >添加规格</el-button
           >
         </div>
         <div class="sku-head">
-          <span>规格名称</span><span>售价（¥）</span><span>库存 / 状态</span><span />
+          <span>规格名称</span><span>售价（¥）</span><span>库存 / 状态</span>
+          <span>主供应商</span><span />
         </div>
         <div v-for="(sku, i) in form.skus" :key="sku.id ?? `new-${i}`" class="sku-row">
           <el-input v-model="sku.name" placeholder="如：曜石黑 256G" />
@@ -332,6 +333,23 @@
               <el-button link size="small" @click="openStockLogs(sku.id)">流水</el-button>
             </template>
           </div>
+          <el-select
+            v-model="sku.supplierId"
+            placeholder="未指定"
+            clearable
+            filterable
+            size="default"
+          >
+            <el-option
+              v-for="opt in supplierOptions"
+              :key="opt.id"
+              :label="supplierSelectLabel(opt)"
+              :value="opt.id"
+            >
+              <span class="yc-mono muted">{{ opt.code }}</span>
+              <span class="option-name">{{ opt.name }}</span>
+            </el-option>
+          </el-select>
           <div class="sku-ops">
             <el-switch
               v-if="sku.id"
@@ -415,6 +433,13 @@
           </el-table-column>
           <el-table-column prop="stock" label="可用库存" width="100" />
           <el-table-column prop="lockedStock" label="锁定库存" width="100" />
+          <el-table-column label="主供应商" min-width="130">
+            <template #default="{ row }">
+              <span :class="{ muted: !row.supplierName }">{{
+                supplierLabel(row.supplierName)
+              }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="操作" width="150" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openStock(row)">调库存</el-button>
@@ -480,9 +505,10 @@ import {
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
 import { addImage, canAdd, moveImage, removeImage, uploadTip } from '../utils/spuImages'
-import { api, TOKEN_KEY } from '../api'
+import { adminSuppliers, api, TOKEN_KEY, type SupplierRow } from '../api'
 import ProductImportDrawer from '../components/ProductImportDrawer.vue'
 import { fallbackExportName, fileNameFromDisposition, saveBlob } from '../utils/csvExport'
+import { supplierLabel, supplierSelectLabel } from '../utils/supplier'
 
 const router = useRouter()
 const records = ref<any[]>([])
@@ -503,13 +529,17 @@ interface SkuForm {
   price: number
   stock: number
   status?: number
+  /** 主供应商（M57）：null = 未指定；提交时统一转 0 表示「清空」 */
+  supplierId?: number | null
 }
 
 const formVisible = ref(false)
 const saving = ref(false)
 const uploading = ref(false)
 const editingId = ref<number | null>(null)
-const emptySkus = (): SkuForm[] => [{ name: '', price: 0.01, stock: 1 }]
+const emptySkus = (): SkuForm[] => [{ name: '', price: 0.01, stock: 1, supplierId: null }]
+/** 主供应商下拉选项（启用 + 停用都给，停用带「（已停用）」，历史关系要能保留） */
+const supplierOptions = ref<SupplierRow[]>([])
 const form = reactive({
   name: '',
   subTitle: '',
@@ -704,6 +734,7 @@ async function openEdit(row: any) {
     price: Number(sku.price),
     stock: sku.stock ?? 0,
     status: sku.status ?? 1,
+    supplierId: sku.supplierId ?? null,
   }))
   if (!form.skus.length) form.skus = emptySkus()
   formVisible.value = true
@@ -735,6 +766,8 @@ async function doSave() {
         price: s.price,
         stock: s.stock,
         status: s.status,
+        // M57 三态：新建不传=未指定；编辑时 null 转 0 才是「清空」
+        supplierId: s.supplierId ?? 0,
       })),
     }
     if (editingId.value) {
@@ -796,8 +829,19 @@ async function openDetail(id: number) {
   detailVisible.value = true
 }
 
+async function loadSupplierOptions() {
+  try {
+    const data = await adminSuppliers({ pageSize: 100 })
+    supplierOptions.value = data.records || []
+  } catch {
+    // 供应商拉不到不该挡住商品管理，下拉留空即可
+    supplierOptions.value = []
+  }
+}
+
 onMounted(() => {
   loadCategories()
+  loadSupplierOptions()
   load()
 })
 </script>
@@ -1074,6 +1118,9 @@ onMounted(() => {
 .add-sku {
   margin-left: auto;
 }
+.option-name {
+  margin-left: 6px;
+}
 .sku-stock {
   display: flex;
   align-items: center;
@@ -1111,7 +1158,7 @@ onMounted(() => {
 .sku-head,
 .sku-row {
   display: grid;
-  grid-template-columns: 1.6fr 1fr 1fr 32px;
+  grid-template-columns: 1.3fr 0.8fr 1.2fr 1.1fr 32px;
   gap: 10px;
   align-items: center;
 }

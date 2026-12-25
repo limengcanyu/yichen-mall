@@ -601,6 +601,37 @@ export interface ReplenishRulePage {
   records: ReplenishRuleItem[]
 }
 
+/** 供应商主数据一行（M57）。 */
+export interface SupplierRow {
+  id: number
+  /** 编码：手填或 SUP{id:04d} 自动生成，创建后不可改 */
+  code: string | null
+  name: string
+  contact?: string | null
+  phone?: string | null
+  address?: string | null
+  /** 1 启用 0 停用 */
+  status: number
+  remark?: string | null
+  /** 该供应商关联的 SKU 数 */
+  skuCount: number
+  updatedAt?: string | null
+}
+
+export interface SupplierPage {
+  total: number
+  records: SupplierRow[]
+}
+
+export interface SupplierPayload {
+  code?: string | null
+  name: string
+  contact?: string | null
+  phone?: string | null
+  address?: string | null
+  remark?: string | null
+}
+
 /** 预览一行（不落库）。 */
 export interface ReplenishPreviewRow {
   skuId: number
@@ -615,6 +646,11 @@ export interface ReplenishPreviewRow {
   /** 0 表示不缺货 */
   suggestQty: number
   hasRule: boolean
+  /** 主供应商（M57）：空表示未指定 */
+  supplierId?: number | null
+  supplierName?: string | null
+  /** 供应商已停用（只提示，不阻断生成） */
+  supplierInactive?: boolean
 }
 
 export interface ReplenishPreview {
@@ -634,6 +670,9 @@ export interface ReplenishOrderItem {
   /** 0 待下单 1 已下单 2 已取消 3 部分到货 4 已到货 */
   status: number
   statusLabel: string
+  /** 供应商（M57）：生成时快照 */
+  supplierId?: number | null
+  supplierName?: string | null
   /** 累计已到件数（M56） */
   arrivedQty: number
   /** 剩余未到件数 = totalQty - arrivedQty */
@@ -716,12 +755,54 @@ export interface ReplenishSkipped {
   reason: string
 }
 
+/** 拆单后的一张补货单（M57）。 */
+export interface ReplenishCreatedOrder {
+  orderId: number
+  replenishNo: string
+  supplierId?: number | null
+  supplierName?: string | null
+  itemCount: number
+  totalQty: number
+}
+
 export interface ReplenishCreateResult {
+  /** 只生成一张单时有值；拆成多张时为 null，看 orders[] */
   orderId: number | null
   replenishNo: string | null
+  /** 明细总行数（M55 语义不变） */
   created: number
   totalQty: number
+  /** 生成的补货单张数（M57） */
+  orderCount?: number | null
+  /** 拆单提示，只有一张单时为 null */
+  splitHint?: string | null
+  orders?: ReplenishCreatedOrder[]
   skipped: ReplenishSkipped[]
+}
+
+/** 供应商列表：keyword 命中编码/名称/联系人，每行带 skuCount。 */
+export function adminSuppliers(params: {
+  keyword?: string
+  status?: number
+  pageNo?: number
+  pageSize?: number
+} = {}): Promise<SupplierPage> {
+  return api.get('/admin/suppliers', { params }) as any
+}
+
+/** 新建供应商：code 留空则按 id 生成 SUP0001。 */
+export function adminSupplierCreate(body: SupplierPayload): Promise<SupplierRow> {
+  return api.post('/admin/suppliers', body) as any
+}
+
+/** 编辑供应商：编码不可改；名称仍要求同店唯一。 */
+export function adminSupplierUpdate(id: number | string, body: SupplierPayload): Promise<SupplierRow> {
+  return api.put(`/admin/suppliers/${id}`, body) as any
+}
+
+/** 启停供应商：停用只标记，不解除 SKU 关联、不阻断补货。 */
+export function adminSupplierStatus(id: number | string, enabled: number): Promise<void> {
+  return api.put(`/admin/suppliers/${id}/status`, { enabled }) as any
 }
 
 /** 补货参数列表（keyword 命中 SKU 编码/名称与商品名）。 */
