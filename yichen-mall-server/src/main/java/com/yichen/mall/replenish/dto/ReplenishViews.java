@@ -2,6 +2,8 @@ package com.yichen.mall.replenish.dto;
 
 import com.yichen.mall.replenish.entity.ReplenishOrder;
 import com.yichen.mall.replenish.entity.ReplenishOrderItem;
+import com.yichen.mall.replenish.entity.ReplenishReceipt;
+import com.yichen.mall.replenish.entity.ReplenishReceiptItem;
 import com.yichen.mall.replenish.entity.ReplenishRule;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -10,23 +12,11 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 补货建议域的响应体（M55）。
+ * 补货建议域的响应体（M55 建议与补货单 / M56 到货登记）。
  */
 public final class ReplenishViews {
 
     private ReplenishViews() {
-    }
-
-    private static String statusLabel(Integer status) {
-        if (status == null) {
-            return "";
-        }
-        return switch (status) {
-            case 0 -> "待下单";
-            case 1 -> "已下单";
-            case 2 -> "已取消";
-            default -> "未知";
-        };
     }
 
     /** 规则列表一行：规则 + SKU 信息 + 日均销量。 */
@@ -83,8 +73,11 @@ public final class ReplenishViews {
             @Schema(description = "补货单号", example = "RP20261225000001") String replenishNo,
             @Schema(description = "明细行数", example = "3") Integer itemCount,
             @Schema(description = "建议补货总量", example = "56") Integer totalQty,
-            @Schema(description = "0 待下单 1 已下单 2 已取消", example = "0") Integer status,
+            @Schema(description = "0 待下单 1 已下单 2 已取消 3 部分到货 4 已到货", example = "1") Integer status,
             String statusLabel,
+            @Schema(description = "累计已到件数（M56）", example = "20") Integer arrivedQty,
+            @Schema(description = "剩余未到件数 = totalQty - arrivedQty", example = "36") Integer remainQty,
+            @Schema(description = "首次全部到齐时间，部分到货时为空") LocalDateTime receivedAt,
             @Schema(description = "生成时使用的销售窗口", example = "30") Integer salesDays,
             String createdBy,
             LocalDateTime createdAt,
@@ -93,14 +86,17 @@ public final class ReplenishViews {
             String remark) {
 
         public static OrderView of(ReplenishOrder order) {
+            int total = order.getTotalQty() == null ? 0 : order.getTotalQty();
+            int arrived = order.getArrivedQty() == null ? 0 : order.getArrivedQty();
             return new OrderView(order.getId(), order.getReplenishNo(), order.getItemCount(),
                     order.getTotalQty(), order.getStatus(), labelOf(order.getStatus()),
+                    arrived, Math.max(total - arrived, 0), order.getReceivedAt(),
                     order.getSalesDays(), order.getCreatedBy(), order.getCreatedAt(),
                     order.getOrderedBy(), order.getOrderedAt(), order.getRemark());
         }
 
-        /** 状态中文名（与列表筛选值 0/1/2 一一对应）。 */
-        private static String labelOf(Integer status) {
+        /** 状态中文名（与列表筛选值 0/1/2/3/4 一一对应，对外唯一实现）。 */
+        public static String labelOf(Integer status) {
             if (status == null) {
                 return "";
             }
@@ -108,13 +104,16 @@ public final class ReplenishViews {
                 case 0 -> "待下单";
                 case 1 -> "已下单";
                 case 2 -> "已取消";
+                case 3 -> "部分到货";
+                case 4 -> "已到货";
                 default -> "未知";
             };
         }
     }
 
-    /** 补货单明细（快照）。 */
+    /** 补货单明细（快照 + 到货进度）。 */
     public record OrderItemView(
+            @Schema(description = "明细行ID（登记到货时用）", example = "7") Long id,
             Long skuId,
             String skuNo,
             String skuName,
@@ -124,18 +123,65 @@ public final class ReplenishViews {
             Integer coverDays,
             Integer safetyStock,
             Integer minOrderQty,
-            Integer suggestQty) {
+            Integer suggestQty,
+            @Schema(description = "该行累计已到件数", example = "20") Integer arrivedQty,
+            @Schema(description = "该行剩余可到件数", example = "4") Integer remainQty) {
 
         public static OrderItemView of(ReplenishOrderItem item) {
-            return new OrderItemView(item.getSkuId(), item.getSkuNo(), item.getSkuName(),
+            int suggest = item.getSuggestQty() == null ? 0 : item.getSuggestQty();
+            int arrived = item.getArrivedQty() == null ? 0 : item.getArrivedQty();
+            return new OrderItemView(item.getId(), item.getSkuId(), item.getSkuNo(), item.getSkuName(),
                     item.getSpuName(), item.getAvailableStock(), item.getDailySales(),
                     item.getCoverDays(), item.getSafetyStock(), item.getMinOrderQty(),
-                    item.getSuggestQty());
+                    item.getSuggestQty(), arrived, Math.max(suggest - arrived, 0));
         }
     }
 
-    /** 补货单详情。 */
-    public record OrderDetailView(OrderView order, List<OrderItemView> items) {
+    /** 到货单一行明细。 */
+    public record ReceiptItemView(
+            @Schema(description = "补货明细行ID", example = "7") Long orderItemId,
+            Long skuId,
+            String skuNo,
+            String skuName,
+            @Schema(description = "本次到货件数", example = "10") Integer arrivedQty) {
+
+        public static ReceiptItemView of(ReplenishReceiptItem item) {
+            return new ReceiptItemView(item.getOrderItemId(), item.getSkuId(), item.getSkuNo(),
+                    item.getSkuName(), item.getArrivedQty());
+        }
+    }
+
+    /** 到货单（一次登记一行）。 */
+    public record ReceiptView(
+            Long id,
+            @Schema(description = "到货单号", example = "RR20261225000001") String receiptNo,
+            Long orderId,
+            String replenishNo,
+            @Schema(description = "本次到货件数", example = "20") Integer arrivedQty,
+            String remark,
+            String createdBy,
+            LocalDateTime createdAt,
+            List<ReceiptItemView> items) {
+
+        public static ReceiptView of(ReplenishReceipt receipt, List<ReplenishReceiptItem> items) {
+            return new ReceiptView(receipt.getId(), receipt.getReceiptNo(), receipt.getOrderId(),
+                    receipt.getReplenishNo(), receipt.getArrivedQty(), receipt.getRemark(),
+                    receipt.getCreatedBy(), receipt.getCreatedAt(),
+                    items.stream().map(ReceiptItemView::of).toList());
+        }
+    }
+
+    /** 补货单详情：单头 + 明细 + 到货记录（最近 20 条，倒序）。 */
+    public record OrderDetailView(OrderView order, List<OrderItemView> items, List<ReceiptView> receipts) {
+    }
+
+    /** 登记到货的结果：本次到货单 + 登记后的单头（含新状态与到货进度）。 */
+    public record ReceiveResult(
+            @Schema(description = "到货单ID", example = "3") Long receiptId,
+            @Schema(description = "到货单号", example = "RR20261225000003") String receiptNo,
+            @Schema(description = "本次到货件数", example = "20") Integer arrivedQty,
+            OrderView order,
+            List<OrderItemView> items) {
     }
 
     /** 被跳过的 SKU（已有待下单的补货单 / 不缺货 / 无启用规则）。 */

@@ -59,4 +59,34 @@ public class SkuStockService {
         result.put("lockedStock", latest == null ? null : latest.getLockedStock());
         return result;
     }
+
+    /**
+     * 采购入库（M56）：补货单登记到货时调用，可用库存 +qty 并写 {@link StockLogType#PURCHASE_IN} 流水。
+     *
+     * <p>只加不减：数量由调用方按「剩余可到」校验过，这里只守 {@code qty > 0} 与 SKU 存在。
+     * 错数不在这里冲销，走管理端批量调库存（留人工调整流水）。
+     *
+     * @param skuId   SKU
+     * @param qty     入库件数（>0）
+     * @param orderNo 补货单号（流水关联号）
+     * @param operator 操作人
+     * @param remark  备注（到货单号）
+     * @return 入库后的可用库存
+     */
+    public int receive(Long skuId, int qty, String orderNo, String operator, String remark) {
+        if (qty <= 0) {
+            throw new BizException(ResultCode.PARAM_ERROR.getCode(), "入库件数必须大于 0");
+        }
+        Sku sku = skuMapper.selectById(skuId);
+        if (sku == null) {
+            throw new BizException(ResultCode.NOT_FOUND.getCode(), "SKU 不存在");
+        }
+        int affected = skuMapper.adjustStock(skuId, qty);
+        if (affected == 0) {
+            throw new BizException(ResultCode.PARAM_ERROR.getCode(), "SKU 不存在或已删除，无法入库");
+        }
+        stockLogService.record(skuId, StockLogType.PURCHASE_IN, qty, 0, orderNo, operator, remark);
+        Sku latest = skuMapper.selectById(skuId);
+        return latest == null || latest.getStock() == null ? 0 : latest.getStock();
+    }
 }

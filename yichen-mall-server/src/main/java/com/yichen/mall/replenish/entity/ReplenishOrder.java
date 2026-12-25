@@ -8,7 +8,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import java.time.LocalDateTime;
 
 /**
- * 补货单（M55）。只记录采购意向，不改任何库存。
+ * 补货单（M55 / M56）。本身只记录采购意向，不改任何库存；到货登记（M56）才写库存。
  */
 @TableName("pms_replenish_order")
 public class ReplenishOrder {
@@ -25,8 +25,14 @@ public class ReplenishOrder {
     /** 建议补货总量（快照） */
     private Integer totalQty;
 
-    /** 0 待下单 1 已下单 2 已取消 */
+    /** 0 待下单 1 已下单 2 已取消 3 部分到货 4 已到货 */
     private Integer status;
+
+    /** 累计已到件数（M56，= Σ 明细 arrivedQty） */
+    private Integer arrivedQty;
+
+    /** 首次「全部到齐」的时间，部分到货时为空 */
+    private LocalDateTime receivedAt;
 
     /** 生成时使用的销售窗口（快照） */
     private Integer salesDays;
@@ -89,6 +95,22 @@ public class ReplenishOrder {
 
     public void setStatus(Integer status) {
         this.status = status;
+    }
+
+    public Integer getArrivedQty() {
+        return arrivedQty;
+    }
+
+    public void setArrivedQty(Integer arrivedQty) {
+        this.arrivedQty = arrivedQty;
+    }
+
+    public LocalDateTime getReceivedAt() {
+        return receivedAt;
+    }
+
+    public void setReceivedAt(LocalDateTime receivedAt) {
+        this.receivedAt = receivedAt;
     }
 
     public Integer getSalesDays() {

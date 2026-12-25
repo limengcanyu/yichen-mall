@@ -67,6 +67,9 @@ class ReplenishServiceTest {
     @Mock
     private ReplenishQueryMapper queryMapper;
 
+    @Mock
+    private ReplenishReceiptService receiptService;
+
     private ReplenishService service;
 
     /** LambdaUpdateWrapper 需要实体元数据缓存；纯单测无 Spring 容器，手动初始化。 */
@@ -80,7 +83,8 @@ class ReplenishServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ReplenishService(ruleMapper, orderMapper, itemMapper, queryMapper, new CsvCodec(), 10);
+        service = new ReplenishService(ruleMapper, orderMapper, itemMapper, queryMapper,
+                new CsvCodec(), receiptService, 10);
         when(orderMapper.selectCount(any(Wrapper.class))).thenReturn(0L);
     }
 
@@ -299,7 +303,8 @@ class ReplenishServiceTest {
     @Test
     void previewSkipsNoRuleCountWhenThresholdDisabled() {
         ReplenishService noThreshold =
-                new ReplenishService(ruleMapper, orderMapper, itemMapper, queryMapper, new CsvCodec(), -1);
+                new ReplenishService(ruleMapper, orderMapper, itemMapper, queryMapper,
+                        new CsvCodec(), receiptService, -1);
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
 
         ReplenishViews.PreviewView view = noThreshold.preview(null, null, null, null);

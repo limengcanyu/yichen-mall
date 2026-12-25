@@ -11,7 +11,7 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 
 /**
- * 补货建议域的请求体（M55）。
+ * 补货建议域的请求体（M55 建议与补货单 / M56 到货登记）。
  *
  * <p>数值边界都在 DTO 上先拦一道（{@code code 400}），服务层只处理业务规则
  * （例如「停用 SKU 不出建议」「同 SKU 不并排两张待下单」）。
@@ -69,6 +69,24 @@ public final class ReplenishRequests {
             @Schema(description = "销售窗口天数，1~90，缺省 30", example = "30")
             @Min(value = 1, message = "销售窗口至少 1 天")
             @Max(value = 90, message = "销售窗口最多 90 天") Integer salesDays,
+            @Schema(description = "备注，最多 200 字") @Size(max = 200, message = "备注最多 200 字") String remark) {
+    }
+
+    /** 到货登记的一行：补货明细行 + 本次到货件数。 */
+    public record ReceiptItem(
+            @Schema(description = "补货明细行ID", example = "7")
+            @NotNull(message = "请选择补货明细行") Long orderItemId,
+            @Schema(description = "本次到货件数，1~99999", example = "10")
+            @NotNull(message = "到货件数不能为空")
+            @Min(value = 1, message = "到货件数至少 1")
+            @Max(value = 99999, message = "到货件数过大") Integer arrivedQty) {
+    }
+
+    /** 登记到货：一次最多 200 行，可只填部分明细（部分到货）。 */
+    public record ReceiptCreate(
+            @NotEmpty(message = "请至少填写一行到货")
+            @Size(max = 200, message = "一次最多登记 200 行")
+            @Valid List<ReceiptItem> items,
             @Schema(description = "备注，最多 200 字") @Size(max = 200, message = "备注最多 200 字") String remark) {
     }
 

@@ -49,6 +49,9 @@ public class ReplenishOrderItem {
 
     /** 建议补货量（已按起订量取整，快照） */
     private Integer suggestQty;
+
+    /** 该行累计已到件数（M56），恒 <= suggestQty */
+    private Integer arrivedQty;
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -152,6 +155,14 @@ public class ReplenishOrderItem {
 
     public void setSuggestQty(Integer suggestQty) {
         this.suggestQty = suggestQty;
+    }
+
+    public Integer getArrivedQty() {
+        return arrivedQty;
+    }
+
+    public void setArrivedQty(Integer arrivedQty) {
+        this.arrivedQty = arrivedQty;
     }
 
     public Long getTenantId() {

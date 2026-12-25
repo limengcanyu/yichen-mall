@@ -78,16 +78,19 @@ public class ReplenishService {
     private static final long DEFAULT_PAGE_SIZE = 10;
     private static final DateTimeFormatter DAY = DateTimeFormatter.BASIC_ISO_DATE;
 
-    /** 补货单状态。 */
-    private static final int STATUS_PENDING = 0;
-    private static final int STATUS_ORDERED = 1;
-    private static final int STATUS_CANCELLED = 2;
+    /** 补货单状态（M56 扩了 3/4，同包与 ReplenishReceiptService 共用）。 */
+    static final int STATUS_PENDING = 0;
+    static final int STATUS_ORDERED = 1;
+    static final int STATUS_CANCELLED = 2;
+    static final int STATUS_PARTIAL = 3;
+    static final int STATUS_RECEIVED = 4;
 
     private final ReplenishRuleMapper ruleMapper;
     private final ReplenishOrderMapper orderMapper;
     private final ReplenishOrderItemMapper itemMapper;
     private final ReplenishQueryMapper queryMapper;
     private final CsvCodec csvCodec;
+    private final ReplenishReceiptService receiptService;
     private final int lowStockThreshold;
 
     public ReplenishService(ReplenishRuleMapper ruleMapper,
@@ -95,12 +98,14 @@ public class ReplenishService {
                             ReplenishOrderItemMapper itemMapper,
                             ReplenishQueryMapper queryMapper,
                             CsvCodec csvCodec,
+                            ReplenishReceiptService receiptService,
                             @Value("${yichen.mall.dashboard.low-stock-threshold:10}") int lowStockThreshold) {
         this.ruleMapper = ruleMapper;
         this.orderMapper = orderMapper;
         this.itemMapper = itemMapper;
         this.queryMapper = queryMapper;
         this.csvCodec = csvCodec;
+        this.receiptService = receiptService;
         this.lowStockThreshold = lowStockThreshold;
     }
 
@@ -388,14 +393,15 @@ public class ReplenishService {
                 page.getRecords().stream().map(ReplenishViews.OrderView::of).toList());
     }
 
-    /** 补货单详情：单头 + 明细（按 SKU 升序）。 */
+    /** 补货单详情：单头 + 明细（按 SKU 升序）+ 到货记录（最近 20 条，M56）。 */
     public ReplenishViews.OrderDetailView orderDetail(Long id) {
         ReplenishOrder order = requireOrder(id);
         List<ReplenishOrderItem> items = itemMapper.selectList(new LambdaQueryWrapper<ReplenishOrderItem>()
                 .eq(ReplenishOrderItem::getOrderId, id)
                 .orderByAsc(ReplenishOrderItem::getSkuId));
         return new ReplenishViews.OrderDetailView(ReplenishViews.OrderView.of(order),
-                items.stream().map(ReplenishViews.OrderItemView::of).toList());
+                items.stream().map(ReplenishViews.OrderItemView::of).toList(),
+                receiptService.receiptsOf(id));
     }
 
     /** 标记已下单（只 0→1）。 */

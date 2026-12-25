@@ -6,6 +6,7 @@ import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.replenish.dto.ReplenishRequests;
 import com.yichen.mall.replenish.dto.ReplenishViews;
+import com.yichen.mall.replenish.service.ReplenishReceiptService;
 import com.yichen.mall.replenish.service.ReplenishService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -23,22 +24,27 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /**
- * 管理端库存预警与补货建议（M55，仅 ADMIN）。
+ * 管理端库存预警与补货建议（M55）+ 采购到货回填（M56，仅 ADMIN）。
  *
- * <p>补货单只记录采购意向，**不改任何库存**：库存的唯一写路径仍是 {@code SkuStockService.adjust}
- * （并写 {@code pms_stock_log}）。建议量与预览共用同一段算法，前端传的数值不被信任。
+ * <p>补货单本身只记录采购意向、**不改任何库存**；只有「登记到货」（M56）会真入库，
+ * 走 {@code SkuStockService.receive}（+n 且写 {@code 采购入库(8)} 流水）。建议量与预览共用
+ * 同一段算法，前端传的数值不被信任。
  */
-@Tag(name = "管理端补货建议", description = "补货参数、建议补货量预览、补货单生成与状态流转、明细导出")
+@Tag(name = "管理端补货建议", description = "补货参数、建议补货量预览、补货单生成与状态流转、采购到货登记、明细导出")
 @RestController
 @RequestMapping("/api/admin/replenish")
 public class AdminReplenishController {
 
     private final ReplenishService replenishService;
+    private final ReplenishReceiptService receiptService;
 
-    public AdminReplenishController(ReplenishService replenishService) {
+    public AdminReplenishController(ReplenishService replenishService,
+                                    ReplenishReceiptService receiptService) {
         this.replenishService = replenishService;
+        this.receiptService = receiptService;
     }
 
     @Operation(summary = "补货参数列表",
@@ -107,7 +113,8 @@ public class AdminReplenishController {
             description = "按创建时间倒序；from/to 为日期且 to 含当天，倒挂报「开始日期不能晚于结束日期」。")
     @GetMapping("/orders")
     public R<PageResult<ReplenishViews.OrderView>> orders(
-            @Parameter(description = "0 待下单 1 已下单 2 已取消") @RequestParam(required = false) Integer status,
+            @Parameter(description = "0 待下单 1 已下单 2 已取消 3 部分到货 4 已到货")
+            @RequestParam(required = false) Integer status,
             @Parameter(description = "创建日期起（含）") @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @Parameter(description = "创建日期止（含当天）") @RequestParam(required = false)
@@ -117,7 +124,8 @@ public class AdminReplenishController {
         return R.ok(replenishService.orders(status, from, to, pageNo, pageSize));
     }
 
-    @Operation(summary = "补货单详情", description = "单头 + 明细快照（按 SKU 升序）。")
+    @Operation(summary = "补货单详情",
+            description = "单头 + 明细快照（按 SKU 升序，带每行已到/剩余可到）+ 到货记录（最近 20 条、倒序）。")
     @GetMapping("/orders/{id}")
     public R<ReplenishViews.OrderDetailView> orderDetail(@Parameter(description = "补货单ID") @PathVariable Long id) {
         return R.ok(replenishService.orderDetail(id));
@@ -138,6 +146,26 @@ public class AdminReplenishController {
             @Parameter(description = "补货单ID") @PathVariable Long id,
             @Valid @RequestBody(required = false) ReplenishRequests.Remark request) {
         return R.ok(replenishService.cancel(id, request == null ? null : request.remark()));
+    }
+
+    @Operation(summary = "登记采购到货",
+            description = "把到货件数回填到补货明细并真入库：可用库存 +n、写「采购入库(8)」流水、留一张到货单。"
+                    + "只允许「已下单」「部分到货」的单子；逐行 arrived + n <= suggestQty，超收整体拒绝；"
+                    + "全部到齐转「已到货」并记 received_at，否则转「部分到货」。"
+                    + "SKU 已删除拒绝；同一明细行一次提交里不能重复。服务端算总额，不做冲销。")
+    @PostMapping("/orders/{id}/receipts")
+    public R<ReplenishViews.ReceiveResult> createReceipt(
+            @Parameter(description = "补货单ID") @PathVariable Long id,
+            @Valid @RequestBody ReplenishRequests.ReceiptCreate request) {
+        return R.ok(receiptService.receive(id, request, operator()));
+    }
+
+    @Operation(summary = "补货单到货记录",
+            description = "按 id 倒序返回该补货单的所有到货单（每条带明细行），最多 20 条；"
+                    + "补货单详情里的 receipts 与之同源。")
+    @GetMapping("/orders/{id}/receipts")
+    public R<List<ReplenishViews.ReceiptView>> receipts(@Parameter(description = "补货单ID") @PathVariable Long id) {
+        return R.ok(receiptService.receiptsOf(id));
     }
 
     @Operation(summary = "导出补货单明细",

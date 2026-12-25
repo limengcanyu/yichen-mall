@@ -3,6 +3,7 @@ package com.yichen.mall.product.service;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.entity.Sku;
+import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SkuMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,8 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -23,12 +26,14 @@ import static org.mockito.Mockito.when;
 class SkuStockServiceTest {
 
     private SkuMapper skuMapper;
+    private StockLogService stockLogService;
     private SkuStockService service;
 
     @BeforeEach
     void setUp() {
         skuMapper = mock(SkuMapper.class);
-        service = new SkuStockService(skuMapper, mock(StockLogService.class));
+        stockLogService = mock(StockLogService.class);
+        service = new SkuStockService(skuMapper, stockLogService);
     }
 
     @Test
@@ -92,6 +97,52 @@ class SkuStockServiceTest {
                 () -> service.adjust(9L, request("DELTA", 1)));
 
         assertEquals(404, ex.getCode());
+    }
+
+    // ---------- M56 采购入库 ----------
+
+    @Test
+    void receiveAddsStockAndWritesPurchaseInLog() {
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, 40), sku(11L, 52));
+        when(skuMapper.adjustStock(11L, 12)).thenReturn(1);
+
+        int stock = service.receive(11L, 12, "RP20261225000001", "admin", "RR20261225000001");
+
+        assertEquals(52, stock);
+        verify(stockLogService).record(11L, StockLogType.PURCHASE_IN, 12, 0,
+                "RP20261225000001", "admin", "RR20261225000001");
+    }
+
+    @Test
+    void receiveRejectsNonPositiveQty() {
+        BizException ex = assertThrows(BizException.class,
+                () -> service.receive(11L, 0, "RP1", "admin", "RR1"));
+
+        assertEquals(400, ex.getCode());
+        verify(skuMapper, never()).adjustStock(11L, 0);
+        verify(stockLogService, never()).record(any(), any(), anyInt(), anyInt(), any(), any(), any());
+    }
+
+    @Test
+    void receiveRejectsMissingSku() {
+        when(skuMapper.selectById(9L)).thenReturn(null);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.receive(9L, 1, "RP1", "admin", "RR1"));
+
+        assertEquals(404, ex.getCode());
+        verify(skuMapper, never()).adjustStock(9L, 1);
+    }
+
+    @Test
+    void receiveRejectsWhenSkuSoftDeletedConcurrently() {
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, 40));
+        when(skuMapper.adjustStock(11L, 5)).thenReturn(0);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.receive(11L, 5, "RP1", "admin", "RR1"));
+
+        assertTrue(ex.getMessage().contains("无法入库"));
     }
 
     private SkuStockRequest request(String mode, int value) {
