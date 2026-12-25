@@ -623,6 +623,26 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - **边界报错**：`销售窗口必须在 1~90 天之间` / `覆盖天数必须在 1~90 天之间` / `安全库存不能为负数` / `起订量至少 1` / `一次最多保存 50 条补货参数` / `一次最多选择 200 个 SKU` / `开始日期不能晚于结束日期` / `补货单不存在` / `重复标记已下单，请刷新` / `已下单的补货单不能取消` / 未登录 401。
 - **不做**：自动采购单与供应商闭环、多仓与在途库存、销量预测模型、安全库存自动调参、定时自动出建议、预警消息推送、反向改 `stock`。
 
+## 采购退货（/api/admin/purchase-returns，M59）
+
+拒收件退供应商：**纯单据流**——不动 `pms_sku.stock`、不写 `pms_stock_log`、不改补货单状态（拒收件在 M58 就从没入库）。
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | /api/admin/purchase-returns | ADMIN | 列表：`status`(0 待退货 / 1 已退货 / 2 已取消) / `orderId` / `supplierId` / `keyword`(退货单号或补货单号，≤32 字) / `from` / `to`（创建日期，`to` 含当天）/ `pageNo` / `pageSize`(≤100)，`id DESC`；每行带 `itemCount` |
+| GET | /api/admin/purchase-returns/{id} | ADMIN | 详情：`{order, items[]}`，明细带 `receiptNo / orderItemId / skuNo / skuName / rejectedQty(该批拒收快照) / returnQty` |
+| GET | /api/admin/purchase-returns/returnable?orderId= | ADMIN | 可退清单：按到货明细行出 `{receiptItemId, receiptId, receiptNo, receiptCreatedAt, orderItemId, skuId, skuNo, skuName, rejectedQty, returnedQty, returnableQty}`，**只出 `returnableQty > 0` 的行** |
+| POST | /api/admin/purchase-returns | ADMIN | 建单：`{orderId, reason(必填 ≤100), remark?(≤255), items:[{receiptItemId, returnQty(1~99999)}]}`，`items` 1~50 行且同一到货行只能填一次；每行件数不得超该批可退（并发由条件 UPDATE 守）；返回 `{id, returnNo, totalQty, status, statusLabel}` |
+| POST | /api/admin/purchase-returns/{id}/confirm | ADMIN | 确认已退：0 → 1，写 `finishedBy/finishedAt`；重复确认幂等返回当前单 |
+| POST | /api/admin/purchase-returns/{id}/cancel | ADMIN | 取消：仅 0 → 2，写 `canceledBy/canceledAt` 并把已退件数释放回可退额度；重复取消幂等；已退货不可取消 |
+
+- **额度锚在到货明细行**：`可退 = 拒收 − 已退`，`pms_replenish_receipt_item.returned_qty` 是额度占用的唯一计数列（同一补货明细可分多批到货，每批拒收是不同货，所以不能按补货明细行算）。
+- **占额度与释放都走条件 UPDATE**：建单逐行 `addReturned`（`rejected_qty - returned_qty >= qty`，0 行报「可退 N 件，建单失败，请刷新后重试」），取消逐行 `releaseReturned`（`returned_qty >= qty`）。
+- **单号** `PT + yyyyMMdd + 6 位`（当日 `selectCount(likeRight)+1` 起、撞号顺延 5 次）。
+- **表结构（V40）**：`pms_purchase_return`（`return_no` / `order_id` / `replenish_no` / `supplier_id` / `supplier_name` / `status` / `total_qty` / `reason` / `remark` / `created_by` / `finished_by` / `finished_at` / `canceled_by` / `canceled_at`）；`pms_purchase_return_item`（`return_id` / `receipt_item_id` / `receipt_id` / `receipt_no` / `order_item_id` / `sku_id` / `sku_no` / `sku_name` / `rejected_qty` / `return_qty`）；`pms_replenish_receipt_item` 加 `returned_qty`。**均不建带 `deleted` 的唯一键**。
+- **边界报错**：`退货单不存在：{id}` / `补货单不存在：{id}` / `到货行不存在：{id}` / `{skuNo} 不属于补货单 {replenishNo}` / `{skuNo} 可退 N 件，本次填了 M 件，请刷新后重试` / `退货原因必填` / `退货原因最多 100 字` / `备注最多 255 字` / `同一到货行只能填一次：{id}` / `至少要退一行` / `一张单最多 50 行` / `退货件数至少 1 件` / `只有「待退货」的退货单可以确认，当前状态：{label}` / `只有「待退货」的退货单可以取消，当前状态：{label}` / `关键词最多 32 字` / `开始日期不能晚于结束日期` / 未登录 401。
+- **不做**：让步或合格品退货、退款/应付冲减/红字发票/结算冲抵、退货运单号与物流轨迹、供应商确认回执、退货超时提醒、退货原因字典、自动建单。
+
 ## 订单状态机
 
 ```

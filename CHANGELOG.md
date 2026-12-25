@@ -3,6 +3,31 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.56.0] - 2026-12-25
+
+### Added
+
+- **采购退货（M59 · 拒收件退供应商）** —— M58 让收货能拒，但拒收件停在系统里没有出口：货已经退给供应商了，单据上还是「拒了 8 件」。本版补上退货单据：**退货额度锚在到货明细行**（同一补货明细可以分多批到货，每批拒收是不同货），可退 = 该批拒收 − 已退，从补货单的可退清单挑行填件数建单，确认已退或取消（取消把额度释放回去）。**退货是纯单据流**——拒收件从未入库，所以不动 `pms_sku.stock`、不写 `pms_stock_log`、不改补货单状态。
+- **`V40__purchase_return.sql`**：建 `pms_purchase_return`（`return_no`(`PT` + `yyyyMMdd` + 6 位) / `order_id` / `replenish_no` / `supplier_id` / `supplier_name` / `status`(0 待退货 / 1 已退货 / 2 已取消) / `total_qty` / `reason` / `remark` / `created_by` / `finished_by` / `finished_at` / `canceled_by` / `canceled_at`）与 `pms_purchase_return_item`（`return_id` / `receipt_item_id` / `receipt_id` / `receipt_no` / `order_item_id` / `sku_id` / `sku_no` / `sku_name` / `rejected_qty` 快照 / `return_qty`），并给 `pms_replenish_receipt_item` 加 `returned_qty`（额度占用的唯一计数列）。三张表**都不建带 `deleted` 的唯一键**：`return_no` 只建普通索引 `idx_return_no`，唯一性由「当日计数 + 撞号顺延 5 次」现查。
+- **6 个管理端端点 `/api/admin/purchase-returns`**（全带 `@Tag` / `@Operation`）：列表（`status` / `orderId` / `supplierId` / `keyword` ≤32 字同时匹配退货单号与补货单号 / `from` / `to` / 分页 ≤100，每行带 `itemCount`）、详情（`{order, items[]}`）、可退清单 `GET /returnable?orderId=`（**只出可退 > 0 的行**，带来源到货单号与到货登记时间）、建单 `POST`（`{orderId, reason ≤100, remark ≤255, items[{receiptItemId, returnQty}]}`，1~50 行）、确认 `POST /{id}/confirm`（0 → 1）、取消 `POST /{id}/cancel`（0 → 2，同时释放额度）。
+- **管理端「采购退货」页**（`#/purchase-returns`，菜单在「补货建议」之后）：状态页签（全部 / 待退货 / 已退货 / 已取消）+ 关键词 + 日期区间 + 分页 + 780px 详情抽屉（单头 / 时间线 / 明细带来源到货单号与拒收快照）；行操作按状态显隐（待退货才有「确认已退」「取消」，已退货不可取消）。
+- **`PurchaseReturnDrawer.vue`（560px）**：从补货单详情 footer 的「申请退货（N 件）」进入，可退行勾选即填满可退件数、件数可改、合计与可提交性实时算，原因必填 ≤100、备注 ≤255，提交成功展示新单号并引导去「采购退货」页确认。
+
+### Changed
+
+- **额度算法只有一份**：`PurchaseReturnService.create` 先逐行预检（行存在 / 属于本单 / 件数不超可退）给可读文案，再逐行 `addReturned` 条件 UPDATE（`rejected_qty - returned_qty >= qty`）真正守额度——并发下 0 行就报「可退 N 件，建单失败，请刷新后重试」；取消走 `releaseReturned`（`returned_qty >= qty`）释放。
+- **确认与取消都幂等**：重复确认返回当前已退货单、重复取消返回当前已取消单；**已退货不可取消**（货已出门），报「只有「待退货」的退货单可以取消，当前状态：已退货」。
+- **入口从设计初稿的「拒收行行内按钮」改为「详情 footer 单按钮」**（有可退行才显示，显示该单可退合计件数）：一单多行时行内会出现一排同义按钮，footer 单按钮 + 抽屉内逐行挑更收敛；**列表页不放「新建退货」**——退货必须能追到具体到货批次。
+- **不做**：让步或合格品退货、退款/应付冲减/红字发票/结算冲抵、退货运单号与物流轨迹、供应商确认回执、退货超时提醒、退货原因字典、自动建单。
+
+### Tests
+
+- 后端 1330 → **1354** 单测（新增 `PurchaseReturnServiceTest` 24 例：建单 12 类拒绝/成功、确认 4、取消 3、可退清单 2、列表 2、成功落库），行覆盖 **85.46%** / 分支 **72.73%**，九个模块门槛全过。
+- 管理端 425 → **445** 例 / 35 个文件（新增 `purchaseReturn.spec.ts` 20 例：状态文案与色调对 `null` 归一、按状态定显隐、可退合计、草稿五种拒绝、默认全量填充）；H5 291 不变。
+- 新增第 35 套 `scripts/purchase_return_e2e.py` **73 项**：权限（匿名 5 口 401 / 会员 4 口 403）、参数负例（关键词超 32 字 / 日期倒挂 / 补货单与退货单不存在）、建单八类边界（空明细 / 重复行 / 件数 0 / 超可退 / 到货行不存在 / 原因空 / 原因 101 字 / 备注 256 字）且负例都不占用额度、额度链路（拒收 8 → 退 5 → 可退 3 → 超退被拒 → 退满用尽 → 清单不再出该行 → 再建单被拒）、流转（确认 0→1、重复确认幂等、已退货不可取消、取消 0→2、重复取消幂等、释放后可再建单、已取消不可确认）、**不变量（建单与流转前后 `pms_sku.stock` 与 `pms_stock_log` 条数完全不变，退货单号不产生任何库存流水）**、口径（状态/关键词/补货单/供应商筛选、分页、到货记录 `returnedQty`/`returnableQty`）、清场（按补货单收口，储备单/到货/规则/库存全还原）。e2e 合计 35 套 **2353 项**。
+- 修了收口阶段两处自身缺陷：`api.ts` / `Replenish.vue` 的 M59-2 提交混入 prettier 重排（34 行 + 189/41 行），已还原重做为零删除的纯新增；e2e 里「匿名建单」断言曾带着 admin token 在调（`token or ADMIN` 把 None 当默认），误建 1 件单并把后续额度整体带偏 1。
+- schema 到 **V40**（`V40__purchase_return.sql`）。
+
 ## [0.55.0] - 2026-12-25
 
 ### Added
