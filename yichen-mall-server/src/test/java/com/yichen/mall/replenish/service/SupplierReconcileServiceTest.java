@@ -258,6 +258,24 @@ class SupplierReconcileServiceTest {
                 "500", "400", "100", "0", "100", "3", "2", "5"), parsed.get(2));
     }
 
+    // ---------- 日期解析 ----------
+
+    @Test
+    void parseDateReadsIsoDate() {
+        assertEquals(LocalDate.of(2026, 12, 1), SupplierReconcileService.parseDate("2026-12-01"));
+        assertEquals(LocalDate.of(2026, 12, 1), SupplierReconcileService.parseDate(" 2026-12-01 "));
+    }
+
+    @Test
+    void parseDateRejectsBadFormatWithChineseMessage() {
+        for (String bad : List.of("2026/12/01", "2026-13-01", "20261201", "2026-12-1", "", " ")) {
+            BizException e = assertThrows(BizException.class,
+                    () -> SupplierReconcileService.parseDate(bad), bad);
+            assertEquals("日期格式不正确", e.getMessage(), bad);
+        }
+        assertThrows(BizException.class, () -> SupplierReconcileService.parseDate(null));
+    }
+
     // ---------- 桩数据 ----------
 
     private static SupplierReconcileRow row(Long supplierId, String supplierName, int arrived, int received,

@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -137,6 +139,23 @@ public class SupplierReconcileService {
                     String.valueOf(nz(row.orderCount())), String.valueOf(nz(row.skuCount()))));
         }
         return (CsvCodec.BOM + csvCodec.build(lines)).getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 解析 {@code yyyy-MM-dd}（严格 ISO 日期）。
+     *
+     * <p>不用 Spring 的 {@code LocalDate} 参数绑定：类型转换失败会走兜底异常处理变成 HTTP 500
+     * 「系统繁忙」，而这里要的是可读的中文业务错误「日期格式不正确」。
+     */
+    public static LocalDate parseDate(String text) {
+        if (text == null || text.isBlank()) {
+            throw new BizException("日期格式不正确");
+        }
+        try {
+            return LocalDate.parse(text.trim(), DateTimeFormatter.ISO_LOCAL_DATE);
+        } catch (DateTimeParseException e) {
+            throw new BizException("日期格式不正确");
+        }
     }
 
     // ---------- 内部 ----------

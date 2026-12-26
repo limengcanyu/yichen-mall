@@ -8,14 +8,12 @@ import com.yichen.mall.replenish.service.SupplierReconcileService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.LocalDate;
 
 /**
  * 管理端供应商对账（M60，仅 ADMIN）。
@@ -44,13 +42,15 @@ public class AdminSupplierReconcileController {
                     + "返回全店合计 + 供应商行（按拒收件数倒序、未指定供应商排最后）。")
     @GetMapping("/summary")
     public R<SupplierReconcileViews.Summary> summary(
-            @Parameter(description = "统计起始日（含）", example = "2026-12-01") @RequestParam
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @Parameter(description = "统计结束日（含）", example = "2026-12-31") @RequestParam
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @Parameter(description = "统计起始日（含），格式 yyyy-MM-dd", example = "2026-12-01")
+            @RequestParam String from,
+            @Parameter(description = "统计结束日（含），格式 yyyy-MM-dd", example = "2026-12-31")
+            @RequestParam String to,
             @Parameter(description = "供应商 ID；0 表示未指定供应商组", example = "1") @RequestParam(required = false) Long supplierId,
             @Parameter(description = "供应商名称关键词，最多 32 字") @RequestParam(required = false) String keyword) {
-        return R.ok(supplierReconcileService.summary(from, to, supplierId, keyword));
+        return R.ok(supplierReconcileService.summary(
+                SupplierReconcileService.parseDate(from), SupplierReconcileService.parseDate(to),
+                supplierId, keyword));
     }
 
     @Operation(summary = "逐到货明细",
@@ -58,16 +58,18 @@ public class AdminSupplierReconcileController {
                     + "按到货时间倒序，行内五数与该供应商汇总行同源。")
     @GetMapping("/detail")
     public R<PageResult<SupplierReconcileViews.DetailRow>> detail(
-            @Parameter(description = "统计起始日（含）", example = "2026-12-01") @RequestParam
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @Parameter(description = "统计结束日（含）", example = "2026-12-31") @RequestParam
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @Parameter(description = "统计起始日（含），格式 yyyy-MM-dd", example = "2026-12-01")
+            @RequestParam String from,
+            @Parameter(description = "统计结束日（含），格式 yyyy-MM-dd", example = "2026-12-31")
+            @RequestParam String to,
             @Parameter(description = "供应商 ID；0 表示未指定供应商组") @RequestParam(required = false) Long supplierId,
             @Parameter(description = "供应商名称关键词，最多 32 字") @RequestParam(required = false) String keyword,
             @Parameter(description = "SKU 编码精确匹配", example = "SP000100-1001") @RequestParam(required = false) String skuNo,
             @Parameter(description = "页码，最小 1", example = "1") @RequestParam(defaultValue = "1") long pageNo,
             @Parameter(description = "页大小，1~100", example = "10") @RequestParam(defaultValue = "10") long pageSize) {
-        return R.ok(supplierReconcileService.detail(from, to, supplierId, keyword, skuNo, pageNo, pageSize));
+        return R.ok(supplierReconcileService.detail(
+                SupplierReconcileService.parseDate(from), SupplierReconcileService.parseDate(to),
+                supplierId, keyword, skuNo, pageNo, pageSize));
     }
 
     @Operation(summary = "月结 CSV 导出",
@@ -75,12 +77,14 @@ public class AdminSupplierReconcileController {
                     + "不走 R<T>，直接落文件；单次明细超过 20000 行会拒绝并提示缩小区间。")
     @GetMapping("/export")
     public ResponseEntity<byte[]> export(
-            @Parameter(description = "统计起始日（含）", example = "2026-12-01") @RequestParam
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @Parameter(description = "统计结束日（含）", example = "2026-12-31") @RequestParam
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @Parameter(description = "统计起始日（含），格式 yyyy-MM-dd", example = "2026-12-01")
+            @RequestParam String from,
+            @Parameter(description = "统计结束日（含），格式 yyyy-MM-dd", example = "2026-12-31")
+            @RequestParam String to,
             @Parameter(description = "供应商 ID；0 表示未指定供应商组") @RequestParam(required = false) Long supplierId) {
-        byte[] body = supplierReconcileService.export(from, to, supplierId);
+        byte[] body = supplierReconcileService.export(
+                SupplierReconcileService.parseDate(from), SupplierReconcileService.parseDate(to),
+                supplierId);
         return CsvDownload.of(body, CsvDownload.stamped("supplier-reconcile"));
     }
 }

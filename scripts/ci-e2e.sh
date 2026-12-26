@@ -118,7 +118,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 35 套端到端回归 …\n'
+printf '\n[e2e] 开始 36 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -171,6 +171,10 @@ run "采购到货质检" scripts/replenish_inspect_e2e.py
 # 采购退货（M59）：拒收件退供应商走纯单据流（不动库存、不写库存流水），
 # 覆盖可退额度递减 / 用尽 / 确认 / 取消释放 / 列表筛选，收尾删单并还原库存
 run "采购退货" scripts/purchase_return_e2e.py
+# 供应商对账（M60）：纯读汇总 —— 上面两套留下的到货/退货正好当数据源，
+# 本套自己再造一单需检拒收并开退货单验证「已退含未确认占用」，收尾按本套单号删干净，
+# 且断言清场后汇总与造数前基线深度相等（不锁全局数字，不误伤别的数据）
+run "供应商对账" scripts/supplier_reconcile_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
