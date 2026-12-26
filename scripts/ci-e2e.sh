@@ -13,7 +13,8 @@
 #      promotion / flash-sale /
 #      product-bulk / points / comment-reward / sign-in / point-exchange / recon / dashboard / tenant /
 #      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
-#      replenish-inspect / purchase-return / tenant-expire 三十五套回归
+#      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
+#      tenant-expire 三十七套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -125,7 +126,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 36 套端到端回归 …\n'
+printf '\n[e2e] 开始 37 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -182,6 +183,10 @@ run "采购退货" scripts/purchase_return_e2e.py
 # 本套自己再造一单需检拒收并开退货单验证「已退含未确认占用」，收尾按本套单号删干净，
 # 且断言清场后汇总与造数前基线深度相等（不锁全局数字，不误伤别的数据）
 run "供应商对账" scripts/supplier_reconcile_e2e.py
+# 采购金额（M61）：成本价 → 补货单快照 → 到货金额 → 对账/导出金额，三张单分别覆盖
+# 「有价 / 未指定供应商 / 全缺价」三组；本套会临时改演示 SKU 成本价与主供应商，
+# 收尾还原成本价/供应商/库存/规则，并断言清场后汇总与本套基线深度相等
+run "采购金额" scripts/purchase_amount_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
