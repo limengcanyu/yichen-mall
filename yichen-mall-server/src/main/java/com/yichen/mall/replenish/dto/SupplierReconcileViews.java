@@ -2,6 +2,7 @@ package com.yichen.mall.replenish.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -33,7 +34,13 @@ public final class SupplierReconcileViews {
             @Schema(description = "待退件数 = 拒收 − 已退（实时余额）", example = "4") Integer pendingReturnQty,
             @Schema(description = "到货批次数", example = "3") Integer receiptCount,
             @Schema(description = "涉及补货单数", example = "2") Integer orderCount,
-            @Schema(description = "涉及 SKU 数", example = "5") Integer skuCount) {
+            @Schema(description = "涉及 SKU 数", example = "5") Integer skuCount,
+            @Schema(description = "入库金额（M61，= 入库件数 × 快照成本价；只累加有价行，全无有价行为 null）",
+                    example = "9680.00") BigDecimal receivedAmount,
+            @Schema(description = "拒收金额（M61，损失参考，不进应付）", example = "880.00") BigDecimal rejectedAmount,
+            @Schema(description = "退货金额（M61，参考；拒收件从未入库，不冲减应付）", example = "176.00")
+            BigDecimal returnedAmount,
+            @Schema(description = "缺成本价的明细行数（M61，这些行不计入金额）", example = "0") Integer missingCostCount) {
     }
 
     /** 供应商汇总行。 */
@@ -47,7 +54,11 @@ public final class SupplierReconcileViews {
             @Schema(description = "待退件数（实时余额）") Integer pendingReturnQty,
             @Schema(description = "到货批次数") Integer receiptCount,
             @Schema(description = "涉及补货单数") Integer orderCount,
-            @Schema(description = "涉及 SKU 数") Integer skuCount) {
+            @Schema(description = "涉及 SKU 数") Integer skuCount,
+            @Schema(description = "入库金额（M61，只累加有价行）") BigDecimal receivedAmount,
+            @Schema(description = "拒收金额（M61，损失参考）") BigDecimal rejectedAmount,
+            @Schema(description = "退货金额（M61，参考）") BigDecimal returnedAmount,
+            @Schema(description = "缺成本价的行数（M61）") Integer missingCostCount) {
     }
 
     /** 汇总响应：时间窗 + 全店合计 + 供应商行。 */
@@ -73,7 +84,15 @@ public final class SupplierReconcileViews {
             @Schema(description = "入库件数", example = "6") Integer receivedQty,
             @Schema(description = "拒收件数", example = "4") Integer rejectedQty,
             @Schema(description = "已退件数", example = "2") Integer returnedQty,
-            @Schema(description = "待退件数（实时余额）", example = "2") Integer pendingReturnQty) {
+            @Schema(description = "待退件数（实时余额）", example = "2") Integer pendingReturnQty,
+            @Schema(description = "快照成本价（M61，空 = 该行补货单生成时未维护）", example = "88.50")
+            BigDecimal unitPrice,
+            @Schema(description = "入库金额 =（合格 + 让步）× 成本价；缺价时为 null", example = "531.00")
+            BigDecimal receivedAmount,
+            @Schema(description = "拒收金额 = 拒收 × 成本价；缺价时为 null", example = "354.00")
+            BigDecimal rejectedAmount,
+            @Schema(description = "退货金额 = 已退 × 成本价；缺价时为 null", example = "177.00")
+            BigDecimal returnedAmount) {
     }
 
     /** 未指定供应商的展示名（编辑器/前端同口径）。 */

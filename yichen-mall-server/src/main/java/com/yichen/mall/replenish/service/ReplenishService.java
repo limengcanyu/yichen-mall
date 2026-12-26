@@ -14,6 +14,7 @@ import com.yichen.mall.replenish.dto.ReplenishViews;
 import com.yichen.mall.replenish.entity.ReplenishOrder;
 import com.yichen.mall.replenish.entity.ReplenishOrderItem;
 import com.yichen.mall.replenish.entity.ReplenishRule;
+import com.yichen.mall.replenish.mapper.MissingCostRow;
 import com.yichen.mall.replenish.mapper.ReplenishOrderItemMapper;
 import com.yichen.mall.replenish.mapper.ReplenishOrderMapper;
 import com.yichen.mall.replenish.mapper.ReplenishQueryMapper;
@@ -293,6 +294,9 @@ public class ReplenishService {
         List<ReplenishViews.PreviewRow> rows = new ArrayList<>();
         int suggestCount = 0;
         int suggestTotal = 0;
+        // M61：建议金额只累加「有建议量」的行（qty=0 的行不产生采购金额，也就不算缺价）
+        List<BigDecimal> amounts = new ArrayList<>();
+        int missingCostCount = 0;
         for (ReplenishSkuRow sku : skuRows) {
             ReplenishRule rule = rules.get(sku.skuId());
             if (rule == null) {
@@ -304,6 +308,10 @@ public class ReplenishService {
             if (qty > 0) {
                 suggestCount++;
                 suggestTotal += qty;
+                amounts.add(PurchaseAmounts.amountOf(qty, sku.costPrice()));
+                if (sku.costPrice() == null) {
+                    missingCostCount++;
+                }
             }
             if (Boolean.TRUE.equals(onlyLow) && qty <= 0) {
                 continue;
@@ -313,12 +321,14 @@ public class ReplenishService {
                     sku.available(), daily, cover, rule.getSafetyStock(), rule.getMinOrderQty(), qty, true,
                     sku.supplierId(), supplier == null ? null : supplier.getName(),
                     supplier != null && supplier.getStatus() != null && supplier.getStatus() == Supplier.DISABLED,
-                    Integer.valueOf(1).equals(rule.getInspectRequired()) ? 1 : 0));
+                    Integer.valueOf(1).equals(rule.getInspectRequired()) ? 1 : 0,
+                    sku.costPrice(), PurchaseAmounts.amountOf(qty, sku.costPrice())));
         }
         rows.sort(Comparator.comparing(ReplenishViews.PreviewRow::suggestQty).reversed()
                 .thenComparing(ReplenishViews.PreviewRow::skuId));
         int noRuleLow = lowStockThreshold < 0 ? 0 : queryMapper.countLowStockWithoutRule(lowStockThreshold);
-        return new ReplenishViews.PreviewView(suggestCount, suggestTotal, noRuleLow, days, rows);
+        return new ReplenishViews.PreviewView(suggestCount, suggestTotal, noRuleLow, days, rows,
+                PurchaseAmounts.totalOf(amounts), missingCostCount);
     }
 
     // ---------- 补货单 ----------
@@ -378,6 +388,8 @@ public class ReplenishService {
             item.setSafetyStock(rule.getSafetyStock());
             item.setMinOrderQty(rule.getMinOrderQty());
             item.setSuggestQty(qty);
+            // M61：成本价在生成这一刻冻结（之后改 SKU 价不回刷历史单）
+            item.setCostPrice(sku.costPrice());
             items.add(item);
         }
         if (items.isEmpty()) {
@@ -407,6 +419,10 @@ public class ReplenishService {
             order.setSupplierName(supplier == null ? null : supplier.getName());
             order.setItemCount(groupItems.size());
             order.setTotalQty(groupItems.stream().mapToInt(ReplenishOrderItem::getSuggestQty).sum());
+            // 建议金额快照：任一明细缺成本价即 null（不给部分和，前端配 missingCostCount 提示）
+            order.setTotalAmount(PurchaseAmounts.totalOf(groupItems.stream()
+                    .map(item -> PurchaseAmounts.amountOf(item.getSuggestQty(), item.getCostPrice()))
+                    .toList()));
             order.setStatus(STATUS_PENDING);
             order.setSalesDays(days);
             order.setCreatedBy(operator);
@@ -444,8 +460,12 @@ public class ReplenishService {
                 .orderByDesc(ReplenishOrder::getId);
         Page<ReplenishOrder> page = orderMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
+        Map<Long, Integer> missing = missingCostCounts(
+                page.getRecords().stream().map(ReplenishOrder::getId).toList());
         return PageResult.of(page.getTotal(),
-                page.getRecords().stream().map(ReplenishViews.OrderView::of).toList());
+                page.getRecords().stream()
+                        .map(order -> ReplenishViews.OrderView.of(order, missing.getOrDefault(order.getId(), 0)))
+                        .toList());
     }
 
     /** 补货单详情：单头 + 明细（按 SKU 升序）+ 到货记录（最近 20 条，M56）。 */
@@ -457,13 +477,20 @@ public class ReplenishService {
         // M58：明细带该 SKU 的质检开关，前端据此决定「单输入」还是「合格/让步/拒收」三输入
         Map<Long, ReplenishRule> rules = rulesBySkuIds(
                 items.stream().map(ReplenishOrderItem::getSkuId).filter(Objects::nonNull).distinct().toList());
-        return new ReplenishViews.OrderDetailView(ReplenishViews.OrderView.of(order),
+        int missing = (int) items.stream().filter(item -> item.getCostPrice() == null).count();
+        Map<Long, BigDecimal> unitPrices = new HashMap<>(items.size() * 2);
+        for (ReplenishOrderItem item : items) {
+            if (item.getCostPrice() != null) {
+                unitPrices.put(item.getId(), item.getCostPrice());
+            }
+        }
+        return new ReplenishViews.OrderDetailView(ReplenishViews.OrderView.of(order, missing),
                 items.stream().map(item -> {
                     ReplenishRule rule = rules.get(item.getSkuId());
                     return ReplenishViews.OrderItemView.of(item,
                             rule == null ? null : rule.getInspectRequired());
                 }).toList(),
-                receiptService.receiptsOf(id));
+                receiptService.receiptsOf(id, unitPrices));
     }
 
     /** 标记已下单（只 0→1）。 */
@@ -484,7 +511,7 @@ public class ReplenishService {
         if (rows == 0) {
             throw new BizException("补货单状态已被其他操作改变，请刷新后重试");
         }
-        return ReplenishViews.OrderView.of(requireOrder(id));
+        return ReplenishViews.OrderView.of(requireOrder(id), missingCostCounts(List.of(id)).getOrDefault(id, 0));
     }
 
     /** 取消（只 0→2）。 */
@@ -503,7 +530,7 @@ public class ReplenishService {
         if (rows == 0) {
             throw new BizException("补货单状态已被其他操作改变，请刷新后重试");
         }
-        return ReplenishViews.OrderView.of(requireOrder(id));
+        return ReplenishViews.OrderView.of(requireOrder(id), missingCostCounts(List.of(id)).getOrDefault(id, 0));
     }
 
     /** 明细导出（10 列，UTF-8 BOM）。 */
@@ -526,6 +553,24 @@ public class ReplenishService {
                     String.valueOf(item.suggestQty() == null ? 0 : item.suggestQty())));
         }
         return (CsvCodec.BOM + csvCodec.build(rows)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 批量取「缺成本价的明细行数」（M61）：一次 IN 覆盖当前页/当前单，缺省 0。
+     *
+     * <p>包内可见，{@code ReplenishReceiptService} 登记到货后返回单头时复用同一份计数口径。
+     */
+    Map<Long, Integer> missingCostCounts(Collection<Long> orderIds) {
+        if (orderIds == null || orderIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Integer> counts = new HashMap<>();
+        for (MissingCostRow row : itemMapper.countMissingCost(orderIds)) {
+            if (row.orderId() != null && row.rowCount() != null) {
+                counts.put(row.orderId(), row.rowCount());
+            }
+        }
+        return counts;
     }
 
     // ---------- 算法 ----------

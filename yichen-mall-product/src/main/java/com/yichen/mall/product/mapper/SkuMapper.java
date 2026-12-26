@@ -44,6 +44,13 @@ public interface SkuMapper extends BaseMapper<Sku> {
     int updatePrice(@Param("skuId") Long skuId, @Param("price") BigDecimal price);
 
     /**
+     * 覆盖采购成本价（M61）。{@code costPrice} 传 null 表示清空（未维护）——
+     * 必须用 {@code jdbcType=DECIMAL} 显式声明，否则 MyBatis 对 null 的默认 JDBC 类型在部分驱动上不可写。
+     */
+    @Update("UPDATE pms_sku SET cost_price = #{costPrice,jdbcType=DECIMAL} WHERE id = #{skuId} AND deleted = 0")
+    int updateCostPrice(@Param("skuId") Long skuId, @Param("costPrice") BigDecimal costPrice);
+
+    /**
      * 补货/纠错式增减可用库存；结果为负时不生效。
      */
     @Update("UPDATE pms_sku SET stock = stock + #{delta} "

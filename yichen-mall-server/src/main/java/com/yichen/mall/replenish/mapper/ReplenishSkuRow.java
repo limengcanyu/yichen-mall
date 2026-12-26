@@ -17,7 +17,9 @@ public record ReplenishSkuRow(
         Integer lockedStock,
         Integer status,
         /** 主供应商 ID（M57，可空） */
-        Long supplierId) {
+        Long supplierId,
+        /** 采购成本价（M61，可空 = 未维护；生成补货单时快照进明细） */
+        java.math.BigDecimal costPrice) {
 
     /** 可售 = stock − locked_stock，全仓唯一口径（与看板低库存、商品列表一致）。 */
     public int available() {

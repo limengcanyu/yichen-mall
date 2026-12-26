@@ -16,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -222,6 +223,87 @@ class SupplierReconcileServiceTest {
         verify(queryMapper).selectDetails(any(), any(), any(), any(), any(), eq(100L), eq(0L));
     }
 
+    // ---------- 金额（M61） ----------
+
+    @Test
+    void summarySumsAmountsSkippingMissingRowsAndCountsThem() {
+        when(queryMapper.summarize(any(), any(), any(), any())).thenReturn(List.of(
+                row(1L, "华东数码", 40, 30, 10, 6, 2, 1, 2,
+                        new BigDecimal("2640.00"), new BigDecimal("880.00"), new BigDecimal("528.00"), 0),
+                row(null, null, 500, 400, 100, 0, 3, 2, 5,
+                        null, null, null, 3)));
+
+        SupplierReconcileViews.Summary summary = service.summary(FROM, TO, null, null);
+
+        // 缺价供应商整行金额为 null（不是 0），合计只累加有价行
+        assertNull(summary.rows().get(1).receivedAmount());
+        assertEquals(3, summary.rows().get(1).missingCostCount());
+        assertEquals(new BigDecimal("2640.00"), summary.totals().receivedAmount());
+        assertEquals(new BigDecimal("880.00"), summary.totals().rejectedAmount());
+        assertEquals(new BigDecimal("528.00"), summary.totals().returnedAmount());
+        assertEquals(3, summary.totals().missingCostCount());
+    }
+
+    @Test
+    void summaryAddsAmountsAcrossSuppliers() {
+        when(queryMapper.summarize(any(), any(), any(), any())).thenReturn(List.of(
+                row(1L, "华东数码", 40, 30, 10, 6, 2, 1, 2,
+                        new BigDecimal("100.10"), new BigDecimal("10.10"), new BigDecimal("1.10"), 0),
+                row(2L, "深圳优选", 10, 10, 0, 0, 1, 1, 1,
+                        new BigDecimal("200.20"), BigDecimal.ZERO, BigDecimal.ZERO, 0)));
+
+        SupplierReconcileViews.Summary summary = service.summary(FROM, TO, null, null);
+
+        assertEquals(new BigDecimal("300.30"), summary.totals().receivedAmount());
+        assertEquals(new BigDecimal("10.10"), summary.totals().rejectedAmount());
+        assertEquals(0, summary.totals().missingCostCount());
+    }
+
+    @Test
+    void summaryKeepsAmountsNullWhenNothingPriced() {
+        when(queryMapper.summarize(any(), any(), any(), any())).thenReturn(List.of(
+                row(null, null, 5, 5, 0, 0, 1, 1, 1, null, null, null, 1)));
+
+        SupplierReconcileViews.Summary summary = service.summary(FROM, TO, null, null);
+
+        // 「全区间没有一行有价」与「合计 0 元」是两件事：前者必须是 null
+        assertNull(summary.totals().receivedAmount());
+        assertNull(summary.totals().rejectedAmount());
+        assertEquals(1, summary.totals().missingCostCount());
+    }
+
+    @Test
+    void detailCarriesSnapshotPriceAndAmounts() {
+        when(queryMapper.countDetails(any(), any(), any(), any(), any())).thenReturn(1L);
+        when(queryMapper.selectDetails(any(), any(), any(), any(), any(), anyLong(), anyLong()))
+                .thenReturn(List.of(detail(31L, 2, 1, new BigDecimal("88.50"))));
+
+        SupplierReconcileViews.DetailRow row = service.detail(FROM, TO, 1L, null, null, 1, 10)
+                .getRecords().get(0);
+
+        assertEquals(new BigDecimal("88.50"), row.unitPrice());
+        assertEquals(new BigDecimal("531.00"), row.receivedAmount());
+        assertEquals(new BigDecimal("177.00"), row.rejectedAmount());
+        assertEquals(new BigDecimal("88.50"), row.returnedAmount());
+    }
+
+    @Test
+    void detailLeavesAmountsNullWhenCostMissing() {
+        when(queryMapper.countDetails(any(), any(), any(), any(), any())).thenReturn(1L);
+        when(queryMapper.selectDetails(any(), any(), any(), any(), any(), anyLong(), anyLong()))
+                .thenReturn(List.of(detail(31L, 2, 1, null)));
+
+        SupplierReconcileViews.DetailRow row = service.detail(FROM, TO, 1L, null, null, 1, 10)
+                .getRecords().get(0);
+
+        assertNull(row.unitPrice());
+        assertNull(row.receivedAmount());
+        assertNull(row.rejectedAmount());
+        assertNull(row.returnedAmount());
+        // 件数照旧：缺价只影响金额，不影响对账件数
+        assertEquals(8, row.arrivedQty());
+    }
+
     // ---------- 导出 ----------
 
     @Test
@@ -240,7 +322,8 @@ class SupplierReconcileServiceTest {
         when(queryMapper.countDetails(any(), any(), any(), any(), any())).thenReturn(3L);
         when(queryMapper.summarize(any(), any(), any(), any())).thenReturn(List.of(
                 row(null, null, 500, 400, 100, 0, 3, 2, 5),
-                row(1L, "华东数码", 40, 30, 10, 6, 2, 1, 2)));
+                row(1L, "华东数码", 40, 30, 10, 6, 2, 1, 2,
+                        new BigDecimal("2640.00"), new BigDecimal("880.00"), new BigDecimal("528.00"), 0)));
         when(queryMapper.selectSupplierCodes()).thenReturn(List.of(new SupplierCodeRow(1L, "SUP0001", "华东数码")));
 
         String csv = new String(service.export(FROM, TO, null), StandardCharsets.UTF_8);
@@ -251,11 +334,12 @@ class SupplierReconcileServiceTest {
         assertEquals("supplierCode", parsed.get(0).get(0));
         // 未指定供应商恒定排最后，即便它的拒收件数更大
         assertEquals(List.of("SUP0001", "华东数码", "2026-12-01", "2026-12-31",
-                "40", "30", "10", "6", "4", "2", "1", "2"), parsed.get(1));
+                "40", "30", "10", "6", "4", "2640.00", "880.00", "528.00", "2", "1", "2"), parsed.get(1));
         assertEquals("", parsed.get(2).get(0));
         assertEquals(SupplierReconcileViews.UNSPECIFIED_NAME, parsed.get(2).get(1));
+        // 缺价行整体没有金额：三个金额单元格留空（不写 0），件数与计数照常
         assertEquals(List.of("", "未指定供应商", "2026-12-01", "2026-12-31",
-                "500", "400", "100", "0", "100", "3", "2", "5"), parsed.get(2));
+                "500", "400", "100", "0", "100", "", "", "", "3", "2", "5"), parsed.get(2));
     }
 
     // ---------- 日期解析 ----------
@@ -280,13 +364,28 @@ class SupplierReconcileServiceTest {
 
     private static SupplierReconcileRow row(Long supplierId, String supplierName, int arrived, int received,
                                             int rejected, int returned, int receipts, int orders, int skus) {
+        return row(supplierId, supplierName, arrived, received, rejected, returned, receipts, orders, skus,
+                null, null, null, 0);
+    }
+
+    private static SupplierReconcileRow row(Long supplierId, String supplierName, int arrived, int received,
+                                            int rejected, int returned, int receipts, int orders, int skus,
+                                            BigDecimal receivedAmount, BigDecimal rejectedAmount,
+                                            BigDecimal returnedAmount, int missingCostCount) {
         return new SupplierReconcileRow(supplierId, supplierName, arrived, received, rejected, returned,
-                receipts, orders, skus);
+                receipts, orders, skus, receivedAmount, rejectedAmount, returnedAmount, missingCostCount);
     }
 
     private static SupplierReconcileDetailRow detail(Long itemId, int rejected, int returned) {
+        return detail(itemId, rejected, returned, null);
+    }
+
+    private static SupplierReconcileDetailRow detail(Long itemId, int rejected, int returned, BigDecimal unitPrice) {
         return new SupplierReconcileDetailRow(itemId, "RR20261225000001", LocalDateTime.of(2026, 12, 20, 10, 0),
                 "RP20261225000001", 1L, "华东数码", 1001L, "SP000100-1001", "星河银 12GB+512GB",
-                rejected + 6, 6, rejected, returned);
+                rejected + 6, 6, rejected, returned, unitPrice,
+                unitPrice == null ? null : unitPrice.multiply(BigDecimal.valueOf(6)),
+                unitPrice == null ? null : unitPrice.multiply(BigDecimal.valueOf(rejected)),
+                unitPrice == null ? null : unitPrice.multiply(BigDecimal.valueOf(returned)));
     }
 }

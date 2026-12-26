@@ -187,18 +187,33 @@ public class ReplenishReceiptService {
         List<ReplenishOrderItem> latestItems = itemMapper.selectList(new LambdaQueryWrapper<ReplenishOrderItem>()
                 .eq(ReplenishOrderItem::getOrderId, orderId)
                 .orderByAsc(ReplenishOrderItem::getSkuId));
+        // M61：本次入库金额 = Σ (合格 + 让步) × 补货明细上的成本价快照；任一缺价即 null
+        java.math.BigDecimal receivedAmount = PurchaseAmounts.totalOf(plans.stream()
+                .map(plan -> PurchaseAmounts.amountOf(plan.received(), plan.row().getCostPrice()))
+                .toList());
+        int missing = (int) latestItems.stream().filter(item -> item.getCostPrice() == null).count();
         return new ReplenishViews.ReceiveResult(receipt.getId(), receiptNo, totalQty,
                 totalReceived, totalRejected,
-                ReplenishViews.OrderView.of(latest),
+                ReplenishViews.OrderView.of(latest, missing),
                 latestItems.stream().map(item -> {
                     ReplenishRule rule = rules.get(item.getSkuId());
                     return ReplenishViews.OrderItemView.of(item,
                             rule == null ? null : rule.getInspectRequired());
-                }).toList());
+                }).toList(),
+                receivedAmount);
     }
 
-    /** 某补货单的到货记录：最近 20 条、按 id 倒序，每条带自己的明细行。 */
+    /** 某补货单的到货记录：最近 20 条、按 id 倒序，每条带自己的明细行（不带金额）。 */
     public List<ReplenishViews.ReceiptView> receiptsOf(Long orderId) {
+        return receiptsOf(orderId, java.util.Map.of());
+    }
+
+    /**
+     * 某补货单的到货记录（M61 起带金额）。
+     *
+     * @param unitPrices 补货明细行 ID → 成本价快照；缺的行走「未维护成本价」语义（金额为空）
+     */
+    public List<ReplenishViews.ReceiptView> receiptsOf(Long orderId, java.util.Map<Long, java.math.BigDecimal> unitPrices) {
         if (orderId == null) {
             return List.of();
         }
@@ -217,7 +232,7 @@ public class ReplenishReceiptService {
                 .stream()
                 .collect(Collectors.groupingBy(ReplenishReceiptItem::getReceiptId));
         return receipts.stream()
-                .map(r -> ReplenishViews.ReceiptView.of(r, grouped.getOrDefault(r.getId(), List.of())))
+                .map(r -> ReplenishViews.ReceiptView.of(r, grouped.getOrDefault(r.getId(), List.of()), unitPrices))
                 .toList();
     }
 

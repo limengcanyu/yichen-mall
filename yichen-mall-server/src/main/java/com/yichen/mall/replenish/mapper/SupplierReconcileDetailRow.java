@@ -1,5 +1,6 @@
 package com.yichen.mall.replenish.mapper;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -22,5 +23,13 @@ public record SupplierReconcileDetailRow(
         Integer arrivedQty,
         Integer receivedQty,
         Integer rejectedQty,
-        Integer returnedQty) {
+        Integer returnedQty,
+        /** 快照成本价（M61）：补货明细上的 cost_price，null = 未维护 */
+        BigDecimal unitPrice,
+        /** 入库金额 =（合格 + 让步）× 成本价；缺价时为 null */
+        BigDecimal receivedAmount,
+        /** 拒收金额 = 拒收 × 成本价；缺价时为 null */
+        BigDecimal rejectedAmount,
+        /** 退货金额 = 已退 × 成本价；缺价时为 null */
+        BigDecimal returnedAmount) {
 }

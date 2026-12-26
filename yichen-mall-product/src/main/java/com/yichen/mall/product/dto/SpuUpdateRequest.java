@@ -82,6 +82,9 @@ public class SpuUpdateRequest {
         @Min(value = 0, message = "供应商 ID 非法")
         private Long supplierId;
 
+        /** 采购成本价（M61）：null/缺省 = 不动，0 = 清空（未维护），正数 = 设置 */
+        private BigDecimal costPrice;
+
         public Long getId() {
             return id;
         }
@@ -128,6 +131,14 @@ public class SpuUpdateRequest {
 
         public void setSupplierId(Long supplierId) {
             this.supplierId = supplierId;
+        }
+
+        public BigDecimal getCostPrice() {
+            return costPrice;
+        }
+
+        public void setCostPrice(BigDecimal costPrice) {
+            this.costPrice = costPrice;
         }
 
         public Integer getStatus() {

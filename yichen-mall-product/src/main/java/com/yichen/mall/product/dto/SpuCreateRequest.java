@@ -71,6 +71,9 @@ public class SpuCreateRequest {
         /** 主供应商 ID（M57，可空）：0 与 null 都按「未指定供应商」处理，非 0 必须是存在的供应商 */
         private Long supplierId;
 
+        /** 采购成本价（M61，可空）：空 = 未维护（不是 0）；最多两位小数、上限 99999999.99 */
+        private BigDecimal costPrice;
+
         public String getSkuNo() {
             return skuNo;
         }
@@ -109,6 +112,14 @@ public class SpuCreateRequest {
 
         public void setSupplierId(Long supplierId) {
             this.supplierId = supplierId;
+        }
+
+        public BigDecimal getCostPrice() {
+            return costPrice;
+        }
+
+        public void setCostPrice(BigDecimal costPrice) {
+            this.costPrice = costPrice;
         }
     }
 

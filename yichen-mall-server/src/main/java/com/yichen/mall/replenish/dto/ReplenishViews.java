@@ -5,6 +5,7 @@ import com.yichen.mall.replenish.entity.ReplenishOrderItem;
 import com.yichen.mall.replenish.entity.ReplenishReceipt;
 import com.yichen.mall.replenish.entity.ReplenishReceiptItem;
 import com.yichen.mall.replenish.entity.ReplenishRule;
+import com.yichen.mall.replenish.service.PurchaseAmounts;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
@@ -61,7 +62,9 @@ public final class ReplenishViews {
             @Schema(description = "主供应商 ID（M57，空表示未指定）", example = "1") Long supplierId,
             @Schema(description = "主供应商名称，未指定时为空") String supplierName,
             @Schema(description = "供应商已停用（不阻断补货，仅提示）", example = "false") Boolean supplierInactive,
-            @Schema(description = "该 SKU 到货是否需质检（M58）：1 需检 0 免检", example = "0") Integer inspectRequired) {
+            @Schema(description = "该 SKU 到货是否需质检（M58）：1 需检 0 免检", example = "0") Integer inspectRequired,
+            @Schema(description = "采购成本价（M61，空 = 未维护）", example = "88.50") BigDecimal costPrice,
+            @Schema(description = "建议金额 = 建议量 × 成本价；成本价为空时为 null", example = "2124.00") BigDecimal amount) {
     }
 
     /** 预览整体：汇总 + 行。 */
@@ -70,7 +73,9 @@ public final class ReplenishViews {
             @Schema(description = "建议补货总量", example = "56") Integer suggestQty,
             @Schema(description = "未配置启用规则且可售低于阈值的 SKU 数", example = "2") Integer noRuleLowCount,
             @Schema(description = "本次使用的销售窗口天数", example = "30") Integer salesDays,
-            List<PreviewRow> rows) {
+            List<PreviewRow> rows,
+            @Schema(description = "建议采购金额合计（全部行都有成本价时才非空）", example = "5600.00") BigDecimal totalAmount,
+            @Schema(description = "未维护成本价的 SKU 数（金额算不全的原因）", example = "1") Integer missingCostCount) {
     }
 
     /** 补货单列表一行。 */
@@ -93,9 +98,16 @@ public final class ReplenishViews {
             LocalDateTime createdAt,
             String orderedBy,
             LocalDateTime orderedAt,
-            String remark) {
+            String remark,
+            @Schema(description = "建议采购金额快照（M61，有明细缺成本价时为 null）", example = "5600.00") BigDecimal totalAmount,
+            @Schema(description = "缺成本价的明细行数（按明细现算，不落列）", example = "0") Integer missingCostCount) {
 
         public static OrderView of(ReplenishOrder order) {
+            return of(order, 0);
+        }
+
+        /** @param missingCostCount 该单未维护成本价的明细行数（调用方现算后传入） */
+        public static OrderView of(ReplenishOrder order, int missingCostCount) {
             int total = order.getTotalQty() == null ? 0 : order.getTotalQty();
             int arrived = order.getArrivedQty() == null ? 0 : order.getArrivedQty();
             return new OrderView(order.getId(), order.getReplenishNo(), order.getItemCount(),
@@ -103,7 +115,8 @@ public final class ReplenishViews {
                     order.getSupplierId(), order.getSupplierName(), arrived,
                     order.getReceivedQty(), order.getRejectedQty(), Math.max(total - arrived, 0), order.getReceivedAt(),
                     order.getSalesDays(), order.getCreatedBy(), order.getCreatedAt(),
-                    order.getOrderedBy(), order.getOrderedAt(), order.getRemark());
+                    order.getOrderedBy(), order.getOrderedAt(), order.getRemark(),
+                    order.getTotalAmount(), missingCostCount);
         }
 
         /** 状态中文名（与列表筛选值 0/1/2/3/4 一一对应，对外唯一实现）。 */
@@ -139,7 +152,9 @@ public final class ReplenishViews {
             @Schema(description = "该行累计入库件数（M58）", example = "18") Integer receivedQty,
             @Schema(description = "该行累计拒收件数（M58）", example = "2") Integer rejectedQty,
             @Schema(description = "该行剩余可到件数", example = "4") Integer remainQty,
-            @Schema(description = "该 SKU 到货是否需质检（M58）：1 需检 0 免检", example = "0") Integer inspectRequired) {
+            @Schema(description = "该 SKU 到货是否需质检（M58）：1 需检 0 免检", example = "0") Integer inspectRequired,
+            @Schema(description = "生成时快照的采购成本价（M61，空 = 当时未维护）", example = "88.50") BigDecimal costPrice,
+            @Schema(description = "建议金额 = 建议量 × 快照成本价；缺价时为 null", example = "2124.00") BigDecimal amount) {
 
         public static OrderItemView of(ReplenishOrderItem item) {
             return of(item, null);
@@ -154,7 +169,9 @@ public final class ReplenishViews {
                     item.getCoverDays(), item.getSafetyStock(), item.getMinOrderQty(),
                     item.getSuggestQty(), arrived, item.getReceivedQty(), item.getRejectedQty(),
                     Math.max(suggest - arrived, 0),
-                    Integer.valueOf(1).equals(inspectRequired) ? 1 : 0);
+                    Integer.valueOf(1).equals(inspectRequired) ? 1 : 0,
+                    item.getCostPrice(),
+                    PurchaseAmounts.amountOf(item.getSuggestQty(), item.getCostPrice()));
         }
     }
 
@@ -171,9 +188,21 @@ public final class ReplenishViews {
             @Schema(description = "检验结论：1 全合格 2 含让步 3 部分拒收 4 全拒收", example = "3") Integer conclusion,
             @Schema(description = "检验结论中文名", example = "部分拒收") String conclusionLabel,
             @Schema(description = "该到货行累计已退件数（M59）", example = "1") Integer returnedQty,
-            @Schema(description = "该到货行剩余可退件数 = 拒收 − 已退（M59）", example = "1") Integer returnableQty) {
+            @Schema(description = "该到货行剩余可退件数 = 拒收 − 已退（M59）", example = "1") Integer returnableQty,
+            @Schema(description = "采购成本价（M61，取补货明细上的生成时快照）", example = "88.50") BigDecimal unitPrice,
+            @Schema(description = "本次入库金额 =（合格 + 让步）× 成本价；缺价时为 null", example = "792.00")
+            BigDecimal receivedAmount,
+            @Schema(description = "本次拒收金额 = 拒收 × 成本价（损失参考，不进应付）；缺价时为 null", example = "88.50")
+            BigDecimal rejectedAmount) {
 
         public static ReceiptItemView of(ReplenishReceiptItem item) {
+            return of(item, null);
+        }
+
+        /**
+         * @param unitPrice 该行在补货明细上的成本价快照（M61）；调用方未提供时为 null（金额一律为空）
+         */
+        public static ReceiptItemView of(ReplenishReceiptItem item, BigDecimal unitPrice) {
             int qualified = item.getQualifiedQty() == null ? 0 : item.getQualifiedQty();
             int conceded = item.getConcededQty() == null ? 0 : item.getConcededQty();
             int rejected = item.getRejectedQty() == null ? 0 : item.getRejectedQty();
@@ -182,7 +211,9 @@ public final class ReplenishViews {
             return new ReceiptItemView(item.getOrderItemId(), item.getSkuId(), item.getSkuNo(),
                     item.getSkuName(), item.getArrivedQty(), qualified, conceded, rejected,
                     conclusion, conclusionLabelOf(conclusion),
-                    returned, Math.max(rejected - returned, 0));
+                    returned, Math.max(rejected - returned, 0),
+                    unitPrice, PurchaseAmounts.amountOf(qualified + conceded, unitPrice),
+                    PurchaseAmounts.amountOf(rejected, unitPrice));
         }
 
         /** 检验结论：拒收占满 → 4；有拒收 → 3；有让步 → 2；否则 1（现算，不落列）。 */
@@ -218,13 +249,24 @@ public final class ReplenishViews {
             String remark,
             String createdBy,
             LocalDateTime createdAt,
-            List<ReceiptItemView> items) {
+            List<ReceiptItemView> items,
+            @Schema(description = "本次入库金额合计（M61，全部行有价时才非空）", example = "792.00") BigDecimal receivedAmount) {
 
         public static ReceiptView of(ReplenishReceipt receipt, List<ReplenishReceiptItem> items) {
+            return of(receipt, items, java.util.Map.of());
+        }
+
+        /** @param unitPrices 补货明细行 ID → 成本价快照（M61），缺失即金额为空 */
+        public static ReceiptView of(ReplenishReceipt receipt, List<ReplenishReceiptItem> items,
+                                    java.util.Map<Long, BigDecimal> unitPrices) {
+            List<ReceiptItemView> rows = items.stream()
+                    .map(item -> ReceiptItemView.of(item, unitPrices.get(item.getOrderItemId())))
+                    .toList();
+            BigDecimal receivedAmount = PurchaseAmounts.totalOf(
+                    rows.stream().map(ReceiptItemView::receivedAmount).toList());
             return new ReceiptView(receipt.getId(), receipt.getReceiptNo(), receipt.getOrderId(),
                     receipt.getReplenishNo(), receipt.getArrivedQty(), receipt.getRemark(),
-                    receipt.getCreatedBy(), receipt.getCreatedAt(),
-                    items.stream().map(ReceiptItemView::of).toList());
+                    receipt.getCreatedBy(), receipt.getCreatedAt(), rows, receivedAmount);
         }
     }
 
@@ -240,7 +282,8 @@ public final class ReplenishViews {
             @Schema(description = "本次入库件数（M58，= 合格 + 让步）", example = "18") Integer receivedQty,
             @Schema(description = "本次拒收件数（M58，不入库）", example = "2") Integer rejectedQty,
             OrderView order,
-            List<OrderItemView> items) {
+            List<OrderItemView> items,
+            @Schema(description = "本次入库金额合计（M61，全部行有价时才非空）", example = "792.00") BigDecimal receivedAmount) {
     }
 
     /** 被跳过的 SKU（已有待下单的补货单 / 不缺货 / 无启用规则）。 */

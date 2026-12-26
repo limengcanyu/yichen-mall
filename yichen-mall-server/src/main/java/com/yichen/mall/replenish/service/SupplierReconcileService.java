@@ -11,6 +11,7 @@ import com.yichen.mall.replenish.mapper.SupplierReconcileQueryMapper;
 import com.yichen.mall.replenish.mapper.SupplierReconcileRow;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -107,7 +108,8 @@ public class SupplierReconcileService {
                     row.supplierId(), SupplierReconcileViews.nameOf(row.supplierId(), row.supplierName()),
                     row.skuId(), row.skuNo(), row.skuName(),
                     nz(row.arrivedQty()), nz(row.receivedQty()), nz(row.rejectedQty()),
-                    nz(row.returnedQty()), pending(row.rejectedQty(), row.returnedQty())));
+                    nz(row.returnedQty()), pending(row.rejectedQty(), row.returnedQty()),
+                    row.unitPrice(), row.receivedAmount(), row.rejectedAmount(), row.returnedAmount()));
         }
         return PageResult.of(total, records);
     }
@@ -129,13 +131,18 @@ public class SupplierReconcileService {
         Map<Long, String> codes = supplierCodes();
         List<List<String>> lines = new ArrayList<>();
         lines.add(List.of("supplierCode", "supplierName", "from", "to", "arrivedQty", "receivedQty",
-                "rejectedQty", "returnedQty", "pendingReturnQty", "receiptCount", "orderCount", "skuCount"));
+                "rejectedQty", "returnedQty", "pendingReturnQty",
+                "receivedAmount", "rejectedAmount", "returnedAmount",
+                "receiptCount", "orderCount", "skuCount"));
         for (SupplierReconcileViews.SupplierRow row : rows) {
             String code = row.supplierId() == null ? "" : codes.getOrDefault(row.supplierId(), "");
             lines.add(List.of(code, nullToEmpty(row.supplierName()), from.toString(), to.toString(),
                     String.valueOf(nz(row.arrivedQty())), String.valueOf(nz(row.receivedQty())),
                     String.valueOf(nz(row.rejectedQty())), String.valueOf(nz(row.returnedQty())),
-                    String.valueOf(nz(row.pendingReturnQty())), String.valueOf(nz(row.receiptCount())),
+                    String.valueOf(nz(row.pendingReturnQty())),
+                    // 缺价单元格留空（不写 0：0 元与「没维护成本价」是两件事）
+                    money(row.receivedAmount()), money(row.rejectedAmount()), money(row.returnedAmount()),
+                    String.valueOf(nz(row.receiptCount())),
                     String.valueOf(nz(row.orderCount())), String.valueOf(nz(row.skuCount()))));
         }
         return (CsvCodec.BOM + csvCodec.build(lines)).getBytes(StandardCharsets.UTF_8);
@@ -182,6 +189,17 @@ public class SupplierReconcileService {
         }
     }
 
+    /**
+     * 金额累加：{@code value} 为空表示「该组没有有价行」，跳过而不当 0；
+     * 全部为空时合计仍为 {@code null}（「全区间无一行有价」与「合计 0 元」是两件事）。
+     */
+    static BigDecimal plus(BigDecimal sum, BigDecimal value) {
+        if (value == null) {
+            return sum;
+        }
+        return sum == null ? value : sum.add(value);
+    }
+
     /** 待退 = 拒收 − 已退，钳到 0（坏数据不阻断看报表，也不会出负数）。 */
     static int pending(Integer rejected, Integer returned) {
         return Math.max(nz(rejected) - nz(returned), 0);
@@ -199,7 +217,9 @@ public class SupplierReconcileService {
                     row.supplierId(), SupplierReconcileViews.nameOf(row.supplierId(), row.supplierName()),
                     nz(row.arrivedQty()), nz(row.receivedQty()), nz(row.rejectedQty()), nz(row.returnedQty()),
                     pending(row.rejectedQty(), row.returnedQty()),
-                    nz(row.receiptCount()), nz(row.orderCount()), nz(row.skuCount())));
+                    nz(row.receiptCount()), nz(row.orderCount()), nz(row.skuCount()),
+                    row.receivedAmount(), row.rejectedAmount(), row.returnedAmount(),
+                    nz(row.missingCostCount())));
         }
         result.sort(ROW_ORDER);
         return result;
@@ -214,6 +234,11 @@ public class SupplierReconcileService {
         int receipts = 0;
         int orders = 0;
         int skus = 0;
+        int missingCost = 0;
+        // 金额只累加「有价」的行：缺价行不计入（也不当 0），其数量单独计数说明「这些没算进来」
+        BigDecimal receivedAmount = null;
+        BigDecimal rejectedAmount = null;
+        BigDecimal returnedAmount = null;
         for (SupplierReconcileRow row : rows) {
             arrived += nz(row.arrivedQty());
             received += nz(row.receivedQty());
@@ -222,9 +247,14 @@ public class SupplierReconcileService {
             receipts += nz(row.receiptCount());
             orders += nz(row.orderCount());
             skus += nz(row.skuCount());
+            missingCost += nz(row.missingCostCount());
+            receivedAmount = plus(receivedAmount, row.receivedAmount());
+            rejectedAmount = plus(rejectedAmount, row.rejectedAmount());
+            returnedAmount = plus(returnedAmount, row.returnedAmount());
         }
         return new SupplierReconcileViews.Quantities(arrived, received, rejected, returned,
-                Math.max(rejected - returned, 0), receipts, orders, skus);
+                Math.max(rejected - returned, 0), receipts, orders, skus,
+                receivedAmount, rejectedAmount, returnedAmount, missingCost);
     }
 
     private void assertSupplierExists(Long supplierId) {
@@ -268,5 +298,10 @@ public class SupplierReconcileService {
 
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    /** 金额单元格：空值留空，其余按 2 位小数输出（与页面展示同口径）。 */
+    private static String money(BigDecimal value) {
+        return value == null ? "" : value.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
     }
 }

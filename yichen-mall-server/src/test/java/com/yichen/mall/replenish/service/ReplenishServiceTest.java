@@ -16,6 +16,7 @@ import com.yichen.mall.replenish.dto.ReplenishViews;
 import com.yichen.mall.replenish.entity.ReplenishOrder;
 import com.yichen.mall.replenish.entity.ReplenishOrderItem;
 import com.yichen.mall.replenish.entity.ReplenishRule;
+import com.yichen.mall.replenish.mapper.MissingCostRow;
 import com.yichen.mall.replenish.mapper.ReplenishOrderItemMapper;
 import com.yichen.mall.replenish.mapper.ReplenishOrderMapper;
 import com.yichen.mall.replenish.mapper.ReplenishQueryMapper;
@@ -578,6 +579,99 @@ class ReplenishServiceTest {
         assertEquals(2, view.suggestCount());
     }
 
+    // ---------- 采购金额（M61） ----------
+
+    @Test
+    void previewComputesAmountsAndCountsMissingCost() {
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1L, 7L), rule(2L, 8L)));
+        when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(
+                sku(7L, 0, null, new BigDecimal("88.50")),
+                sku(8L, 0, null, null)));
+        when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
+
+        ReplenishViews.PreviewView view = service.preview(30, 15, null, false);
+
+        // 两行建议量都是 5（安全库存兜底）：7 有价 442.50，8 缺价
+        ReplenishViews.PreviewRow priced = view.rows().stream().filter(r -> r.skuId() == 7L).findFirst().orElseThrow();
+        ReplenishViews.PreviewRow missing = view.rows().stream().filter(r -> r.skuId() == 8L).findFirst().orElseThrow();
+        assertEquals(new BigDecimal("88.50"), priced.costPrice());
+        assertEquals(new BigDecimal("442.50"), priced.amount());
+        assertNull(missing.costPrice());
+        assertNull(missing.amount());
+        assertEquals(1, view.missingCostCount());
+        // 有一行缺价 → 合计不给部分和
+        assertNull(view.totalAmount());
+    }
+
+    @Test
+    void previewSumsTotalAmountWhenAllRowsPriced() {
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1L, 7L), rule(2L, 8L)));
+        when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(
+                sku(7L, 0, null, new BigDecimal("88.50")),
+                sku(8L, 0, null, new BigDecimal("10.00"))));
+        when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
+
+        ReplenishViews.PreviewView view = service.preview(30, 15, null, false);
+
+        assertEquals(0, view.missingCostCount());
+        assertEquals(new BigDecimal("492.50"), view.totalAmount());
+    }
+
+    @Test
+    void createOrderSnapshotsCostPriceAndTotalAmount() {
+        when(queryMapper.selectSkuRows(isNull(), any()))
+                .thenReturn(List.of(sku(7L, 0, null, new BigDecimal("88.50"))));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1L, 7L)));
+        when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
+
+        service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 30, null), "admin");
+
+        ArgumentCaptor<ReplenishOrderItem> itemCaptor = ArgumentCaptor.forClass(ReplenishOrderItem.class);
+        verify(itemMapper).insert(itemCaptor.capture());
+        assertEquals(new BigDecimal("88.50"), itemCaptor.getValue().getCostPrice());
+        assertEquals(5, itemCaptor.getValue().getSuggestQty());
+        ArgumentCaptor<ReplenishOrder> orderCaptor = ArgumentCaptor.forClass(ReplenishOrder.class);
+        verify(orderMapper).insert(orderCaptor.capture());
+        assertEquals(new BigDecimal("442.50"), orderCaptor.getValue().getTotalAmount());
+    }
+
+    @Test
+    void createOrderLeavesTotalAmountNullWhenAnyCostMissing() {
+        when(queryMapper.selectSkuRows(isNull(), any())).thenReturn(List.of(
+                sku(7L, 0, null, new BigDecimal("88.50")),
+                sku(8L, 0, null, null)));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1L, 7L), rule(2L, 8L)));
+        when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
+
+        service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L, 8L), 30, null), "admin");
+
+        ArgumentCaptor<ReplenishOrder> captor = ArgumentCaptor.forClass(ReplenishOrder.class);
+        verify(orderMapper).insert(captor.capture());
+        // 一行缺价 → 单头金额为 null（不把缺的那行当 0）
+        assertNull(captor.getValue().getTotalAmount());
+    }
+
+    @Test
+    void ordersAttachesMissingCostCountPerOrder() {
+        ReplenishOrder order = new ReplenishOrder();
+        order.setId(11L);
+        order.setReplenishNo("RP20261226000011");
+        order.setItemCount(3);
+        order.setTotalQty(30);
+        order.setStatus(1);
+        order.setTotalAmount(new BigDecimal("100.00"));
+        Page<ReplenishOrder> page = new Page<>(1, 10);
+        page.setRecords(List.of(order));
+        page.setTotal(1);
+        when(orderMapper.selectPage(any(), any())).thenReturn(page);
+        when(itemMapper.countMissingCost(any())).thenReturn(List.of(new MissingCostRow(11L, 2)));
+
+        PageResult<ReplenishViews.OrderView> result = service.orders(null, null, null, 1, 10);
+
+        assertEquals(2, result.getRecords().get(0).missingCostCount());
+        assertEquals(new BigDecimal("100.00"), result.getRecords().get(0).totalAmount());
+    }
+
     // ---------- 状态流转 ----------
 
     @Test
@@ -700,8 +794,12 @@ class ReplenishServiceTest {
     }
 
     private static ReplenishSkuRow sku(Long skuId, int stock, Long supplierId) {
+        return sku(skuId, stock, supplierId, null);
+    }
+
+    private static ReplenishSkuRow sku(Long skuId, int stock, Long supplierId, BigDecimal costPrice) {
         return new ReplenishSkuRow(skuId, 100L + skuId, "SKU-" + skuId, "规格" + skuId,
-                "商品" + skuId, stock, 0, 1, supplierId);
+                "商品" + skuId, stock, 0, 1, supplierId, costPrice);
     }
 
     private static Supplier supplier(Long id, String name, int status) {

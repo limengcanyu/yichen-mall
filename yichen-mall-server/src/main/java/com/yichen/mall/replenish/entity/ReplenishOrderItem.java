@@ -50,6 +50,9 @@ public class ReplenishOrderItem {
     /** 建议补货量（已按起订量取整，快照） */
     private Integer suggestQty;
 
+    /** 生成时快照的成本价（M61，可空 = SKU 未维护成本价；之后改 SKU 价不回刷） */
+    private BigDecimal costPrice;
+
     /** 该行累计已到件数（M56），恒 <= suggestQty；含拒收件数 */
     private Integer arrivedQty;
 
@@ -161,6 +164,14 @@ public class ReplenishOrderItem {
 
     public void setSuggestQty(Integer suggestQty) {
         this.suggestQty = suggestQty;
+    }
+
+    public BigDecimal getCostPrice() {
+        return costPrice;
+    }
+
+    public void setCostPrice(BigDecimal costPrice) {
+        this.costPrice = costPrice;
     }
 
     public Integer getArrivedQty() {

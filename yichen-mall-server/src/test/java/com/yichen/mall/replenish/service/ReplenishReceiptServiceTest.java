@@ -31,6 +31,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -360,6 +361,43 @@ class ReplenishReceiptServiceTest {
                 () -> service.receive(ORDER_ID, create(2), "admin"));
 
         assertTrue(ex.getMessage().contains("状态已被其他操作改变"));
+    }
+
+    // ---------- 到货金额（M61） ----------
+
+    @Test
+    void receiveComputesReceivedAmountFromQualifiedAndConceded() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0), order(4, 10));
+        ReplenishOrderItem priced = item(ITEM_ID, 10, 0);
+        priced.setCostPrice(new BigDecimal("88.50"));
+        when(itemMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(priced))
+                .thenReturn(List.of(priced))
+                .thenReturn(List.of(priced));
+        when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1)));
+
+        ReplenishViews.ReceiveResult result = service.receive(ORDER_ID, createInspect(10, 6, 2, 2), "admin");
+
+        // 入库金额只算合格 + 让步（8 × 88.50），拒收的 2 件单独成拒收金额
+        assertEquals(new BigDecimal("708.00"), result.receivedAmount());
+        // 明细行同时带快照价与建议金额（10 × 88.50）
+        assertEquals(new BigDecimal("88.50"), result.items().get(0).costPrice());
+        assertEquals(new BigDecimal("885.00"), result.items().get(0).amount());
+    }
+
+    @Test
+    void receiveLeavesAmountNullWhenCostMissing() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0), order(3, 2));
+        when(itemMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 0)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 2)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 2)));
+
+        ReplenishViews.ReceiveResult result = service.receive(ORDER_ID, create(2), "admin");
+
+        // 未维护成本价 → 金额为空（不是 0），件数照常
+        assertNull(result.receivedAmount());
+        assertEquals(2, result.receivedQty());
     }
 
     // ---------- 到货记录 ----------

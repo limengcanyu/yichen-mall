@@ -8,6 +8,7 @@ import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.dto.SpuCreateRequest;
 import com.yichen.mall.product.service.CategoryService;
 import com.yichen.mall.product.service.SkuPriceImportService;
+import com.yichen.mall.product.service.SkuCostService;
 import com.yichen.mall.product.service.SkuPriceService;
 import com.yichen.mall.product.service.SkuStockImportService;
 import com.yichen.mall.product.service.SkuStockService;
@@ -54,6 +55,7 @@ class AdminProductControllerTest {
     private SkuStockImportService skuStockImportService;
     private SkuPriceService skuPriceService;
     private SkuPriceImportService skuPriceImportService;
+    private SkuCostService skuCostService;
     private CategoryService categoryService;
     private SkuStockService skuStockService;
     private StockLogService stockLogService;
@@ -70,6 +72,7 @@ class AdminProductControllerTest {
         skuStockImportService = mock(SkuStockImportService.class);
         skuPriceService = mock(SkuPriceService.class);
         skuPriceImportService = mock(SkuPriceImportService.class);
+        skuCostService = mock(SkuCostService.class);
         categoryService = mock(CategoryService.class);
         skuStockService = mock(SkuStockService.class);
         stockLogService = mock(StockLogService.class);
@@ -78,7 +81,8 @@ class AdminProductControllerTest {
         categoryMvc = MockMvcBuilders.standaloneSetup(new CategoryController(categoryService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         skuMvc = MockMvcBuilders.standaloneSetup(
-                        new SkuController(skuStockService, skuStockImportService, skuPriceService, skuPriceImportService))
+                        new SkuController(skuStockService, skuStockImportService, skuPriceService,
+                                skuPriceImportService, skuCostService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         stockLogMvc = MockMvcBuilders.standaloneSetup(new StockLogController(stockLogService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();

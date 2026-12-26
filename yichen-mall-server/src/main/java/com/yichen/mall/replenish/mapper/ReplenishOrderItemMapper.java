@@ -4,7 +4,11 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yichen.mall.replenish.entity.ReplenishOrderItem;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
+
+import java.util.Collection;
+import java.util.List;
 
 /**
  * 补货单明细（M55 快照 + M56 到货累加 + M58 检验拆数）。
@@ -29,4 +33,22 @@ public interface ReplenishOrderItemMapper extends BaseMapper<ReplenishOrderItem>
             + "WHERE id = #{id} AND deleted = 0 AND arrived_qty + #{arrived} <= suggest_qty")
     int addArrived(@Param("id") Long id, @Param("arrived") Integer arrived,
                    @Param("received") Integer received, @Param("rejected") Integer rejected);
+
+    /**
+     * 批量统计「缺成本价」的明细行数（M61）：一次 IN 覆盖当前页，不给每张单一次单查。
+     *
+     * <p>{@code missingCostCount} 是现算值、不落列——成本价快照落库后不再变，
+     * 但落一个计数列就要在每条写路径同步维护，收益不值。
+     */
+    @Select("""
+            <script>
+            SELECT order_id, COUNT(*) AS row_count
+            FROM pms_replenish_order_item
+            WHERE deleted = 0 AND cost_price IS NULL
+              AND order_id IN
+              <foreach collection="orderIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            GROUP BY order_id
+            </script>
+            """)
+    List<MissingCostRow> countMissingCost(@Param("orderIds") Collection<Long> orderIds);
 }

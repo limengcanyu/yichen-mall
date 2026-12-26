@@ -31,6 +31,9 @@ public class ReplenishOrder {
     /** 建议补货总量（快照） */
     private Integer totalQty;
 
+    /** 建议采购金额快照（M61，Σ 行金额；有明细缺成本价时为 NULL） */
+    private java.math.BigDecimal totalAmount;
+
     /** 0 待下单 1 已下单 2 已取消 3 部分到货 4 已到货 */
     private Integer status;
 
@@ -115,6 +118,14 @@ public class ReplenishOrder {
 
     public void setTotalQty(Integer totalQty) {
         this.totalQty = totalQty;
+    }
+
+    public java.math.BigDecimal getTotalAmount() {
+        return totalAmount;
+    }
+
+    public void setTotalAmount(java.math.BigDecimal totalAmount) {
+        this.totalAmount = totalAmount;
     }
 
     public Integer getStatus() {

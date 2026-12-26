@@ -29,6 +29,9 @@ public class Sku {
 
     private BigDecimal price;
 
+    /** 采购成本价（M61，可空：空 = 未维护，不是 0；一 SKU 一个当前价，无历史） */
+    private BigDecimal costPrice;
+
     private Integer stock;
 
     /** 锁定库存：下单锁定，支付确认扣减，取消/超时回补 */
@@ -93,6 +96,14 @@ public class Sku {
 
     public void setPrice(BigDecimal price) {
         this.price = price;
+    }
+
+    public BigDecimal getCostPrice() {
+        return costPrice;
+    }
+
+    public void setCostPrice(BigDecimal costPrice) {
+        this.costPrice = costPrice;
     }
 
     public Integer getStock() {

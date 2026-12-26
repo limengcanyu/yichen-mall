@@ -1,5 +1,7 @@
 package com.yichen.mall.replenish.mapper;
 
+import java.math.BigDecimal;
+
 /**
  * 供应商对账的汇总行（M60）。
  *
@@ -25,5 +27,13 @@ public record SupplierReconcileRow(
         /** 涉及补货单数（distinct 补货单） */
         Integer orderCount,
         /** 涉及 SKU 数（distinct sku_id） */
-        Integer skuCount) {
+        Integer skuCount,
+        /** 入库金额（M61）：Σ (合格 + 让步) × 快照成本价；该供应商没有任何有价行时为 null */
+        BigDecimal receivedAmount,
+        /** 拒收金额（M61）：Σ 拒收 × 快照成本价（损失参考，不进应付） */
+        BigDecimal rejectedAmount,
+        /** 退货金额（M61）：Σ 已退 × 快照成本价（参考；拒收件从未入库，不冲减应付） */
+        BigDecimal returnedAmount,
+        /** 缺成本价的行数（M61）：这些行不计入金额 */
+        Integer missingCostCount) {
 }

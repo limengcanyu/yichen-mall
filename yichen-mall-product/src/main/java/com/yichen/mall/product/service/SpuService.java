@@ -126,6 +126,8 @@ public class SpuService {
             sku.setStatus(1);
             // 主供应商（M57）：0 与 null 同义（未指定），正数必须是存在的供应商
             sku.setSupplierId(supplierService.normalizeSkuSupplier(normalizeSupplierId(item.getSupplierId())));
+            // 采购成本价（M61）：校验与归一只有 SkuCostService 一份，空即未维护
+            sku.setCostPrice(SkuCostService.normalize(item.getCostPrice()));
             sku.setTenantId(TenantContext.getTenantId());
             skuMapper.insert(sku);
             spuNoService.ensureSkuNo(sku, spuNo);
@@ -187,6 +189,12 @@ public class SpuService {
                         .eq(Sku::getId, target.getId())
                         .set(Sku::getSupplierId, supplierService.normalizeSkuSupplier(supplierId)));
             }
+            // 采购成本价（M61）：同三态——null 不动、0 清空（写 NULL）、正数设置
+            if (item.getCostPrice() != null) {
+                skuMapper.update(null, new LambdaUpdateWrapper<Sku>()
+                        .eq(Sku::getId, target.getId())
+                        .set(Sku::getCostPrice, SkuCostService.normalize(item.getCostPrice())));
+            }
         }
         for (Sku old : existing) {
             if (seenIds.contains(old.getId())) {
@@ -221,6 +229,7 @@ public class SpuService {
         sku.setStock(item.getStock() == null ? 0 : item.getStock());
         sku.setStatus(item.getStatus() == null ? 1 : item.getStatus());
         sku.setSupplierId(supplierService.normalizeSkuSupplier(normalizeSupplierId(item.getSupplierId())));
+        sku.setCostPrice(SkuCostService.normalize(item.getCostPrice()));
         sku.setTenantId(TenantContext.getTenantId());
         return sku;
     }
@@ -268,6 +277,8 @@ public class SpuService {
                     row.put("supplierId", sku.getSupplierId());
                     Supplier supplier = sku.getSupplierId() == null ? null : suppliers.get(sku.getSupplierId());
                     row.put("supplierName", supplier == null ? null : supplier.getName());
+                    // 成本价只在管理端下发（买家侧 skuToMap 不带：采购价是内部数据）
+                    row.put("costPrice", sku.getCostPrice());
                     return row;
                 })
                 .toList();

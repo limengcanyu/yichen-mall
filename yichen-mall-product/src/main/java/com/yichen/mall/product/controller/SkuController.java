@@ -4,10 +4,12 @@ import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.product.dto.PriceImportReport;
 import com.yichen.mall.product.dto.PriceImportResult;
+import com.yichen.mall.product.dto.SkuCostRequest;
 import com.yichen.mall.product.dto.SkuPriceRequest;
 import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.dto.StockImportReport;
 import com.yichen.mall.product.dto.StockImportResult;
+import com.yichen.mall.product.service.SkuCostService;
 import com.yichen.mall.product.service.SkuPriceImportService;
 import com.yichen.mall.product.service.SkuPriceService;
 import com.yichen.mall.product.service.SkuStockImportService;
@@ -44,13 +46,16 @@ public class SkuController {
     private final SkuStockImportService skuStockImportService;
     private final SkuPriceService skuPriceService;
     private final SkuPriceImportService skuPriceImportService;
+    private final SkuCostService skuCostService;
 
     public SkuController(SkuStockService skuStockService, SkuStockImportService skuStockImportService,
-                         SkuPriceService skuPriceService, SkuPriceImportService skuPriceImportService) {
+                         SkuPriceService skuPriceService, SkuPriceImportService skuPriceImportService,
+                         SkuCostService skuCostService) {
         this.skuStockService = skuStockService;
         this.skuStockImportService = skuStockImportService;
         this.skuPriceService = skuPriceService;
         this.skuPriceImportService = skuPriceImportService;
+        this.skuCostService = skuCostService;
     }
 
     @Operation(summary = "调整可售库存",
@@ -105,6 +110,17 @@ public class SkuController {
     public R<SkuPriceService.PriceChange> changePrice(@Parameter(description = "SKU ID") @PathVariable Long id,
                                                      @Valid @RequestBody SkuPriceRequest request) {
         return R.ok(skuPriceService.change(id, request.getPrice()));
+    }
+
+    @Operation(summary = "设置规格采购成本价",
+            description = "costPrice 传 null 或 0 为清空（未维护，金额链条一律为空而不是 0），>0 为设置；"
+                    + "最多两位小数、上限 99999999.99，超两位小数直接拒绝而不四舍五入。"
+                    + "只改当前价：补货单明细里的成本价是生成时快照，历史单金额不受影响；"
+                    + "成本价不参与买家侧展示与算价")
+    @PutMapping("/{id}/cost-price")
+    public R<SkuCostService.CostChange> changeCost(@Parameter(description = "SKU ID") @PathVariable Long id,
+                                                   @Valid @RequestBody SkuCostRequest request) {
+        return R.ok(skuCostService.change(id, request.getCostPrice()));
     }
 
     @Operation(summary = "下载改价导入模板",
