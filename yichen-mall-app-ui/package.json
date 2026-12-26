@@ -1,6 +1,6 @@
 {
   "name": "yichen-mall-app-ui",
-  "version": "0.61.0",
+  "version": "0.62.0",
   "private": true,
   "type": "module",
   "description": "易宸商城 · 买家前台 H5（Vue 3 + TS + Vant）",
