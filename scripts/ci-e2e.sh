@@ -14,7 +14,7 @@
 #      product-bulk / points / comment-reward / sign-in / point-exchange / recon / dashboard / tenant /
 #      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
 #      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
-#      stocktake / stocktake-trend / stocktake-reason / tenant-expire 四十套回归
+#      stocktake / stocktake-trend / stocktake-reason / stocktake-gap / tenant-expire 四十一套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -126,7 +126,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 40 套端到端回归 …\n'
+printf '\n[e2e] 开始 41 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -199,6 +199,10 @@ run "盘点差异趋势" scripts/stocktake_trend_e2e.py
 # 逐行归类（十一类拒绝 + 已完成单后补 + 盘点中可归 + 空串清空）→ 归因汇总（与 trend 逐向交叉）。
 # 本套自建商品 / 3 个字典码 / 5 张单，收尾按本套 id 删干净并断言汇总回本套基线深度相等
 run "盘点差异归因" scripts/stocktake_reason_e2e.py
+# 盘点点差解释（M65）：纯读零建表 —— 权限 / 不存在 / 结构 / 零变动 / 人工调整 / 下单锁定 /
+# 支付扣减 / 取消回补 / 跨单盘点调整 / 已取消单可看 / 分桶顺序与文案 / limit 四档归一 /
+# 21 条截断 / 已删商品 null / 清场。本套自建 2 SKU + 3 张单 + 2 单订单，收尾删单删流水删商品
+run "盘点点差解释" scripts/stocktake_gap_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
