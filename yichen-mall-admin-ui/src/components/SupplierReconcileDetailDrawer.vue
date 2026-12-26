@@ -2,7 +2,7 @@
   <el-drawer
     :model-value="modelValue"
     title="供应商对账明细"
-    size="880px"
+    size="1120px"
     destroy-on-close
     @update:model-value="onVisible"
   >

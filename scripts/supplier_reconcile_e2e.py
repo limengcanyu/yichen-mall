@@ -10,7 +10,7 @@
              分页；上月窗口不含本次到货；supplierId=0 只出未指定行
   占用   —— 建退货单即占额度（已退含未确认），确认后数字不变，取消后释放回原状
   参数   —— 日期倒挂 / 超 366 天 / 格式错、关键词超 32 字、供应商不存在的中文业务错误
-  导出   —— text/csv + attachment + UTF-8 BOM + 12 列表头；供应商行数字与汇总一致，
+  导出   —— text/csv + attachment + UTF-8 BOM + 15 列表头（M61 起含三个金额列）；供应商行数字与汇总一致，
              未指定行 code 留空
   只读   —— 汇总 / 明细 / 导出前后 pms_sku.stock、pms_stock_log 与退货单条数完全不变
   清场   —— 退货单 / 到货 / 补货单 / 规则全部删除，库存还原，汇总回到造数前的基线
@@ -56,7 +56,9 @@ _PHONE_SEQ = 0
 
 CSV_HEADER = [
     "supplierCode", "supplierName", "from", "to", "arrivedQty", "receivedQty",
-    "rejectedQty", "returnedQty", "pendingReturnQty", "receiptCount", "orderCount", "skuCount",
+    "rejectedQty", "returnedQty", "pendingReturnQty",
+    "receivedAmount", "rejectedAmount", "returnedAmount",
+    "receiptCount", "orderCount", "skuCount",
 ]
 NUM_KEYS = [
     "arrivedQty", "receivedQty", "rejectedQty", "returnedQty",
@@ -544,7 +546,7 @@ def main():
         check("导出以 UTF-8 BOM 开头", raw.startswith(b"\xef\xbb\xbf"), raw[:8])
         text = raw.decode("utf-8-sig")
         table = list(csv.reader(io.StringIO(text)))
-        check("导出表头 12 列逐字一致", bool(table) and table[0] == CSV_HEADER, table[0] if table else table)
+        check("导出表头 15 列逐字一致", bool(table) and table[0] == CSV_HEADER, table[0] if table else table)
         body = table[1:]
         code_of_supplier = str(db_scalar(f"select code from pms_supplier where id={supplier_id};") or "")
         export_row = next((x for x in body if x and x[0] == code_of_supplier), None)
@@ -555,6 +557,11 @@ def main():
             check("导出五数与汇总行一致（到货 ≥10、拒收 ≥4、已退 ≥2）",
                   int(export_row[4]) >= 10 and int(export_row[6]) >= 4 and int(export_row[7]) >= 2,
                   export_row)
+            check("三个金额单元格是空串或两位小数（M61：缺价留空，不写 0.00）",
+                  all(cell == "" or (cell.count(".") == 1 and len(cell.split(".")[1]) == 2)
+                      for cell in export_row[9:12]), export_row[9:12])
+            check("计数三列仍在金额列之后（12/13/14）",
+                  all(export_row[i].isdigit() for i in (12, 13, 14)), export_row[12:15])
         check("未指定供应商行的编码列留空（不是 null 字样）",
               any(x and x[0] == "" and x[1] == "未指定供应商" for x in body),
               [x[:3] for x in body if x and x[1] == "未指定供应商"])

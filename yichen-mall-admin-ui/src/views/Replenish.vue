@@ -341,7 +341,7 @@
     </el-drawer>
 
     <!-- 补货单详情 -->
-    <el-drawer v-model="detail.visible" title="补货单详情" size="880px" destroy-on-close>
+    <el-drawer v-model="detail.visible" title="补货单详情" size="1040px" destroy-on-close>
       <div v-if="detail.data" class="drawer-body">
         <div class="detail-head">
           <div>
