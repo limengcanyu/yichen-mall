@@ -1,0 +1,505 @@
+<template>
+  <el-drawer
+    :model-value="modelValue"
+    title="盘点单详情"
+    size="1200px"
+    destroy-on-close
+    @update:model-value="onVisible"
+  >
+    <div v-loading="loading" class="drawer-body">
+      <template v-if="detail">
+        <div class="detail-head">
+          <div>
+            <div class="detail-no yc-mono">{{ detail.stocktakeNo }}</div>
+            <div class="detail-name">{{ detail.name }}</div>
+            <div class="sub-line muted">{{ detail.scopeLabel }} · {{ detail.scopeRef || '—' }}</div>
+          </div>
+          <el-tag size="small" effect="plain" :type="statusTagType(detail.status)">
+            {{ statusText(detail.status) }}
+          </el-tag>
+        </div>
+
+        <el-descriptions :column="3" border size="small" class="detail-desc">
+          <el-descriptions-item label="生成">
+            {{ detail.createdBy || '—' }} · {{ formatDateTime(detail.startedAt) }}
+          </el-descriptions-item>
+          <el-descriptions-item label="提交">
+            <template v-if="detail.submittedAt">
+              {{ detail.submittedBy || '—' }} · {{ formatDateTime(detail.submittedAt) }}
+            </template>
+            <template v-else><span class="muted">还没提交</span></template>
+          </el-descriptions-item>
+          <el-descriptions-item label="收尾">
+            <template v-if="detail.finishedAt">
+              {{ formatDateTime(detail.finishedAt) }}
+            </template>
+            <template v-else-if="detail.canceledAt">
+              {{ detail.canceledBy || '—' }} 取消于 {{ formatDateTime(detail.canceledAt) }}
+            </template>
+            <template v-else><span class="muted">还没收尾</span></template>
+          </el-descriptions-item>
+          <el-descriptions-item label="已盘 / 行数">
+            {{ progressText(detail.itemCount, progress.countedCount) }}
+            <span v-if="progress.missingCount > 0" class="warn-text">
+              · 还差 {{ progress.missingCount }} 行
+            </span>
+          </el-descriptions-item>
+          <el-descriptions-item label="盘盈 / 盘亏">
+            <span class="gain-text">+{{ progress.gainQty }}</span> /
+            <span class="loss-text">-{{ progress.lossQty }}</span>
+            <span class="muted">（{{ progress.diffCount }} 行有差异）</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="备注">{{ detail.remark || '—' }}</el-descriptions-item>
+        </el-descriptions>
+
+        <div class="line-block">
+          <div class="line-head">
+            <h4>盘点明细</h4>
+            <span class="muted">
+              账面是生成时的快照，当前库存是实时值（不一致说明这张单挂了一段时间）
+            </span>
+          </div>
+          <el-table :data="rows" size="small" row-key="itemId" empty-text="没有明细">
+            <el-table-column label="SKU · 名称" min-width="240">
+              <template #default="{ row }">
+                <div class="yc-mono">{{ row.skuNo }}</div>
+                <div class="sub-line muted">{{ row.skuName }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="商品" min-width="180">
+              <template #default="{ row }">
+                <div class="reason-text">{{ row.spuName || '—' }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="账面" width="90" align="right">
+              <template #default="{ row }">
+                <span class="yc-mono">{{ row.bookQty }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="实盘" width="130" align="right">
+              <template #default="{ row }">
+                <el-input-number
+                  v-if="editable"
+                  v-model="row.countedQty"
+                  :min="0"
+                  :max="MAX_COUNTED_QTY"
+                  :precision="0"
+                  :controls="false"
+                  size="small"
+                  class="count-input"
+                  placeholder="未盘"
+                />
+                <span v-else class="yc-mono">{{ row.countedQty ?? '—' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="差异" width="90" align="right">
+              <template #default="{ row }">
+                <strong :class="diffClass(row as unknown as EditRow)">{{
+                  diffText(diffOf(row.bookQty, row.countedQty))
+                }}</strong>
+              </template>
+            </el-table-column>
+            <el-table-column label="当前库存" width="100" align="right">
+              <template #default="{ row }">
+                <span class="muted">{{ row.currentStock ?? '—' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="差异原因" min-width="220">
+              <template #default="{ row }">
+                <el-input
+                  v-if="editable"
+                  v-model="row.reason"
+                  size="small"
+                  maxlength="100"
+                  placeholder="盘亏/盘盈原因，可空"
+                />
+                <div v-else class="reason-text">{{ row.reason || '—' }}</div>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+
+        <p class="drawer-tip">
+          确认后按<strong>差异 = 实盘 − 账面</strong>调整可用库存，并为每个有差异的 SKU 写一条
+          <strong>盘点调整（change_type=9）</strong
+          >库存流水；单据一旦确认不可撤销。盘亏超出当前可用库存会整单拒绝。
+        </p>
+      </template>
+    </div>
+    <template #footer>
+      <div class="drawer-footer">
+        <el-button @click="close">关闭</el-button>
+        <el-button :icon="Download" :loading="exporting" @click="exportCsv">导出 CSV</el-button>
+        <el-button
+          v-if="editable"
+          type="primary"
+          :loading="saving"
+          :disabled="dirtyCount === 0"
+          @click="save()"
+        >
+          保存实盘{{ dirtyCount > 0 ? `（${dirtyCount} 行）` : '' }}
+        </el-button>
+        <el-button v-if="canSubmit(detail?.status)" :loading="acting" @click="submit">
+          提交审核
+        </el-button>
+        <el-button
+          v-if="canConfirm(detail?.status)"
+          type="success"
+          :loading="acting"
+          @click="confirm"
+        >
+          确认入账
+        </el-button>
+        <el-button
+          v-if="canCancel(detail?.status)"
+          type="warning"
+          :loading="acting"
+          @click="cancel"
+        >
+          取消单据
+        </el-button>
+      </div>
+    </template>
+  </el-drawer>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Download } from '@element-plus/icons-vue'
+import {
+  adminStocktakeCancel,
+  adminStocktakeConfirm,
+  adminStocktakeDetail,
+  adminStocktakeSaveCounts,
+  adminStocktakeSubmit,
+  exportStocktakeCsv,
+  type StocktakeDetail,
+} from '../api'
+import { saveBlob } from '../utils/csvExport'
+import { formatDateTime } from '../utils/settlement'
+import {
+  MAX_COUNTED_QTY,
+  canCancel,
+  canConfirm,
+  canEditCounts,
+  canSubmit,
+  diffOf,
+  diffText,
+  diffTone,
+  progressText,
+  statusTagType,
+  statusText,
+  submitBlockReason,
+  summarizeItems,
+  validateCountedQty,
+} from '../utils/stocktake'
+
+const props = defineProps<{ modelValue: boolean; stocktakeId: number | null }>()
+const emit = defineEmits<{ 'update:modelValue': [boolean]; changed: [] }>()
+
+interface EditRow {
+  itemId: number
+  skuId: number
+  skuNo: string
+  skuName: string
+  spuName: string
+  bookQty: number
+  countedQty: number | null
+  reason: string
+  currentStock: number | null
+}
+
+const detail = ref<StocktakeDetail | null>(null)
+const rows = ref<EditRow[]>([])
+const origin = ref<Map<number, { counted: number | null; reason: string }>>(new Map())
+const loading = ref(false)
+const saving = ref(false)
+const acting = ref(false)
+const exporting = ref(false)
+
+const editable = computed(() => canEditCounts(detail.value?.status))
+const progress = computed(() => summarizeItems(rows.value))
+const dirtyCount = computed(
+  () =>
+    rows.value.filter(row => {
+      const base = origin.value.get(row.itemId)
+      if (!base) return false
+      return base.counted !== row.countedQty || base.reason !== row.reason
+    }).length,
+)
+
+function applyDetail(data: StocktakeDetail) {
+  detail.value = data
+  rows.value = (data.items || []).map(item => ({
+    itemId: item.id,
+    skuId: item.skuId,
+    skuNo: item.skuNo,
+    skuName: item.skuName,
+    spuName: item.spuName || '',
+    bookQty: item.bookQty,
+    countedQty: item.countedQty ?? null,
+    reason: item.reason || '',
+    currentStock: item.currentStock ?? null,
+  }))
+  const base = new Map<number, { counted: number | null; reason: string }>()
+  for (const row of rows.value) {
+    base.set(row.itemId, { counted: row.countedQty, reason: row.reason })
+  }
+  origin.value = base
+}
+
+async function load() {
+  if (!props.stocktakeId) return
+  loading.value = true
+  detail.value = null
+  try {
+    applyDetail(await adminStocktakeDetail(props.stocktakeId))
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '加载详情失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(
+  () => [props.modelValue, props.stocktakeId] as const,
+  ([visible]) => {
+    if (visible) load()
+  },
+  { immediate: true },
+)
+
+function diffClass(row: { bookQty: number; countedQty?: number | null }): string {
+  const tone = diffTone(diffOf(row.bookQty, row.countedQty))
+  return tone === 'gain' ? 'gain-text' : tone === 'loss' ? 'loss-text' : 'muted'
+}
+
+function onVisible(value: boolean) {
+  emit('update:modelValue', value)
+}
+
+function close() {
+  emit('update:modelValue', false)
+}
+
+/** 只提交改动行；返回是否全部保存成功（submit 会先调它）。 */
+async function save(silent = false): Promise<boolean> {
+  if (!detail.value || !props.stocktakeId) return false
+  const dirty = rows.value.filter(row => {
+    const base = origin.value.get(row.itemId)
+    return !!base && (base.counted !== row.countedQty || base.reason !== row.reason)
+  })
+  if (dirty.length === 0) {
+    if (!silent) ElMessage.info('实盘没有改动')
+    return true
+  }
+  for (const row of dirty) {
+    const invalid = validateCountedQty(row.countedQty)
+    if (invalid) {
+      ElMessage.warning(`${row.skuNo}：${invalid}`)
+      return false
+    }
+  }
+  saving.value = true
+  try {
+    const data = await adminStocktakeSaveCounts(props.stocktakeId, {
+      items: dirty.map(row => ({
+        itemId: row.itemId,
+        countedQty: Number(row.countedQty),
+        reason: row.reason.trim() || null,
+      })),
+    })
+    applyDetail(data)
+    if (!silent) ElMessage.success(`已保存 ${dirty.length} 行实盘`)
+    return true
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '保存实盘失败')
+    return false
+  } finally {
+    saving.value = false
+  }
+}
+
+async function submit() {
+  if (!detail.value || !props.stocktakeId) return
+  if (dirtyCount.value > 0) {
+    const ok = await save(true)
+    if (!ok) return
+    if (dirtyCount.value > 0) return
+  }
+  const block = submitBlockReason(rows.value)
+  if (block) {
+    ElMessage.warning(block)
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      '提交后这张单进入待审核，实盘不能再改；确认才发现数填错就只能取消重盘。',
+      '提交审核',
+      { type: 'warning', confirmButtonText: '提交审核', cancelButtonText: '再想想' },
+    )
+  } catch {
+    return
+  }
+  acting.value = true
+  try {
+    applyDetail(await adminStocktakeSubmit(props.stocktakeId))
+    ElMessage.success('已提交审核')
+    emit('changed')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '提交失败')
+  } finally {
+    acting.value = false
+  }
+}
+
+async function confirm() {
+  if (!detail.value || !props.stocktakeId) return
+  const { gainQty, lossQty, diffCount } = progress.value
+  try {
+    await ElMessageBox.confirm(
+      `确认后按差异调整库存：盘盈 +${gainQty} 件、盘亏 -${lossQty} 件（${diffCount} 行有差异），` +
+        '并写盘点调整流水；确认不可撤销。',
+      '确认入账',
+      { type: 'warning', confirmButtonText: '确认入账', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  acting.value = true
+  try {
+    applyDetail(await adminStocktakeConfirm(props.stocktakeId))
+    ElMessage.success('已确认，库存已按差异调整')
+    emit('changed')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '确认失败')
+  } finally {
+    acting.value = false
+  }
+}
+
+async function cancel() {
+  if (!detail.value || !props.stocktakeId) return
+  try {
+    await ElMessageBox.confirm(
+      '取消后这张单作废，已填的实盘保留在单据里但不会再影响库存；要盘只能重新建单。',
+      '取消盘点单',
+      { type: 'warning', confirmButtonText: '取消单据', cancelButtonText: '再想想' },
+    )
+  } catch {
+    return
+  }
+  acting.value = true
+  try {
+    applyDetail(await adminStocktakeCancel(props.stocktakeId))
+    ElMessage.success('已取消')
+    emit('changed')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '取消失败')
+  } finally {
+    acting.value = false
+  }
+}
+
+async function exportCsv() {
+  if (!detail.value || exporting.value) return
+  exporting.value = true
+  try {
+    const file = await exportStocktakeCsv(detail.value.id)
+    const name = file.fileName || `stocktake-${detail.value.stocktakeNo}.csv`
+    saveBlob(file.blob, name)
+    ElMessage.success(`已导出 ${name}`)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '导出失败')
+  } finally {
+    exporting.value = false
+  }
+}
+</script>
+
+<style scoped>
+.drawer-body {
+  padding: 0 4px;
+}
+.detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.detail-no {
+  font-size: 18px;
+  font-weight: 700;
+  color: #111827;
+}
+.detail-name {
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #374151;
+}
+.sub-line {
+  font-size: 11px;
+  line-height: 1.5;
+  margin-top: 2px;
+}
+.muted {
+  color: #9ca3af;
+  font-size: 12px;
+}
+.detail-desc {
+  margin-bottom: 16px;
+}
+.line-block {
+  padding-top: 12px;
+  border-top: 1px dashed rgba(17, 24, 39, 0.1);
+}
+.line-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.line-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #111827;
+}
+.reason-text {
+  font-size: 13px;
+  color: #374151;
+  line-height: 1.5;
+}
+.count-input {
+  width: 100px;
+}
+.gain-text {
+  color: #047857;
+  font-weight: 650;
+}
+.loss-text {
+  color: #b91c1c;
+  font-weight: 650;
+}
+.warn-text {
+  color: #b45309;
+}
+.drawer-tip {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: 12px;
+  color: #6b7280;
+  line-height: 1.6;
+}
+.drawer-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+</style>

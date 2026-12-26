@@ -10,6 +10,7 @@ import com.yichen.mall.product.service.CategoryService;
 import com.yichen.mall.product.service.SkuPriceImportService;
 import com.yichen.mall.product.service.SkuCostService;
 import com.yichen.mall.product.service.SkuPriceService;
+import com.yichen.mall.product.service.SkuQueryService;
 import com.yichen.mall.product.service.SkuStockImportService;
 import com.yichen.mall.product.service.SkuStockService;
 import com.yichen.mall.product.service.SpuImportService;
@@ -29,6 +30,7 @@ import java.util.Map;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -63,6 +65,7 @@ class AdminProductControllerTest {
     private MockMvc spuMvc;
     private MockMvc categoryMvc;
     private MockMvc skuMvc;
+    private SkuQueryService skuQueryService;
     private MockMvc stockLogMvc;
 
     @BeforeEach
@@ -73,6 +76,7 @@ class AdminProductControllerTest {
         skuPriceService = mock(SkuPriceService.class);
         skuPriceImportService = mock(SkuPriceImportService.class);
         skuCostService = mock(SkuCostService.class);
+        skuQueryService = mock(SkuQueryService.class);
         categoryService = mock(CategoryService.class);
         skuStockService = mock(SkuStockService.class);
         stockLogService = mock(StockLogService.class);
@@ -82,7 +86,7 @@ class AdminProductControllerTest {
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         skuMvc = MockMvcBuilders.standaloneSetup(
                         new SkuController(skuStockService, skuStockImportService, skuPriceService,
-                                skuPriceImportService, skuCostService))
+                                skuPriceImportService, skuCostService, skuQueryService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         stockLogMvc = MockMvcBuilders.standaloneSetup(new StockLogController(stockLogService))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
@@ -292,5 +296,27 @@ class AdminProductControllerTest {
 
         stockLogMvc.perform(get("/api/admin/stock-logs"))
                 .andExpect(status().isOk());
+    }
+
+    // ---------- SKU 选项 ----------
+
+    @Test
+    void skuOptionsPassKeywordAndPaging() throws Exception {
+        when(skuQueryService.options("星辰", 1L, 20L)).thenReturn(PageResult.of(0L, List.of()));
+
+        skuMvc.perform(get("/api/admin/skus").param("keyword", "星辰"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0));
+    }
+
+    @Test
+    void skuOptionsRejectTooLongKeyword() throws Exception {
+        when(skuQueryService.options(any(), anyLong(), anyLong()))
+                .thenThrow(new BizException("关键词最多 32 字"));
+
+        skuMvc.perform(get("/api/admin/skus").param("keyword", "x".repeat(33)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(1000))
+                .andExpect(jsonPath("$.msg").value("关键词最多 32 字"));
     }
 }

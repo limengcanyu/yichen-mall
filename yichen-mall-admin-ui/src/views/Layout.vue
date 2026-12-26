@@ -146,6 +146,7 @@ import {
   Wallet,
   Box,
   TakeawayBox,
+  Files,
 } from '@element-plus/icons-vue'
 import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
 
@@ -176,6 +177,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/freight', title: '运费规则', icon: Van },
   { path: '/banners', title: '首页运营位', icon: PictureFilled },
   { path: '/stock-logs', title: '库存流水', icon: Tickets },
+  { path: '/stocktakes', title: '库存盘点', icon: Files },
   { path: '/replenish', title: '补货建议', icon: Box },
   { path: '/purchase-returns', title: '采购退货', icon: TakeawayBox },
   { path: '/supplier-reconcile', title: '供应商对账', icon: DataLine },

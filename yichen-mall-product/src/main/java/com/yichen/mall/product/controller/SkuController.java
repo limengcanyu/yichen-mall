@@ -1,10 +1,12 @@
 package com.yichen.mall.product.controller;
 
+import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.product.dto.PriceImportReport;
 import com.yichen.mall.product.dto.PriceImportResult;
 import com.yichen.mall.product.dto.SkuCostRequest;
+import com.yichen.mall.product.dto.SkuOptionView;
 import com.yichen.mall.product.dto.SkuPriceRequest;
 import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.dto.StockImportReport;
@@ -12,6 +14,7 @@ import com.yichen.mall.product.dto.StockImportResult;
 import com.yichen.mall.product.service.SkuCostService;
 import com.yichen.mall.product.service.SkuPriceImportService;
 import com.yichen.mall.product.service.SkuPriceService;
+import com.yichen.mall.product.service.SkuQueryService;
 import com.yichen.mall.product.service.SkuStockImportService;
 import com.yichen.mall.product.service.SkuStockService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -47,15 +50,29 @@ public class SkuController {
     private final SkuPriceService skuPriceService;
     private final SkuPriceImportService skuPriceImportService;
     private final SkuCostService skuCostService;
+    private final SkuQueryService skuQueryService;
 
     public SkuController(SkuStockService skuStockService, SkuStockImportService skuStockImportService,
                          SkuPriceService skuPriceService, SkuPriceImportService skuPriceImportService,
-                         SkuCostService skuCostService) {
+                         SkuCostService skuCostService, SkuQueryService skuQueryService) {
         this.skuStockService = skuStockService;
         this.skuStockImportService = skuStockImportService;
         this.skuPriceService = skuPriceService;
         this.skuPriceImportService = skuPriceImportService;
         this.skuCostService = skuCostService;
+        this.skuQueryService = skuQueryService;
+    }
+
+    @Operation(summary = "SKU 选项列表",
+            description = "按关键词（SKU 编码 / SKU 名称 / 商品名，≤32 字）分页返回 SKU 选项，"
+                    + "供盘点「手工选 SKU」等需要挑规格的页面远程搜索；按商品、ID 升序")
+    @GetMapping
+    public R<PageResult<SkuOptionView>> options(
+            @Parameter(description = "关键词，可空") @RequestParam(required = false) String keyword,
+            @Parameter(description = "页码，默认 1") @RequestParam(defaultValue = "1") long pageNo,
+            @Parameter(description = "每页条数，默认 20") @RequestParam(defaultValue = "20")
+            long pageSize) {
+        return R.ok(skuQueryService.options(keyword, pageNo, pageSize));
     }
 
     @Operation(summary = "调整可售库存",

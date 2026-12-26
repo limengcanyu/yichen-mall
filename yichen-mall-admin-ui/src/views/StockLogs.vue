@@ -3,7 +3,9 @@
     <div class="yc-page-head">
       <div>
         <h1>库存流水</h1>
-        <p>每次库存变动留痕：下单锁定、支付扣减、取消回补、盘点调整</p>
+        <p>
+          每次库存变动留痕：下单锁定、支付扣减、取消回补、人工调整、采购入库、盘点调整
+        </p>
       </div>
       <div class="head-actions">
         <el-button :icon="Download" :loading="exporting" @click="doExport">导出当前库存</el-button>
@@ -353,6 +355,10 @@ watch(
 .type-pill.purple {
   background: #f5f3ff;
   color: #6d28d9;
+}
+.type-pill.teal {
+  background: #f0fdfa;
+  color: #0f766e;
 }
 .type-pill.gray {
   background: #f3f4f6;

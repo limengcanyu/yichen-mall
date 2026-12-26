@@ -1193,6 +1193,145 @@ export function adminSupplierReconcileDetail(params: {
 export function exportSupplierReconcileCsv(params: Record<string, string>): Promise<CsvFileResult> {
   return downloadCsvExport('/api/admin/supplier-reconcile/export', params)
 }
+/** 盘点单一行（M62）。 */
+export interface StocktakeRow {
+  id: number
+  stocktakeNo: string
+  name: string
+  scope: number
+  scopeLabel: string
+  scopeRef?: string | null
+  status: number
+  statusLabel: string
+  itemCount: number
+  countedCount: number
+  diffCount: number
+  gainQty: number
+  lossQty: number
+  createdBy?: string | null
+  startedAt?: string | null
+  submittedAt?: string | null
+  finishedAt?: string | null
+  canceledAt?: string | null
+  remark?: string | null
+}
+
+/** 盘点明细一行：账面是快照，currentStock 是实时库存。 */
+export interface StocktakeItemRow {
+  id: number
+  skuId: number
+  skuNo: string
+  skuName: string
+  spuName?: string | null
+  bookQty: number
+  countedQty?: number | null
+  diffQty?: number | null
+  currentStock?: number | null
+  reason?: string | null
+}
+
+export interface StocktakeDetail extends StocktakeRow {
+  submittedBy?: string | null
+  canceledBy?: string | null
+  items: StocktakeItemRow[]
+}
+
+export interface StocktakeSummary {
+  counting: number
+  pending: number
+  finishedThisMonth: number
+  monthGainQty: number
+  monthLossQty: number
+}
+
+export interface StocktakeCreateResult {
+  id: number
+  stocktakeNo: string
+  itemCount: number
+  status: number
+  statusLabel: string
+}
+
+export interface StocktakePage {
+  total: number
+  records: StocktakeRow[]
+}
+
+/** 盘点单列表：status 空为全部，keyword 匹配单号与名称（≤32 字）。 */
+export function adminStocktakes(params: {
+  status?: number
+  keyword?: string
+  pageNo?: number
+  pageSize?: number
+}): Promise<StocktakePage> {
+  return api.get('/admin/stocktakes', { params }) as any
+}
+
+/** 盘点 KPI：盘点中 / 待审核 / 本月已完成 / 本月盘盈盘亏。 */
+export function adminStocktakeSummary(): Promise<StocktakeSummary> {
+  return api.get('/admin/stocktakes/summary') as any
+}
+
+export function adminStocktakeDetail(id: number): Promise<StocktakeDetail> {
+  return api.get(`/admin/stocktakes/${id}`) as any
+}
+
+/** 建单：scope=1 全量 / 2 按分类（带 categoryId）/ 3 手工选（带 skuIds）。 */
+export function adminStocktakeCreate(body: {
+  name: string
+  scope: number
+  categoryId?: number
+  skuIds?: number[]
+  remark?: string
+}): Promise<StocktakeCreateResult> {
+  return api.post('/admin/stocktakes', body) as any
+}
+
+/** 批量填实盘：只提交改动行，服务端整批校验。 */
+export function adminStocktakeSaveCounts(
+  id: number,
+  body: { items: { itemId: number; countedQty: number; reason?: string | null }[] },
+): Promise<StocktakeDetail> {
+  return api.put(`/admin/stocktakes/${id}/items`, body) as any
+}
+
+export function adminStocktakeSubmit(id: number): Promise<StocktakeDetail> {
+  return api.post(`/admin/stocktakes/${id}/submit`) as any
+}
+
+/** 确认后按差异调库存并写盘点流水（change_type=9），不可撤销。 */
+export function adminStocktakeConfirm(id: number): Promise<StocktakeDetail> {
+  return api.post(`/admin/stocktakes/${id}/confirm`) as any
+}
+
+export function adminStocktakeCancel(id: number): Promise<StocktakeDetail> {
+  return api.post(`/admin/stocktakes/${id}/cancel`) as any
+}
+
+/** 盘点明细 CSV（7 列，差异现算）；走裸 axios 二进制通道。 */
+export function exportStocktakeCsv(id: number): Promise<CsvFileResult> {
+  return downloadCsvExport(`/api/admin/stocktakes/${id}/export`, {})
+}
+
+/** 管理端 SKU 选项（盘点手工选 SKU 的远程搜索）。 */
+export interface SkuOptionRow {
+  id: number
+  skuNo: string
+  skuName: string
+  spuName?: string | null
+  stock: number
+  lockedStock: number
+  status: number
+}
+
+export function adminSkuOptions(params: {
+  keyword?: string
+  pageNo?: number
+  pageSize?: number
+}): Promise<{ total: number; records: SkuOptionRow[] }> {
+  return api.get('/admin/skus', { params }) as any
+}
+
 export function logout() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
