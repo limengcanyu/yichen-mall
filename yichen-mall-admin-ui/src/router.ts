@@ -91,6 +91,11 @@ const router = createRouter({
           meta: { title: '采购退货' },
         },
         {
+          path: 'supplier-reconcile',
+          component: () => import('./views/SupplierReconcile.vue'),
+          meta: { title: '供应商对账' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

@@ -1082,6 +1082,81 @@ export function adminPurchaseReturnConfirm(id: number | string): Promise<Purchas
 export function adminPurchaseReturnCancel(id: number | string): Promise<PurchaseReturnRow> {
   return api.post(`/admin/purchase-returns/${id}/cancel`) as any
 }
+/* ---------- 供应商对账（M60） ---------- */
+
+/** 汇总行：五个件数 + 三个计数（合计行同结构）。 */
+export interface SupplierReconcileNumbers {
+  arrivedQty: number
+  receivedQty: number
+  rejectedQty: number
+  /** 已退（= returned_qty 累计，含待确认的退货单占用） */
+  returnedQty: number
+  /** 待退 = 拒收 − 已退（实时余额，不是期末快照） */
+  pendingReturnQty: number
+  receiptCount: number
+  orderCount: number
+  skuCount: number
+}
+
+export interface SupplierReconcileRow extends SupplierReconcileNumbers {
+  /** 空表示补货单未指定供应商（「未指定供应商」一等分组，恒定排最后） */
+  supplierId: number | null
+  supplierName: string
+}
+
+export interface SupplierReconcileSummary {
+  from: string
+  to: string
+  totals: SupplierReconcileNumbers
+  rows: SupplierReconcileRow[]
+}
+
+/** 明细行：一条到货明细。 */
+export interface SupplierReconcileDetailRow extends SupplierReconcileNumbers {
+  itemId: number
+  receiptNo?: string | null
+  receiptCreatedAt?: string | null
+  replenishNo?: string | null
+  supplierId?: number | null
+  supplierName?: string | null
+  skuId?: number | null
+  skuNo?: string | null
+  skuName?: string | null
+}
+
+export interface SupplierReconcileDetailPage {
+  total: number
+  records: SupplierReconcileDetailRow[]
+}
+
+/**
+ * 供应商对账汇总：时间锚点是**到货时间**，from/to 含首含尾（跨度 ≤366 天）。
+ *
+ * supplierId 传 0 只看「未指定供应商」组；keyword 匹配供应商名称（≤32 字）。
+ */
+export function adminSupplierReconcileSummary(
+  params: { from: string; to: string; supplierId?: number; keyword?: string },
+): Promise<SupplierReconcileSummary> {
+  return api.get('/admin/supplier-reconcile/summary', { params }) as any
+}
+
+/** 逐到货明细（分页）：skuNo 精确匹配，五数与该供应商汇总行同源。 */
+export function adminSupplierReconcileDetail(params: {
+  from: string
+  to: string
+  supplierId?: number
+  keyword?: string
+  skuNo?: string
+  pageNo?: number
+  pageSize?: number
+}): Promise<SupplierReconcileDetailPage> {
+  return api.get('/admin/supplier-reconcile/detail', { params }) as any
+}
+
+/** 月结 CSV（一家供应商一行，未指定行 code 留空）；走裸 axios 二进制通道。 */
+export function exportSupplierReconcileCsv(params: Record<string, string>): Promise<CsvFileResult> {
+  return downloadCsvExport('/api/admin/supplier-reconcile/export', params)
+}
 export function logout() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
