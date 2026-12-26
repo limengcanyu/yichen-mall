@@ -12,9 +12,14 @@ import com.yichen.mall.product.mapper.CategoryMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayDeque;
 import java.util.Comparator;
+import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -104,6 +109,37 @@ public class CategoryService {
      */
     public List<CategoryTreeNode> tree() {
         return buildTree(allCategories());
+    }
+
+    /**
+     * 某分类及其全部后代分类的 ID（含自身，去重保序）。
+     *
+     * <p>M62 盘点「按分类」选范围用：分类挂在 SPU 上，选一个父分类要把它下面所有子分类的
+     * 商品都算进来，否则盘点范围会漏货。走 {@link CategoryTreeCache} 的同一份全量数据，
+     * 不额外查表；分类不存在直接报错，避免「范围选错却生成一张空单」。
+     */
+    public List<Long> subtreeIds(Long categoryId) {
+        if (categoryId == null) {
+            throw new BizException("请选择分类");
+        }
+        List<Category> all = allCategories();
+        boolean exists = all.stream().anyMatch(category -> Objects.equals(category.getId(), categoryId));
+        if (!exists) {
+            throw new BizException("分类不存在：" + categoryId);
+        }
+        Set<Long> ids = new LinkedHashSet<>();
+        ids.add(categoryId);
+        Deque<Long> pending = new ArrayDeque<>();
+        pending.add(categoryId);
+        while (!pending.isEmpty()) {
+            Long parent = pending.poll();
+            for (Category category : all) {
+                if (Objects.equals(category.getParentId(), parent) && ids.add(category.getId())) {
+                    pending.add(category.getId());
+                }
+            }
+        }
+        return List.copyOf(ids);
     }
 
     /**

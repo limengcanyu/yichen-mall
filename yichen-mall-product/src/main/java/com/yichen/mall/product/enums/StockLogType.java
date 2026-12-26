@@ -27,7 +27,13 @@ public enum StockLogType {
     EXCHANGE_SHIP(7, "换货补发"),
 
     /** 采购入库：补货单登记到货，可用 +n（只加不减，错数走人工调整） */
-    PURCHASE_IN(8, "采购入库");
+    PURCHASE_IN(8, "采购入库"),
+
+    /**
+     * 盘点调整（M62）：盘点单确认时按差异量（实盘 − 账面）增减可用库存；
+     * 与 {@link #ADJUST} 分开，才能把「点出来的偏差」与「人工改错数」在流水里区分开。
+     */
+    STOCKTAKE(9, "盘点调整");
 
     private final int code;
     private final String label;

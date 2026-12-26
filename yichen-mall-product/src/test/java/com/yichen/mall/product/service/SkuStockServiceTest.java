@@ -145,6 +145,50 @@ class SkuStockServiceTest {
         assertTrue(ex.getMessage().contains("无法入库"));
     }
 
+    // ---------- M62 盘点调整 ----------
+
+    @Test
+    void countAdjustMovesStockByDiffAndWritesStocktakeLog() {
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, 40), sku(11L, 33));
+        when(skuMapper.adjustStock(11L, -7)).thenReturn(1);
+
+        service.countAdjust(11L, -7, "PC20261226000001", "admin", "破损报废");
+
+        verify(skuMapper).adjustStock(11L, -7);
+        verify(stockLogService).record(11L, StockLogType.STOCKTAKE, -7, 0,
+                "PC20261226000001", "admin", "破损报废");
+    }
+
+    @Test
+    void countAdjustSkipsZeroDelta() {
+        service.countAdjust(11L, 0, "PC1", "admin", "盘点差异");
+
+        verify(skuMapper, never()).adjustStock(any(), anyInt());
+        verify(stockLogService, never()).record(any(), any(), anyInt(), anyInt(), any(), any(), any());
+    }
+
+    @Test
+    void countAdjustRejectsWhenStockWouldGoNegative() {
+        when(skuMapper.selectById(11L)).thenReturn(sku(11L, 12), sku(11L, 12));
+        when(skuMapper.adjustStock(11L, -20)).thenReturn(0);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.countAdjust(11L, -20, "PC1", "admin", "盘点差异"));
+
+        assertTrue(ex.getMessage().contains("盘亏调整失败，当前可用 12 件"));
+        verify(stockLogService, never()).record(any(), any(), anyInt(), anyInt(), any(), any(), any());
+    }
+
+    @Test
+    void countAdjustRejectsMissingSku() {
+        when(skuMapper.selectById(9L)).thenReturn(null);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.countAdjust(9L, 1, "PC1", "admin", "盘点差异"));
+
+        assertEquals(404, ex.getCode());
+    }
+
     private SkuStockRequest request(String mode, int value) {
         SkuStockRequest request = new SkuStockRequest();
         request.setMode(mode);

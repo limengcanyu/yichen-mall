@@ -89,4 +89,39 @@ public class SkuStockService {
         Sku latest = skuMapper.selectById(skuId);
         return latest == null || latest.getStock() == null ? 0 : latest.getStock();
     }
+
+    /**
+     * 盘点调整（M62）：按<b>差异量</b>增减可用库存，并写 {@link StockLogType#STOCKTAKE} 流水。
+     *
+     * <p>为什么是差异量而不是「SET 到实盘」：账面 {@code book_qty} 是生成盘点单时的快照，
+     * 从快照到确认之间可能有正常出库/入库，直接覆盖会把这段时间的真实变动吞掉；
+     * 而「实盘 − 账面」只搬运盘出来的偏差，期间的正经流水都保留。
+     *
+     * <p>与 {@link #adjust} 共用 {@code pms_sku} 的条件原子更新（{@code stock + delta >= 0}），
+     * 但流水类型与文案不同：盘点调整要在流水里能和人工调整分开看。
+     *
+     * @param skuId        SKU
+     * @param delta        差异量（实盘 − 账面，正负都可能有；0 由调用方先行跳过）
+     * @param stocktakeNo  盘点单号（流水关联号）
+     * @param operator     操作人
+     * @param remark       差异原因
+     * @throws BizException 调整后库存为负（并发下被别的单先扣掉了）
+     */
+    public void countAdjust(Long skuId, int delta, String stocktakeNo, String operator, String remark) {
+        if (delta == 0) {
+            return;
+        }
+        Sku sku = skuId == null ? null : skuMapper.selectById(skuId);
+        if (sku == null) {
+            throw new BizException(ResultCode.NOT_FOUND.getCode(), "SKU 不存在");
+        }
+        int affected = skuMapper.adjustStock(skuId, delta);
+        if (affected == 0) {
+            Sku latest = skuMapper.selectById(skuId);
+            int current = latest == null || latest.getStock() == null ? 0 : latest.getStock();
+            throw new BizException(ResultCode.PARAM_ERROR.getCode(),
+                    "盘亏调整失败，当前可用 " + current + " 件");
+        }
+        stockLogService.record(skuId, StockLogType.STOCKTAKE, delta, 0, stocktakeNo, operator, remark);
+    }
 }
