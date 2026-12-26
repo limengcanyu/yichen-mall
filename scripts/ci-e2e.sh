@@ -49,6 +49,13 @@ finish() {
 }
 trap finish EXIT
 
+# 空卷起步：`pms_stock_log` / 补货单 / 退货单这类旁路留痕不会被 demo 复位清掉（demo 只重插商品），
+# 本地跑过截图造数或手工联调后直接 up 会把历史单带进来，让「只写了一条流水」这类断言误红
+# （v0.57.0 收口时踩到：第 32 套 3 项断言因库里另有 2 条采购入库流水失败）。末尾本来就 down -v，
+# 开头再清一次只是把「干净起点」写实。
+printf '\n[e2e] 清空数据卷，保证干净起点 …\n'
+docker compose down -v --remove-orphans 2>/dev/null || true
+
 printf '\n[e2e] 启动最小服务集（mysql / redis / s3 / app）…\n'
 docker compose up -d --build mysql redis s3 app
 

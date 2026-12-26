@@ -181,10 +181,17 @@ def stock_of(sku_id):
     return int(value) if value is not None else None
 
 
-def stock_logs(sku_id):
+def stock_logs(sku_id, order_no=None):
+    """本套的「采购入库(8)」流水。
+
+    默认带上本套补货单号过滤：`pms_stock_log` 是旁路留痕，同一 SKU 历史上被别的补货单入过库
+    也会留在表里（库存后来被 SET 回去，流水不会回写），不限单号时「只写了一条流水」在有任何
+    历史的库上必红（本地演示库跑过截图造数就踩到过）。
+    """
+    extra = f" and order_no='{order_no}'" if order_no else ""
     return db_rows(
         "select change_type, change_qty, stock_after, order_no, operator, remark "
-        f"from yichen_mall.pms_stock_log where sku_id={sku_id} and change_type=8 order by id;"
+        f"from yichen_mall.pms_stock_log where sku_id={sku_id} and change_type=8{extra} order by id;"
     ) or []
 
 
@@ -360,7 +367,7 @@ def main():
                     f"from yichen_mall.pms_replenish_order where id={order_ab};") == "3|", order_ab)
 
     check("首次到货后库存 = 到货件数", stock_of(sku_a) == part, stock_of(sku_a))
-    logs = stock_logs(sku_a)
+    logs = stock_logs(sku_a, detail_ab["order"]["replenishNo"])
     check("写了一条「采购入库(8)」流水", len(logs) == 1 and logs[0][0] == "8", logs)
     check("入库流水件数 / 入库后库存 / 补货单号 / 到货单号都对",
           logs and logs[0][1] == str(part) and logs[0][2] == str(part)
@@ -405,7 +412,8 @@ def main():
           stock_of(sku_a) == suggest_a and stock_of(sku_b) == suggest_b,
           (stock_of(sku_a), stock_of(sku_b)))
     check("SKU A 两次入库流水，stock_after 递增",
-          [x[2] for x in stock_logs(sku_a)] == [str(part), str(suggest_a)], stock_logs(sku_a))
+          [x[2] for x in stock_logs(sku_a, detail_ab["order"]["replenishNo"])]
+          == [str(part), str(suggest_a)], stock_logs(sku_a, detail_ab["order"]["replenishNo"]))
     received_at = db_scalar(
         f"select received_at from yichen_mall.pms_replenish_order where id={order_ab};")
     st, r = receive(order_ab, [{"orderItemId": item_a["id"], "arrivedQty": 1}])
