@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-60-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.60.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.60.0
+          name: v0.60.0 · 盘点差异趋势与商品差异排行（纯读三视图）
+          body_path: docs/RELEASE_NOTES_v0.60.0.md
+
   release-v0-59-0:
     runs-on: ubuntu-latest
     steps:
@@ -181,15 +193,4 @@ jobs:
           name: v0.46.0 · 商品相册与图文详情
           body_path: docs/RELEASE_NOTES_v0.46.0.md
 
-  release-v0-45-0:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Ensure v0.45.0 Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.45.0
-          name: v0.45.0 · 本地缓存统一与防击穿
-          body_path: docs/RELEASE_NOTES_v0.45.0.md
 

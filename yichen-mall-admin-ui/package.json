@@ -1,6 +1,6 @@
 {
   "name": "yichen-mall-admin-ui",
-  "version": "0.59.0",
+  "version": "0.60.0",
   "private": true,
   "type": "module",
   "description": "易宸商城 · 管理后台前端（Vue 3 + TS + Element Plus）",

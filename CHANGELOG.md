@@ -3,6 +3,34 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.60.0] - 2026-12-26
+
+### Added
+
+- **盘点差异趋势与商品差异排行（M63 · 纯读三视图）** —— M62 让仓库「盘一次」有了单据，但盘完就只剩一张清单：这个月盘亏多少、跟半年前比是好是坏、哪个 SKU 总在少，都得自己一张张翻。本版**只做读**：把已完成盘点单按月份铺成趋势、按 SKU 排成榜、按单个 SKU 串成历史。**零建表、零加列。**
+- **`V44__stocktake_trend_index.sql`**：只加一条索引 `idx_stocktake_finished(tenant_id, status, finished_at)`——三份视图都按「`status=3` + `finished_at` 区间」驱动，原 `idx_stocktake_status(tenant_id,status,id)` 不含 `finished_at`，区间查询会回表全扫。
+- **`GET /api/admin/stocktakes/trend?months=3|6|12`**：月度趋势，每月 `finishedCount` / `skuCount` / `countedLines` / `diffLines` / `gainQty` / `lossQty` / `netQty`。区间**左闭右开**（`from` 月初、`to` 次月 1 日），**点集恒为 `months` 个**、没盘过的月份补零且 `label` 照给；`months` 只认 3/6/12，其他值（含非数字）回落 6。
+- **`GET /api/admin/stocktakes/sku-ranking?months=&direction=loss|gain&limit=1~20`**：按 SKU 聚合的差异排行，`times`（被盘次数，**含零差异行**）/ `gainQty` / `lossQty` / `netQty` / `lastDiff` / `lastFinishedAt`；`direction` 只决定 HAVING 与排序（只列该方向有量的 SKU），未知值回落 `loss`；`limit` 越界报「排行条数只能是 1~20 条」，非数字按默认 10；名称取当前主数据、缺失回退盘点快照。
+- **`GET /api/admin/stocktakes/sku-history?skuId=&months=`**：单 SKU 每张已完成单的 `stocktakeNo` / `finishedAt` / `bookQty` / `countedQty` / `diffQty`，按完成时间倒序；`skuId` 缺失或 ≤0 报「请指定 SKU」，不存在的 SKU 返回**空点集 + 名称 null**（不报错）。
+- **管理端「差异分析」抽屉**（`Stocktakes.vue` 页头入口，1160px）：近 3/6/12 个月切换 + 4 张区间合计 + **CSS 双色对称月度柱**（盘盈向上、盘亏向下，共用区间最大值等比，零线跨列对齐，0 件不出柱）+ 盘亏/盘盈双栏 TOP10（点一行展开该 SKU 历史表，最多铺 12 次）；`utils/stocktakeTrend.ts` 14 个纯函数 + 14 例单测。
+- **`StocktakeTrendRows` / `StocktakeTrendViews`**：3 个查询行 record + 5 个视图 record，字段全带 `@Schema`。
+
+### Changed
+
+- **三份视图与 M62 `summary` 同一字面**：`status=3` + `counted_qty IS NOT NULL` + `deleted=0` + 按 `finished_at` 归集 + 差异现算 `counted − book`；同响应内 `netQty` 恒等于 `gainQty − lossQty`（e2e 逐点校验），本月 `summary` 与趋势本月点必须完全一致。
+- **盘点中 / 待审核 / 已取消的单不进任何视图**：只有「已完成」代表库存真被调过。
+- **纯读不加缓存**：三份查询都压在索引上，加缓存只会让「刚确认的单不出现在趋势里」变成新坑。
+- **参数按字符串接、自己转数字**：`months` / `limit` 原来声明 `Integer`，`?months=abc` 会因绑定失败抛 500「系统繁忙」；改成 `String` + `numberOrNull` 解析，分别回落 6 与默认 10（同 M60 `parseDate` 口径）。
+- **踩坑三条（写进 `StocktakeItemMapper` 注释）**：① `GROUP_CONCAT(x ORDER BY ...)` 被租户插件（JSqlParser 5.4）拒绝 → 最近一次差异改 `skuRecentDiffs` 一次 `IN` 查询 + Java 取首行；② `DATE_FORMAT(finished_at,'%Y-%m')` 同样解析失败 → 换 `LEFT(finished_at,7)`；③ **没有 `<script>` 包裹的注解 SQL 里 `&lt;` / `&gt;` 不会被解码** → 必须写字面 `<>` / `>=` / `<`。
+- **不做**：盘盈盘亏金额（`cost_price` 是采购侧口径、盘点无成本快照）、部门 / 盘点人维度、分类维度排行、趋势或分析结果导出、预测与阈值告警、echarts、审批流与循环盘点计划。
+
+### Tests
+
+- 后端 1454 → **1473** 单测（`StocktakeTrendServiceTest` 15、`StocktakeControllerTest` 10 → 14），行覆盖 **85.69%** / 分支 **73.01%**，九个模块门槛与 `spotless:check` 全过。
+- 管理端 494 → **508** 例 / **39** 个文件（`stocktakeTrend.spec.ts` 14 例）；lint / `vue-tsc --noEmit` / build 全绿。H5 291 不变。
+- 新增第 39 套 `scripts/stocktake_trend_e2e.py` **51 项**：权限 4、回落与边界 13、区间 4、**造 4 张跨月完成单（SQL 挪 `finished_at`）与基线逐月做差**、排行 8（`times 3 / loss 5 / net -5`、最近一次取最新单、`months=3` 收敛）、历史 5、**非完成单不进视图**（12 个点逐点不变）、汇总交叉 1、清场 4（趋势与基线深度相等）；反向证明：本月盘亏故意写错 → 50/51、退出码 1。e2e 合计 38 套 2568 项 → **39 套 2619 项**。
+- schema 到 **V44**（只一条索引）。
+
 ## [0.59.0] - 2026-12-26
 
 ### Added

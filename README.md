@@ -6,13 +6,13 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-1330%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/badge/coverage-85.6%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
-[![E2E](https://img.shields.io/badge/e2e-38%20suites%20%C2%B7%202568%20asserts-informational.svg)](scripts/ci-e2e.sh)
+[![Tests](https://img.shields.io/badge/tests-1473%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/coverage-85.7%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
+[![E2E](https://img.shields.io/badge/e2e-39%20suites%20%C2%B7%202619%20asserts-informational.svg)](scripts/ci-e2e.sh)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.59.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.59.0)
+[![Release](https://img.shields.io/badge/release-v0.60.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.60.0)
 
 单店 B2C 起家 · 一套部署开多家店 · 模块化单体 · Apache-2.0
 
@@ -34,7 +34,7 @@
 - **一套部署多店**：业务表 `tenant_id` 由 MyBatis-Plus 插件强制隔离，平台超管建店 + 一键初始化主数据 + 跨店运营看板，子店数据互不可见
 - **批量作业**：商品/库存/改价 CSV 导入导出、售后批量审核、订单批量发货，都是「部分成功 + 逐行原因 + 可重试」
 - **能对账的账**：店铺结算单靠看板同一套聚合、支付对账逐笔比渠道账单、供应商对账把到货 / 入库 / 拒收 / 已退 / 待退按月汇总并导出 CSV、库存盘点按账面快照与实盘的差异量调整库存
-- **可复现的质量**：1454 后端单测（行覆盖 85.6%）+ 785 前端单测 + 38 套 e2e（2568 项断言），CI 三 job 并行
+- **可复现的质量**：1473 后端单测（行覆盖 85.7%）+ 799 前端单测 + 39 套 e2e（2619 项断言），CI 三 job 并行
 
 ## 为什么叫「易宸商城」
 
@@ -291,6 +291,7 @@ OpenAPI JSON 在 `http://localhost:8081/v3/api-docs`；生产部署请设 `SWAGG
 - [x] M60 供应商对账（拒收/退货口径汇总 + 月结导出）：零建表零加列，按到货时间把某区间内每个供应商的到货 / 入库 / 拒收 / 已退 / 待退一次算清（已退含已建单未确认的占用，所以「已退 + 待退 = 拒收」恒成立）；「未指定供应商」单独成行计入合计、恒定排最后；汇总表可下钻到明细、导出 12 列 CSV（超 20000 行直接拒绝），5 张 KPI 直观看拒收率（v0.57.0）
 - [x] M61 采购价与应付金额：给 SKU 补成本价（可空 = 未维护），补货单生成时把价快照进明细，于是预览 / 补货单 / 到货 / 对账 / 导出都有金额——采购金额 = 件数 × 快照价，到货拆入库金额（只算合格 + 让步）与拒收金额，**应付金额 = 入库金额**；**空 ≠ 0**（缺价行金额为 null、页面 `—`、CSV 空串，一行缺价则单头算不全 + `missingCostCount`），改 SKU 价不回刷历史单；对账 KPI 5→6 张（新增入库金额）、导出 12→15 列（v0.58.0）
 - [x] M62 库存盘点单：仓库实际有多少不再只靠人记——建单时把每行 SKU 的账面数**快照**下来，人填实盘，审核通过后按**差异量 DELTA** 调整库存（不是 SET 到实盘，盘点点差不会被吞），`diff=0` 的行不写流水，盘亏超出可用库存整单拒绝；三种范围（全量 / 按分类 / 手工选）、四态状态机与幂等、7 列 CSV 导出；管理端「库存盘点」页 + 1200px 详情抽屉行内填数（v0.59.0）
+- [x] M63 盘点差异趋势与商品差异排行：**纯读 · 零建表**（只补一条 `(tenant_id, status, finished_at)` 索引）——三份视图与 `summary` 同一字面，只算「已完成」单、差异现算：月度趋势（点集恒为 `months` 个、没盘过的月补零）、按 SKU 的盘亏/盘盈排行（`times` 含零差异行、`lastDiff` 取最近一次）、单 SKU 差异历史（倒序）；管理端「差异分析」抽屉 1160px，CSS 双色对称月度柱 + 双栏 TOP10 + 点行展开历史（v0.60.0）
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质与密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 
