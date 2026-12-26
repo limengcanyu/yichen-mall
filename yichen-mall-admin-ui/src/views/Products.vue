@@ -303,13 +303,15 @@
             type="primary"
             :icon="Plus"
             class="add-sku"
-            @click="form.skus.push({ name: '', price: 0.01, stock: 1, supplierId: null })"
+            @click="
+              form.skus.push({ name: '', price: 0.01, costPrice: null, stock: 1, supplierId: null })
+            "
             >添加规格</el-button
           >
         </div>
         <div class="sku-head">
-          <span>规格名称</span><span>售价（¥）</span><span>库存 / 状态</span>
-          <span>主供应商</span><span />
+          <span>规格名称</span><span>售价（¥）</span><span>成本价（¥）</span>
+          <span>库存 / 状态</span><span>主供应商</span><span />
         </div>
         <div v-for="(sku, i) in form.skus" :key="sku.id ?? `new-${i}`" class="sku-row">
           <el-input v-model="sku.name" placeholder="如：曜石黑 256G" />
@@ -318,6 +320,14 @@
             :min="0.01"
             :precision="2"
             controls-position="right"
+          />
+          <el-input-number
+            v-model="sku.costPrice"
+            :min="0"
+            :max="MAX_COST_PRICE"
+            :precision="2"
+            controls-position="right"
+            placeholder="未维护"
           />
           <div class="sku-stock">
             <el-input-number
@@ -431,6 +441,12 @@
               ><b>¥{{ row.price }}</b></template
             >
           </el-table-column>
+          <el-table-column label="成本价(¥)" width="110">
+            <template #default="{ row }">
+              <span :class="{ muted: row.costPrice == null }">{{ formatMoney(row.costPrice) }}</span>
+              <span v-if="row.costPrice == null" class="cost-tip">未维护</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="stock" label="可用库存" width="100" />
           <el-table-column prop="lockedStock" label="锁定库存" width="100" />
           <el-table-column label="主供应商" min-width="130">
@@ -509,6 +525,7 @@ import { adminSuppliers, api, TOKEN_KEY, type SupplierRow } from '../api'
 import ProductImportDrawer from '../components/ProductImportDrawer.vue'
 import { fallbackExportName, fileNameFromDisposition, saveBlob } from '../utils/csvExport'
 import { supplierLabel, supplierSelectLabel } from '../utils/supplier'
+import { MAX_COST_PRICE, formatMoney } from '../utils/purchaseAmount'
 
 const router = useRouter()
 const records = ref<any[]>([])
@@ -527,6 +544,8 @@ interface SkuForm {
   id?: number
   name: string
   price: number
+  /** 成本价（M61）：null = 未维护；提交时与主供应商同一套三态，null 转 0 表示清空 */
+  costPrice: number | null
   stock: number
   status?: number
   /** 主供应商（M57）：null = 未指定；提交时统一转 0 表示「清空」 */
@@ -537,7 +556,9 @@ const formVisible = ref(false)
 const saving = ref(false)
 const uploading = ref(false)
 const editingId = ref<number | null>(null)
-const emptySkus = (): SkuForm[] => [{ name: '', price: 0.01, stock: 1, supplierId: null }]
+const emptySkus = (): SkuForm[] => [
+  { name: '', price: 0.01, costPrice: null, stock: 1, supplierId: null },
+]
 /** 主供应商下拉选项（启用 + 停用都给，停用带「（已停用）」，历史关系要能保留） */
 const supplierOptions = ref<SupplierRow[]>([])
 const form = reactive({
@@ -732,6 +753,7 @@ async function openEdit(row: any) {
     id: sku.id,
     name: sku.name,
     price: Number(sku.price),
+    costPrice: sku.costPrice == null ? null : Number(sku.costPrice),
     stock: sku.stock ?? 0,
     status: sku.status ?? 1,
     supplierId: sku.supplierId ?? null,
@@ -764,6 +786,8 @@ async function doSave() {
         id: s.id,
         name: s.name,
         price: s.price,
+        // M61 三态：null 转 0 才是「清空」，不传=不动
+        costPrice: s.costPrice ?? 0,
         stock: s.stock,
         status: s.status,
         // M57 三态：新建不传=未指定；编辑时 null 转 0 才是「清空」
@@ -1158,7 +1182,7 @@ onMounted(() => {
 .sku-head,
 .sku-row {
   display: grid;
-  grid-template-columns: 1.3fr 0.8fr 1.2fr 1.1fr 32px;
+  grid-template-columns: 1.2fr 0.72fr 0.72fr 1fr 1fr 32px;
   gap: 10px;
   align-items: center;
 }
@@ -1169,6 +1193,11 @@ onMounted(() => {
 }
 .sku-row {
   margin-bottom: 10px;
+}
+.cost-tip {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--el-color-warning);
 }
 
 .detail-banner {

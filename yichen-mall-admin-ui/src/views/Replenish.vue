@@ -147,6 +147,17 @@
               <small class="unit">件</small>
             </template>
           </el-table-column>
+          <el-table-column label="单价" width="94" align="right">
+            <template #default="{ row }">
+              <span :class="{ muted: row.costPrice == null }">{{ formatMoney(row.costPrice) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="建议金额" width="126" align="right">
+            <template #default="{ row }">
+              <span :class="{ muted: row.amount == null }">{{ formatMoney(row.amount) }}</span>
+              <div v-if="row.costPrice == null" class="sub-line cost-missing">未维护成本价</div>
+            </template>
+          </el-table-column>
           <el-table-column label="操作" width="120" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openRule(row as ReplenishPreviewRow)">
@@ -157,6 +168,15 @@
           <template #append>
             <div class="table-foot-note">
               建议量 = ceil(日均 × 覆盖天数) + 安全库存 − 可售，再按起订量向上取整；日均保留 2 位小数后再乘
+              <span class="foot-money">
+                本批建议采购金额
+                <strong :class="{ muted: preview.totalAmount == null }">{{
+                  formatMoney(preview.totalAmount)
+                }}</strong>
+                <template v-if="Number(preview.missingCostCount ?? 0) > 0">
+                  · {{ preview.missingCostCount }} 行未维护成本价，合计算不全
+                </template>
+              </span>
             </div>
           </template>
         </el-table>
@@ -201,6 +221,14 @@
               <div class="sub-line muted">剩 {{ row.remainQty }} 件</div>
               <div v-if="Number(row.rejectedQty ?? 0) > 0" class="sub-line rejected-line">
                 拒 {{ row.rejectedQty }} 件
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="建议金额" width="130" align="right">
+            <template #default="{ row }">
+              <span :class="{ muted: row.totalAmount == null }">{{ formatMoney(row.totalAmount) }}</span>
+              <div v-if="Number(row.missingCostCount ?? 0) > 0" class="sub-line cost-missing">
+                算不全 · 缺 {{ row.missingCostCount }} 行成本价
               </div>
             </template>
           </el-table-column>
@@ -337,6 +365,18 @@
           <div><span class="muted">明细行</span><strong>{{ detail.data.order.itemCount }}</strong></div>
           <div><span class="muted">建议总量</span><strong>{{ detail.data.order.totalQty }} 件</strong></div>
           <div>
+            <span class="muted">建议金额</span>
+            <strong :class="{ muted: detail.data.order.totalAmount == null }">{{
+              formatMoney(detail.data.order.totalAmount)
+            }}</strong>
+            <span
+              v-if="Number(detail.data.order.missingCostCount ?? 0) > 0"
+              class="cost-missing fact-sub"
+            >
+              缺 {{ detail.data.order.missingCostCount }} 行成本价
+            </span>
+          </div>
+          <div>
             <span class="muted">到货进度</span>
             <strong>{{ arrivalProgressText(detail.data.order) }}</strong>
           </div>
@@ -355,6 +395,16 @@
           </el-table-column>
           <el-table-column label="建议" width="64" align="right">
             <template #default="{ row }"><strong>{{ row.suggestQty }}</strong></template>
+          </el-table-column>
+          <el-table-column label="单价" width="86" align="right">
+            <template #default="{ row }">
+              <span :class="{ muted: row.costPrice == null }">{{ formatMoney(row.costPrice) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="金额" width="100" align="right">
+            <template #default="{ row }">
+              <span :class="{ muted: row.amount == null }">{{ formatMoney(row.amount) }}</span>
+            </template>
           </el-table-column>
           <el-table-column label="已到" width="56" align="right">
             <template #default="{ row }">{{ row.arrivedQty }}</template>
@@ -415,6 +465,7 @@
                   {{ entryLabel(entry) }}
                 </span>
                 <span class="muted">{{ entry.createdBy || '—' }}</span>
+                <span class="muted receipt-money">入库 {{ formatMoney(entry.receivedAmount) }}</span>
               </div>
               <div class="sub-line muted">
                 {{ receiptLineTextOf(entry) }}
@@ -528,6 +579,18 @@
           本次合计 <strong>{{ receiptSummary.arrived }}</strong> 件（入库 {{ receiptSummary.received
           }}<template v-if="receiptSummary.rejected > 0"> · 拒收 {{ receiptSummary.rejected }}</template>）；
           空白行表示这一行暂时不到。
+          <span class="receipt-money-line">
+            本次入库金额
+            <strong :class="{ muted: receiptMoney.received == null }">{{
+              formatMoney(receiptMoney.received)
+            }}</strong>
+            <template v-if="receiptMoney.rejected != null && receiptMoney.rejected > 0">
+              · 拒收金额 {{ formatMoney(receiptMoney.rejected) }}（损失参考，不入应付）
+            </template>
+            <template v-if="receiptMoney.missing > 0">
+              · {{ receiptMoney.missing }} 行未维护成本价，金额算不全
+            </template>
+          </span>
         </p>
       </div>
       <template #footer>
@@ -594,6 +657,7 @@ import {
   parseCoverDays,
   receiptDefaults,
   arrivedOf,
+  receiptAmounts,
   receiptLineText,
   receiptPayload,
   receiptRowError,
@@ -612,6 +676,7 @@ import {
 import { formatDateTime } from '../utils/settlement'
 import { saveBlob } from '../utils/csvExport'
 import { skuSupplierText, skuSupplierWarn, supplierLabel } from '../utils/supplier'
+import { formatMoney } from '../utils/purchaseAmount'
 import PurchaseReturnDrawer from '../components/PurchaseReturnDrawer.vue'
 
 interface RuleDraft {
@@ -700,6 +765,9 @@ const selected = computed(() => selectedSummary(preview.value.rows, selectedIds.
 const selectState = computed(() => selectAllState(preview.value.rows, selectedIds.value))
 const canBatchRule = computed(() => selectedIds.value.length > 0 || selectState.value !== 'none')
 const receiptSummary = computed(() => receiptTotals(receipt.rows))
+
+/** 到货抽屉的金额预估（M61）：真实金额以服务端返回为准。 */
+const receiptMoney = computed(() => receiptAmounts(receipt.rows))
 const receiptInspectCount = computed(() => receipt.rows.filter(row => row.inspectRequired).length)
 const receiptSubmittable = computed(() => canSubmitReceipt(receipt.rows))
 
@@ -1216,6 +1284,33 @@ onMounted(reloadAll)
   padding: 10px 4px 2px;
   font-size: 11px;
   color: #9ca3af;
+}
+.foot-money {
+  margin-left: 12px;
+  color: #4b5563;
+}
+.foot-money strong {
+  color: #111827;
+  font-size: 13px;
+}
+.cost-missing {
+  color: #b45309;
+}
+.fact-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+}
+.receipt-money {
+  margin-left: auto;
+}
+.receipt-money-line {
+  display: block;
+  margin-top: 6px;
+  color: #4b5563;
+}
+.receipt-money-line strong {
+  color: #111827;
 }
 .orders-card {
   margin-top: 18px;

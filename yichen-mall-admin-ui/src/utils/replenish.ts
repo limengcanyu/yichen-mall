@@ -6,6 +6,8 @@
  * （日均为 2 位小数、目标件数向上取整、按起订量向上取整）。
  */
 
+import { amountOf, sumMoney } from './purchaseAmount'
+
 import type { ReplenishPreviewRow, ReplenishSkipped } from '../api'
 
 /** 销售窗口预设（与后端 1~90 的区间一致）。 */
@@ -213,6 +215,8 @@ export interface ReceiptDraft {
   conceded: string
   /** 需检行的拒收件数（不入库） */
   rejected: string
+  /** 生成时快照的采购成本价（M61，空 = 当时未维护 → 金额算不出来） */
+  costPrice?: number | null
 }
 
 /** 空串按 0，非纯数字回 NaN（让校验报「只能填 0 或正整数」）。 */
@@ -256,6 +260,7 @@ export function receiptDefaults(
     arrivedQty?: number | null
     remainQty?: number | null
     inspectRequired?: number | null
+    costPrice?: number | null
   }>,
 ): ReceiptDraft[] {
   return items
@@ -276,6 +281,7 @@ export function receiptDefaults(
         qualified: inspect && remain > 0 ? String(remain) : '',
         conceded: inspect && remain > 0 ? '0' : '',
         rejected: inspect && remain > 0 ? '0' : '',
+        costPrice: item.costPrice == null ? null : Number(item.costPrice),
       }
     })
     .filter(row => row.remainQty > 0)
@@ -287,6 +293,45 @@ export function arrivedOf(row: ReceiptDraft): number {
     return String(row.qty ?? '').trim() === '' ? 0 : countOf(row.qty)
   }
   return countOf(row.qualified) + countOf(row.conceded) + countOf(row.rejected)
+}
+
+/** 单行本次入库件数：免检行就是本次到货；需检行只算合格 + 让步（拒收从不上架）。 */
+export function receivedOf(row: ReceiptDraft): number {
+  if (!row.inspectRequired) return arrivedOf(row)
+  return countOf(row.qualified) + countOf(row.conceded)
+}
+
+/** 单行本次拒收件数：只有需检行会有（免检没有拆数，无从拒收）。 */
+export function rejectedOf(row: ReceiptDraft): number {
+  return row.inspectRequired ? countOf(row.rejected) : 0
+}
+
+/** 抽屉里的金额预估：入库金额 / 拒收金额，任一合法有量行缺价则该项为空。 */
+export interface ReceiptAmounts {
+  received: number | null
+  rejected: number | null
+  /** 缺成本价的行数 */
+  missing: number
+}
+
+/**
+ * 到货金额预估（M61）：只算「校验通过且本次有量」的行，真实金额以服务端返回为准。
+ *
+ * <p>入库金额与拒收金额分开算：拒收件从未入库，是损失参考，不与入库金额相加。
+ */
+export function receiptAmounts(drafts: ReceiptDraft[]): ReceiptAmounts {
+  const received: Array<number | null> = []
+  const rejected: Array<number | null> = []
+  let missing = 0
+  for (const row of drafts) {
+    if (receiptRowError(row) !== null) continue
+    const arrived = arrivedOf(row)
+    if (!(arrived > 0)) continue
+    if (row.costPrice == null) missing += 1
+    received.push(amountOf(receivedOf(row), row.costPrice))
+    if (rejectedOf(row) > 0) rejected.push(amountOf(rejectedOf(row), row.costPrice))
+  }
+  return { received: sumMoney(received).total, rejected: sumMoney(rejected).total, missing }
 }
 
 /** 免检行校验：空值不算错（这一行就是不到），填了就必须是 1~剩余可到的整数。 */
@@ -338,12 +383,8 @@ export function receiptTotals(drafts: ReceiptDraft[]): ReceiptTotals {
     if (!(arrived > 0)) continue
     totals.rows += 1
     totals.arrived += arrived
-    if (row.inspectRequired) {
-      totals.received += countOf(row.qualified) + countOf(row.conceded)
-      totals.rejected += countOf(row.rejected)
-    } else {
-      totals.received += arrived
-    }
+    totals.received += receivedOf(row)
+    totals.rejected += rejectedOf(row)
   }
   return totals
 }

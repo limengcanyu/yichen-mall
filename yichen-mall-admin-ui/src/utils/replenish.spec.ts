@@ -16,6 +16,7 @@ import {
   inspectError,
   noRuleLowSentence,
   parseCoverDays,
+  receiptAmounts,
   receiptDefaults,
   receiptLineText,
   receiptPayload,
@@ -24,6 +25,8 @@ import {
   receiptTotals,
   receiveQtyError,
   receiveSentence,
+  receivedOf,
+  rejectedOf,
   rowSelectable,
   salesDaysHint,
   selectAllState,
@@ -424,5 +427,65 @@ describe('结论句', () => {
     expect(arrivalProgressText({ arrivedQty: 20, totalQty: 40, receivedQty: 20, rejectedQty: 0 })).toBe(
       '已到 20 / 40 件 · 剩 20 件',
     )
+  })
+})
+
+describe('入库 / 拒收件数（M61）', () => {
+  it('免检行入库就是本次到货，没有拒收', () => {
+    const row = draft({ qty: '3' })
+    expect(receivedOf(row)).toBe(3)
+    expect(rejectedOf(row)).toBe(0)
+  })
+
+  it('需检行入库只算合格 + 让步', () => {
+    const row = draft({ inspectRequired: true, qualified: '6', conceded: '2', rejected: '2' })
+    expect(receivedOf(row)).toBe(8)
+    expect(rejectedOf(row)).toBe(2)
+  })
+})
+
+describe('receiptAmounts（M61）', () => {
+  it('按快照价算入库金额，拒收单列不与入库相加', () => {
+    const amounts = receiptAmounts([
+      draft({ qty: '3', costPrice: 88.5 }),
+      draft({
+        orderItemId: 2,
+        remainQty: 10,
+        inspectRequired: true,
+        qualified: '6',
+        conceded: '2',
+        rejected: '2',
+        costPrice: 10,
+      }),
+    ])
+    expect(amounts.received).toBe(345.5)
+    expect(amounts.rejected).toBe(20)
+    expect(amounts.missing).toBe(0)
+  })
+
+  it('任一行缺价则该项为空并计数', () => {
+    const amounts = receiptAmounts([
+      draft({ qty: '3', costPrice: 88.5 }),
+      draft({ orderItemId: 2, qty: '1', costPrice: null }),
+    ])
+    expect(amounts.received).toBeNull()
+    expect(amounts.missing).toBe(1)
+  })
+
+  it('空行与非法行不参与金额', () => {
+    const amounts = receiptAmounts([
+      draft({ qty: '' }),
+      draft({ orderItemId: 2, qty: '99' }),
+    ])
+    expect(amounts).toEqual({ received: 0, rejected: 0, missing: 0 })
+  })
+
+  it('receiptDefaults 透传成本价快照', () => {
+    const rows = receiptDefaults([
+      { id: 1, suggestQty: 5, arrivedQty: 0, remainQty: 5, costPrice: 12.34 },
+      { id: 2, suggestQty: 5, arrivedQty: 0, remainQty: 5 },
+    ])
+    expect(rows[0].costPrice).toBe(12.34)
+    expect(rows[1].costPrice).toBeNull()
   })
 })

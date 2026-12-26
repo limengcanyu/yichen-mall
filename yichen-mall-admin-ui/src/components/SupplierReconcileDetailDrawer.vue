@@ -41,6 +41,14 @@
           <el-descriptions-item label="待退余额">
             {{ formatQty(supplier.pendingReturnQty) }} 件
           </el-descriptions-item>
+          <el-descriptions-item label="入库金额">
+            <span :class="{ muted: supplier.receivedAmount == null }">{{
+              formatMoney(supplier.receivedAmount)
+            }}</span>
+            <span v-if="Number(supplier.missingCostCount ?? 0) > 0" class="cost-missing">
+              （{{ supplier.missingCostCount }} 行缺成本价）
+            </span>
+          </el-descriptions-item>
           <el-descriptions-item label="覆盖">
             {{ formatQty(supplier.receiptCount) }} 批次 / {{ formatQty(supplier.orderCount) }} 单 /
             {{ formatQty(supplier.skuCount) }} 个 SKU
@@ -103,6 +111,24 @@
                 </span>
               </template>
             </el-table-column>
+            <el-table-column label="单价" width="84" align="right">
+              <template #default="{ row }">
+                <span :class="{ muted: row.unitPrice == null }">{{ formatMoney(row.unitPrice) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="金额（入库 / 拒收）" width="132" align="right">
+              <template #default="{ row }">
+                <div :class="{ muted: row.receivedAmount == null }">
+                  {{ formatMoney(row.receivedAmount) }}
+                </div>
+                <div
+                  v-if="Number(row.rejectedAmount ?? 0) > 0"
+                  class="sub-line cost-missing"
+                >
+                  拒 {{ formatMoney(row.rejectedAmount) }}
+                </div>
+              </template>
+            </el-table-column>
           </el-table>
           <div class="pager">
             <el-pagination
@@ -120,7 +146,9 @@
           明细与汇总同源（都按<strong>到货时间</strong>归集）。「已退 / 已占」是已开退货单占用的件数
           （含还没确认的），所以<strong>已退 + 待退 = 拒收</strong
           >；<strong>待退是查询时刻的实时余额</strong>，
-          跨月确认退货会让上期数字变化。对账不改库存、不改单据，退货交接请线下完成。
+          跨月确认退货会让上期数字变化。金额按<strong>入库件数（合格 + 让步）× 生成时快照成本价</strong>
+          计算，缺价行不给 0、也不计入合计；退货是拒收件，<strong>不冲减入库金额</strong>。
+          对账不改库存、不改单据，退货交接请线下完成。
         </p>
       </template>
     </div>
@@ -141,6 +169,7 @@ import {
   type SupplierReconcileDetailRow,
   type SupplierReconcileRow,
 } from '../api'
+import { formatMoney } from '../utils/purchaseAmount'
 import { formatDateTime } from '../utils/settlement'
 import { formatQty, rejectRateText, supplierParamOf } from '../utils/supplierReconcile'
 
@@ -266,6 +295,9 @@ watch(
 .pending {
   color: #d97706;
   font-weight: 650;
+}
+.cost-missing {
+  color: #b45309;
 }
 .drawer-tip {
   margin: 14px 0 0;

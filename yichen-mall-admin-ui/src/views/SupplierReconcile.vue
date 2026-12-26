@@ -6,7 +6,8 @@
         <p>
           按<strong>到货时间</strong>把五个数字对齐给供应商：<strong
             >到货 / 入库 / 拒收 / 已退 / 待退</strong
-          >。纯读汇总，不建单、不改库存；月结时一键导出 CSV，一家供应商一行
+          >。另附<strong>入库金额</strong>（合格 + 让步 × 生成时快照成本价）。纯读汇总，不建单、不改库存；
+          月结时一键导出 CSV，一家供应商一行
         </p>
       </div>
       <div class="head-actions">
@@ -110,6 +111,18 @@
           </div>
           <div class="kpi-sub">拒收 − 已退，查询时刻的实时余额</div>
         </div>
+        <div class="kpi-card">
+          <div class="kpi-label">入库金额</div>
+          <div class="kpi-value" :class="{ muted: totals.receivedAmount == null }">
+            <small class="unit">¥</small>{{ formatMoney(totals.receivedAmount) }}
+          </div>
+          <div class="kpi-sub">
+            <template v-if="Number(totals.missingCostCount ?? 0) > 0">
+              {{ totals.missingCostCount }} 行未维护成本价，合计算不全
+            </template>
+            <template v-else>合格 + 让步 × 快照价，应结金额参考</template>
+          </div>
+        </div>
       </div>
 
       <div class="table-body">
@@ -151,6 +164,16 @@
               <span :class="{ pending: row.pendingReturnQty > 0 }">
                 {{ formatQty(row.pendingReturnQty) }}
               </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="入库金额" width="124" align="right">
+            <template #default="{ row }">
+              <span :class="{ muted: row.receivedAmount == null }">{{
+                formatMoney(row.receivedAmount)
+              }}</span>
+              <div v-if="Number(row.missingCostCount ?? 0) > 0" class="sub-line cost-missing">
+                缺 {{ row.missingCostCount }} 行成本价
+              </div>
             </template>
           </el-table-column>
           <el-table-column label="到货批次" width="98" align="right">
@@ -201,6 +224,7 @@ import {
   type SupplierRow,
 } from '../api'
 import { saveBlob } from '../utils/csvExport'
+import { formatMoney } from '../utils/purchaseAmount'
 import {
   daysBetween,
   formatQty,
@@ -310,6 +334,7 @@ function summaryMethod({ columns }: any): string[] {
     拒收: formatQty(t.rejectedQty),
     '已退/已占': formatQty(t.returnedQty),
     待退: formatQty(t.pendingReturnQty),
+    入库金额: formatMoney(t.receivedAmount),
     到货批次: formatQty(t.receiptCount),
     补货单: formatQty(t.orderCount),
     SKU: formatQty(t.skuCount),
@@ -387,9 +412,12 @@ onMounted(async () => {
   font-size: 12px;
   color: #6b7280;
 }
+.cost-missing {
+  color: #b45309;
+}
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 14px;
   padding: 0 20px 18px;
 }

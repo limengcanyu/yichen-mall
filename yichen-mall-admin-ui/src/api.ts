@@ -655,6 +655,10 @@ export interface ReplenishPreviewRow {
   supplierInactive?: boolean
   /** 该 SKU 到货是否需质检（M58）：1 需检 0 免检 */
   inspectRequired?: number | null
+  /** 采购成本价（M61，空 = 未维护） */
+  costPrice?: number | null
+  /** 建议金额 = 建议量 × 成本价；缺价时为 null（不是 0） */
+  amount?: number | null
 }
 
 export interface ReplenishPreview {
@@ -662,6 +666,10 @@ export interface ReplenishPreview {
   suggestQty: number
   noRuleLowCount: number
   salesDays: number
+  /** 建议采购金额合计（全部行都有成本价时才非空） */
+  totalAmount?: number | null
+  /** 未维护成本价的行数（金额算不全的原因） */
+  missingCostCount?: number
   rows: ReplenishPreviewRow[]
 }
 
@@ -693,6 +701,10 @@ export interface ReplenishOrderItem {
   orderedBy?: string | null
   orderedAt?: string | null
   remark?: string | null
+  /** 建议采购金额快照（M61，有明细缺价时为 null） */
+  totalAmount?: number | null
+  /** 缺成本价的明细行数（按明细现算） */
+  missingCostCount?: number
 }
 
 export interface ReplenishOrderLine {
@@ -718,6 +730,10 @@ export interface ReplenishOrderLine {
   remainQty: number
   /** 该 SKU 到货是否需质检（M58）：1 需检 0 免检 */
   inspectRequired?: number | null
+  /** 生成时快照的采购成本价（M61） */
+  costPrice?: number | null
+  /** 建议金额 = 建议量 × 快照成本价 */
+  amount?: number | null
 }
 
 export interface ReplenishOrderPage {
@@ -746,6 +762,12 @@ export interface ReplenishReceiptLine {
   returnedQty?: number | null
   /** 剩余可退件数 = 拒收 − 已退（M59） */
   returnableQty?: number | null
+  /** 采购成本价快照（M61） */
+  unitPrice?: number | null
+  /** 本次入库金额 = (合格 + 让步) × 单价 */
+  receivedAmount?: number | null
+  /** 本次拒收金额（损失参考，不入应付） */
+  rejectedAmount?: number | null
 }
 
 /** 到货单（一次登记一张，按 id 倒序）。 */
@@ -758,6 +780,8 @@ export interface ReplenishReceipt {
   remark?: string | null
   createdBy?: string | null
   createdAt?: string | null
+  /** 本次入库金额合计（全部行有价时才非空） */
+  receivedAmount?: number | null
   items: ReplenishReceiptLine[]
 }
 
@@ -778,6 +802,8 @@ export interface ReplenishReceiveResult {
   receivedQty?: number | null
   /** 本次拒收件数（M58，不入库） */
   rejectedQty?: number | null
+  /** 本次入库金额合计（M61，全部行有价时才非空） */
+  receivedAmount?: number | null
   order: ReplenishOrderItem
   items: ReplenishOrderLine[]
 }
@@ -1096,6 +1122,14 @@ export interface SupplierReconcileNumbers {
   receiptCount: number
   orderCount: number
   skuCount: number
+  /** 入库金额（M61，只累加有价行；全区间无有价行时为 null） */
+  receivedAmount?: number | null
+  /** 拒收金额（损失参考，不进应付） */
+  rejectedAmount?: number | null
+  /** 退货金额（拒收件退给供应商，不冲减应付） */
+  returnedAmount?: number | null
+  /** 缺成本价的明细行数 */
+  missingCostCount?: number
 }
 
 export interface SupplierReconcileRow extends SupplierReconcileNumbers {
@@ -1122,6 +1156,8 @@ export interface SupplierReconcileDetailRow extends SupplierReconcileNumbers {
   skuId?: number | null
   skuNo?: string | null
   skuName?: string | null
+  /** 采购成本价快照（M61） */
+  unitPrice?: number | null
 }
 
 export interface SupplierReconcileDetailPage {
