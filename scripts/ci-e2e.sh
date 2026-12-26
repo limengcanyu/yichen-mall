@@ -14,7 +14,7 @@
 #      product-bulk / points / comment-reward / sign-in / point-exchange / recon / dashboard / tenant /
 #      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
 #      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
-#      tenant-expire 三十七套回归
+#      stocktake / tenant-expire 三十八套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -126,7 +126,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 37 套端到端回归 …\n'
+printf '\n[e2e] 开始 38 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -187,6 +187,10 @@ run "供应商对账" scripts/supplier_reconcile_e2e.py
 # 「有价 / 未指定供应商 / 全缺价」三组；本套会临时改演示 SKU 成本价与主供应商，
 # 收尾还原成本价/供应商/库存/规则，并断言清场后汇总与本套基线深度相等
 run "采购金额" scripts/purchase_amount_e2e.py
+# 库存盘点（M62）：账面快照 → 实盘 → 审核 → 按差异量 DELTA 调整；本套自建商品与 SKU，
+# 覆盖三种范围、确认期间卖货不吞点差、零差异不写流水、盘亏超出可用整单拒绝，
+# 收尾删单删流水删自建商品并断言汇总与本套基线深度相等
+run "库存盘点" scripts/stocktake_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
