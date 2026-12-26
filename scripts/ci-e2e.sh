@@ -15,7 +15,7 @@
 #      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
 #      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
 #      stocktake / stocktake-trend / stocktake-reason / stocktake-gap / inventory-turnover /
-#      member-rfm / tenant-expire 四十三套回归
+#      member-rfm / discount-review / tenant-expire 四十四套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -127,7 +127,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 43 套端到端回归 …\n'
+printf '\n[e2e] 开始 44 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -212,6 +212,10 @@ run "库存周转与呆滞" scripts/inventory_turnover_e2e.py
 # 打散 R·F·M / 全退单不进 F·M / 部分退款按净额 / 九群恒等式 / 阈值中位数与 SQL 独立复刻 /
 # 清单排序与 limit 截断 / days·limit·months·segment 四处归一 / 画像月点集与最近订单 / 清场回基线
 run "会员分群"   scripts/member_rfm_e2e.py
+# 价格与让利复盘（M68）：纯读零 DDL —— 权限 401/403 / 基线做差 / 造 1 商品 2 SKU + 自建满减·
+# 券·限时折扣 + 3 个会员 8 单覆盖 0~4 层叠加 / 部分退款按原单·全退单不计 / 逐单两条勾稽恒等式 /
+# 概览·趋势·叠加三视图与 SQL 独立复刻 / 无让利基准与有让利客单 / 四类来源排行 / days·type·limit 归一
+run "让利复盘"   scripts/discount_review_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
