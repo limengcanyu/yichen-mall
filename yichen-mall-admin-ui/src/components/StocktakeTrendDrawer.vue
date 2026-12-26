@@ -131,6 +131,40 @@
         </div>
       </div>
 
+      <div class="block reason-block">
+        <div class="block-head">
+          <h4>原因分布</h4>
+          <el-radio-group v-model="reasonDirection" size="small" @change="reloadReasonSummary">
+            <el-radio-button value="loss">盘亏</el-radio-button>
+            <el-radio-button value="gain">盘盈</el-radio-button>
+          </el-radio-group>
+        </div>
+        <div v-if="reasonSummary" class="range-line muted">
+          区间 {{ reasonSummary.from }} ~ {{ reasonSummary.to }} · 合计
+          {{ reasonSummary.totalLines }} 行 / {{ reasonSummary.totalQty }} 件
+          <template v-if="reasonSummary.unclassified.lines > 0">
+            · 未归因 {{ reasonSummary.unclassified.lines }} 行 /
+            {{ reasonSummary.unclassified.qty }} 件
+          </template>
+        </div>
+        <div v-if="reasonRows.length === 0" class="empty-line muted">{{ summaryEmptyText() }}</div>
+        <div v-else class="reason-list" :class="`is-${reasonDirection}`">
+          <div
+            v-for="row in reasonRows"
+            :key="row.key"
+            class="reason-row"
+            :class="{ 'is-unclassified': row.unclassified }"
+          >
+            <div class="reason-main">
+              <div class="reason-name">{{ row.name }}</div>
+              <div class="reason-sub muted">{{ row.lines }} 行</div>
+            </div>
+            <div class="reason-bar"><i :style="{ width: `${row.pct}%` }"></i></div>
+            <div class="reason-qty">{{ row.qty }}<small class="unit">件</small></div>
+          </div>
+        </div>
+      </div>
+
       <div v-if="history.skuId" class="block history-block">
         <div class="block-head">
           <h4>
@@ -181,15 +215,18 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
+  adminStocktakeReasonSummary,
   adminStocktakeSkuHistory,
   adminStocktakeSkuRanking,
   adminStocktakeTrend,
   type StocktakeRankingRow,
+  type StocktakeReasonSummaryView,
   type StocktakeSkuHistoryPoint,
   type StocktakeTrendPoint,
   type StocktakeTrendView,
 } from '../api'
 import { formatDateTime } from '../utils/settlement'
+import { summaryEmptyText, summaryRows } from '../utils/stocktakeReason'
 import { formatQty } from '../utils/supplierReconcile'
 import {
   DEFAULT_TREND_MONTHS,
@@ -217,6 +254,9 @@ const loading = ref(false)
 const trend = ref<StocktakeTrendView | null>(null)
 const lossRows = ref<StocktakeRankingRow[]>([])
 const gainRows = ref<StocktakeRankingRow[]>([])
+/** 原因分布的方向切换（与 TOP 双栏独立：这里是单方向看构成，不是两栏对照）。 */
+const reasonDirection = ref<'loss' | 'gain'>('loss')
+const reasonSummary = ref<StocktakeReasonSummaryView | null>(null)
 
 const history = reactive({
   skuId: 0,
@@ -244,6 +284,8 @@ const rankColumns = computed(() => [
     rows: gainRows.value,
   },
 ])
+/** 原因分布条：原因行 + 未归因（恒最后，灰色），占比按最大件数等比。 */
+const reasonRows = computed(() => summaryRows(reasonSummary.value))
 const historyTitle = computed(() => {
   const name = history.spuName || history.skuName || '—'
   return history.skuNo ? `${name} · ${history.skuNo}` : name
@@ -265,7 +307,7 @@ async function onMonthsChange() {
 async function reload() {
   loading.value = true
   try {
-    const [trendData, lossData, gainData] = await Promise.all([
+    const [trendData, lossData, gainData, reasonData] = await Promise.all([
       adminStocktakeTrend(months.value),
       adminStocktakeSkuRanking({
         months: months.value,
@@ -277,10 +319,16 @@ async function reload() {
         direction: 'gain',
         limit: TREND_RANKING_LIMIT,
       }),
+      // 归因汇总失败不该让整块分析打不开：兜底成空，只少一个块
+      adminStocktakeReasonSummary({
+        months: months.value,
+        direction: reasonDirection.value,
+      }).catch(() => null),
     ])
     trend.value = trendData
     lossRows.value = lossData.items || []
     gainRows.value = gainData.items || []
+    reasonSummary.value = reasonData
     if (
       history.skuId &&
       !lossRows.value.concat(gainRows.value).some(row => row.skuId === history.skuId)
@@ -291,9 +339,23 @@ async function reload() {
     trend.value = null
     lossRows.value = []
     gainRows.value = []
+    reasonSummary.value = null
     throw e
   } finally {
     loading.value = false
+  }
+}
+
+/** 切盘亏/盘盈只重拉原因分布，不动趋势与排行（它们与方向无关）。 */
+async function reloadReasonSummary() {
+  try {
+    reasonSummary.value = await adminStocktakeReasonSummary({
+      months: months.value,
+      direction: reasonDirection.value,
+    })
+  } catch (e) {
+    reasonSummary.value = null
+    ElMessage.error(e instanceof Error ? e.message : '加载原因分布失败')
   }
 }
 
@@ -331,6 +393,7 @@ watch(
   async visible => {
     if (!visible) return
     resetHistory()
+    reasonDirection.value = 'loss'
     try {
       await reload()
     } catch (e) {
@@ -596,6 +659,74 @@ watch(
 .empty-line {
   padding: 18px 0;
   text-align: center;
+}
+.reason-block {
+  border-top: 1px dashed rgba(17, 24, 39, 0.1);
+}
+.reason-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.reason-row {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 420px) 64px;
+  justify-content: start;
+  align-items: center;
+  gap: 10px;
+}
+.reason-main {
+  min-width: 0;
+}
+.reason-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reason-sub {
+  font-size: 11px;
+}
+.reason-bar {
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(17, 24, 39, 0.05);
+  overflow: hidden;
+}
+.reason-bar i {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #f87171, #dc2626);
+  transition: width 0.2s ease;
+}
+/* 盘盈条走绿色，与月度趋势里的盘盈柱同色系 */
+.reason-list.is-gain .reason-row:not(.is-unclassified) .reason-bar i {
+  background: linear-gradient(90deg, #34d399, #10b981);
+}
+.reason-row.is-unclassified .reason-bar i {
+  background: #d1d5db;
+}
+.reason-row.is-unclassified .reason-name {
+  color: #6b7280;
+  font-weight: 500;
+}
+.reason-qty {
+  text-align: right;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #111827;
+}
+.reason-qty .unit {
+  margin-left: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #9ca3af;
 }
 .history-block {
   padding-bottom: 12px;

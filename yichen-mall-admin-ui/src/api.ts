@@ -1228,6 +1228,8 @@ export interface StocktakeItemRow {
   diffQty?: number | null
   currentStock?: number | null
   reason?: string | null
+  /** 差异原因编码（M64，可空）：字典改名后这里仍只是 code。 */
+  reasonCode?: string | null
 }
 
 export interface StocktakeDetail extends StocktakeRow {
@@ -1391,6 +1393,84 @@ export function adminStocktakeSkuHistory(params: {
   months?: number
 }): Promise<StocktakeSkuHistoryView> {
   return api.get('/admin/stocktakes/sku-history', { params }) as any
+}
+
+/** 差异原因字典一行（M64）：明细只存 code，name 取当前值（改名即时反映到历史统计）。 */
+export interface StocktakeReasonRow {
+  id: number
+  code: string
+  name: string
+  direction: number
+  directionLabel: string
+  sortNo: number
+  enabled: number
+  remark?: string | null
+  updatedAt?: string | null
+}
+
+/** 归因汇总的一行（按原因分组）。 */
+export interface StocktakeReasonBucket {
+  reasonCode: string
+  reasonName: string
+  lines: number
+  qty: number
+}
+
+/** 归因汇总：计入条件与 /trend 完全一致，totalQty 恒等于同方向 trend 合计。 */
+export interface StocktakeReasonSummaryView {
+  months: number
+  direction: string
+  from: string
+  to: string
+  totalLines: number
+  totalQty: number
+  rows: StocktakeReasonBucket[]
+  unclassified: { lines: number; qty: number }
+}
+
+/** 字典列表：含停用项；direction 非空时只返回适用该方向的项（通用项恒在）。 */
+export function adminStocktakeReasons(direction?: number): Promise<StocktakeReasonRow[]> {
+  return api.get('/admin/stocktake-reasons', { params: { direction } }) as any
+}
+
+/** 新增字典项：code 转大写后唯一且创建后不可改，新增默认启用。 */
+export function adminStocktakeReasonCreate(body: {
+  code: string
+  name: string
+  direction?: number
+  sortNo?: number
+  remark?: string
+}): Promise<StocktakeReasonRow> {
+  return api.post('/admin/stocktake-reasons', body) as any
+}
+
+/** 编辑字典项：只改 name / direction / sortNo / remark，code 传了也不改。 */
+export function adminStocktakeReasonUpdate(
+  id: number,
+  body: { code?: string; name: string; direction?: number; sortNo?: number; remark?: string },
+): Promise<StocktakeReasonRow> {
+  return api.put(`/admin/stocktake-reasons/${id}`, body) as any
+}
+
+/** 启停字典项：停用后新归因不可选，历史归因仍按编码展示原名；字典不支持删除。 */
+export function adminStocktakeReasonStatus(id: number, enabled: number): Promise<void> {
+  return api.put(`/admin/stocktake-reasons/${id}/status`, { enabled }) as any
+}
+
+/** 逐行归因：只写 reason_code，不动数量/库存/流水/单据状态；空串表示清空；整批一个事务。 */
+export function adminStocktakeSaveReasons(
+  id: number,
+  body: { items: { itemId: number; reasonCode: string | null }[] },
+): Promise<StocktakeDetail> {
+  return api.put(`/admin/stocktakes/${id}/reasons`, body) as any
+}
+
+/** 归因汇总：months 只认 3/6/12（其他回落 6），direction 只认 loss/gain（其他回落 loss）。 */
+export function adminStocktakeReasonSummary(params: {
+  months?: number
+  direction?: string
+}): Promise<StocktakeReasonSummaryView> {
+  return api.get('/admin/stocktakes/reasons', { params }) as any
 }
 
 /** 管理端 SKU 选项（盘点手工选 SKU 的远程搜索）。 */
