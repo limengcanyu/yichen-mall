@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-59-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.59.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.59.0
+          name: v0.59.0 · 库存盘点单（账面快照 · 实盘 · 按差异调整）
+          body_path: docs/RELEASE_NOTES_v0.59.0.md
+
   release-v0-58-0:
     runs-on: ubuntu-latest
     steps:
@@ -180,16 +192,4 @@ jobs:
           tag_name: v0.45.0
           name: v0.45.0 · 本地缓存统一与防击穿
           body_path: docs/RELEASE_NOTES_v0.45.0.md
-
-  release-v0-44-0:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Ensure v0.44.0 Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.44.0
-          name: v0.44.0 · 管理端订单列表商品明细
-          body_path: docs/RELEASE_NOTES_v0.44.0.md
 

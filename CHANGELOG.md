@@ -3,6 +3,35 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.59.0] - 2026-12-26
+
+### Added
+
+- **库存盘点单（M62 · 账面快照 → 实盘 → 审核 → 按差异调整）** —— 补货链路已经能回答「补多少、值多少钱」，但「仓里实际有多少」始终只能靠人记，`pms_sku.stock` 只有被改时才变。本版补一张**盘点单**：生成时把每行 SKU 的账面数**快照**下来，人填实盘，审核通过后按**差异量**把库存调正，全程留流水可追溯。
+- **`V43__stocktake.sql`**：建 `pms_stocktake`（`stocktake_no` = `PC` + `yyyyMMdd` + 6 位当日序号 / `name` / `scope` / `scope_ref` / `status` / `item_count` / `counted_count` / `created_by` / `submitted_by` / `canceled_by` / `started_at` / `submitted_at` / `finished_at` / `canceled_at` / `remark` / `tenant_id` / `deleted`）与 `pms_stocktake_item`（`stocktake_id` / `sku_id` / `sku_no` / `sku_name` / `spu_name` / `book_qty` / `counted_qty` 可空 / `reason`），**两表都不建带 `deleted` 的唯一键**（M30/M31/M49 的老坑），单号撞号现查顺延。
+- **表里没有 `diff_qty`**：差异一律 `counted_qty − book_qty` 现算，`book_qty` 是生成时快照（之后卖货不回刷），详情另下发 `currentStock` 实时值——「账面 50 / 当前 45 / 实盘 50」就是**点差**，它是正常的，不该被抹平。
+- **9 个管理端端点** `/api/admin/stocktakes`（`@Tag` / `@Operation` 齐备，全部只给 ADMIN）：列表（`status` + `keyword` 命中单号与名称，≤32 字，分页默认 10）、`summary`（5 数：盘点中 / 待审核 / 本月已完成 / 本月盘盈 / 本月盘亏）、建单、详情（含 `items[]`，每行带 `diffQty` / `currentStock`）、`PUT /{id}/items` 填实盘、`submit`、`confirm`、`cancel`、`export`（7 列 CSV，带 BOM，文件名 `stocktake-{单号}-yyyyMMdd-HHmm.csv`）。
+- **三种范围**：`1` 全量（全部启用 SKU）、`2` 按分类（`CategoryService.subtreeIds` 取子树下启用 SKU，范围文案带子分类数）、`3` 手工选（**允许停用 SKU**、重复 id 去重保序）；单张最多 2000 行、手工选最多 500 个，超限给中文提示而不是 500。
+- **`StocktakeService` 是唯一实现**：`status` 四态 `1 盘点中 / 2 待审核 / 3 已完成 / 4 已取消`，`1 → 2 → 3`、`1/2 → 4`，`submit` / `confirm` / `cancel` 在目标态**幂等返回详情**（不报错、不重复调库存）。
+- **`GET /api/admin/skus`**（`SkuQueryService.options`）：为支撑管理端「手工选 SKU」补的选项端点，关键词同时匹配 `skuNo` / `skuName` / `spuName`（商品名先查一层 `pms_spu` 取 id 再 `OR IN`），≤32 字，默认 20 条，按 `spuId, id` 升序。
+- **管理端**：新增「库存盘点」页（5 张 KPI + 5 个状态页签 + 建单抽屉三范围 + 行操作）与 `StocktakeDetailDrawer.vue`（1200px，7 列明细**行内填实盘与原因**，footer 关闭 / 导出 CSV / 保存实盘 / 提交审核 / 确认入账 / 取消单据）；`utils/stocktake.ts` 14 例纯函数单测（状态与范围文案、可编辑/可提交/可确认/可取消、`diffOf` 与差异色调、进度文案、实盘入参校验）。
+
+### Changed
+
+- **确认按差异量 DELTA 调整，不是 SET 到实盘**：`diff = 0` 的行**不调 `countAdjust`、不写流水**（0 件流水是噪音）；有差异走 `SkuStockService.countAdjust` → `skuMapper.adjustStock` 条件更新，成功写 `pms_stock_log(type=9 盘点调整, order_no=盘点单号, remark=原因或「盘点差异」)`。先用 `eq(status,2)` 抢 `2→3` 再改库存，避免并发重复入账。若按「SET 到实盘」实现，盘点期间卖掉的货会被一起吞掉——这条写进了设计文档与 e2e 断言。
+- **整单预检，不做部分落地**：`confirm` 先刷状态再 `requireEnoughStock` 逐行算「盘亏后可用库存」，任一行 <0 就整单抛错回滚，文案「盘亏后可用库存不足：「{skuNo}」 当前 N 件，盘亏 M 件」，多条用「；」连接、超 5 条追加「（共 N 个 SKU）」——不会出现「一半调了、一半没调」的坏账。
+- **填实盘是增量覆盖**：一次可传任意多行，传过的不要求重传；同一行在同一批里出现两次直接拒（`同一明细行只能填一次：{id}`），别单的明细行也拒（`盘点明细不存在：{id}`）；`submit` 前检查「还有 N 行没有实盘，请填完再提交」。
+- **校验分两层**：DTO 走 Bean Validation（`code 400`，`msg` 带字段前缀，如 `items[0].countedQty 实盘件数不能为负数`），业务规则抛 `BizException`（`code 1000`）；名称 2~64 字、备注 ≤255、范围只能 1/2/3、一次最多 500 个 SKU、实盘 0~999999、原因 ≤100。
+- **顺手修既有前端错误**：`utils/stockLogType.ts` 原来把 type 4 写成「盘点调整」，而后端 type 4 是**人工调整**（批量调库存写的）；现 4 = 人工调整（purple）、新增 9 = 盘点调整（teal），`StockLogs.vue` 补 `.type-pill.teal` 并更新页头文案。
+- **不做**：部分盘点自动跳过未盘行、循环盘点计划 / 周期 / 定时任务 / 盘点人分配 / PDA 扫码、盘点期间锁库存、批次 / 库位 / 序列号维度、盘盈盘亏金额、审批流、盘点历史对比与差异趋势图。
+
+### Tests
+
+- 后端 1403 → **1454** 单测（+51：`StocktakeServiceTest` 30、`StocktakeControllerTest` 10、`SkuStockServiceTest` +4（`countAdjust`）、`SkuQueryServiceTest` 5、`AdminProductControllerTest` +2），行覆盖 **85.58%** / 分支 **72.79%**，九个模块门槛与 `spotless:check` 全过。
+- 管理端 480 → **494** 例 / **38** 个文件（`stocktake.spec.ts` 14 例）；lint / `vue-tsc --noEmit` / build 全绿。H5 291 不变（买家侧不涉及盘点）。
+- 新增第 38 套 `scripts/stocktake_e2e.py` **77 项**：匿名 401 / 会员 403、建单 9 类校验逐条对文案、**账面快照不回刷 + `currentStock` 实时**、填数 7 类校验（负数 / 过大 / 缺值 / 空数组 / 重复行 / 别单行 / 原因超长）、提交流程与「缺一行不许提交」、三动作目标态幂等、**确认按 DELTA（账面 50、期间卖到 45、实盘填 50 → 确认后仍 45）**、零差异不写流水、**盘亏超出可用整单拒绝且同单盘盈不落地、单据仍停待审核**、全量/按分类/手工选三种范围行数与摘要文案、列表 status 与 keyword 筛选、汇总 5 数随本套变化、导出 7 列 + BOM + 未盘两列留空、清场删单删流水删自建 SPU/SKU 并断言 summary 五项与本套基线深度相等。e2e 合计 37 套 2491 项 → **38 套 2568 项**。
+- schema 到 **V43**（`V43__stocktake.sql`）。
+
 ## [0.58.0] - 2026-12-26
 
 ### Added
