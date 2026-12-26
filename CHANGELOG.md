@@ -3,6 +3,33 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.57.0] - 2026-12-26
+
+### Added
+
+- **供应商对账（M60 · 拒收/退货口径汇总 + 月结导出）** —— M57 拆了供应商、M58 能拒收、M59 能退拒收件，但没有一处能回答「这家供应商这个月到底怎样」。本版补一张**只读**对账表：按**到货时间**把区间内每个供应商的**到货 / 入库 / 拒收 / 已退 / 待退**一次算清，一行一个供应商，可下钻到到货明细、可导出月结 CSV。**零建表零加列**，不写任何一张单据。
+- **`V41__reconcile_index.sql`**：只给 `pms_replenish_receipt` 加 `idx_receipt_created(tenant_id, created_at)`（窗口按到货时间过滤，原索引会全表扫）；供应商过滤复用 M57 的 `idx_replenish_order_supplier`。
+- **3 个管理端端点 `/api/admin/supplier-reconcile`**（全带 `@Tag` / `@Operation`）：汇总 `GET /summary?from=&to=&supplierId=&keyword=`（返回 `{from, to, totals, rows[]}`，每行 8 数：到货 / 入库 / 拒收 / 已退 / 待退 + 到货批次 / 补货单 / SKU）、明细 `GET /detail?...&skuNo=&pageNo=&pageSize=`（`PageResult`，逐到货明细行）、导出 `GET /export?from=&to=&supplierId=`（CSV 12 列，带 BOM，**不走 `R<T>`**，文件名 `supplier-reconcile-yyyyMMdd-HHmm.csv`）。
+- **管理端「供应商对账」页**（`#/supplier-reconcile`，菜单在「采购退货」之后）：时间窗三态（本月 / 上月 / 自定义）+ 供应商下拉（含「全部」与「未指定」）+ 关键词；5 张 KPI（到货 / 入库 / 拒收 / 已退 / 待退，卡下带拒收率）；9 列汇总表 + 合计行；行内「明细」开 880px 抽屉（分页，五列 + 来源单号）。
+- **`utils/supplierReconcile.ts`**（`monthRange` / `daysBetween` / `validateRange` / `sumRows` / `rejectRate` / `formatQty` / `supplierParamOf`）+ `supplierReconcile.spec.ts` 20 例。
+
+### Changed
+
+- **五个数全部来自既有列**：到货 `arrived_qty`、入库 `qualified_qty + conceded_qty`（M58 只加合格 + 让步）、拒收 `rejected_qty`、已退 `returned_qty`、待退 `max(rejected − returned, 0)` 现算。**不 join 退货单**——join 会引入第二套口径，还会把已取消的退货单算进来。
+- **「已退」含已建单未确认的占用**：M59 建单即占 `returned_qty`，所以「已退 + 待退 = 拒收」恒成立；待退是**查询时刻的实时余额**，不是期末快照（跨月确认退货会让历史区间数字变化，页面与导出均已写明）。
+- **时间锚点只有到货时间**：`created_at ∈ [from 00:00, to+1 00:00)`。一张本月到货、下月确认退货的单，退货件数仍归本月这一批。明确不做「按退货时间」的第二口径。
+- **「未指定供应商」是一等分组**：`pms_sku.supplier_id` 为空的 SKU 单独成行、**计入合计、恒定排最后**、CSV `supplierCode` 留空；`supplierId=0` 是它的过滤值（0 不是合法自增 id）。排序 `未指定最后 → 拒收 desc → 到货 desc → id asc`，**合计由供应商行 Java 累加**（不写第二条 SQL），故「合计 = 行求和」恒成立。
+- **`from` / `to` 由 Controller 收 `String` + `SupplierReconcileService.parseDate` 严格解析**：用 `@DateTimeFormat LocalDate` 直接绑定，传 `2026/12/01` 会被兜底成 `MethodArgumentTypeMismatchException`、`GlobalExceptionHandler` 认不出而回 HTTP 500「系统繁忙」；现统一报「日期格式不正确」。
+- **导出护栏**：明细超 20000 行直接拒绝（不截断），提示缩小统计区间；`salary`/手机号等运营字段一律不出。
+- **不做**：金额 / 采购价 / 应付 / 发票 / 结算冲减、对账单定稿锁定与盖章 PDF 回签、月结快照表、在途统计、供应商质量评分与趋势图、按退货时间的第二口径、跨租户汇总。
+
+### Tests
+
+- 后端 1354 → **1372** 单测（新增 `SupplierReconcileServiceTest` 18 例：时间窗三类拒绝、五数与明细同源、未指定归组与排序、待退三态、keyword、合计自检、CSV 表头与 BOM、超限拒绝、`skuNo` 归一、`parseDate` 正反例），行覆盖 **85.5%** / 分支 **72.8%**，九个模块门槛全过。
+- 管理端 445 → **465** 例 / 36 个文件（新增 `supplierReconcile.spec.ts` 20 例：跨年月份区间、区间校验三态、合计自检、拒收率分子分母为 0、`supplierParamOf` 把「未指定」映射成 0）；lint / `vue-tsc --noEmit` / build 全绿。H5 291 不变。
+- 新增第 36 套 `scripts/supplier_reconcile_e2e.py` **63 项**：权限（匿名 401 / 会员 403）、参数负例（倒挂 / 超 366 天 / 非法日期 / 关键词超长 / 供应商不存在）、造数后五数逐件对齐、合计 = 行求和、未指定供应商归组与恒定最后、明细行数与五数逐行一致、时间窗排除、`supplierId` 与 `keyword` 过滤、导出 CSV（表头 / 行数 / BOM / 未指定行 code 留空 / 超限拒绝）、**只读断言（跑前后 `pms_sku.stock`、`pms_stock_log` 条数、`returned_qty` 合计完全不变）**、清场后汇总与基线深度相等。e2e 合计 35 套 2353 项 → **36 套 2416 项**。
+- schema 到 **V41**（`V41__reconcile_index.sql`）。
+
 ## [0.56.0] - 2026-12-25
 
 ### Added

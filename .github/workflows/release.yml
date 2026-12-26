@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-57-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.57.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.57.0
+          name: v0.57.0 · 供应商对账（拒收/退货口径汇总 + 月结导出）
+          body_path: docs/RELEASE_NOTES_v0.57.0.md
+
   release-v0-56-0:
     runs-on: ubuntu-latest
     steps:
@@ -180,15 +192,3 @@ jobs:
           tag_name: v0.43.0
           name: v0.43.0 · 分类树读缓存
           body_path: docs/RELEASE_NOTES_v0.43.0.md
-
-  release-v0-42-0:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Ensure v0.42.0 Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.42.0
-          name: v0.42.0 · 限时折扣读缓存
-          body_path: docs/RELEASE_NOTES_v0.42.0.md

@@ -643,6 +643,25 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 - **边界报错**：`退货单不存在：{id}` / `补货单不存在：{id}` / `到货行不存在：{id}` / `{skuNo} 不属于补货单 {replenishNo}` / `{skuNo} 可退 N 件，本次填了 M 件，请刷新后重试` / `退货原因必填` / `退货原因最多 100 字` / `备注最多 255 字` / `同一到货行只能填一次：{id}` / `至少要退一行` / `一张单最多 50 行` / `退货件数至少 1 件` / `只有「待退货」的退货单可以确认，当前状态：{label}` / `只有「待退货」的退货单可以取消，当前状态：{label}` / `关键词最多 32 字` / `开始日期不能晚于结束日期` / 未登录 401。
 - **不做**：让步或合格品退货、退款/应付冲减/红字发票/结算冲抵、退货运单号与物流轨迹、供应商确认回执、退货超时提醒、退货原因字典、自动建单。
 
+## 供应商对账（/api/admin/supplier-reconcile，M60）
+
+**纯读、零建表零加列**，只补 `V41` 一条索引。五数全来自既有列，**不 join 退货单**（否则成了第二套口径，还会把已取消的退货单算进来）。
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | /api/admin/supplier-reconcile/summary | ADMIN | 汇总：`from` / `to`（`yyyy-MM-dd` 严格 ISO，必填）/ `supplierId`（**0 = 未指定供应商**）/ `keyword`(≤32 字，匹配供应商编码与名称)；返回 `{from, to, totals{8 数}, rows[]}`，每行 8 数 + `supplierId / supplierCode / supplierName / unspecified` |
+| GET | /api/admin/supplier-reconcile/detail | ADMIN | 明细：同筛选 + `skuNo`（归一为大写去空白）+ `pageNo` / `pageSize`(≤100)；`PageResult`，每行带 `receiptNo / receiptCreatedAt / replenishNo / orderNo? / supplierId / supplierName / skuId / skuNo / skuName / arrivedQty / receivedQty / rejectedQty / returnedQty / pendingReturnQty` |
+| GET | /api/admin/supplier-reconcile/export | ADMIN | 导出 CSV 12 列 `supplierCode,supplierName,from,to,arrivedQty,receivedQty,rejectedQty,returnedQty,pendingReturnQty,receiptCount,orderCount,skuCount`（`text/csv;charset=UTF-8` + BOM，**不走 `R<T>`**），文件名 `supplier-reconcile-yyyyMMdd-HHmm.csv`；明细超 20000 行直接拒绝 |
+
+- **口径（5 数 + 3 计）**：到货 `arrived_qty`、入库 `qualified_qty + conceded_qty`（M58 只加合格 + 让步）、拒收 `rejected_qty`、已退 `returned_qty`、待退 `max(rejected − returned, 0)` 现算；`receiptCount`（到货批次数）、`orderCount`（涉及补货单数）、`skuCount`（`COUNT(DISTINCT sku_id)`）**只出现在区间汇总行，明细行不带**。
+- **时间锚点 = 到货时间**：`pms_replenish_receipt.created_at ∈ [from 00:00, to+1 00:00)`，退货确认时间不参与归集（按退货时间算是第二口径，本版不做）。
+- **「已退」含已建单未确认的占用**（M59 建单即占 `returned_qty`），所以 `已退 + 待退 = 拒收` 恒成立；待退是**查询时刻的实时余额**，不是期末快照。
+- **「未指定供应商」是一等分组**：`supplier_id` 为空的 SKU 汇总成一行（名称「未指定供应商」、`unspecified=true`、CSV `supplierCode` 留空），**恒定排最后、计入合计**；`supplierId=0` 是它的查询过滤值（0 不是合法 id 所以不冲突）。
+- **排序**：未指定最后 → `rejectedQty desc` → `arrivedQty desc` → `supplierId asc`；**合计由供应商行 Java 累加**（不写第二条 SQL），所以「合计 = 行求和」恒成立。
+- **边界报错**：`开始日期不能晚于结束日期` / `统计区间最多 366 天` / `日期格式不正确` / `关键词最多 32 字` / `供应商不存在：{id}` / `明细超过 20000 行，请缩小统计区间后再导出` / 未登录 401。
+- **表结构（V41）**：只给 `pms_replenish_receipt` 加 `idx_receipt_created(tenant_id, created_at)`（窗口查询原索引会全表扫）；供应商过滤复用 M57 的 `idx_replenish_order_supplier`。
+- **不做**：金额 / 采购价 / 应付 / 发票 / 结算冲减、对账单定稿锁定与盖章 PDF 回签、月结快照表、在途统计、供应商质量评分与趋势图、按退货时间的第二口径、跨租户汇总。
+
 ## 订单状态机
 
 ```
