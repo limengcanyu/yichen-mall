@@ -1784,3 +1784,95 @@ export function adminMemberRfmProfile(
     params: { days, months },
   }) as any
 }
+
+// ===== M68 价格与让利复盘 =====
+
+export interface DiscountSummary {
+  days: number
+  label: string
+  start: string
+  end: string
+  orderCount: number
+  originalAmount: number
+  goodsAmount: number
+  flashAmount: number
+  promotionAmount: number
+  couponAmount: number
+  pointAmount: number
+  discountAmount: number
+  discountRate: number | null
+  freightAmount: number
+  payAmount: number
+  netPayAmount: number
+  aov: number | null
+  discountOrderCount: number
+  discountOrderRate: number | null
+  baseOrderCount: number
+  baseAov: number | null
+  goodsAov: number | null
+  liftRate: number | null
+}
+
+export interface DiscountPoint {
+  date: string
+  label: string
+  orderCount: number
+  originalAmount: number
+  discountAmount: number
+  discountRate: number | null
+}
+
+export interface DiscountTrend {
+  days: number
+  points: DiscountPoint[]
+}
+
+export interface DiscountSourceItem {
+  id: number | null
+  name: string
+  orderCount: number
+  discountAmount: number
+  share: number | null
+  goodsAov: number | null
+  liftRate: number | null
+}
+
+export interface DiscountSources {
+  type: string
+  limit: number
+  totalAmount: number
+  items: DiscountSourceItem[]
+}
+
+export interface DiscountBucket {
+  layers: number
+  label: string
+  orderCount: number
+  rate: number | null
+  discountAmount: number
+}
+
+export interface DiscountStacking {
+  orderCount: number
+  buckets: DiscountBucket[]
+}
+
+export function adminDiscountSummary(days: number): Promise<DiscountSummary> {
+  return api.get('/admin/discount/summary', { params: { days } }) as any
+}
+
+export function adminDiscountTrend(days: number): Promise<DiscountTrend> {
+  return api.get('/admin/discount/trend', { params: { days } }) as any
+}
+
+export function adminDiscountSources(params: {
+  type: string
+  days: number
+  limit?: number
+}): Promise<DiscountSources> {
+  return api.get('/admin/discount/sources', { params }) as any
+}
+
+export function adminDiscountStacking(days: number): Promise<DiscountStacking> {
+  return api.get('/admin/discount/stacking', { params: { days } }) as any
+}
