@@ -1313,6 +1313,86 @@ export function exportStocktakeCsv(id: number): Promise<CsvFileResult> {
   return downloadCsvExport(`/api/admin/stocktakes/${id}/export`, {})
 }
 
+/** 月度趋势的一个月（M63）：净差异恒等于盘盈 − 盘亏。 */
+export interface StocktakeTrendPoint {
+  month: string
+  label: string
+  finishedCount: number
+  skuCount: number
+  countedLines: number
+  diffLines: number
+  gainQty: number
+  lossQty: number
+  netQty: number
+}
+
+export interface StocktakeTrendView {
+  months: number
+  from: string
+  to: string
+  points: StocktakeTrendPoint[]
+}
+
+/** 商品差异排行一行（M63）：名称取当前主数据，差异量来自盘点快照。 */
+export interface StocktakeRankingRow {
+  skuId: number
+  skuNo?: string | null
+  skuName?: string | null
+  spuName?: string | null
+  times: number
+  gainQty: number
+  lossQty: number
+  netQty: number
+  lastDiff: number
+  lastFinishedAt?: string | null
+}
+
+export interface StocktakeRankingView {
+  months: number
+  direction: string
+  limit: number
+  items: StocktakeRankingRow[]
+}
+
+export interface StocktakeSkuHistoryPoint {
+  stocktakeId: number
+  stocktakeNo: string
+  finishedAt?: string | null
+  bookQty: number
+  countedQty: number
+  diffQty: number
+}
+
+export interface StocktakeSkuHistoryView {
+  skuId: number
+  skuNo?: string | null
+  skuName?: string | null
+  spuName?: string | null
+  points: StocktakeSkuHistoryPoint[]
+}
+
+/** 月度趋势：months 只认 3/6/12（其他值后端回落 6），点集恒为 months 个。 */
+export function adminStocktakeTrend(months?: number): Promise<StocktakeTrendView> {
+  return api.get('/admin/stocktakes/trend', { params: { months } }) as any
+}
+
+/** 商品差异排行：direction = loss / gain（其他值后端回落 loss），limit 1~20。 */
+export function adminStocktakeSkuRanking(params: {
+  months?: number
+  direction?: string
+  limit?: number
+}): Promise<StocktakeRankingView> {
+  return api.get('/admin/stocktakes/sku-ranking', { params }) as any
+}
+
+/** 单 SKU 差异历史：按完成时间倒序；SKU 不存在返回空点集。 */
+export function adminStocktakeSkuHistory(params: {
+  skuId: number
+  months?: number
+}): Promise<StocktakeSkuHistoryView> {
+  return api.get('/admin/stocktakes/sku-history', { params }) as any
+}
+
 /** 管理端 SKU 选项（盘点手工选 SKU 的远程搜索）。 */
 export interface SkuOptionRow {
   id: number

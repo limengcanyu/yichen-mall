@@ -13,6 +13,7 @@
       </div>
       <div class="head-actions">
         <el-button type="primary" :icon="Plus" @click="openCreate">新建盘点</el-button>
+        <el-button :icon="TrendCharts" @click="trendVisible = true">差异分析</el-button>
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
       </div>
     </div>
@@ -175,6 +176,7 @@
     </div>
 
     <StocktakeDetailDrawer v-model="detailVisible" :stocktake-id="activeId" @changed="refreshAll" />
+    <StocktakeTrendDrawer v-model="trendVisible" />
 
     <el-drawer v-model="create.visible" title="新建盘点单" size="620px" destroy-on-close>
       <div class="drawer-body">
@@ -272,7 +274,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, RefreshLeft, Search } from '@element-plus/icons-vue'
+import { Plus, Refresh, RefreshLeft, Search, TrendCharts } from '@element-plus/icons-vue'
 import {
   api,
   adminSkuOptions,
@@ -300,6 +302,7 @@ import {
   type CategoryNodeLike,
 } from '../utils/stocktake'
 import StocktakeDetailDrawer from '../components/StocktakeDetailDrawer.vue'
+import StocktakeTrendDrawer from '../components/StocktakeTrendDrawer.vue'
 
 const rows = ref<StocktakeRow[]>([])
 const total = ref(0)
@@ -318,6 +321,7 @@ const summary = ref<StocktakeSummary>({
   monthLossQty: 0,
 })
 const detailVisible = ref(false)
+const trendVisible = ref(false)
 const activeId = ref<number | null>(null)
 const categoryOptions = ref<{ id: number; name: string; depth: number }[]>([])
 
