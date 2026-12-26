@@ -81,6 +81,11 @@ const router = createRouter({
           meta: { title: '库存盘点' },
         },
         {
+          path: 'inventory-turnover',
+          component: () => import('./views/InventoryTurnover.vue'),
+          meta: { title: '库存周转' },
+        },
+        {
           path: 'suppliers',
           component: () => import('./views/Suppliers.vue'),
           meta: { title: '供应商' },

@@ -154,10 +154,19 @@ public class InventoryTurnoverService {
         return new InventoryTurnoverViews.RankingView(snapshot.days(), normalized, limit, items);
     }
 
-    /** 单 SKU 逐月销量：点集恒为 {@code months} 个（空月补 0），SKU 不存在时名称与状态为 null。 */
-    public InventoryTurnoverViews.HistoryView skuHistory(String skuIdParam, String monthsParam) {
+    /**
+     * 单 SKU 逐月销量：点集恒为 {@code months} 个（空月补 0），SKU 不存在时名称与状态为 null。
+     *
+     * <p>周转天数与状态**必须用与排行同一个 {@code days} 窗口**算：如果这里改用「近 months 个月」
+     * 折算，同一个 SKU 在页面行上显示慢销、点开抽屉变成呆滞，两套口径立刻打架（M66-2 首轮截图
+     * 就是这么发现的）。所以窗口销量取自 {@link OrderItemMapper#soldQtyBySku} 的全量聚合。
+     */
+    public InventoryTurnoverViews.HistoryView skuHistory(String skuIdParam, String monthsParam,
+                                                         String daysParam) {
         int months = normalizeMonths(monthsParam);
-        LocalDate firstOfThisMonth = LocalDate.now().withDayOfMonth(1);
+        int days = normalizeDays(daysParam);
+        LocalDate today = LocalDate.now();
+        LocalDate firstOfThisMonth = today.withDayOfMonth(1);
         LocalDate firstMonth = firstOfThisMonth.minusMonths(months - 1L);
         LocalDateTime from = firstMonth.atStartOfDay();
         LocalDateTime to = firstOfThisMonth.plusMonths(1).atStartOfDay();
@@ -182,11 +191,16 @@ public class InventoryTurnoverService {
                 stock = nullToZero(sku.getStock());
                 Spu spu = sku.getSpuId() == null ? null : spuMapper.selectById(sku.getSpuId());
                 spuName = spu == null ? null : spu.getName();
+                LocalDateTime windowTo = today.plusDays(1).atStartOfDay();
                 long soldInWindow = 0L;
-                for (Long value : byMonth.values()) {
-                    soldInWindow += value;
+                for (InventoryTurnoverRows.SkuSold sold
+                        : orderItemMapper.soldQtyBySku(windowTo.minusDays(days), windowTo)) {
+                    if (skuId.equals(sold.skuId())) {
+                        soldInWindow = nullToZero(sold.soldQty());
+                        break;
+                    }
                 }
-                turnoverDays = turnoverOf(stock, soldInWindow, months * 30L);
+                turnoverDays = turnoverOf(stock, soldInWindow, days);
                 state = stateOf(stock, soldInWindow, turnoverDays);
             }
         }
@@ -196,8 +210,8 @@ public class InventoryTurnoverService {
             points.add(new InventoryTurnoverViews.HistoryPoint(month, labelOf(month),
                     byMonth.getOrDefault(month, 0L)));
         }
-        return new InventoryTurnoverViews.HistoryView(skuId, skuNo, skuName, spuName, months, stock,
-                turnoverDays, state, state == null ? null : STATE_LABELS.get(state), points);
+        return new InventoryTurnoverViews.HistoryView(skuId, skuNo, skuName, spuName, months, days,
+                stock, turnoverDays, state, state == null ? null : STATE_LABELS.get(state), points);
     }
 
     /** 一次把「在售 SKU + 商品名 + 区间销量」拉全并逐行算指标，汇总与排行共用（不写第二套查询）。 */

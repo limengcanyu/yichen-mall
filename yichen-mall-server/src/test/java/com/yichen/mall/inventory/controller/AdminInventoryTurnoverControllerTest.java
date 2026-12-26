@@ -102,18 +102,20 @@ class AdminInventoryTurnoverControllerTest {
     }
 
     @Test
-    void skuHistoryPassesSkuIdAndMonths() throws Exception {
-        when(turnoverService.skuHistory(any(), any())).thenReturn(
+    void skuHistoryPassesSkuIdMonthsAndDays() throws Exception {
+        when(turnoverService.skuHistory(any(), any(), any())).thenReturn(
                 new InventoryTurnoverViews.HistoryView(1000L, "SP000100-0001", "曜石黑", "易宸手机",
-                        6, 120, new BigDecimal("3600.0"), "DEAD", "呆滞", List.of()));
+                        6, 90, 120, new BigDecimal("3600.0"), "DEAD", "呆滞", List.of()));
 
         mockMvc.perform(get("/api/admin/inventory/turnover/sku-history")
                         .param("skuId", "1000")
-                        .param("months", "6"))
+                        .param("months", "6")
+                        .param("days", "90"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.skuNo").value("SP000100-0001"))
+                .andExpect(jsonPath("$.data.days").value(90))
                 .andExpect(jsonPath("$.data.stateLabel").value("呆滞"));
 
-        verify(turnoverService).skuHistory(eq("1000"), eq("6"));
+        verify(turnoverService).skuHistory(eq("1000"), eq("6"), eq("90"));
     }
 }

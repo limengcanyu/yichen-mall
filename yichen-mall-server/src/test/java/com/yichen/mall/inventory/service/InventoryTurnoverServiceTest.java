@@ -227,10 +227,13 @@ class InventoryTurnoverServiceTest {
     void skuHistoryPadsEmptyMonthsAndComputesTurnover() {
         when(orderItemMapper.soldQtyByMonth(any(), any(), any())).thenReturn(List.of(
                 new InventoryTurnoverRows.MonthSold(monthKey(0), 12L)));
+        // 周转用与排行同一个 90 天窗口的销量（不看 months）
+        when(orderItemMapper.soldQtyBySku(any(), any())).thenReturn(List.of(
+                new InventoryTurnoverRows.SkuSold(7L, 90L)));
         when(skuMapper.selectById(7L)).thenReturn(sku(7L, "SP1-07", 120, 1, "9.90", 100L));
         when(spuMapper.selectById(100L)).thenReturn(spu(100L, "易宸手机"));
 
-        InventoryTurnoverViews.HistoryView view = service.skuHistory("7", "3");
+        InventoryTurnoverViews.HistoryView view = service.skuHistory("7", "3", "90");
 
         assertEquals(3, view.months());
         assertEquals(3, view.points().size());
@@ -249,7 +252,7 @@ class InventoryTurnoverServiceTest {
     void skuHistoryToleratesMissingSku() {
         when(orderItemMapper.soldQtyByMonth(any(), any(), any())).thenReturn(List.of());
 
-        InventoryTurnoverViews.HistoryView view = service.skuHistory("999", "abc");
+        InventoryTurnoverViews.HistoryView view = service.skuHistory("999", "abc", "abc");
 
         assertEquals(6, view.months());
         assertEquals(6, view.points().size());
@@ -261,7 +264,7 @@ class InventoryTurnoverServiceTest {
 
     @Test
     void skuHistoryWithoutIdSkipsQueries() {
-        InventoryTurnoverViews.HistoryView view = service.skuHistory(null, "12");
+        InventoryTurnoverViews.HistoryView view = service.skuHistory(null, "12", null);
 
         assertEquals(12, view.months());
         assertEquals(12, view.points().size());

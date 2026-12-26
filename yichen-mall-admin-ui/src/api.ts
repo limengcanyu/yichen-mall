@@ -1575,3 +1575,97 @@ export function logout() {
   localStorage.removeItem(USER_KEY)
   localStorage.removeItem(TENANT_KEY)
 }
+
+// ===== M66 库存周转与呆滞分析（纯读） =====
+
+export type TurnoverState = 'NORMAL' | 'SLOW' | 'DEAD' | 'ZERO' | 'EMPTY'
+
+export interface TurnoverStateBucket {
+  state: TurnoverState | string
+  label: string
+  skuCount: number
+  stockQty: number
+  /** 该状态库存金额；任一行缺成本价则为 null（页面渲染 —） */
+  stockAmount: number | null
+}
+
+export interface InventoryTurnoverSummary {
+  days: number
+  label: string
+  from: string
+  to: string
+  skuCount: number
+  stockQty: number
+  lockedQty: number
+  stockAmount: number | null
+  missingCostCount: number
+  soldQty: number
+  turnoverDays: number | null
+  slowCount: number
+  deadCount: number
+  zeroCount: number
+  states: TurnoverStateBucket[]
+}
+
+export interface TurnoverSkuRow {
+  skuId: number
+  skuNo: string
+  skuName: string
+  spuName: string | null
+  stock: number
+  lockedStock: number
+  costPrice: number | null
+  stockAmount: number | null
+  soldQty: number
+  dailyAvg: number
+  turnoverDays: number | null
+  state: TurnoverState | string
+  stateLabel: string
+}
+
+export interface TurnoverRanking {
+  days: number
+  state: string
+  limit: number
+  items: TurnoverSkuRow[]
+}
+
+export interface TurnoverHistoryPoint {
+  month: string
+  label: string
+  soldQty: number
+}
+
+export interface TurnoverHistory {
+  skuId: number | null
+  skuNo: string | null
+  skuName: string | null
+  spuName: string | null
+  months: number
+  days: number
+  stock: number
+  turnoverDays: number | null
+  state: TurnoverState | string | null
+  stateLabel: string | null
+  points: TurnoverHistoryPoint[]
+}
+
+export function adminInventoryTurnoverSummary(days: number): Promise<InventoryTurnoverSummary> {
+  return api.get('/admin/inventory/turnover/summary', { params: { days } }) as any
+}
+
+export function adminInventoryTurnoverSkus(params: {
+  days: number
+  state?: string
+  limit?: number
+}): Promise<TurnoverRanking> {
+  return api.get('/admin/inventory/turnover/skus', { params }) as any
+}
+
+export function adminInventoryTurnoverHistory(
+  skuId: number,
+  months = 6,
+  days = 90,
+): Promise<TurnoverHistory> {
+  return api.get('/admin/inventory/turnover/sku-history', { params: { skuId, months, days } }) as any
+}

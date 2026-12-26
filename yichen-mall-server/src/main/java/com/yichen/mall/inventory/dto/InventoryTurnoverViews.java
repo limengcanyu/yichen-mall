@@ -97,6 +97,7 @@ public final class InventoryTurnoverViews {
             @Schema(description = "规格名，SKU 不存在时为 null") String skuName,
             @Schema(description = "商品名，未匹配时为 null") String spuName,
             @Schema(description = "统计月数：3 / 6 / 12", example = "6") int months,
+            @Schema(description = "周转口径天数（与排行同一窗口）：30 / 90 / 180", example = "90") int days,
             @Schema(description = "当前可用库存，SKU 不存在时为 0", example = "120") int stock,
             @Schema(description = "当前周转天数，无销量或 SKU 不存在时为 null", example = "3600.0")
             BigDecimal turnoverDays,

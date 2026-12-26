@@ -59,13 +59,16 @@ public class AdminInventoryTurnoverController {
     @Operation(summary = "单 SKU 逐月销量",
             description = "months 只接受 3/6/12，其它值回落 6；点集恒为 months 个（空月补 0）；"
                     + "SKU 不存在时不报错——名称与状态返回 null、点集仍补齐；"
-                    + "周转天数按当前库存 /（区间销量 / months × 30 天）折算，无销量为 null。")
+                    + "周转天数与状态用与排行同一个 days 窗口算（days 只接受 30/90/180，回落 90），"
+                    + "所以同一个 SKU 在列表与抽屉里不会出现两种结论。")
     @GetMapping("/sku-history")
     public R<InventoryTurnoverViews.HistoryView> skuHistory(
             @Parameter(description = "SKU ID", example = "1000")
             @RequestParam(required = false) String skuId,
             @Parameter(description = "统计月数，只接受 3/6/12，其它值回落 6", example = "6")
-            @RequestParam(required = false) String months) {
-        return R.ok(turnoverService.skuHistory(skuId, months));
+            @RequestParam(required = false) String months,
+            @Parameter(description = "周转口径天数，只接受 30/90/180，其它值回落 90", example = "90")
+            @RequestParam(required = false) String days) {
+        return R.ok(turnoverService.skuHistory(skuId, months, days));
     }
 }
