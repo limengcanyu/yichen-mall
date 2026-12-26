@@ -185,6 +185,22 @@ class StocktakeControllerTest {
     }
 
     @Test
+    void trendFallsBackOnNonNumericMonths() throws Exception {
+        when(stocktakeTrendService.trend(null)).thenReturn(new StocktakeTrendViews.TrendView(
+                6, "2026-07-01", "2027-01-01", List.of()));
+
+        mvc.perform(get("/api/admin/stocktakes/trend").param("months", "abc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.months").value(6));
+
+        when(stocktakeTrendService.skuRanking(null, null, null))
+                .thenReturn(new StocktakeTrendViews.RankingView(6, "loss", 10, List.of()));
+        mvc.perform(get("/api/admin/stocktakes/sku-ranking").param("limit", "abc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.limit").value(10));
+    }
+
+    @Test
     void skuRankingPassesFilters() throws Exception {
         when(stocktakeTrendService.skuRanking(6, "gain", 5)).thenReturn(new StocktakeTrendViews.RankingView(
                 6, "gain", 5, List.of(new StocktakeTrendViews.Ranking(

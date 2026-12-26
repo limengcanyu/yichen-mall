@@ -14,7 +14,7 @@
 #      product-bulk / points / comment-reward / sign-in / point-exchange / recon / dashboard / tenant /
 #      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
 #      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
-#      stocktake / tenant-expire 三十八套回归
+#      stocktake / stocktake-trend / tenant-expire 三十九套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -126,7 +126,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 38 套端到端回归 …\n'
+printf '\n[e2e] 开始 39 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -191,6 +191,10 @@ run "采购金额" scripts/purchase_amount_e2e.py
 # 覆盖三种范围、确认期间卖货不吞点差、零差异不写流水、盘亏超出可用整单拒绝，
 # 收尾删单删流水删自建商品并断言汇总与本套基线深度相等
 run "库存盘点" scripts/stocktake_e2e.py
+# 盘点差异趋势（M63）：纯读三视图（月度趋势 / 商品差异排行 / 单 SKU 历史），零建表；
+# 本套自建商品与 SKU，造 4 张跨月完成单（SQL 挪 finished_at）逐月做差，覆盖 months/limit 回落、
+# 空月补零、净=盈−亏逐点、非完成单不进视图，收尾删单删流水删商品并断言趋势与基线深度相等
+run "盘点差异趋势" scripts/stocktake_trend_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 

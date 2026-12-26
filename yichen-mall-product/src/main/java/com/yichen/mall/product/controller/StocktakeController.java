@@ -119,9 +119,9 @@ public class StocktakeController {
                     + "空间补零：始终返回 months 个点。只统计已完成单与已盘行，纯读")
     @GetMapping("/trend")
     public R<StocktakeTrendViews.TrendView> trend(
-            @Parameter(description = "统计月数：3 / 6 / 12，其他值回落 6", example = "6")
-            @RequestParam(required = false) Integer months) {
-        return R.ok(stocktakeTrendService.trend(months));
+            @Parameter(description = "统计月数：3 / 6 / 12，其他值（含非数字）回落 6", example = "6")
+            @RequestParam(required = false) String months) {
+        return R.ok(stocktakeTrendService.trend(numberOrNull(months)));
     }
 
     @Operation(summary = "商品差异排行",
@@ -129,13 +129,14 @@ public class StocktakeController {
                     + "名称取当前主数据、缺失回退盘点快照；差异量永远来自账面快照。纯读")
     @GetMapping("/sku-ranking")
     public R<StocktakeTrendViews.RankingView> skuRanking(
-            @Parameter(description = "统计月数：3 / 6 / 12，其他值回落 6", example = "6")
-            @RequestParam(required = false) Integer months,
+            @Parameter(description = "统计月数：3 / 6 / 12，其他值（含非数字）回落 6", example = "6")
+            @RequestParam(required = false) String months,
             @Parameter(description = "排行方向：loss 盘亏 / gain 盘盈，其他值回落 loss", example = "loss")
             @RequestParam(required = false) String direction,
-            @Parameter(description = "取前 N 条，1~20，默认 10", example = "10")
-            @RequestParam(required = false) Integer limit) {
-        return R.ok(stocktakeTrendService.skuRanking(months, direction, limit));
+            @Parameter(description = "取前 N 条，1~20，默认 10；非数字按默认", example = "10")
+            @RequestParam(required = false) String limit) {
+        return R.ok(stocktakeTrendService.skuRanking(numberOrNull(months), direction,
+                numberOrNull(limit)));
     }
 
     @Operation(summary = "单 SKU 差异历史",
@@ -144,9 +145,9 @@ public class StocktakeController {
     @GetMapping("/sku-history")
     public R<StocktakeTrendViews.SkuHistoryView> skuHistory(
             @Parameter(description = "SKU ID", example = "1000") @RequestParam(required = false) Long skuId,
-            @Parameter(description = "统计月数：3 / 6 / 12，其他值回落 6", example = "12")
-            @RequestParam(required = false) Integer months) {
-        return R.ok(stocktakeTrendService.skuHistory(skuId, months));
+            @Parameter(description = "统计月数：3 / 6 / 12，其他值（含非数字）回落 6", example = "12")
+            @RequestParam(required = false) String months) {
+        return R.ok(stocktakeTrendService.skuHistory(skuId, numberOrNull(months)));
     }
 
     @Operation(summary = "导出盘点明细",
@@ -164,5 +165,17 @@ public class StocktakeController {
             return "system";
         }
         return user.username();
+    }
+
+    /** 查询参数按字符串接、自己转数字：非数字不抛 500，一律当作「没传」走服务层默认。 */
+    private static Integer numberOrNull(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }
