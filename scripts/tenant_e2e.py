@@ -9,8 +9,8 @@
   新建       —— 编码转小写、重复编码 400、编码/名称/密码各类校验、缺省与自定管理员账号均可登录
   令牌租户   —— JWT 里的 tid 等于店铺 id；子店令牌访问别的店的资源看不到
   数据隔离   —— 子店分类与平台分类互不可见、同手机号可在两店各注册一次、账号不跨店
-  初始化     —— 首次 7 类播种（3/1/4/1/1/10/1）、二次全 skipped、initialized 翻转、
-                初始化后可读到本店分类/运费/等级/签到/评价奖励/售后原因、满减默认停用
+  初始化     —— 首次 8 类播种（3/1/4/1/1/10/1/8）、二次全 skipped、initialized 翻转、
+                初始化后可读到本店分类/运费/等级/签到/评价奖励/售后原因/盘点原因、满减默认停用
   编辑       —— 改名/联系人/到期时间生效、编码不可改、清空到期回到长期、不存在 400
   启停       —— 停用后管理员登录/会员登录/公开查店全被拒、列表 status=0 可见、
                 重复停用幂等、重新启用恢复、平台自营不可停用、状态非法 400
@@ -272,20 +272,22 @@ st, r = call("POST", f"/api/admin/tenants/{SHOP_ID}/bootstrap", token=ADMIN)
 boot = data_of((st, r)) or {}
 created = boot.get("created") or {}
 check("首次初始化成功", code_of((st, r)) == 0 and boot.get("tenantId") == SHOP_ID, r)
-check("播种 7 类主数据", set(created) == {"categories", "freightRule", "levels", "signInRule",
-                                        "commentRewardRule", "refundReasons", "promotion"}, created)
+check("播种 8 类主数据", set(created) == {"categories", "freightRule", "levels", "signInRule",
+                                        "commentRewardRule", "refundReasons", "promotion",
+                                        "stocktakeReasons"}, created)
 check("分类 3 条 / 运费 1 条 / 等级 4 档",
       created.get("categories") == 3 and created.get("freightRule") == 1
       and created.get("levels") == 4, created)
-check("签到 1 / 评价奖励 1 / 售后原因 10 / 满减 1",
+check("签到 1 / 评价奖励 1 / 售后原因 10 / 满减 1 / 盘点原因 8",
       created.get("signInRule") == 1 and created.get("commentRewardRule") == 1
-      and created.get("refundReasons") == 10 and created.get("promotion") == 1, created)
+      and created.get("refundReasons") == 10 and created.get("promotion") == 1
+      and created.get("stocktakeReasons") == 8, created)
 check("首次初始化没有跳过项", not boot.get("skipped"), boot)
 
 st, r = call("POST", f"/api/admin/tenants/{SHOP_ID}/bootstrap", token=ADMIN)
 boot2 = data_of((st, r)) or {}
 check("二次初始化幂等：不再新建", code_of((st, r)) == 0 and not (boot2.get("created") or {}), boot2)
-check("二次初始化 7 类全部 skipped", set(boot2.get("skipped") or []) == set(created), boot2)
+check("二次初始化 8 类全部 skipped", set(boot2.get("skipped") or []) == set(created), boot2)
 
 st, r = call("GET", f"/api/admin/tenants?keyword={CODE_A}", token=ADMIN)
 row = (data_of((st, r)) or [{}])[0]
@@ -330,6 +332,10 @@ check("本店签到规则 5 分 / 7 天 / 20 分",
 st, r = call("GET", "/api/mall/comment-reward", token=SUB_TOKEN)
 reward = data_of((st, r)) or {}
 check("本店评价奖励 10 + 20", reward.get("basePoints") == 10 and reward.get("imagePoints") == 20, reward)
+
+st, r = call("GET", "/api/admin/stocktake-reasons", token=SUB_TOKEN)
+st_reasons = data_of((st, r)) or []
+check("本店盘点原因 8 条", len(st_reasons) == 8, len(st_reasons))
 
 st, r = call("GET", "/api/mall/promotions", token=SUB_TOKEN)
 check("开业满减默认停用，进行中活动为空", code_of((st, r)) == 0 and not (data_of((st, r)) or []), r)
