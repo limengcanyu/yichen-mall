@@ -5,8 +5,10 @@ import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.product.dto.StocktakeRequests;
+import com.yichen.mall.product.dto.StocktakeTrendViews;
 import com.yichen.mall.product.dto.StocktakeViews;
 import com.yichen.mall.product.service.StocktakeService;
+import com.yichen.mall.product.service.StocktakeTrendService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,9 +35,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class StocktakeController {
 
     private final StocktakeService stocktakeService;
+    private final StocktakeTrendService stocktakeTrendService;
 
-    public StocktakeController(StocktakeService stocktakeService) {
+    public StocktakeController(StocktakeService stocktakeService,
+                               StocktakeTrendService stocktakeTrendService) {
         this.stocktakeService = stocktakeService;
+        this.stocktakeTrendService = stocktakeTrendService;
     }
 
     @Operation(summary = "盘点单分页",
@@ -105,6 +110,43 @@ public class StocktakeController {
     @PostMapping("/{id}/cancel")
     public R<StocktakeViews.Detail> cancel(@Parameter(description = "盘点单 ID") @PathVariable Long id) {
         return R.ok(stocktakeService.cancel(id, operator()));
+    }
+
+    // ------------------------------------------------- M63 差异分析（纯读，不改库存）
+
+    @Operation(summary = "盘点差异趋势",
+            description = "按完成月份归集的盘盈/盘亏/净差异与单据数、SKU 数；months 只认 3/6/12（其他值回落 6）。"
+                    + "空间补零：始终返回 months 个点。只统计已完成单与已盘行，纯读")
+    @GetMapping("/trend")
+    public R<StocktakeTrendViews.TrendView> trend(
+            @Parameter(description = "统计月数：3 / 6 / 12，其他值回落 6", example = "6")
+            @RequestParam(required = false) Integer months) {
+        return R.ok(stocktakeTrendService.trend(months));
+    }
+
+    @Operation(summary = "商品差异排行",
+            description = "区间内按 SKU 聚合的盘亏/盘盈排行，只列该方向有量的 SKU，同量按 SKU ID 升序兜底。"
+                    + "名称取当前主数据、缺失回退盘点快照；差异量永远来自账面快照。纯读")
+    @GetMapping("/sku-ranking")
+    public R<StocktakeTrendViews.RankingView> skuRanking(
+            @Parameter(description = "统计月数：3 / 6 / 12，其他值回落 6", example = "6")
+            @RequestParam(required = false) Integer months,
+            @Parameter(description = "排行方向：loss 盘亏 / gain 盘盈，其他值回落 loss", example = "loss")
+            @RequestParam(required = false) String direction,
+            @Parameter(description = "取前 N 条，1~20，默认 10", example = "10")
+            @RequestParam(required = false) Integer limit) {
+        return R.ok(stocktakeTrendService.skuRanking(months, direction, limit));
+    }
+
+    @Operation(summary = "单 SKU 差异历史",
+            description = "该 SKU 在区间内每张已完成单的账面/实盘/差异，按完成时间倒序；"
+                    + "SKU 不存在（或已删除）返回空点集，不报错。纯读")
+    @GetMapping("/sku-history")
+    public R<StocktakeTrendViews.SkuHistoryView> skuHistory(
+            @Parameter(description = "SKU ID", example = "1000") @RequestParam(required = false) Long skuId,
+            @Parameter(description = "统计月数：3 / 6 / 12，其他值回落 6", example = "12")
+            @RequestParam(required = false) Integer months) {
+        return R.ok(stocktakeTrendService.skuHistory(skuId, months));
     }
 
     @Operation(summary = "导出盘点明细",

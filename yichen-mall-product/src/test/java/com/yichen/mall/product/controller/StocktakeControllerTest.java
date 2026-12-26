@@ -3,8 +3,10 @@ package com.yichen.mall.product.controller;
 import com.yichen.mall.framework.web.advice.GlobalExceptionHandler;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.product.dto.StocktakeRequests;
+import com.yichen.mall.product.dto.StocktakeTrendViews;
 import com.yichen.mall.product.dto.StocktakeViews;
 import com.yichen.mall.product.service.StocktakeService;
+import com.yichen.mall.product.service.StocktakeTrendService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -39,14 +41,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class StocktakeControllerTest {
 
     private StocktakeService stocktakeService;
+    private StocktakeTrendService stocktakeTrendService;
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         stocktakeService = mock(StocktakeService.class);
+        stocktakeTrendService = mock(StocktakeTrendService.class);
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
-        mvc = MockMvcBuilders.standaloneSetup(new StocktakeController(stocktakeService))
+        mvc = MockMvcBuilders
+                .standaloneSetup(new StocktakeController(stocktakeService, stocktakeTrendService))
                 .setValidator(validator)
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
@@ -164,6 +169,43 @@ class StocktakeControllerTest {
                 .andExpect(header().string("Content-Type", containsString("text/csv")))
                 .andExpect(header().string("Content-Disposition",
                         containsString("stocktake-PC1-20261226-1200.csv")));
+    }
+
+    @Test
+    void trendPassesMonths() throws Exception {
+        when(stocktakeTrendService.trend(12)).thenReturn(new StocktakeTrendViews.TrendView(
+                12, "2026-01-01", "2027-01-01", List.of(new StocktakeTrendViews.Point(
+                "2026-12", "12月", 2, 37, 40, 5, 9L, 14L, -5L))));
+
+        mvc.perform(get("/api/admin/stocktakes/trend").param("months", "12"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.months").value(12))
+                .andExpect(jsonPath("$.data.points[0].netQty").value(-5))
+                .andExpect(jsonPath("$.data.points[0].label").value("12月"));
+    }
+
+    @Test
+    void skuRankingPassesFilters() throws Exception {
+        when(stocktakeTrendService.skuRanking(6, "gain", 5)).thenReturn(new StocktakeTrendViews.RankingView(
+                6, "gain", 5, List.of(new StocktakeTrendViews.Ranking(
+                1000L, "SP000100-1000", "星辰 X1", "星辰 X1", 3, 11L, 0L, 11L, 2, null))));
+
+        mvc.perform(get("/api/admin/stocktakes/sku-ranking")
+                        .param("months", "6").param("direction", "gain").param("limit", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.direction").value("gain"))
+                .andExpect(jsonPath("$.data.items[0].netQty").value(11));
+    }
+
+    @Test
+    void skuHistoryRequiresSkuId() throws Exception {
+        when(stocktakeTrendService.skuHistory(null, null))
+                .thenThrow(new com.yichen.mall.common.exception.BizException("请指定 SKU"));
+
+        mvc.perform(get("/api/admin/stocktakes/sku-history"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(1000))
+                .andExpect(jsonPath("$.msg").value("请指定 SKU"));
     }
 
     private StocktakeViews.Detail detail(int status) {

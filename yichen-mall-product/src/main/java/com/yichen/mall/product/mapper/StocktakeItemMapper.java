@@ -3,6 +3,7 @@ package com.yichen.mall.product.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yichen.mall.product.dto.StocktakeCounts;
 import com.yichen.mall.product.dto.StocktakeMonthDiff;
+import com.yichen.mall.product.dto.StocktakeTrendRows;
 import com.yichen.mall.product.entity.StocktakeItem;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -39,4 +40,104 @@ public interface StocktakeItemMapper extends BaseMapper<StocktakeItem> {
             + "FROM pms_stocktake_item i JOIN pms_stocktake t ON t.id = i.stocktake_id "
             + "WHERE i.deleted = 0 AND t.deleted = 0 AND t.status = 3 AND t.finished_at >= #{from}")
     StocktakeMonthDiff monthDiff(@Param("from") LocalDateTime from);
+
+    // ------------------------------------------------- M63 差异分析（纯读，三视图同口径）
+
+    /**
+     * 月度趋势分桶（M63）：区间 {@code [from, to)} 内按完成月份聚合。
+     *
+     * <p>空月不在这里补——服务层按月份序列补零，SQL 只出「有单的月」。
+     *
+     * <p>月份用 {@code LEFT(finished_at, 7)}（{@code datetime → "yyyy-MM"}）而不是
+     * {@code DATE_FORMAT(..., '%Y-%m')}：后者会让租户插件（JSqlParser 5.4）在解析同语句里
+     * 后续的 {@code CASE WHEN ... <> ...} 时抛 {@code ParseException}（实测 500），
+     * 换 {@code LEFT} 后正常。别名也不用 {@code month}（与函数名同形）。
+     */
+    @Select("SELECT LEFT(t.finished_at, 7) AS monthKey, "
+            + "COUNT(DISTINCT t.id) AS finishedCount, "
+            + "COUNT(DISTINCT i.sku_id) AS skuCount, "
+            + "SUM(CASE WHEN i.counted_qty IS NOT NULL THEN 1 ELSE 0 END) AS countedLines, "
+            + "SUM(CASE WHEN i.counted_qty IS NOT NULL AND i.counted_qty <> i.book_qty THEN 1 ELSE 0 END) AS diffLines, "
+            + "COALESCE(SUM(CASE WHEN i.counted_qty > i.book_qty THEN i.counted_qty - i.book_qty ELSE 0 END), 0) AS gainQty, "
+            + "COALESCE(SUM(CASE WHEN i.counted_qty < i.book_qty THEN i.book_qty - i.counted_qty ELSE 0 END), 0) AS lossQty "
+            + "FROM pms_stocktake_item i JOIN pms_stocktake t ON t.id = i.stocktake_id "
+            + "WHERE i.deleted = 0 AND t.deleted = 0 AND t.status = 3 "
+            + "AND t.finished_at >= #{from} AND t.finished_at < #{to} "
+            + "GROUP BY LEFT(t.finished_at, 7) "
+            + "ORDER BY LEFT(t.finished_at, 7)")
+    List<StocktakeTrendRows.MonthBucket> monthBuckets(@Param("from") LocalDateTime from,
+                                                      @Param("to") LocalDateTime to);
+
+    /**
+     * 商品差异排行（M63）：区间内按 SKU 聚合，方向只影响 HAVING 与排序（0 差异的 SKU 不进榜）。
+     *
+     * <p>显示名优先取当前主数据（{@code pms_sku} / {@code pms_spu}），缺失回退明细快照；
+     * <b>差异量永远来自明细快照</b>（{@code book_qty}），不因改名改价重算。
+     *
+     * <p>「最近一次的差异」<b>不在这里取</b>：原先用 {@code GROUP_CONCAT(... ORDER BY ...)} 取首段，
+     * 但租户插件（JSqlParser 5.4）解析不了函数内 ORDER BY，接口直接 500。改为由
+     * {@link #skuRecentDiffs} 补一次 IN 查询（≤20 个 SKU × 次数，行数很小），Java 取每个 SKU 首行。
+     */
+    @Select("<script>SELECT i.sku_id AS skuId, "
+            + "COALESCE(MAX(s.sku_no), MAX(i.sku_no)) AS skuNo, "
+            + "COALESCE(MAX(s.name), MAX(i.sku_name)) AS skuName, "
+            + "COALESCE(MAX(p.name), MAX(i.spu_name)) AS spuName, "
+            + "COUNT(*) AS times, "
+            + "COALESCE(SUM(CASE WHEN i.counted_qty &gt; i.book_qty THEN i.counted_qty - i.book_qty ELSE 0 END), 0) AS gainQty, "
+            + "COALESCE(SUM(CASE WHEN i.counted_qty &lt; i.book_qty THEN i.book_qty - i.counted_qty ELSE 0 END), 0) AS lossQty, "
+            + "MAX(t.finished_at) AS lastFinishedAt "
+            + "FROM pms_stocktake_item i "
+            + "JOIN pms_stocktake t ON t.id = i.stocktake_id "
+            + "LEFT JOIN pms_sku s ON s.id = i.sku_id AND s.deleted = 0 "
+            + "LEFT JOIN pms_spu p ON p.id = s.spu_id AND p.deleted = 0 "
+            + "WHERE i.deleted = 0 AND t.deleted = 0 AND t.status = 3 AND i.counted_qty IS NOT NULL "
+            + "AND t.finished_at &gt;= #{from} AND t.finished_at &lt; #{to} "
+            + "GROUP BY i.sku_id "
+            + "<choose>"
+            + "<when test=\"direction == 'gain'\">"
+            + "HAVING COALESCE(SUM(CASE WHEN i.counted_qty &gt; i.book_qty "
+            + "THEN i.counted_qty - i.book_qty ELSE 0 END), 0) &gt; 0 "
+            + "ORDER BY gainQty DESC, i.sku_id ASC "
+            + "</when>"
+            + "<otherwise>"
+            + "HAVING COALESCE(SUM(CASE WHEN i.counted_qty &lt; i.book_qty "
+            + "THEN i.book_qty - i.counted_qty ELSE 0 END), 0) &gt; 0 "
+            + "ORDER BY lossQty DESC, i.sku_id ASC "
+            + "</otherwise>"
+            + "</choose>"
+            + "LIMIT #{limit}</script>")
+    List<StocktakeTrendRows.RankingRow> skuRanking(@Param("from") LocalDateTime from,
+                                                   @Param("to") LocalDateTime to,
+                                                   @Param("direction") String direction,
+                                                   @Param("limit") int limit);
+
+    /**
+     * 排行里的「最近一次差异」（M63）：候补 SKU 在区间内的明细，按 SKU + 完成时间倒序。
+     *
+     * <p>调用方按 {@code skuId} 取<b>首行</b>即最近一次（本查询已排序，不再用窗口函数——
+     * 同 {@link #skuRanking} 注：JSqlParser 5.4 对复杂函数支持有限）。只取 3 列，行数 = 入选 SKU 数 × 被盘次数。
+     */
+    @Select("<script>SELECT i.sku_id AS skuId, (i.counted_qty - i.book_qty) AS diff, "
+            + "t.finished_at AS finishedAt "
+            + "FROM pms_stocktake_item i JOIN pms_stocktake t ON t.id = i.stocktake_id "
+            + "WHERE i.deleted = 0 AND t.deleted = 0 AND t.status = 3 AND i.counted_qty IS NOT NULL "
+            + "AND t.finished_at &gt;= #{from} AND t.finished_at &lt; #{to} "
+            + "AND i.sku_id IN <foreach collection='skuIds' item='skuId' open='(' separator=',' close=')'>#{skuId}</foreach> "
+            + "ORDER BY i.sku_id ASC, t.finished_at DESC, t.id DESC, i.id DESC</script>")
+    List<StocktakeTrendRows.RecentRow> skuRecentDiffs(@Param("skuIds") Collection<Long> skuIds,
+                                                      @Param("from") LocalDateTime from,
+                                                      @Param("to") LocalDateTime to);
+
+    /** 单 SKU 差异历史（M63）：区间内该 SKU 每张已完成单一行，按完成时间倒序。 */
+    @Select("SELECT t.id AS stocktakeId, t.stocktake_no AS stocktakeNo, t.finished_at AS finishedAt, "
+            + "i.sku_no AS skuNo, i.sku_name AS skuName, i.spu_name AS spuName, "
+            + "i.book_qty AS bookQty, i.counted_qty AS countedQty, "
+            + "(i.counted_qty - i.book_qty) AS diffQty "
+            + "FROM pms_stocktake_item i JOIN pms_stocktake t ON t.id = i.stocktake_id "
+            + "WHERE i.deleted = 0 AND t.deleted = 0 AND t.status = 3 AND i.counted_qty IS NOT NULL "
+            + "AND i.sku_id = #{skuId} AND t.finished_at >= #{from} AND t.finished_at < #{to} "
+            + "ORDER BY t.finished_at DESC, t.id DESC, i.id DESC")
+    List<StocktakeTrendRows.HistoryRow> skuHistory(@Param("skuId") Long skuId,
+                                                   @Param("from") LocalDateTime from,
+                                                   @Param("to") LocalDateTime to);
 }
