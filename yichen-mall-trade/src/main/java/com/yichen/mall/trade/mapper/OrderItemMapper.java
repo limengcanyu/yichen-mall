@@ -1,6 +1,7 @@
 package com.yichen.mall.trade.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.yichen.mall.trade.dto.InventoryTurnoverRows;
 import com.yichen.mall.trade.entity.OrderItem;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -73,4 +74,35 @@ public interface OrderItemMapper extends BaseMapper<OrderItem> {
                                          @Param("start") LocalDateTime start,
                                          @Param("end") LocalDateTime end,
                                          @Param("limit") int limit);
+
+    /**
+     * 区间销量按 SKU 聚合（M66 库存周转）：支付时间落在 {@code [start, end)} 的订单明细求和。
+     *
+     * <p>先按 {@code oms_order.idx_pay_time} 圈订单、再用 {@code oms_order_item.idx_order} 关联明细，
+     * 因此不建任何新索引（见 {@code docs/设计_M66-库存周转与呆滞分析.md} 第四节）。
+     *
+     * <p>**退款、取消、超时都不回退**——与 {@code pms_spu.sold_count} 同口径，故不可与 M26 看板
+     * 含退款的 GMV 互相校验。无销量的 SKU 不出行，调用方按 0 补齐。
+     */
+    @Select("SELECT i.sku_id AS sku_id, SUM(i.quantity) AS sold_qty FROM oms_order_item i "
+            + "JOIN oms_order o ON o.id = i.order_id AND o.deleted = 0 "
+            + "  AND o.pay_time >= #{start} AND o.pay_time < #{end} "
+            + "WHERE i.deleted = 0 GROUP BY i.sku_id")
+    List<InventoryTurnoverRows.SkuSold> soldQtyBySku(@Param("start") LocalDateTime start,
+                                                     @Param("end") LocalDateTime end);
+
+    /**
+     * 单 SKU 按月销量（M66 单 SKU 抽屉）：口径同 {@link #soldQtyBySku}，按月分组。
+     *
+     * <p>空月不出行，由调用方按 0 补齐。
+     */
+    @Select("SELECT DATE_FORMAT(o.pay_time, '%Y-%m') AS month, SUM(i.quantity) AS sold_qty "
+            + "FROM oms_order_item i "
+            + "JOIN oms_order o ON o.id = i.order_id AND o.deleted = 0 "
+            + "  AND o.pay_time >= #{start} AND o.pay_time < #{end} "
+            + "WHERE i.deleted = 0 AND i.sku_id = #{skuId} "
+            + "GROUP BY DATE_FORMAT(o.pay_time, '%Y-%m')")
+    List<InventoryTurnoverRows.MonthSold> soldQtyByMonth(@Param("skuId") Long skuId,
+                                                         @Param("start") LocalDateTime start,
+                                                         @Param("end") LocalDateTime end);
 }
