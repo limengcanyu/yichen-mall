@@ -167,7 +167,8 @@ public class RfmService {
         if (row == null) {
             // 会员存在但不在快照里（快照与单查之间被删）：按「本期未消费」兜底，不报错
             row = new MemberRfmViews.MemberRowView(member.id(), member.phone(), member.nickname(),
-                    member.status(), levelNameOf(member.growth()), null, 0L, zero2(), null);
+                    member.status(), levelNameOf(member.growth()), null, 0L, zero2(), null,
+                    timeTextOf(member.createdAt()));
         }
         String segment = snapshot.segmentOfMember().getOrDefault(member.id(), LAPSED);
         Map<String, Object> pointsView = pointService.view(member.id());
@@ -249,7 +250,8 @@ public class RfmService {
         lapsedMembers.sort(LAPSED_ORDER);
         for (MemberRfmRows.MemberRow member : lapsedMembers) {
             lapsed.add(new MemberRfmViews.MemberRowView(member.id(), member.phone(), member.nickname(),
-                    member.status(), levelNameOf(member.growth()), null, 0L, zero2(), null));
+                    member.status(), levelNameOf(member.growth()), null, 0L, zero2(), null,
+                    timeTextOf(member.createdAt())));
         }
         Map<Long, MemberRfmViews.MemberRowView> byMember = new HashMap<>();
         for (MemberRfmViews.MemberRowView row : active) {
@@ -286,7 +288,8 @@ public class RfmService {
         return new MemberRfmViews.MemberRowView(base.member().id(), base.member().phone(),
                 base.member().nickname(), base.member().status(), levelNameOf(base.member().growth()),
                 base.rDays(), base.orders(), base.netAmount(),
-                base.lastPayTime() == null ? null : base.lastPayTime().format(MINUTE));
+                base.lastPayTime() == null ? null : base.lastPayTime().format(MINUTE),
+                timeTextOf(base.member().createdAt()));
     }
 
     private String levelNameOf(Long growth) {
@@ -441,6 +444,10 @@ public class RfmService {
 
     private static long numberOrZero(Object value) {
         return value instanceof Number number ? number.longValue() : 0L;
+    }
+
+    private static String timeTextOf(LocalDateTime value) {
+        return value == null ? null : value.format(MINUTE);
     }
 
     private static String monthLabelOf(String month) {

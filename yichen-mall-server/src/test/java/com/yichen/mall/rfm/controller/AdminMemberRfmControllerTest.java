@@ -80,7 +80,8 @@ class AdminMemberRfmControllerTest {
         when(rfmService.members(any(), any(), any())).thenReturn(new MemberRfmViews.MemberListView(
                 "AT_RISK", "重要挽留客户", 30, 5, 1L,
                 List.of(new MemberRfmViews.MemberRowView(12L, "13900000012", "张三", 1,
-                        "黄金会员", 41, 3L, new BigDecimal("240.00"), "2026-11-15 10:00"))));
+                        "黄金会员", 41, 3L, new BigDecimal("240.00"), "2026-11-15 10:00",
+                        "2026-03-11 15:04"))));
 
         mockMvc.perform(get("/api/admin/members/rfm/members")
                         .param("segment", "at_risk").param("days", "30").param("limit", "5"))

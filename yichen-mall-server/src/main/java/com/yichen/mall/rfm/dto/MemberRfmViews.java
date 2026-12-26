@@ -76,7 +76,9 @@ public final class MemberRfmViews {
             @Schema(description = "本期有效购买笔数（净额 > 0 的订单）", example = "1") long orders,
             @Schema(description = "本期净消费（含运费、扣退款）", example = "3120.00") BigDecimal netAmount,
             @Schema(description = "最近一次有效购买的支付时间；本期未消费为 null")
-            String lastPayTime) {
+            String lastPayTime,
+            @Schema(description = "注册时间（LAPSED 群按它降序，页面在未消费时展示它）",
+                    example = "2026-03-11 15:04") String createdAt) {
     }
 
     /** 群内会员清单。 */
