@@ -1669,3 +1669,118 @@ export function adminInventoryTurnoverHistory(
 ): Promise<TurnoverHistory> {
   return api.get('/admin/inventory/turnover/sku-history', { params: { skuId, months, days } }) as any
 }
+/* ---------- M67 会员 RFM 分层（纯读三端点） ---------- */
+
+export interface RfmThresholds {
+  /** R 阈值：距今天数不大于它算「近」；无活跃会员为 null */
+  rDays: number | null
+  /** F 阈值：有效订单数不小于它算「高频」；无活跃会员为 null */
+  fOrders: number | null
+  /** M 阈值：净消费不小于它算「高价值」；无活跃会员为 null */
+  mAmount: number | null
+}
+
+export interface RfmSegmentRow {
+  code: string
+  name: string
+  memberCount: number
+  memberPercent: number
+  netAmount: number
+  amountPercent: number
+  avgAmount: number
+  action: string
+}
+
+export interface RfmSummary {
+  days: number
+  label: string
+  start: string
+  end: string
+  memberTotal: number
+  activeCount: number
+  lapsedCount: number
+  amountTotal: number
+  /** 活跃会员人均净额；无活跃会员为 null（空 ≠ 0） */
+  avgAmount: number | null
+  thresholds: RfmThresholds
+  segments: RfmSegmentRow[]
+}
+
+export interface RfmMemberRow {
+  memberId: number
+  phone: string
+  nickname: string | null
+  status: number
+  levelName: string
+  /** 未消费为 null */
+  rDays: number | null
+  orders: number
+  netAmount: number
+  lastPayTime: string | null
+  createdAt: string | null
+}
+
+export interface RfmMemberList {
+  segment: string
+  segmentName: string
+  days: number
+  limit: number
+  /** 该群总数，items 可能被 limit 截断 */
+  memberCount: number
+  items: RfmMemberRow[]
+}
+
+export interface RfmMonthPoint {
+  month: string
+  label: string
+  netAmount: number
+}
+
+export interface RfmRecentOrder {
+  orderNo: string
+  payTime: string | null
+  payAmount: number
+  refundedAmount: number
+  status: number | null
+  statusLabel: string | null
+}
+
+export interface RfmProfile {
+  memberId: number
+  phone: string
+  nickname: string | null
+  status: number
+  levelName: string
+  growth: number
+  points: number
+  segment: string
+  segmentName: string
+  rDays: number | null
+  orders: number
+  netAmount: number
+  thresholds: RfmThresholds
+  months: RfmMonthPoint[]
+  recentOrders: RfmRecentOrder[]
+}
+
+export function adminMemberRfmSummary(days: number): Promise<RfmSummary> {
+  return api.get('/admin/members/rfm/summary', { params: { days } }) as any
+}
+
+export function adminMemberRfmMembers(params: {
+  segment: string
+  days: number
+  limit?: number
+}): Promise<RfmMemberList> {
+  return api.get('/admin/members/rfm/members', { params }) as any
+}
+
+export function adminMemberRfmProfile(
+  memberId: number,
+  days: number,
+  months = 12,
+): Promise<RfmProfile> {
+  return api.get(`/admin/members/rfm/members/${memberId}/profile`, {
+    params: { days, months },
+  }) as any
+}

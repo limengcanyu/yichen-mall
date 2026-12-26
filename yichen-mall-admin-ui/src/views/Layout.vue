@@ -186,6 +186,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/comments', title: '评价管理', icon: ChatDotRound },
   { path: '/members', title: '会员', icon: User },
   { path: '/member-levels', title: '会员等级', icon: Medal },
+  { path: '/member-rfm', title: '会员分群', icon: UserFilled },
   { path: '/tenants', title: '店铺管理', icon: Shop, platformOnly: true },
   { path: '/shops', title: '店铺运营', icon: TrendCharts, platformOnly: true },
 ]

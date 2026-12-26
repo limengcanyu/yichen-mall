@@ -136,6 +136,11 @@ const router = createRouter({
           meta: { title: '会员等级' },
         },
         {
+          path: 'member-rfm',
+          component: () => import('./views/MemberRfm.vue'),
+          meta: { title: '会员分群' },
+        },
+        {
           path: 'tenants',
           component: () => import('./views/Tenants.vue'),
           // platformOnly：只有平台自营的管理员能进，子店铺直达也被挡回工作台
