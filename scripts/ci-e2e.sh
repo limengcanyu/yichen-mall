@@ -14,7 +14,8 @@
 #      product-bulk / points / comment-reward / sign-in / point-exchange / recon / dashboard / tenant /
 #      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
 #      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
-#      stocktake / stocktake-trend / stocktake-reason / stocktake-gap / tenant-expire 四十一套回归
+#      stocktake / stocktake-trend / stocktake-reason / stocktake-gap / inventory-turnover /
+#      tenant-expire 四十二套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -126,7 +127,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 41 套端到端回归 …\n'
+printf '\n[e2e] 开始 42 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -203,6 +204,10 @@ run "盘点差异归因" scripts/stocktake_reason_e2e.py
 # 支付扣减 / 取消回补 / 跨单盘点调整 / 已取消单可看 / 分桶顺序与文案 / limit 四档归一 /
 # 21 条截断 / 已删商品 null / 清场。本套自建 2 SKU + 3 张单 + 2 单订单，收尾删单删流水删商品
 run "盘点点差解释" scripts/stocktake_gap_e2e.py
+# 库存周转与呆滞分析（M66）：纯读零 DDL —— 权限 / 基线做差 / 造 15 单销量把 5 个状态打满 /
+# 排行行级口径 / 金额排序 / days·state·limit 三处归一 / 单 SKU 逐月点集与「抽屉与排行同窗口」/
+# 退款不回退 / 下架不参与 / 缺价 null 不当 0 / 清场回基线。本套自建商品 5 SKU + 15 单
+run "库存周转与呆滞" scripts/inventory_turnover_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
