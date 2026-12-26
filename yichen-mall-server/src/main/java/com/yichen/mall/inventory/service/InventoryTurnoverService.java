@@ -113,7 +113,8 @@ public class InventoryTurnoverService {
             long[] slot = byState.getOrDefault(entry.getKey(), new long[2]);
             states.add(new InventoryTurnoverViews.StateBucket(entry.getKey(), entry.getValue(),
                     (int) slot[0], slot[1],
-                    stateMissing.contains(entry.getKey()) ? null
+                    // 空桶不声称「0 元」：没有行就没有金额，与「有行但缺价 → null」区分开
+                    slot[0] == 0 || stateMissing.contains(entry.getKey()) ? null
                             : amountByState.getOrDefault(entry.getKey(),
                                     BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP))));
         }
