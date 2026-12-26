@@ -456,21 +456,20 @@ def main():
               and abs(num((row_d or {}).get("stockAmount"), -1) - 400.00) < 0.01
               and abs(num((row_e or {}).get("stockAmount"), -1) - 45.00) < 0.01,
               [(x or {}).get("stockAmount") for x in (row_a, row_b, row_c, row_d, row_e)])
-        amounts = [num(r.get("stockAmount"), -1) for r in rows]
-        ordered = True
-        seen_missing = False
-        for value in amounts:
-            if value < 0:
-                seen_missing = True
-            elif seen_missing:
-                ordered = False
-        monotonic = all(amounts[i] >= amounts[i + 1]
-                        for i in range(len(amounts) - 1)
-                        if amounts[i] >= 0 and amounts[i + 1] >= 0)
+        # 排序键照 RANKING 逐字复刻：缺价在后 → 金额降序 → 库存降序 → SKU ID 升序。
+        # 干净库里除本套 5 个 SKU 之外全部缺价（演示数据没维护成本价），所以只能整串比键，
+        # 不能像首版那样假设「首行金额最大、末行 SKU ID 最大」（CI 就是在这里红的）。
+        def rank_key(row):
+            amount = row.get("stockAmount")
+            return (1 if amount is None else 0,
+                    -(num(amount) if amount is not None else 0.0),
+                    -int(row.get("stock") or 0),
+                    int(row.get("skuId") or 0))
+
+        keys = [rank_key(r) for r in rows]
         check("排行：按库存金额降序、缺价行沉底、末位按 SKU ID 升序",
-              ordered and monotonic
-              and (len(rows) < 2 or int(rows[-1].get("skuId")) > int(rows[0].get("skuId"))),
-              amounts[:8])
+              all(keys[i] <= keys[i + 1] for i in range(len(keys) - 1)),
+              [r.get("stockAmount") for r in rows[:8]])
         check("排行：只含在售 SKU、锁定库存单独展示",
               all(r.get("skuNo") for r in rows)
               and all(int(r.get("lockedStock") or 0) >= 0 for r in rows), rows[:1])
