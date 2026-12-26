@@ -3,6 +3,35 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.63.0] - 2026-12-26
+
+### Added
+
+- **库存周转与呆滞分析（M66 · 纯读 · 零 DDL）** —— 盘盘点线连着四版（M62 盘点单 / M63 差异趋势 / M64 归因 / M65 点差）已经饱和，可**「仓库里压了多少钱、压了多久」一直没人算**：M55 补货建议只看缺货方向、M26 看板只看流量口径，M61 给了 `cost_price` 之后「库存金额」才第一次算得出来却没有任何页面把它和销量放在一起。本版补上「库存 × 成本价 × 销量」这一页。
+- **`GET /api/admin/inventory/turnover/summary?days=`**：区间汇总 —— `skuCount` / `stockQty` / `lockedQty`（只展示不计价）/ `stockAmount`（任一行缺价则 null）/ `missingCostCount` / `soldQty` / `turnoverDays` / `slowCount` / `deadCount` / `zeroCount` / `states`（五桶，顺序固定 NORMAL / SLOW / DEAD / ZERO / EMPTY，合计恒等于 `skuCount`）。
+- **`GET /api/admin/inventory/turnover/skus?days=&state=&limit=`**：SKU 排行 —— 逐行 `stock / lockedStock / costPrice / stockAmount / soldQty / dailyAvg / turnoverDays / state`；排序 = 库存金额降序（缺价沉底）→ 库存件数降序 → SKU ID 升序。
+- **`GET /api/admin/inventory/turnover/sku-history?skuId=&months=&days=`**：单 SKU 逐月销量 —— 点集恒为 `months` 个（空月补 0），`months` 只认 3 / 6 / 12；`days` 与排行同一窗口。
+- **管理端「库存周转」页**（`views/InventoryTurnover.vue`）：30 / 90 / 180 切换（记忆 `localStorage.yichen_turnover_days`）+ 4 张 KPI + 缺价提示条 + 状态分布条与图例（0 个 SKU 的桶不出现）+ `慢销 / 呆滞 / 零动销 / 全部` 四页签 + 8 列表格 + 页尾口径说明；`utils/inventoryTurnover.ts` 13 纯函数 + 12 例单测。
+- **管理端单 SKU 抽屉**（`InventoryTurnoverSkuDrawer.vue`，560px）：状态胶囊 + 三数卡（可用库存 / 周转天数 / 近 6 月销量）+ 6 个月 CSS 柱（全 0 明说「这 6 个月一件没卖」）+ 三条口径说明。
+
+### Changed
+
+- **销量 = 支付时间落 `[start, end)` 的明细件数，退款 / 取消 / 超时一律不回退**（同 `pms_spu.sold_count`），因此**不可**与 M26 含退款的 GMV 互相校验。
+- **库存金额 = 可用库存 × 成本价**：锁定件只展示不计价；库存 0 恒 `0.00`；缺价即 `null`、任一行缺价则汇总 `null` 并给 `missingCostCount`（延续 M61「空 ≠ 0」）。
+- **只统计在售 SKU（`status = 1`）**：下架货在仓但不参与周转；不做「包含下架」开关。
+- **周转天数 = 库存 ÷（销量 / days）**，1 位小数，`sold = 0` 为 `null`；**状态五分支顺序短路** `EMPTY → ZERO → DEAD(>180) → SLOW(>60) → NORMAL`，阈值 `yichen.mall.inventory.slow-days/dead-days`（`<=0` 用默认，不提供关闭）。
+- **空状态桶金额返回 `null` 而不是 `0.00`**：没有行就没有金额，与「有行但缺价 → null」区分开。
+- **`sku-history` 必须与排行同一个 `days` 窗口**：首版按 `months × 30` 折算，同一 SKU 在页面行是「慢销 160 天」、点开抽屉变「呆滞 320 天」，两套分母各算一套；已把窗口销量取自 `soldQtyBySku`，第 42 套 e2e 用 `days=90 → 75.0/SLOW` 与 `days=30 → 25.0/NORMAL` 交叉断言钉死。
+- **聚合放 `yichen-mall-server` 的 `com.yichen.mall.inventory`**：要同时读 product 与 trade，放 product 会造成反向依赖（同 `DashboardService`）。
+- **不做**：库存金额时间序列 / 历史快照、ABC 分类 / 帕累托 / 安全库存公式、补货联动 / 一键建补货单、预测、导出、图表库、多仓 / 库位 / 批次、跨租户、「包含下架」开关。
+
+### Tests
+
+- 后端 1529 → **1550** 单测（`InventoryTurnoverServiceTest` 16 例 + `AdminInventoryTurnoverControllerTest` 5 例），行覆盖 **86.09%** / 分支 **73.61%**，九个模块门槛与 `spotless:check` 全过。
+- 管理端 535 → **547** 例 / **42** 个文件（`inventoryTurnover.spec.ts` 12 例）；lint / `vue-tsc --noEmit` / build 全绿。H5 291 不变。
+- 新增第 42 套 `scripts/inventory_turnover_e2e.py` **69 项**：权限（三读口）→ 基线 → 自建 1 商品 5 SKU + 15 单把五个状态打满 → 汇总按基线做差 → 排行行级口径 → 排序键整串比对 → `days` / `state` / `limit` 三处归一 → 逐月点集与「抽屉与排行同窗口」交叉断言 → 退款不回退 → 下架不参与 → 缺价 null → 清场回基线。e2e 合计 41 套 2732 项 → **42 套 2802 项**。
+- schema 到 **V46**（本版零 DDL）。
+
 ## [0.62.0] - 2026-12-26
 
 ### Added

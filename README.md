@@ -6,13 +6,13 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-1529%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/badge/coverage-85.9%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
-[![E2E](https://img.shields.io/badge/e2e-41%20suites%20%C2%B7%202732%20asserts-informational.svg)](scripts/ci-e2e.sh)
+[![Tests](https://img.shields.io/badge/tests-1550%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/coverage-86.1%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
+[![E2E](https://img.shields.io/badge/e2e-42%20suites%20%C2%B7%202802%20asserts-informational.svg)](scripts/ci-e2e.sh)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.62.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.62.0)
+[![Release](https://img.shields.io/badge/release-v0.63.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.63.0)
 
 单店 B2C 起家 · 一套部署开多家店 · 模块化单体 · Apache-2.0
 
@@ -34,7 +34,7 @@
 - **一套部署多店**：业务表 `tenant_id` 由 MyBatis-Plus 插件强制隔离，平台超管建店 + 一键初始化主数据 + 跨店运营看板，子店数据互不可见
 - **批量作业**：商品/库存/改价 CSV 导入导出、售后批量审核、订单批量发货，都是「部分成功 + 逐行原因 + 可重试」
 - **能对账的账**：店铺结算单靠看板同一套聚合、支付对账逐笔比渠道账单、供应商对账把到货 / 入库 / 拒收 / 已退 / 待退按月汇总并导出 CSV、库存盘点按账面快照与实盘的差异量调整库存
-- **可复现的质量**：1529 后端单测（行覆盖 85.9%）+ 826 前端单测 + 41 套 e2e（2732 项断言），CI 三 job 并行
+- **可复现的质量**：1550 后端单测（行覆盖 86.1%）+ 838 前端单测 + 42 套 e2e（2802 项断言），CI 三 job 并行
 
 ## 为什么叫「易宸商城」
 
@@ -294,6 +294,7 @@ OpenAPI JSON 在 `http://localhost:8081/v3/api-docs`；生产部署请设 `SWAGG
 - [x] M63 盘点差异趋势与商品差异排行：**纯读 · 零建表**（只补一条 `(tenant_id, status, finished_at)` 索引）——三份视图与 `summary` 同一字面，只算「已完成」单、差异现算：月度趋势（点集恒为 `months` 个、没盘过的月补零）、按 SKU 的盘亏/盘盈排行（`times` 含零差异行、`lastDiff` 取最近一次）、单 SKU 差异历史（倒序）；管理端「差异分析」抽屉 1160px，CSS 双色对称月度柱 + 双栏 TOP10 + 点行展开历史（v0.60.0）
 - [x] M64 盘点差异归因：给差异行补「为什么少」——原因字典（盘盈 / 盘亏 / 通用分方向，只启停不删除，平台自营种 8 条、子店随建店播种）、逐行归因（已完成单可后补，只有「已盘且有差异」的行能归因，整批一个事务）、归因汇总（与 M63 `trend` 同条件，未归因恒排最后）；归因只写 `reason_code` 一列——不动库存、不写流水、不改单据状态；明细只存 code 不落名称快照，改名即时反映到历史统计；管理端详情 1320px 加「归因」列与独立「保存归因」、560px 原因字典抽屉、差异分析「原因分布」块（v0.61.0）
 - [x] M65 盘点点差解释：回答「单子上差异 0，为什么现在少了 5 件」——**纯读 · 零建表**（只补一条 `(tenant_id, sku_id, created_at)` 索引），把 `pms_stock_log` 按一张盘点单的视角摊开：恒等式 `current = book + Σchange + unexplained`，差额**不修正不回填**（流水是旁路，解释不了的部分如实露出）；锁定库存单列不进等式（支付扣减可用不变）；差异量（数错了多少）与点差（期间卖了多少）两个概念分开；`GET /{id}/gaps` 整单解释 + `GET /{id}/gaps/{itemId}/logs?limit=` 期间流水（时间正序、只认 20/50/100/200）；管理端详情 1400px 加「点差」列、720px 解释抽屉（三数卡 + 结论句 + 分桶表 + 流水表）；踩坑：`started_at` 秒精度会让建单同秒内的流水混进区间（e2e 等过秒边界）（v0.62.0）
+- [x] M66 库存周转与呆滞分析：M55 只回答「该补什么」（缺货方向）、M26 看板只回答「卖了多少」（流量口径），M61 给了 `cost_price` 之后「库存金额」才第一次算得出来却没人算——本版把 **库存 × 成本价 × 销量** 放在一起，**纯读 · 零 DDL**（schema 停 V46，先按 `idx_pay_time` 圈订单、再按 `idx_order` 关联明细，现有索引够用）；三条硬口径：销量只看支付时间是否落窗口（退款 / 取消 / 超时不回退，故不可与 M26 含退款的 GMV 互校）、库存金额只算**可用库存**（锁定件只展示不计价，库存 0 恒 0.00，缺价即 null、任一行缺价汇总 null + `missingCostCount`）、只统计在售 SKU（下架货在仓但不参与周转）；周转天数 = 库存 ÷ 日均销量（`sold = 0` 为 null），状态五分支顺序短路 `EMPTY → ZERO → DEAD(>180) → SLOW(>60) → NORMAL`；`GET /summary` 区间五桶互斥完备 + `GET /skus` 排行（金额降序、缺价沉底）+ `GET /sku-history` 逐月点集；管理端「库存周转」页（30/90/180 + 4 KPI + 缺价提示 + 状态分布条 + 四页签 + 8 列表格）与 560px 单 SKU 抽屉；踩坑：空状态桶金额曾返回 0.00、抽屉按 `months × 30` 折算导致同一 SKU 页面「慢销 160 天」抽屉「呆滞 320 天」（已给 `sku-history` 加 `days`，与排行同窗口），e2e 排序断言在干净库（演示成本价全空）被打红后改成整串比键（v0.63.0）
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质与密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 
