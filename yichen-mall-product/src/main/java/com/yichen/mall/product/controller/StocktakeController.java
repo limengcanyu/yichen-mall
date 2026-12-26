@@ -150,6 +150,30 @@ public class StocktakeController {
         return R.ok(stocktakeTrendService.skuHistory(skuId, numberOrNull(months)));
     }
 
+    @Operation(summary = "逐行归因",
+            description = "只写明细的差异原因编码，不碰数量、不动库存、不写流水、不改单据状态；"
+                    + "1/2/3 三种状态都可归因（已完成单可后补），已取消拒绝。只有「已盘且有差异」的行可归因，"
+                    + "零差异与未盘行一律拒；reasonCode 传空串表示清空归类。整批一个事务，任一行不合法整批回滚")
+    @PutMapping("/{id}/reasons")
+    public R<StocktakeViews.Detail> saveReasons(
+            @Parameter(description = "盘点单 ID") @PathVariable Long id,
+            @Valid @RequestBody StocktakeRequests.ReasonBatch request) {
+        return R.ok(stocktakeService.saveReasons(id, request));
+    }
+
+    @Operation(summary = "差异归因汇总",
+            description = "按原因分组的行数与件数 + 未归因合计；计入条件与 /trend 完全一致"
+                    + "（已完成单 + 已盘行 + 差异现算 + 完成时间区间），故同区间件数合计等于该方向 trend 合计。"
+                    + "months 只认 3/6/12（其他值回落 6），direction 只认 loss/gain（其他回落 loss）。纯读")
+    @GetMapping("/reasons")
+    public R<StocktakeViews.ReasonSummaryView> reasonSummary(
+            @Parameter(description = "统计月数：3 / 6 / 12，其他值（含非数字）回落 6", example = "6")
+            @RequestParam(required = false) String months,
+            @Parameter(description = "方向：loss 盘亏 / gain 盘盈，其他值回落 loss", example = "loss")
+            @RequestParam(required = false) String direction) {
+        return R.ok(stocktakeService.reasonSummary(numberOrNull(months), direction));
+    }
+
     @Operation(summary = "导出盘点明细",
             description = "CSV 七列 stocktakeNo,skuNo,skuName,spuName,bookQty,countedQty,diffQty，"
                     + "未盘行 countedQty/diffQty 留空；二进制下载不走 R<T>")

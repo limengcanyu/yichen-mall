@@ -6,7 +6,9 @@ import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.product.dto.CategoryCreateRequest;
+import com.yichen.mall.product.dto.StocktakeRequests;
 import com.yichen.mall.product.service.CategoryService;
+import com.yichen.mall.product.service.StocktakeReasonService;
 import com.yichen.mall.system.entity.SysTenant;
 import com.yichen.mall.system.mapper.SysTenantMapper;
 import com.yichen.mall.trade.dto.FreightRuleRequest;
@@ -49,6 +51,7 @@ public class TenantBootstrapService {
     static final String KEY_COMMENT_REWARD_RULE = "commentRewardRule";
     static final String KEY_REFUND_REASONS = "refundReasons";
     static final String KEY_PROMOTION = "promotion";
+    static final String KEY_STOCKTAKE_REASONS = "stocktakeReasons";
 
     private static final String SQL_EXISTS = "SELECT COUNT(*) FROM %s WHERE tenant_id = ? AND deleted = 0";
     private static final String TABLE_CATEGORY = "pms_category";
@@ -58,6 +61,7 @@ public class TenantBootstrapService {
     private static final String TABLE_COMMENT_REWARD_RULE = "mkt_comment_reward_rule";
     private static final String TABLE_REFUND_REASON = "oms_refund_reason";
     private static final String TABLE_PROMOTION = "mkt_promotion";
+    private static final String TABLE_STOCKTAKE_REASON = "pms_stocktake_reason";
 
     private static final int ENABLED = 1;
     private static final int DEFAULT_SORT_NO = 10;
@@ -72,13 +76,15 @@ public class TenantBootstrapService {
     private final CommentRewardRuleService commentRewardRuleService;
     private final RefundReasonService refundReasonService;
     private final PromotionService promotionService;
+    private final StocktakeReasonService stocktakeReasonService;
 
     public TenantBootstrapService(SysTenantMapper tenantMapper, JdbcTemplate jdbcTemplate,
                                   CategoryService categoryService, FreightRuleService freightRuleService,
                                   MemberLevelService memberLevelService, SignInService signInService,
                                   CommentRewardRuleService commentRewardRuleService,
                                   RefundReasonService refundReasonService,
-                                  PromotionService promotionService) {
+                                  PromotionService promotionService,
+                                  StocktakeReasonService stocktakeReasonService) {
         this.tenantMapper = tenantMapper;
         this.jdbcTemplate = jdbcTemplate;
         this.categoryService = categoryService;
@@ -88,6 +94,7 @@ public class TenantBootstrapService {
         this.commentRewardRuleService = commentRewardRuleService;
         this.refundReasonService = refundReasonService;
         this.promotionService = promotionService;
+        this.stocktakeReasonService = stocktakeReasonService;
     }
 
     /**
@@ -122,6 +129,8 @@ public class TenantBootstrapService {
                 this::seedCommentRewardRule);
         seed(KEY_REFUND_REASONS, TABLE_REFUND_REASON, created, skipped, this::seedRefundReasons);
         seed(KEY_PROMOTION, TABLE_PROMOTION, created, skipped, this::seedPromotion);
+        seed(KEY_STOCKTAKE_REASONS, TABLE_STOCKTAKE_REASON, created, skipped,
+                this::seedStocktakeReasons);
         return new TenantBootstrapResult(tenantId, created, skipped);
     }
 
@@ -234,6 +243,27 @@ public class TenantBootstrapService {
         request.setTiers(List.of(tier("200.00", "30.00"), tier("500.00", "80.00")));
         promotionService.create(request);
         return 1;
+    }
+
+    /** 盘点差异原因：与 V45 的平台自营种子同一套 8 条（新店没有字典就没法归因）。 */
+    private int seedStocktakeReasons() {
+        List<StocktakeReasonSeed> seeds = List.of(
+                new StocktakeReasonSeed("PICK_ERROR", "拣货错发", 2, 10),
+                new StocktakeReasonSeed("LOST", "丢失/短少", 2, 20),
+                new StocktakeReasonSeed("DAMAGED", "破损报废", 2, 30),
+                new StocktakeReasonSeed("INBOUND_MISS", "入库漏记", 2, 40),
+                new StocktakeReasonSeed("RETURN_MISS", "退货未入账", 1, 50),
+                new StocktakeReasonSeed("MISPLACED", "货位串货", 2, 60),
+                new StocktakeReasonSeed("COUNT_ERROR", "盘错更正", 3, 70),
+                new StocktakeReasonSeed("OTHER", "其他", 3, 999));
+        for (StocktakeReasonSeed seed : seeds) {
+            stocktakeReasonService.create(new StocktakeRequests.ReasonSave(
+                    seed.code(), seed.name(), seed.direction(), seed.sortNo(), null));
+        }
+        return seeds.size();
+    }
+
+    private record StocktakeReasonSeed(String code, String name, int direction, int sortNo) {
     }
 
     private static PromotionRequest.Tier tier(String threshold, String discount) {

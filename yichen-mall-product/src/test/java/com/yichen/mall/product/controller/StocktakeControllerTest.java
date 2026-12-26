@@ -224,6 +224,56 @@ class StocktakeControllerTest {
                 .andExpect(jsonPath("$.msg").value("请指定 SKU"));
     }
 
+    @Test
+    void saveReasonsPassesBatchAndReturnsDetail() throws Exception {
+        when(stocktakeService.saveReasons(eq(1L), any())).thenReturn(detail(3));
+
+        mvc.perform(put("/api/admin/stocktakes/1/reasons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"items\":[{\"itemId\":101,\"reasonCode\":\"LOST\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value(3));
+
+        ArgumentCaptor<StocktakeRequests.ReasonBatch> captor =
+                ArgumentCaptor.forClass(StocktakeRequests.ReasonBatch.class);
+        verify(stocktakeService).saveReasons(eq(1L), captor.capture());
+        assertEquals(101L, captor.getValue().items().get(0).itemId());
+        assertEquals("LOST", captor.getValue().items().get(0).reasonCode());
+    }
+
+    @Test
+    void saveReasonsRejectsEmptyItems() throws Exception {
+        mvc.perform(put("/api/admin/stocktakes/1/reasons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"items\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+    }
+
+    @Test
+    void saveReasonsRejectsLongReasonCode() throws Exception {
+        mvc.perform(put("/api/admin/stocktakes/1/reasons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"items\":[{\"itemId\":101,\"reasonCode\":\"" + "A".repeat(33) + "\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+    }
+
+    @Test
+    void reasonSummaryFallsBackOnNonNumericMonths() throws Exception {
+        when(stocktakeService.reasonSummary(null, "loss")).thenReturn(new StocktakeViews.ReasonSummaryView(
+                6, "loss", "2026-07-01", "2027-01-01", 0, 0, List.of(),
+                new StocktakeViews.Unclassified(0, 0)));
+
+        mvc.perform(get("/api/admin/stocktakes/reasons")
+                        .param("months", "abc").param("direction", "loss"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.months").value(6))
+                .andExpect(jsonPath("$.data.unclassified.lines").value(0));
+
+        verify(stocktakeService).reasonSummary(null, "loss");
+    }
+
     private StocktakeViews.Detail detail(int status) {
         return new StocktakeViews.Detail(1L, "PC20261226000001", "12 月全仓盘点", 1, "全量",
                 "全部启用 SKU", status, StocktakeViews.labelOf(status), 2, 0, 0, 0, 0,

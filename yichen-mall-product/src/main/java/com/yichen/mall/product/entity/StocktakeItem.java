@@ -41,8 +41,11 @@ public class StocktakeItem {
     /** 实盘件数，null = 未盘 */
     private Integer countedQty;
 
-    /** 差异原因 */
+    /** 差异原因（自由备注） */
     private String reason;
+
+    /** 差异原因编码（M64 归类键，null = 未归因；只存 code，展示时现查字典） */
+    private String reasonCode;
 
     private Long tenantId;
 
@@ -123,6 +126,14 @@ public class StocktakeItem {
 
     public void setReason(String reason) {
         this.reason = reason;
+    }
+
+    public String getReasonCode() {
+        return reasonCode;
+    }
+
+    public void setReasonCode(String reasonCode) {
+        this.reasonCode = reasonCode;
     }
 
     public Long getTenantId() {

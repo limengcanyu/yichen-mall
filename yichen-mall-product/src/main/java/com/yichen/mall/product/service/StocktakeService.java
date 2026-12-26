@@ -10,12 +10,14 @@ import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.product.dto.StocktakeCounts;
 import com.yichen.mall.product.dto.StocktakeMonthDiff;
+import com.yichen.mall.product.dto.StocktakeReasonRows;
 import com.yichen.mall.product.dto.StocktakeRequests;
 import com.yichen.mall.product.dto.StocktakeViews;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.entity.Stocktake;
 import com.yichen.mall.product.entity.StocktakeItem;
+import com.yichen.mall.product.entity.StocktakeReason;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.product.mapper.StocktakeItemMapper;
@@ -29,6 +31,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -80,6 +83,11 @@ public class StocktakeService {
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.BASIC_ISO_DATE;
 
+    /** 归因汇总的方向入参（与 M63 排行同一套取值）。 */
+    private static final String DIRECTION_GAIN = "gain";
+
+    private static final String DIRECTION_LOSS = "loss";
+
     private static final List<String> EXPORT_HEADERS =
             List.of("stocktakeNo", "skuNo", "skuName", "spuName", "bookQty", "countedQty", "diffQty");
 
@@ -89,6 +97,7 @@ public class StocktakeService {
     private final SpuMapper spuMapper;
     private final CategoryService categoryService;
     private final SkuStockService skuStockService;
+    private final StocktakeReasonService stocktakeReasonService;
     private final CsvCodec csvCodec;
 
     public StocktakeService(StocktakeMapper stocktakeMapper,
@@ -97,6 +106,7 @@ public class StocktakeService {
                             SpuMapper spuMapper,
                             CategoryService categoryService,
                             SkuStockService skuStockService,
+                            StocktakeReasonService stocktakeReasonService,
                             CsvCodec csvCodec) {
         this.stocktakeMapper = stocktakeMapper;
         this.itemMapper = itemMapper;
@@ -104,6 +114,7 @@ public class StocktakeService {
         this.spuMapper = spuMapper;
         this.categoryService = categoryService;
         this.skuStockService = skuStockService;
+        this.stocktakeReasonService = stocktakeReasonService;
         this.csvCodec = csvCodec;
     }
 
@@ -353,6 +364,104 @@ public class StocktakeService {
                     + StocktakeViews.labelOf(latest.getStatus()));
         }
         return detail(id);
+    }
+
+    // ---------------------------------------------------------------- M64 差异归因
+
+    /**
+     * 逐行归因：只写 {@code reason_code}，不碰数量、不动 {@code pms_sku.stock}、不写流水、不改单据状态。
+     *
+     * <p>三条口径：
+     * <ol>
+     *   <li>允许 {@code 1/2/3} 三种状态——<b>已完成单也能后补</b>（归因通常在入账一周后才查清）；</li>
+     *   <li>只有「已盘且有差异」的行可归因：零差异与未盘行一律拒（归因是解释差异，不是给全表打标签）；</li>
+     *   <li>整批一个事务：任一行不合法整批回滚（归因是一次操作，不该像 M45 批量售后那样半成功）。</li>
+     * </ol>
+     * {@code reasonCode} 传空串 / null 表示<b>清空归类</b>，清空不做字典校验。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public StocktakeViews.Detail saveReasons(Long id, StocktakeRequests.ReasonBatch request) {
+        Stocktake entity = require(id);
+        if (Integer.valueOf(Stocktake.STATUS_CANCELED).equals(entity.getStatus())) {
+            throw new BizException("已取消的盘点单不能归因");
+        }
+        Map<Long, String> wanted = new LinkedHashMap<>();
+        for (StocktakeRequests.ItemReason item : request.items()) {
+            if (item == null || item.itemId() == null) {
+                throw new BizException("请选择要归因的明细行");
+            }
+            if (wanted.putIfAbsent(item.itemId(), item.reasonCode()) != null) {
+                throw new BizException("同一明细行只能归因一次：" + item.itemId());
+            }
+        }
+        Map<Long, StocktakeItem> rows = itemsOf(id).stream()
+                .collect(Collectors.toMap(StocktakeItem::getId, item -> item));
+        for (Map.Entry<Long, String> entry : wanted.entrySet()) {
+            StocktakeItem row = rows.get(entry.getKey());
+            if (row == null) {
+                throw new BizException("盘点明细不存在：" + entry.getKey());
+            }
+            if (row.getCountedQty() == null) {
+                throw new BizException(nameOf(row) + "还没盘，无法归因");
+            }
+            int diff = diffOf(row);
+            if (diff == 0) {
+                throw new BizException(nameOf(row) + "没有差异，无需归因");
+            }
+            String code = StocktakeReasonService.normalizeCode(entry.getValue());
+            if (code != null) {
+                code = stocktakeReasonService.resolveForAssign(code, diff);
+            }
+            itemMapper.update(null, new LambdaUpdateWrapper<StocktakeItem>()
+                    .eq(StocktakeItem::getId, entry.getKey())
+                    .eq(StocktakeItem::getStocktakeId, id)
+                    .set(StocktakeItem::getReasonCode, code));
+        }
+        return detail(id);
+    }
+
+    /**
+     * 归因汇总（纯读）：按原因分组的行数与件数 + 未归因合计。
+     *
+     * <p>计入条件与 {@code StocktakeTrendService#trend} <b>完全一致</b>（{@code status = 3} + 已盘 +
+     * 差异现算 + {@code finished_at} 区间），所以同区间的件数合计必然等于该方向 trend 的合计——
+     * e2e 交叉断言守住这条，防两套口径。
+     */
+    public StocktakeViews.ReasonSummaryView reasonSummary(Integer months, String direction) {
+        int normalized = StocktakeTrendService.normalizeMonths(months);
+        StocktakeTrendService.StocktakeTrendRange range =
+                StocktakeTrendService.StocktakeTrendRange.of(normalized);
+        String dir = DIRECTION_GAIN.equalsIgnoreCase(direction) ? DIRECTION_GAIN : DIRECTION_LOSS;
+        Map<String, String> names = new HashMap<>();
+        for (StocktakeReason reason : stocktakeReasonService.listAll()) {
+            names.put(reason.getCode(), reason.getName());
+        }
+        long totalLines = 0;
+        long totalQty = 0;
+        long unclassifiedLines = 0;
+        long unclassifiedQty = 0;
+        List<StocktakeViews.ReasonSummaryRow> rows = new ArrayList<>();
+        for (StocktakeReasonRows.ReasonBucket bucket
+                : itemMapper.reasonBuckets(range.from(), range.to(), dir)) {
+            long lines = nzLong(bucket.lineCount());
+            long qty = nzLong(bucket.qty());
+            totalLines += lines;
+            totalQty += qty;
+            String code = nz(bucket.reasonCode());
+            if (code.isEmpty()) {
+                unclassifiedLines += lines;
+                unclassifiedQty += qty;
+                continue;
+            }
+            // 字典只启停不删除，正常不会缺名；缺失回退编码本身，不隐藏成「其他」
+            rows.add(new StocktakeViews.ReasonSummaryRow(code, names.getOrDefault(code, code), lines, qty));
+        }
+        rows.sort(Comparator.comparingLong((StocktakeViews.ReasonSummaryRow row) -> -row.qty())
+                .thenComparingLong(row -> -row.lines())
+                .thenComparing(StocktakeViews.ReasonSummaryRow::reasonCode));
+        return new StocktakeViews.ReasonSummaryView(normalized, dir, range.fromDate(), range.toDate(),
+                totalLines, totalQty, rows,
+                new StocktakeViews.Unclassified(unclassifiedLines, unclassifiedQty));
     }
 
     // ---------------------------------------------------------------- 导出
@@ -608,6 +717,10 @@ public class StocktakeService {
 
     private static int nz(Integer value) {
         return value == null ? 0 : value;
+    }
+
+    private static long nzLong(Long value) {
+        return value == null ? 0L : value;
     }
 
     private static byte[] withBom(String text) {

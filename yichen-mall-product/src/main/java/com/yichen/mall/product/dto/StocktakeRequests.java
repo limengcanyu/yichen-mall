@@ -50,4 +50,43 @@ public final class StocktakeRequests {
             @Size(max = 2000, message = "一次最多保存 2000 行实盘")
             @Valid List<CountItem> items) {
     }
+
+    // ---------------------------------------------------------------- M64 差异归因
+
+    /** 原因字典新增 / 编辑：{@code code} 只在新增时生效，创建后不可改。 */
+    public record ReasonSave(
+            @Schema(description = "原因编码：大写字母/数字/下划线，2~32 位，创建后不可改", example = "LOST")
+            @Size(max = 32, message = "原因编码最多 32 位") String code,
+            @Schema(description = "原因名称，2~16 字", example = "丢失/短少")
+            @Size(max = 16, message = "原因名称最多 16 字") String name,
+            @Schema(description = "适用方向：1 盘盈 2 盘亏 3 两者，缺省 3", example = "2")
+            @Min(value = 1, message = "适用方向只能是 1/2/3")
+            @Max(value = 3, message = "适用方向只能是 1/2/3") Integer direction,
+            @Schema(description = "排序，0~9999，缺省 10", example = "10")
+            @Min(value = 0, message = "排序只能是 0~9999")
+            @Max(value = 9999, message = "排序只能是 0~9999") Integer sortNo,
+            @Schema(description = "备注，最多 255 字") @Size(max = 255, message = "备注最多 255 字") String remark) {
+    }
+
+    /** 字典启停。 */
+    public record ReasonStatus(
+            @Schema(description = "1 启用 0 停用", example = "1")
+            @NotNull(message = "请选择启用状态")
+            @Min(value = 0, message = "启用状态只能是 0/1")
+            @Max(value = 1, message = "启用状态只能是 0/1") Integer enabled) {
+    }
+
+    /** 归因的一行：{@code reasonCode} 传空串 / null 表示清空归类。 */
+    public record ItemReason(
+            @Schema(description = "盘点明细行 ID", example = "12") @NotNull(message = "请选择盘点明细行") Long itemId,
+            @Schema(description = "原因编码；空串 = 清空归类", example = "LOST")
+            @Size(max = 32, message = "原因编码最多 32 位") String reasonCode) {
+    }
+
+    /** 批量归因（整批一个事务：任一行不合法整批回滚）。 */
+    public record ReasonBatch(
+            @NotEmpty(message = "请至少选择一行归因")
+            @Size(max = 500, message = "一次最多归因 500 行")
+            @Valid List<ItemReason> items) {
+    }
 }

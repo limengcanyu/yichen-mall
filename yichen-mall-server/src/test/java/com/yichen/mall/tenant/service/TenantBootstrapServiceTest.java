@@ -4,6 +4,7 @@ import com.yichen.mall.comment.service.CommentRewardRuleService;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.product.service.CategoryService;
+import com.yichen.mall.product.service.StocktakeReasonService;
 import com.yichen.mall.system.entity.SysTenant;
 import com.yichen.mall.system.mapper.SysTenantMapper;
 import com.yichen.mall.trade.service.FreightRuleService;
@@ -60,6 +61,8 @@ class TenantBootstrapServiceTest {
     private RefundReasonService refundReasonService;
     @Mock
     private PromotionService promotionService;
+    @Mock
+    private StocktakeReasonService stocktakeReasonService;
 
     private TenantBootstrapService service;
 
@@ -67,7 +70,7 @@ class TenantBootstrapServiceTest {
     void setUp() {
         service = new TenantBootstrapService(tenantMapper, jdbcTemplate, categoryService,
                 freightRuleService, memberLevelService, signInService, commentRewardRuleService,
-                refundReasonService, promotionService);
+                refundReasonService, promotionService, stocktakeReasonService);
         TenantContext.clear();
     }
 
@@ -77,7 +80,7 @@ class TenantBootstrapServiceTest {
     }
 
     @Test
-    void bootstrapSeedsSevenKindsInTargetTenant() {
+    void bootstrapSeedsEightKindsInTargetTenant() {
         when(tenantMapper.selectById(TENANT_ID)).thenReturn(tenant(1));
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any())).thenReturn(0);
         // 播种必须在目标租户上下文里执行，否则主数据会落到平台自营
@@ -95,6 +98,7 @@ class TenantBootstrapServiceTest {
         assertEquals(1, result.getCreated().get(TenantBootstrapService.KEY_COMMENT_REWARD_RULE));
         assertEquals(10, result.getCreated().get(TenantBootstrapService.KEY_REFUND_REASONS));
         assertEquals(1, result.getCreated().get(TenantBootstrapService.KEY_PROMOTION));
+        assertEquals(8, result.getCreated().get(TenantBootstrapService.KEY_STOCKTAKE_REASONS));
         assertTrue(result.getSkipped().isEmpty());
 
         verify(categoryService, org.mockito.Mockito.times(3)).create(any());
@@ -103,6 +107,7 @@ class TenantBootstrapServiceTest {
         verify(signInService).adminSave(any());
         verify(commentRewardRuleService).adminSave(any());
         verify(promotionService).create(any());
+        verify(stocktakeReasonService, org.mockito.Mockito.times(8)).create(any());
     }
 
     @Test
@@ -113,9 +118,9 @@ class TenantBootstrapServiceTest {
         TenantBootstrapResult result = service.bootstrap(TENANT_ID);
 
         assertTrue(result.getCreated().isEmpty());
-        assertEquals(7, result.getSkipped().size());
+        assertEquals(8, result.getSkipped().size());
         verifyNoInteractions(categoryService, memberLevelService, refundReasonService,
-                signInService, commentRewardRuleService, promotionService);
+                signInService, commentRewardRuleService, promotionService, stocktakeReasonService);
     }
 
     @Test

@@ -1,18 +1,22 @@
 package com.yichen.mall.product.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.dto.StocktakeCounts;
 import com.yichen.mall.product.dto.StocktakeMonthDiff;
+import com.yichen.mall.product.dto.StocktakeReasonRows;
 import com.yichen.mall.product.dto.StocktakeRequests;
 import com.yichen.mall.product.dto.StocktakeViews;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.entity.Stocktake;
 import com.yichen.mall.product.entity.StocktakeItem;
+import com.yichen.mall.product.entity.StocktakeReason;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
 import com.yichen.mall.product.mapper.StocktakeItemMapper;
@@ -55,6 +59,7 @@ class StocktakeServiceTest {
     private SpuMapper spuMapper;
     private CategoryService categoryService;
     private SkuStockService skuStockService;
+    private StocktakeReasonService stocktakeReasonService;
     private StocktakeService service;
 
     /**
@@ -79,8 +84,9 @@ class StocktakeServiceTest {
         spuMapper = mock(SpuMapper.class);
         categoryService = mock(CategoryService.class);
         skuStockService = mock(SkuStockService.class);
+        stocktakeReasonService = mock(StocktakeReasonService.class);
         service = new StocktakeService(stocktakeMapper, itemMapper, skuMapper, spuMapper,
-                categoryService, skuStockService, new CsvCodec());
+                categoryService, skuStockService, stocktakeReasonService, new CsvCodec());
         when(skuMapper.selectBatchIds(any())).thenReturn(List.of());
         when(spuMapper.selectBatchIds(any())).thenReturn(List.of());
         when(itemMapper.selectList(any())).thenReturn(List.of());
@@ -456,6 +462,139 @@ class StocktakeServiceTest {
         assertTrue(ex.getMessage().contains("盘点单不存在：9"));
     }
 
+    // ---------- 归因（M64） ----------
+
+    @Test
+    void saveReasonsWritesOnlyReasonCodeOnFinishedOrder() {
+        when(stocktakeMapper.selectById(1L)).thenReturn(stocktake(1L, Stocktake.STATUS_FINISHED));
+        when(itemMapper.selectList(any())).thenReturn(List.of(item(101L, 10, 7)));
+        when(stocktakeReasonService.resolveForAssign("LOST", -3)).thenReturn("LOST");
+
+        service.saveReasons(1L, reasonBatch(itemReason(101L, "lost")));
+
+        ArgumentCaptor<Wrapper<StocktakeItem>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(itemMapper).update(isNull(), captor.capture());
+        String set = ((LambdaUpdateWrapper<StocktakeItem>) captor.getValue()).getSqlSet();
+        assertTrue(set.contains("reason_code"));
+        assertTrue(!set.contains("counted_qty") && !set.contains("book_qty"));
+        verify(skuStockService, never()).countAdjust(anyLong(), anyInt(), any(), any(), any());
+    }
+
+    @Test
+    void saveReasonsRejectsCanceledOrder() {
+        when(stocktakeMapper.selectById(1L)).thenReturn(stocktake(1L, Stocktake.STATUS_CANCELED));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.saveReasons(1L, reasonBatch(itemReason(101L, "LOST"))));
+
+        assertTrue(ex.getMessage().contains("已取消的盘点单不能归因"));
+        verify(itemMapper, never()).update(any(), any());
+    }
+
+    @Test
+    void saveReasonsRejectsUncountedRow() {
+        when(stocktakeMapper.selectById(1L)).thenReturn(stocktake(1L, Stocktake.STATUS_FINISHED));
+        when(itemMapper.selectList(any())).thenReturn(List.of(item(101L, 10, null)));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.saveReasons(1L, reasonBatch(itemReason(101L, "LOST"))));
+
+        assertTrue(ex.getMessage().contains("「SKU-11」还没盘，无法归因"));
+    }
+
+    @Test
+    void saveReasonsRejectsZeroDiffRow() {
+        when(stocktakeMapper.selectById(1L)).thenReturn(stocktake(1L, Stocktake.STATUS_FINISHED));
+        when(itemMapper.selectList(any())).thenReturn(List.of(item(101L, 10, 10)));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.saveReasons(1L, reasonBatch(itemReason(101L, "LOST"))));
+
+        assertTrue(ex.getMessage().contains("没有差异，无需归因"));
+        verify(stocktakeReasonService, never()).resolveForAssign(any(), anyInt());
+    }
+
+    @Test
+    void saveReasonsAllowsClearingCode() {
+        when(stocktakeMapper.selectById(1L)).thenReturn(stocktake(1L, Stocktake.STATUS_FINISHED));
+        when(itemMapper.selectList(any())).thenReturn(List.of(item(101L, 10, 7)));
+
+        service.saveReasons(1L, reasonBatch(itemReason(101L, "  ")));
+
+        verify(stocktakeReasonService, never()).resolveForAssign(any(), anyInt());
+        verify(itemMapper, times(1)).update(isNull(), any());
+    }
+
+    @Test
+    void saveReasonsRejectsDuplicateRow() {
+        when(stocktakeMapper.selectById(1L)).thenReturn(stocktake(1L, Stocktake.STATUS_FINISHED));
+        when(itemMapper.selectList(any())).thenReturn(List.of(item(101L, 10, 7)));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.saveReasons(1L, reasonBatch(
+                        itemReason(101L, "LOST"), itemReason(101L, "OTHER"))));
+
+        assertTrue(ex.getMessage().contains("同一明细行只能归因一次：101"));
+    }
+
+    @Test
+    void saveReasonsRejectsUnknownRow() {
+        when(stocktakeMapper.selectById(1L)).thenReturn(stocktake(1L, Stocktake.STATUS_FINISHED));
+        when(itemMapper.selectList(any())).thenReturn(List.of(item(101L, 10, 7)));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.saveReasons(1L, reasonBatch(itemReason(999L, "LOST"))));
+
+        assertTrue(ex.getMessage().contains("盘点明细不存在：999"));
+    }
+
+    @Test
+    void saveReasonsRejectsMissingItemId() {
+        when(stocktakeMapper.selectById(1L)).thenReturn(stocktake(1L, Stocktake.STATUS_FINISHED));
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.saveReasons(1L, reasonBatch(new StocktakeRequests.ItemReason(null, "LOST"))));
+
+        assertTrue(ex.getMessage().contains("请选择要归因的明细行"));
+    }
+
+    @Test
+    void reasonSummaryGroupsByReasonAndKeepsUnclassifiedLast() {
+        when(stocktakeReasonService.listAll()).thenReturn(List.of(reason("LOST", "丢失/短少")));
+        when(itemMapper.reasonBuckets(any(), any(), any())).thenReturn(List.of(
+                new StocktakeReasonRows.ReasonBucket("PICK_ERROR", 1L, 3L),
+                new StocktakeReasonRows.ReasonBucket("LOST", 2L, 8L),
+                new StocktakeReasonRows.ReasonBucket("", 1L, 2L)));
+
+        StocktakeViews.ReasonSummaryView view = service.reasonSummary(6, "loss");
+
+        assertEquals(6, view.months());
+        assertEquals("loss", view.direction());
+        assertEquals(4, view.totalLines());
+        assertEquals(13, view.totalQty());
+        assertEquals(2, view.rows().size());
+        assertEquals("LOST", view.rows().get(0).reasonCode());
+        assertEquals("丢失/短少", view.rows().get(0).reasonName());
+        assertEquals(8, view.rows().get(0).qty());
+        assertEquals("PICK_ERROR", view.rows().get(1).reasonCode());
+        assertEquals("PICK_ERROR", view.rows().get(1).reasonName());
+        assertEquals(1, view.unclassified().lines());
+        assertEquals(2, view.unclassified().qty());
+    }
+
+    @Test
+    void reasonSummaryNormalizesMonthsAndDirection() {
+        when(stocktakeReasonService.listAll()).thenReturn(List.of());
+        when(itemMapper.reasonBuckets(any(), any(), any())).thenReturn(List.of());
+
+        StocktakeViews.ReasonSummaryView view = service.reasonSummary(5, "GAIN");
+
+        assertEquals(6, view.months());
+        assertEquals("gain", view.direction());
+        assertTrue(view.rows().isEmpty());
+        assertEquals(0, view.unclassified().lines());
+    }
+
     // ---------- 造数 ----------
 
     private StocktakeRequests.Create request(int scope, Long categoryId, List<Long> skuIds) {
@@ -464,6 +603,21 @@ class StocktakeServiceTest {
 
     private StocktakeRequests.CountBatch batch(StocktakeRequests.CountItem... items) {
         return new StocktakeRequests.CountBatch(List.of(items));
+    }
+
+    private StocktakeRequests.ReasonBatch reasonBatch(StocktakeRequests.ItemReason... items) {
+        return new StocktakeRequests.ReasonBatch(List.of(items));
+    }
+
+    private StocktakeRequests.ItemReason itemReason(Long itemId, String reasonCode) {
+        return new StocktakeRequests.ItemReason(itemId, reasonCode);
+    }
+
+    private StocktakeReason reason(String code, String name) {
+        StocktakeReason reason = new StocktakeReason();
+        reason.setCode(code);
+        reason.setName(name);
+        return reason;
     }
 
     private StocktakeRequests.CountItem countItem(Long itemId, int countedQty) {

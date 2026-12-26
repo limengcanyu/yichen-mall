@@ -3,6 +3,7 @@ package com.yichen.mall.product.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yichen.mall.product.dto.StocktakeCounts;
 import com.yichen.mall.product.dto.StocktakeMonthDiff;
+import com.yichen.mall.product.dto.StocktakeReasonRows;
 import com.yichen.mall.product.dto.StocktakeTrendRows;
 import com.yichen.mall.product.entity.StocktakeItem;
 import org.apache.ibatis.annotations.Param;
@@ -140,4 +141,41 @@ public interface StocktakeItemMapper extends BaseMapper<StocktakeItem> {
     List<StocktakeTrendRows.HistoryRow> skuHistory(@Param("skuId") Long skuId,
                                                    @Param("from") LocalDateTime from,
                                                    @Param("to") LocalDateTime to);
+
+    // ------------------------------------------------- M64 差异归因（纯读 + 行级归类列）
+
+    /**
+     * 按原因分组的归因汇总（M64）：与 M63 趋势<b>完全同一套计入条件</b>
+     * （{@code status = 3} + {@code counted_qty IS NOT NULL} + {@code finished_at ∈ [from, to)} + 差异现算）。
+     *
+     * <p>三条口径：
+     * <ol>
+     *   <li>{@code direction} 只认 {@code gain} / {@code loss}，只影响「取哪个方向的行」与「件数取正」；</li>
+     *   <li>{@code reason_code} 用 {@code COALESCE(..., '')} 归一，空串即「未归因」（库里是 NULL）；
+     *       行数别名用 {@code lineCount}——{@code LINES} 是 MySQL 关键字，{@code AS lines} 直接 1064；</li>
+     *   <li>件数按方向取正（盘盈 {@code counted − book}、盘亏 {@code book − counted}），
+     *       与 {@code trend} 的 {@code gainQty} / {@code lossQty} 同口径——e2e 会交叉断言两者相等。</li>
+     * </ol>
+     */
+    @Select("<script>SELECT COALESCE(i.reason_code, '') AS reasonCode, COUNT(*) AS lineCount, "
+            + "<choose>"
+            + "<when test=\"direction == 'gain'\">"
+            + "COALESCE(SUM(i.counted_qty - i.book_qty), 0) AS qty "
+            + "FROM pms_stocktake_item i JOIN pms_stocktake t ON t.id = i.stocktake_id "
+            + "WHERE i.deleted = 0 AND t.deleted = 0 AND t.status = 3 AND i.counted_qty IS NOT NULL "
+            + "AND t.finished_at &gt;= #{from} AND t.finished_at &lt; #{to} "
+            + "AND i.counted_qty &gt; i.book_qty "
+            + "</when>"
+            + "<otherwise>"
+            + "COALESCE(SUM(i.book_qty - i.counted_qty), 0) AS qty "
+            + "FROM pms_stocktake_item i JOIN pms_stocktake t ON t.id = i.stocktake_id "
+            + "WHERE i.deleted = 0 AND t.deleted = 0 AND t.status = 3 AND i.counted_qty IS NOT NULL "
+            + "AND t.finished_at &gt;= #{from} AND t.finished_at &lt; #{to} "
+            + "AND i.counted_qty &lt; i.book_qty "
+            + "</otherwise>"
+            + "</choose>"
+            + "GROUP BY COALESCE(i.reason_code, '')</script>")
+    List<StocktakeReasonRows.ReasonBucket> reasonBuckets(@Param("from") LocalDateTime from,
+                                                         @Param("to") LocalDateTime to,
+                                                         @Param("direction") String direction);
 }
