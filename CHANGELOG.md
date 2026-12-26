@@ -3,6 +3,36 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.58.0] - 2026-12-26
+
+### Added
+
+- **采购价与应付金额（M61 · 成本价 / 采购金额 / 到货金额 / 应付金额）** —— 到此为止补货链路只有件数：知道「向华东数码补了 40 件」，但答不出「这批货值多少钱、这个月该付多少」。本版给 SKU 补一个**成本价**，补货单生成时把价**快照**进明细，于是预览、补货单、到货记录、供应商对账与月结导出都多出一层金额：采购金额 = 件数 × 成本价，到货拆成**入库金额**（只算合格 + 让步）与**拒收金额**，而**应付金额 = 入库金额**——拒收件从未入库、退货退的也是拒收件，所以退货不冲减应付是正确的，不是省略。
+- **`V42__purchase_cost.sql`**：`pms_sku.cost_price DECIMAL(10,2)`（可空，空 = 未维护）、`pms_replenish_order_item.cost_price DECIMAL(10,2)`（下单快照）、`pms_replenish_order.total_amount DECIMAL(14,2)`（单头，算不全时为 NULL）。
+- **`PUT /api/admin/skus/{id}/cost-price`**（`@Tag` / `@Operation` 齐备）：body `{costPrice}`，`null` 与 `0` 同义**清空**、正数设置；返回 `{skuId, skuNo, skuName, costPrice}`。校验三条中文文案：`成本价必须大于 0` / `成本价最多两位小数：{原值}`（不四舍五入，直接拒）/ `成本价不能超过 99999999.99`，SKU 不存在报 `SKU 不存在：{id}`。
+- **`SkuCostService`**：成本价唯一写入口，`normalize` 公开 static（`COST_SCALE=2`、`MAX_COST=99999999.99`），`SkuMapper.updateCostPrice` 用 `#{costPrice,jdbcType=DECIMAL}` 显式写 NULL（否则 MyBatis 会跳过 null 字段、清空失效）。
+- **`PurchaseAmounts`**：金额唯一算式（`amountOf` / `totalOf`，`MONEY_SCALE=2`），`public final class` 让列表与详情共用同一份；单头 `totalAmount` 与 `missingCostCount` **只统计有建议量（qty>0）的行**，`missingCostCount` 不落列、走 `ReplenishOrderItemMapper.countMissingCost` 一次 `IN` 批量现算。
+- **金额落到五个视图**：补货预览行（`costPrice` / `amount` / `totalAmount` / `missingCostCount`）、补货单列表与详情（单头 + 逐行）、到货记录（单头 + 逐行 `unitPrice` / `receivedAmount` / `rejectedAmount`）、对账汇总（供应商行 + 合计）、对账明细行；导出 CSV 从 12 列扩到 **15 列**（`receivedAmount` / `rejectedAmount` / `returnedAmount` 插在计数列之前）。
+- **管理端**：商品编辑抽屉的 SKU 表加「成本价」输入（0 或空即清空，前端 `MAX_COST_PRICE` 同口径）与详情列；补货建议表加「单价 / 建议金额」两列与表脚合计；补货单列表与详情、到货抽屉显示本次入库金额（未落库时前端标注为预估）；对账页 KPI 从 5 张扩到 **6 张**（新增「入库金额」）、汇总表加「入库金额」列与合计、明细抽屉加「单价 / 金额（入库 / 拒收）」三列、未维护成本的提示文案。
+- **`utils/purchaseAmount.ts`**（`formatMoney` / `sumMoney` / `amountOf` / `MONEY_DASH` / `MAX_COST_PRICE`）+ `purchaseAmount.spec.ts` 9 例；`utils/replenish.ts` 的 `ReceiptDraft` 加 `costPrice`，新增 `receivedOf` / `rejectedOf` / `receiptAmounts`，`receiptTotals` 改为复用它们（去掉重复的三数计算）。
+
+### Changed
+
+- **空 ≠ 0，贯穿到单元格**：成本价空表示「没维护」，金额链条全为 `null`，页面显示 `—`、CSV 写**空串而不是 `0.00`**。所以管理端**不复用** `utils/money.ts` 的 `formatAmount`（它把空值渲染成 `0.00`，会把「缺价」显示成「免费采购」），单独给了 `formatMoney`。
+- **一行缺价，单头就「算不全」**：`pms_replenish_order.total_amount` 落 `NULL` 并下发 `missingCostCount`，不给部分和（否则「合计 1770」会掩盖还有 3 行没价）。对账侧相反——供应商行金额是 `SUM(CASE WHEN cost_price IS NOT NULL THEN qty*cost_price)`，**部分有价就是有价部分之和**，全缺价才 NULL，缺价行数单独由 `missing_cost_count` 计数、二者语义不混。
+- **金额是快照，改价不回刷**：补货单生成时把当时的成本价写进 `pms_replenish_order_item.cost_price`，此后改 SKU 成本价不动历史单；到货金额也按**快照价**算，不按当前价（对账的明细与导出同理）。
+- **对账金额聚合放在 SQL 层**：件数是整数、价已 2 位小数，`SUM(qty * cost_price)` 与 Java 侧逐行乘加数学等价、无舍入差，故聚合下推 SQL（仅在 `SupplierReconcileQueryMapper` 类注释里论证），而**单头与预览**仍走 Java 一份 `PurchaseAmounts`。
+- **导出金额与页面同源**：`SupplierReconcileService.money()` = `setScale(2, HALF_UP).toPlainString()`，缺价写空串；合计仍由供应商行 Java 累加（跳过 null 行），「合计 = 行求和」在含 null 时依然成立。
+- **两个抽屉跟着列数加宽**：对账明细抽屉 `880px → 1120px`、补货单详情抽屉 `880px → 1040px`——加金额列后 12 列合计（约 994 / 920px）已超过原宽度，右侧金额会被横向滚动裁掉（截图验收时发现，同 M46「7 列塞 672px」那类坑）。
+- **不做**：应付台账 / 付款单 / 预付款核销 / 账期提醒、发票与税率 / 币种、采购价历史与调价流水、比价与多供应商报价、成本结转与毛利、批量改成本价 CSV、金额筛选与排序、到货层单独落金额列。
+
+### Tests
+
+- 后端 1372 → **1403** 单测（+31：`SkuCostServiceTest` 12、`PurchaseAmountsTest` 7、`ReplenishServiceTest` +5、`ReplenishReceiptServiceTest` +2、`SupplierReconcileServiceTest` +5），行覆盖 **85.58%** / 分支 **73.00%**，九个模块门槛（行 ≥70% / 分支 ≥55%）全过，`spotless:check` 通过。
+- 管理端 465 → **480** 例 / **37** 个文件（`purchaseAmount.spec.ts` 9 例：空值三态与 `—`、千分位、超两位截断入参、`sumMoney` 跳 null；`replenish.spec.ts` +6 例：入库/拒收分开计、缺价计数、部分缺价 `null` 传播）；lint / `vue-tsc --noEmit` / build 全绿。H5 291 不变（买家侧不涉及成本价）。
+- 新增第 37 套 `scripts/purchase_amount_e2e.py` **73 项**：成本价接口三态与 5 条中文文案（含「被拒的非法值不写库」）、权限 401/403、预览与单头金额精确到「建议量 × 价」、缺价单头 `null` + `missingCostCount=1`、拆三张单分别覆盖「有价 / 未指定供应商 / 全缺价」三组、**改价后单头与到货金额都不回刷**、需检到货「合格 + 让步」才计入入库金额（708.00 / 拒收 177.00）、免检到货 160.00、缺价行到货 `null` 但件数照常推进、拒收件退货只动 `returnedAmount` 不动入库金额、对账行/合计/导出 15 列同源、全缺价行金额单元格留空、对账三接口纯读（库存与流水条数不变）、清场后汇总与本套基线深度相等。e2e 合计 36 套 2416 项 → **37 套 2491 项**（第 36 套随 CSV 12 → 15 列补 2 条断言，63 → 65 项）。
+- schema 到 **V42**（`V42__purchase_cost.sql`）。
+
 ## [0.57.0] - 2026-12-26
 
 ### Added

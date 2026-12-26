@@ -603,19 +603,20 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 | POST | /api/admin/replenish/rules | ADMIN | 批量保存（按 `skuId` upsert，1~50 条）；同一 SKU 只留一条 |
 | PUT | /api/admin/replenish/rules/{id} | ADMIN | 改单条（`safetyStock`/`coverDays`/`minOrderQty`/`inspectRequired`/`enabled`/`remark`） |
 | PUT | /api/admin/replenish/rules/{id}/status | ADMIN | 启停：`{enabled: 0|1}` |
-| GET | /api/admin/replenish/preview | ADMIN | 实时预览（不落库）：`salesDays`(1~90，缺省 30) / `coverDays`(传值则覆盖各 SKU 规则，试算用) / `keyword` / `onlyLow`；每行带 `inspectRequired`（M58） |
+| GET | /api/admin/replenish/preview | ADMIN | 实时预览（不落库）：`salesDays`(1~90，缺省 30) / `coverDays`(传值则覆盖各 SKU 规则，试算用) / `keyword`（匹配 SKU 编码 / SKU 名称 / 商品名） / `onlyLow`；每行带 `inspectRequired`（M58）与 `costPrice / amount`（M61，缺价时两者都是 `null`），单头带 `totalAmount`（有一行缺价即 `null`）与 `missingCostCount`（只统计 `qty>0` 的行） |
 | POST | /api/admin/replenish/orders | ADMIN | 生成补货单：`{skuIds[]（去重后 1~200）, salesDays?, remark?}`，服务端重算，不缺货的不写明细；**按 `supplier_id` 自动拆单**，返回 `{orderId, replenishNo, created, totalQty, orderCount, splitHint, orders[], skipped[]}`（单张时顶层回填 `orderId/replenishNo`，多张时这两个为 null；`created` 恒为明细总行数） |
 | GET | /api/admin/replenish/orders | ADMIN | 列表：`status`(0 待下单 / 1 已下单 / 2 已取消 / 3 部分到货 / 4 已到货) / `from` / `to`（创建日期，`to` 含当天）/ `pageNo` / `pageSize`，`created_at DESC, id DESC`；每行带 `arrivedQty/remainQty/receivedQty/rejectedQty/receivedAt` |
-| GET | /api/admin/replenish/orders/{id} | ADMIN | 详情：单头 + 明细快照（按 SKU 升序，每行带 `arrivedQty/remainQty/receivedQty/rejectedQty/inspectRequired`）+ `receipts[]`（到货记录，倒序最多 20 条） |
+| GET | /api/admin/replenish/orders/{id} | ADMIN | 详情：单头（带 `totalAmount` 快照与现算的 `missingCostCount`，M61）+ 明细快照（按 SKU 升序，每行带 `arrivedQty/remainQty/receivedQty/rejectedQty/inspectRequired` + `costPrice / amount`）+ `receipts[]`（到货记录，倒序最多 20 条，单头与逐行带 `receivedAmount / rejectedAmount`，M61） |
 | PUT | /api/admin/replenish/orders/{id}/markOrdered | ADMIN | 标记已下单：0 → 1，记 `orderedBy/orderedAt`，可顺带改 `remark` |
 | PUT | /api/admin/replenish/orders/{id}/cancel | ADMIN | 取消：仅 0 → 2（已下单 / 已到货不能取消） |
 | GET | /api/admin/replenish/orders/{id}/export | ADMIN | 导出明细 CSV（不走 `R<T>`）：10 列、`replenish-{单号}.csv`、带 UTF-8 BOM |
-| POST | /api/admin/replenish/orders/{id}/receipts | ADMIN | 登记到货（M56 / M58）：`{items:[{orderItemId, arrivedQty(1~99999), qualifiedQty?, concededQty?, rejectedQty?}], remark?(≤200)}`，`items` 1~200 行、同单内 `orderItemId` 不得重复；仅状态 1/3 可登记；超收 / 行不属于本单 / SKU 已删除整单拒绝；**需检 SKU 必填三数且 `合格+让步+拒收 == arrivedQty`，免检 SKU 传三数直接报错**；入库只加合格 + 让步，拒收只留痕；返回 `{receiptId, receiptNo, arrivedQty, receivedQty, rejectedQty, order, items[]}` |
+| POST | /api/admin/replenish/orders/{id}/receipts | ADMIN | 登记到货（M56 / M58 / M61）：`{items:[{orderItemId, arrivedQty(1~99999), qualifiedQty?, concededQty?, rejectedQty?}], remark?(≤200)}`，`items` 1~200 行、同单内 `orderItemId` 不得重复；仅状态 1/3 可登记；超收 / 行不属于本单 / SKU 已删除整单拒绝；**需检 SKU 必填三数且 `合格+让步+拒收 == arrivedQty`，免检 SKU 传三数直接报错**；入库只加合格 + 让步，拒收只留痕；返回 `{receiptId, receiptNo, arrivedQty, receivedQty, rejectedQty, receivedAmount, order, items[]}`（`receivedAmount` 按**快照价**算，缺价行与缺价单头为 `null`） |
 | GET | /api/admin/replenish/orders/{id}/receipts | ADMIN | 到货记录：倒序、最多 20 条，每条含 `receiptNo/arrivedQty/remark/createdBy/createdAt` 与明细行 `skuNo/skuName/arrivedQty/qualifiedQty/concededQty/rejectedQty/conclusion/conclusionLabel`（M58） |
 
 - **表结构（V36）**：`pms_replenish_rule`（`sku_id` / `safety_stock` / `cover_days` / `min_order_qty` / `enabled` / `remark`）；`pms_replenish_order`（`replenish_no`(`RP` + `yyyyMMdd` + 6 位) / `item_count` / `total_qty` / `status`(0/1/2，V37 扩到 0~4) / `sales_days` / `created_by` / `ordered_by` / `ordered_at` / `remark`）；`pms_replenish_order_item`（`replenish_id` / `sku_id` / `sku_no` / `sku_name` / `spu_name` / `available_stock` / `daily_sales` / `cover_days` / `safety_stock` / `min_order_qty` / `suggest_qty`）。**均不建带 `deleted` 的唯一键**，「同 SKU 同时只允许一张待下单」由服务现查。
 - **到货回填（V37，M56）**：`pms_replenish_order` 加 `arrived_qty`（默认 0）/ `received_at`（首次全部到齐写一次、之后不刷），`pms_replenish_order_item` 加 `arrived_qty`；新表 `pms_replenish_receipt`（`receipt_no`(`RR` + `yyyyMMdd` + 6 位) / `order_id` / `replenish_no` / `arrived_qty` / `remark` / `created_by` / `created_at`）与 `pms_replenish_receipt_item`（`receipt_id` / `order_item_id` / `sku_id` / `sku_no` / `sku_name` / `arrived_qty`）。状态机 `0 待下单 → 1 已下单 → 3 部分到货 → 4 已到货`、`0 → 2 已取消`；到货入库只走 `SkuStockService.receive`（加库存 + `StockLogType.PURCHASE_IN(8)` 流水，`order_no` 记补货单号、`remark` 记到货单号），错数不改到货单、走批量调库存留「人工调整(4)」流水。
 - **到货质检（V39，M58，只加列不建表）**：`pms_replenish_rule.inspect_required`（默认 0 免检）；`pms_replenish_receipt_item` 加 `qualified_qty / conceded_qty / rejected_qty`；`pms_replenish_order_item` 与 `pms_replenish_order` 各加 `received_qty / rejected_qty`；历史数据回填为「全部合格」。硬不变量 `arrived_qty = received_qty + rejected_qty`，库存只加 `received_qty`，拆分快照只在到货明细里（单表明细不落三数）。
+- **金额（V42，M61）**：`pms_sku.cost_price DECIMAL(10,2)`（可空 = 未维护）、`pms_replenish_order_item.cost_price`（下单快照）、`pms_replenish_order.total_amount`（算不全为 NULL）；`missingCostCount` 不落列、按明细现算（只数 `qty>0` 且缺价的行）。
 - **算法只有一份**（`ReplenishService.suggestQty`，package-private static）：`dailySales = 窗口内已付款件数 ÷ salesDays`（2 位 HALF_UP，窗口 `pay_time ∈ [now − salesDays, now)`，只看 `pay_time` 非空）→ `target = ceil(dailySales × coverDays) + safetyStock` → `raw = target − (stock − locked_stock)`，`raw <= 0` 返回 0 → `ceil(raw / minOrderQty) × minOrderQty`。**预览与生成共用这一段代码**，前端传的数值不被采信。
 - **不变量**：`suggest_qty` 恒为 `min_order_qty` 的整数倍且 > 0；拆单分组顺序固定 `supplier_id ASC` 且未指定供应商排最后（同组内按 `sku_id` 升序），**「同 SKU 只允许一张待下单」按 SKU 判定、与供应商无关**，供应商停用不阻断补货（预览给 `supplierInactive`、单头仍写名字快照）；停用规则、停用 SKU、已删除 SKU 不出建议；同 SKU 已有待下单补货单时再次勾选进 `skipped`（原因「已有待下单的补货单」）；补货单任何状态都**不改 `pms_sku.stock`、不写 `pms_stock_log`**。
 - **`skipped` 有原因才可解释**：`SKU 不存在` / `未配置补货参数` / `已有待下单的补货单` / `库存充足，无需补货`；`created = 0` 时不落单。
@@ -649,18 +650,35 @@ curl -s -X POST http://localhost:8081/api/cart/items -H "Authorization: Bearer $
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | /api/admin/supplier-reconcile/summary | ADMIN | 汇总：`from` / `to`（`yyyy-MM-dd` 严格 ISO，必填）/ `supplierId`（**0 = 未指定供应商**）/ `keyword`(≤32 字，匹配供应商编码与名称)；返回 `{from, to, totals{8 数}, rows[]}`，每行 8 数 + `supplierId / supplierCode / supplierName / unspecified` |
-| GET | /api/admin/supplier-reconcile/detail | ADMIN | 明细：同筛选 + `skuNo`（归一为大写去空白）+ `pageNo` / `pageSize`(≤100)；`PageResult`，每行带 `receiptNo / receiptCreatedAt / replenishNo / orderNo? / supplierId / supplierName / skuId / skuNo / skuName / arrivedQty / receivedQty / rejectedQty / returnedQty / pendingReturnQty` |
-| GET | /api/admin/supplier-reconcile/export | ADMIN | 导出 CSV 12 列 `supplierCode,supplierName,from,to,arrivedQty,receivedQty,rejectedQty,returnedQty,pendingReturnQty,receiptCount,orderCount,skuCount`（`text/csv;charset=UTF-8` + BOM，**不走 `R<T>`**），文件名 `supplier-reconcile-yyyyMMdd-HHmm.csv`；明细超 20000 行直接拒绝 |
+| GET | /api/admin/supplier-reconcile/summary | ADMIN | 汇总：`from` / `to`（`yyyy-MM-dd` 严格 ISO，必填）/ `supplierId`（**0 = 未指定供应商**）/ `keyword`(≤32 字，匹配供应商编码与名称)；返回 `{from, to, totals{8 数 + 3 金额 + missingCostCount}, rows[]}`，每行 8 数 + 3 金额（`receivedAmount/rejectedAmount/returnedAmount`，M61）+ `missingCostCount` + `supplierId / supplierCode / supplierName / unspecified` |
+| GET | /api/admin/supplier-reconcile/detail | ADMIN | 明细：同筛选 + `skuNo`（归一为大写去空白）+ `pageNo` / `pageSize`(≤100)；`PageResult`，每行带 `receiptNo / receiptCreatedAt / replenishNo / orderNo? / supplierId / supplierName / skuId / skuNo / skuName / arrivedQty / receivedQty / rejectedQty / returnedQty / pendingReturnQty` + `unitPrice / receivedAmount / rejectedAmount / returnedAmount`（M61，缺价全为 `null`） |
+| GET | /api/admin/supplier-reconcile/export | ADMIN | 导出 CSV **15** 列 `supplierCode,supplierName,from,to,arrivedQty,receivedQty,rejectedQty,returnedQty,pendingReturnQty,receivedAmount,rejectedAmount,returnedAmount,receiptCount,orderCount,skuCount`（`text/csv;charset=UTF-8` + BOM，**不走 `R<T>`**），文件名 `supplier-reconcile-yyyyMMdd-HHmm.csv`；明细超 20000 行直接拒绝；**缺价单元格写空串，不写 `0.00`** |
 
-- **口径（5 数 + 3 计）**：到货 `arrived_qty`、入库 `qualified_qty + conceded_qty`（M58 只加合格 + 让步）、拒收 `rejected_qty`、已退 `returned_qty`、待退 `max(rejected − returned, 0)` 现算；`receiptCount`（到货批次数）、`orderCount`（涉及补货单数）、`skuCount`（`COUNT(DISTINCT sku_id)`）**只出现在区间汇总行，明细行不带**。
+- **口径（5 数 + 3 计 + 3 金额）**：到货 `arrived_qty`、入库 `qualified_qty + conceded_qty`（M58 只加合格 + 让步）、拒收 `rejected_qty`、已退 `returned_qty`、待退 `max(rejected − returned, 0)` 现算；`receiptCount`（到货批次数）、`orderCount`（涉及补货单数）、`skuCount`（`COUNT(DISTINCT sku_id)`）**只出现在区间汇总行，明细行不带**；金额（M61）：入库 `SUM(合格 + 让步) × 快照价`、拒收 `SUM(拒收件 × 快照价)`、退货 `SUM(已退件 × 快照价)`，聚合用 `SUM(CASE WHEN cost_price IS NOT NULL THEN qty*cost_price)` —— **部分有价就是有价部分之和，全缺价才 `null`**，缺价行数另由 `missingCostCount` 计（SQL 里 `SUM(CASE WHEN cost_price IS NULL THEN 1 ELSE 0 END)` 现算，**不落列**）。
 - **时间锚点 = 到货时间**：`pms_replenish_receipt.created_at ∈ [from 00:00, to+1 00:00)`，退货确认时间不参与归集（按退货时间算是第二口径，本版不做）。
 - **「已退」含已建单未确认的占用**（M59 建单即占 `returned_qty`），所以 `已退 + 待退 = 拒收` 恒成立；待退是**查询时刻的实时余额**，不是期末快照。
 - **「未指定供应商」是一等分组**：`supplier_id` 为空的 SKU 汇总成一行（名称「未指定供应商」、`unspecified=true`、CSV `supplierCode` 留空），**恒定排最后、计入合计**；`supplierId=0` 是它的查询过滤值（0 不是合法 id 所以不冲突）。
 - **排序**：未指定最后 → `rejectedQty desc` → `arrivedQty desc` → `supplierId asc`；**合计由供应商行 Java 累加**（不写第二条 SQL），所以「合计 = 行求和」恒成立。
 - **边界报错**：`开始日期不能晚于结束日期` / `统计区间最多 366 天` / `日期格式不正确` / `关键词最多 32 字` / `供应商不存在：{id}` / `明细超过 20000 行，请缩小统计区间后再导出` / 未登录 401。
 - **表结构（V41）**：只给 `pms_replenish_receipt` 加 `idx_receipt_created(tenant_id, created_at)`（窗口查询原索引会全表扫）；供应商过滤复用 M57 的 `idx_replenish_order_supplier`。
-- **不做**：金额 / 采购价 / 应付 / 发票 / 结算冲减、对账单定稿锁定与盖章 PDF 回签、月结快照表、在途统计、供应商质量评分与趋势图、按退货时间的第二口径、跨租户汇总。
+- **不做**：对账单定稿锁定与盖章 PDF 回签、月结快照表、在途统计、供应商质量评分与趋势图、按退货时间的第二口径、跨租户汇总（金额已由 M61 补齐）。
+
+## 采购价与应付金额（/api/admin/skus/{id}/cost-price，M61）
+
+给 SKU 补成本价，补货单生成时**快照**进明细；采购金额 = 件数 × 快照价，**应付金额 = 入库金额**（拒收件从未入库、退货退的也是拒收件，故退货不冲减应付）。
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| PUT | /api/admin/skus/{id}/cost-price | ADMIN | 设置成本价：`{costPrice}`，`null` 与 `0` 同义**清空**、正数设置；返回 `{skuId, skuNo, skuName, costPrice}` |
+
+- **校验只有一份**（`SkuCostService.normalize`，包内可见 static，商品编辑复用）：`> 0`、**超两位小数直接拒绝不四舍五入**、`≤ 99999999.99`；`@Update` 必须写 `#{costPrice,jdbcType=DECIMAL}`，否则 null 清空被 MyBatis 跳过。
+- **金额的唯一算式**：`PurchaseAmounts`（`amountOf` / `totalOf`，`MONEY_SCALE=2`），补货预览行（`costPrice / amount` + 单头 `totalAmount / missingCostCount`）、补货单列表与详情、到货记录（`unitPrice / receivedAmount / rejectedAmount`）都走它；**对账聚合才下推 SQL**（整数 × 2 位小数仍 2 位、与 Java 数学等价，论证在 `SupplierReconcileQueryMapper` 类注释）。
+- **空 ≠ 0**：缺价行 `costPrice` / `amount` / `receivedAmount` 全为 `null`（页面 `—`、CSV 空串）；**一行缺价则单头 `total_amount` 落 `NULL`** 并下发 `missingCostCount`（不落列、`countMissingCost(orderIds)` 一次 IN 现算，只统计 `qty>0` 的行）。
+- **金额是快照**：改 SKU 成本价不回刷历史单，**到货金额也按快照价算**（同 M31 `origin_price`、M57 `supplier_name`）。
+- **到货只把 `qualified + conceded` 计入入库金额**，拒收金额单列；免检行按本次到货；缺价行照常计入件数、金额为 `null`。
+- **边界报错**：`成本价必须大于 0` / `成本价最多两位小数：{原值}` / `成本价不能超过 99999999.99` / `SKU 不存在：{id}` / `设置成本价失败，请重试` / 未登录 401。
+- **表结构（V42）**：`pms_sku.cost_price DECIMAL(10,2)`（可空 = 未维护）、`pms_replenish_order_item.cost_price DECIMAL(10,2)`（下单快照）、`pms_replenish_order.total_amount DECIMAL(14,2)`（算不全为 NULL）。
+- **不做**：应付台账 / 付款单 / 预付款核销 / 账期提醒、发票与税率 / 币种、采购价历史与调价流水、比价与多供应商报价、成本结转与毛利、批量改成本价 CSV、金额筛选与排序、到货层落金额列。
 
 ## 订单状态机
 

@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-58-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.58.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.58.0
+          name: v0.58.0 · 采购价与应付金额（成本价 · 采购/到货/对账金额）
+          body_path: docs/RELEASE_NOTES_v0.58.0.md
+
   release-v0-57-0:
     runs-on: ubuntu-latest
     steps:
@@ -181,14 +193,3 @@ jobs:
           name: v0.44.0 · 管理端订单列表商品明细
           body_path: docs/RELEASE_NOTES_v0.44.0.md
 
-  release-v0-43-0:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Ensure v0.43.0 Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.43.0
-          name: v0.43.0 · 分类树读缓存
-          body_path: docs/RELEASE_NOTES_v0.43.0.md
