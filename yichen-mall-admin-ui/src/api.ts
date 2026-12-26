@@ -1473,6 +1473,84 @@ export function adminStocktakeReasonSummary(params: {
   return api.get('/admin/stocktakes/reasons', { params }) as any
 }
 
+/** 点差分桶：一个 SKU 在期间内某一类流水的笔数与件数（M65）。 */
+export interface StocktakeGapBucket {
+  type: number
+  label: string
+  lineCount: number
+  qty: number
+}
+
+/** 点差解释的一行：账面快照 → 当前库存，中间按流水类型摊开。 */
+export interface StocktakeGapRow {
+  itemId: number
+  skuId: number
+  skuNo: string
+  skuName: string
+  spuName?: string | null
+  bookQty: number
+  countedQty?: number | null
+  diffQty?: number | null
+  currentStock?: number | null
+  buckets: StocktakeGapBucket[]
+  sumChange: number
+  sumLocked: number
+  unexplainedQty?: number | null
+}
+
+/** 整单点差解释：恒等式 current = book + Σchange + unexplained，差额不修正。 */
+export interface StocktakeGapView {
+  stocktakeId: number
+  stocktakeNo: string
+  name: string
+  status: number
+  statusLabel: string
+  startedAt: string
+  asOf: string
+  rows: StocktakeGapRow[]
+  truncated: boolean
+}
+
+/** 期间流水一行（时间正序，最近 N 条）。 */
+export interface StocktakeGapLogRow {
+  id: number
+  changeType: number
+  changeTypeLabel: string
+  changeQty: number
+  lockedQty: number
+  stockAfter?: number | null
+  lockedStockAfter?: number | null
+  orderNo?: string | null
+  operator?: string | null
+  remark?: string | null
+  createdAt: string
+}
+
+export interface StocktakeGapLogView {
+  itemId: number
+  skuId: number
+  skuNo: string
+  skuName: string
+  startedAt: string
+  asOf: string
+  rows: StocktakeGapLogRow[]
+  truncated: boolean
+}
+
+/** 整单点差解释：纯读，1/2/3/4 四种状态都能看。 */
+export function adminStocktakeGaps(id: number): Promise<StocktakeGapView> {
+  return api.get(`/admin/stocktakes/${id}/gaps`) as any
+}
+
+/** 单行期间流水：只认 20/50/100/200，其他回落 100；truncated 表示还有更早的未返回。 */
+export function adminStocktakeGapLogs(
+  id: number,
+  itemId: number,
+  limit?: number,
+): Promise<StocktakeGapLogView> {
+  return api.get(`/admin/stocktakes/${id}/gaps/${itemId}/logs`, { params: { limit } }) as any
+}
+
 /** 管理端 SKU 选项（盘点手工选 SKU 的远程搜索）。 */
 export interface SkuOptionRow {
   id: number

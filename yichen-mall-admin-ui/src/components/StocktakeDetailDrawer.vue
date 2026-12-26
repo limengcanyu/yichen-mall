@@ -2,7 +2,7 @@
   <el-drawer
     :model-value="modelValue"
     title="盘点单详情"
-    size="1320px"
+    size="1400px"
     destroy-on-close
     @update:model-value="onVisible"
   >
@@ -116,6 +116,25 @@
                 <div v-else class="reason-text">{{ row.reason || '—' }}</div>
               </template>
             </el-table-column>
+            <el-table-column label="点差" width="90" align="right">
+              <template #default="{ row }">
+                <el-tooltip
+                  v-if="row.currentStock !== null && row.currentStock !== undefined"
+                  content="点开看这段期间卖了多少 / 补了多少"
+                  placement="top"
+                >
+                  <button
+                    type="button"
+                    class="gap-btn"
+                    :class="`tone-${gapTone(gapOf(row.bookQty, row.currentStock))}`"
+                    @click="openGap(row as unknown as EditRow)"
+                  >
+                    {{ gapText(gapOf(row.bookQty, row.currentStock)) }}
+                  </button>
+                </el-tooltip>
+                <span v-else class="muted">—</span>
+              </template>
+            </el-table-column>
             <el-table-column label="归因" width="196">
               <template #default="{ row }">
                 <el-select
@@ -197,6 +216,12 @@
       </div>
     </template>
   </el-drawer>
+  <StocktakeGapDrawer
+    v-model="gapVisible"
+    :stocktake-id="stocktakeId"
+    :row="gapRow"
+    :as-of="gapAsOf"
+  />
 </template>
 
 <script setup lang="ts">
@@ -207,12 +232,14 @@ import {
   adminStocktakeCancel,
   adminStocktakeConfirm,
   adminStocktakeDetail,
+  adminStocktakeGaps,
   adminStocktakeReasons,
   adminStocktakeSaveCounts,
   adminStocktakeSaveReasons,
   adminStocktakeSubmit,
   exportStocktakeCsv,
   type StocktakeDetail,
+  type StocktakeGapRow,
   type StocktakeReasonRow,
 } from '../api'
 import { saveBlob } from '../utils/csvExport'
@@ -238,6 +265,8 @@ import {
   reasonNameOf,
   reasonOptionsOf,
 } from '../utils/stocktakeReason'
+import { gapOf, gapText, gapTone } from '../utils/stocktakeGap'
+import StocktakeGapDrawer from './StocktakeGapDrawer.vue'
 
 const props = defineProps<{ modelValue: boolean; stocktakeId: number | null }>()
 const emit = defineEmits<{ 'update:modelValue': [boolean]; changed: [] }>()
@@ -270,6 +299,10 @@ const saving = ref(false)
 const assigning = ref(false)
 const acting = ref(false)
 const exporting = ref(false)
+const gapVisible = ref(false)
+const gapRow = ref<StocktakeGapRow | null>(null)
+const gapAsOf = ref<string | null>(null)
+const gapRows = ref<Map<number, StocktakeGapRow>>(new Map())
 
 const editable = computed(() => canEditCounts(detail.value?.status))
 const progress = computed(() => summarizeItems(rows.value))
@@ -331,6 +364,43 @@ function applyDetail(data: StocktakeDetail) {
     })
   }
   origin.value = base
+}
+
+/**
+ * 点差解释的行级数据（M65）：只在点开某一行的点差时整单拉一次，不跟详情一起加载。
+ *
+ * <p>列上显示的 `current − book` 直接用详情里的 `currentStock` 现算，
+ * 点开才需要「按流水类型分组的期间变动」这份材料。
+ */
+async function loadGapRows(): Promise<void> {
+  if (!props.stocktakeId) return
+  const data = await adminStocktakeGaps(props.stocktakeId)
+  const map = new Map<number, StocktakeGapRow>()
+  for (const row of data.rows || []) map.set(row.itemId, row)
+  gapRows.value = map
+  gapAsOf.value = data.asOf || null
+}
+
+async function openGap(row: EditRow) {
+  if (!props.stocktakeId) return
+  if (gapRows.value.size === 0) {
+    loading.value = true
+    try {
+      await loadGapRows()
+    } catch (e) {
+      ElMessage.error(e instanceof Error ? e.message : '加载点差失败')
+      return
+    } finally {
+      loading.value = false
+    }
+  }
+  const found = gapRows.value.get(row.itemId)
+  if (!found) {
+    ElMessage.warning('这张单的明细已变化，请重新打开详情')
+    return
+  }
+  gapRow.value = found
+  gapVisible.value = true
 }
 
 /** 字典拉不到不影响看详情，只是归因列退化成只读展示。 */
@@ -609,6 +679,20 @@ async function exportCsv() {
   color: #374151;
   line-height: 1.5;
 }
+.gap-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.gap-btn:hover {
+  opacity: 0.75;
+}
 .count-input {
   width: 100px;
 }
@@ -622,6 +706,18 @@ async function exportCsv() {
 .loss-text {
   color: #b91c1c;
   font-weight: 650;
+}
+.tone-gain {
+  color: #047857;
+}
+.tone-loss {
+  color: #b91c1c;
+}
+.tone-even {
+  color: #6b7280;
+}
+.tone-none {
+  color: #9ca3af;
 }
 .warn-text {
   color: #b45309;
