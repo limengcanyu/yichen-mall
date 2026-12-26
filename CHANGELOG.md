@@ -3,6 +3,34 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.64.0] - 2026-12-26
+
+### Added
+
+- **会员 RFM 分层（M67 · 纯读 · 零 DDL）** —— 会员域到 M34 只有「等级 / 积分 / 签到」三件事，**没有任何页面回答「谁最值钱、谁正要流失」**：M26 看板只看店、M66 只看货。本版补上会员侧的三份只读视图，把 **R（最近购买）× F（购买频次）× M（净额）** 放进同一张九宫格。
+- **`GET /api/admin/members/rfm/summary?days=`**：`memberTotal / activeCount / lapsedCount / amountTotal / avgAmount / activeRate` + `thresholds{rDays,fOrders,mAmount}` + `segments[]`（九群固定序，每群 `memberCount/share/netAmount/amountShare`）。
+- **`GET /api/admin/members/rfm/members?segment=&days=&limit=`**：某群会员清单 —— `memberId / phone / nickname / status / levelName / rDays / orders / netAmount / lastPayTime / createdAt`，净额降序 → R 升序（LAPSED 按注册时间降序），`limit` 只截 `items` 不截 `memberCount`。
+- **`GET /api/admin/members/rfm/members/{id}/profile?days=&months=`**：单会员画像 —— 三数（带阈值对照）+ 所属群 + 逐月净额点集（恒 `months` 个、空月补 0）+ 最近 10 笔订单（含已退款金额）。
+- **管理端「会员分群」页**（`views/MemberRfm.vue`）：30 / 90 / 180 切换 + 4 张 KPI + 阈值说明条 + 九群 3×3 卡片（左侧色条按群上色）+ 页尾四行口径说明；`utils/memberRfm.ts` 13 纯函数 + 13 例。
+- **管理端两个抽屉**：清单 720px（7 列、LAPSED 时间列显示「未消费 + 注册时间」两行）、画像 620px（三数卡带阈值 + 12 月 CSS 柱 + 最近 10 单，已退款标红）。
+
+### Changed
+
+- **窗口**：`days` 只认 30 / 90 / 180，其它值（含 `abc`）回落 90；区间 `[now − days, now)` 按 `oms_order.pay_time` 左闭右开。
+- **有效订单 = `deleted = 0 AND pay_time IS NOT NULL AND (pay_amount − COALESCE(refunded_amount, 0)) > 0`**，不用状态白名单：取消 / 超时单 `pay_time` 为空天然排除、**全退单不进 F 与 M**、**部分退款按净额计**。
+- **R = 自然日差**（今天 0、昨天 1，负数收敛 0）；**阈值 = 活跃会员中位数**（偶数取中间两数平均，R/F 四舍五入、M 2 位），判定一律含等号。
+- **LAPSED 不参与中位数**，`rDays` 返回 `null`、`orders` 为 0；**空 ≠ 0**：无活跃会员时 `avgAmount` 与三个阈值全为 `null`。
+- **不落分群表、不加缓存**：分群是「窗口 + 阈值」的函数，每次现算（命中 `idx_pay_time`），避免第二套读路径与「刚付完款没进群」的新坑。
+- **不做**：自定义分群规则 / 标签体系 / 人群圈选、触达发送、1~5 分制与雷达图 / 图表库、分群迁移矩阵 / 历史快照、流失预测 / CLV、导出、跨租户、分群结果落表、读缓存。
+
+### Tests
+
+- 后端 1550 → **1575** 单测（`RfmServiceTest` 20 例 + `AdminMemberRfmControllerTest` 5 例），行覆盖 **86.34%** / 分支 **73.96%**，九个模块门槛与 `spotless:check` 全过。
+- 管理端 547 → **560** 例 / 43 个文件（`memberRfm.spec.ts` 13 例）；lint / `vue-tsc --noEmit` / build 全绿。H5 291 不变。
+- 新增第 43 套 `scripts/member_rfm_e2e.py` **62 项**（权限 401/403 → 基线做差 → 1 商品 2 SKU + 9 会员 22 单打散 R·F·M → 四处恒等式 → 阈值与 SQL 独立复刻 → 全退不进 F·M 与部分退款按净额 → 用返回阈值复算群码 → 排序键与 limit 截断 → 四处参数归一 → 画像月点集与最近订单 → 清场回基线）；e2e 42 套 2802 项 → **43 套 2864 项**。
+- 反向证明：把 mapper 的净额条件 `> 0` 临时改为 `>= 0`（让全退单混进 F），脚本红 4 条，回滚后 62/62。
+- schema 停在 **V46**（本版零 DDL）。
+
 ## [0.63.0] - 2026-12-26
 
 ### Added

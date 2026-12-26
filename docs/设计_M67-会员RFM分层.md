@@ -267,6 +267,16 @@ AND pay_amount - refunded_amount > 0 -- 净额 > 0 才算一次有效购买
 
 预估规模：后端 **5 个文件**（新 5：`MemberRfmRows`（聚合行） / `MemberRfmViews`（响应 DTO） / `MemberRfmQueryMapper` / `RfmService` / `AdminMemberRfmController`）+ 2 个测试文件；管理端 **5 个文件**（新 4：`MemberRfm.vue` / `MemberRfmSegmentDrawer.vue` / `MemberRfmProfileDrawer.vue` / `memberRfm.ts` + `memberRfm.spec.ts`；改 2：`api.ts` / `router.ts`）；e2e 1 脚本 + `ci-e2e.sh` 3 处（注释「四十三套」、`开始 43 套`、`run "会员分群"`）；**零 DDL**（schema 停在 V46）。
 
+### 落地实况（v0.64.0，与预估的偏差）
+
+- **后端 5 文件 + 2 测试文件**：`rfm/dto/MemberRfmRows`（4 个位置映射 record）/ `rfm/dto/MemberRfmViews`（8 个响应 record，全字段 `@Schema`）/ `rfm/mapper/MemberRfmQueryMapper`（5 个只读 `@Select`）/ `rfm/service/RfmService` / `rfm/controller/AdminMemberRfmController`；单测 **25 例**（Service 20 + Controller 5），全绿、`spotless:check` 0 violations。
+- **M67-1b 补了一个设计漏掉的字段**：§7.2 要求「未消费会员在时间列显示注册时间」，但 `MemberRowView` 初版只有 `lastPayTime`，LAPSED 群时间列全空。补 `createdAt` + 私有 `timeTextOf(LocalDateTime)`，`viewOf` 与 `lapsed` 两处构造点填 `timeTextOf(member.createdAt())`。教训：**「列要显示什么」要在设计阶段落到字段级**，否则前端只能拿空值凑。
+- **管理端 9 文件**：`utils/memberRfm.ts`（13 纯函数）+ `memberRfm.spec.ts`（13 例）+ `views/MemberRfm.vue` + `components/MemberRfmSegmentDrawer.vue`（720px）+ `components/MemberRfmProfileDrawer.vue`（620px），改 `api.ts`（8 类型 + 3 方法）/ `router.ts` / **`views/Layout.vue`（手写 `menus` 数组，不是路由生成）**；管理端全量 **43 文件 560 例**全绿，lint / `vue-tsc --noEmit` / build 通过；4 张截图（页面 / 清单 / 画像 / LAPSED）。
+- **第 43 套 e2e 62 项**（预估约 65 → 实际 62，但覆盖面更宽）：会员从预估的 5 个扩到 **9 个**（8 个分别买单 + 1 个不消费），否则九群只覆盖 3~4 个、阈值又会因样本太少退化成「全员同群」。实际落点：CHAMPION / LOYAL / POTENTIAL / AT_RISK / KEEP / DEVELOP / HIBERNATE / LAPSED **8 群同时有样本**，`VALUE` 本套无（阈值组合决定，不强凑）。
+- **金额断言从「按单价算」改成「按 mapper 同口径 SQL 现算」**：演示数据里「满减」活动是启用的（满 500 减 80），自建 SKU 单价 1000 的订单实付 **920**，首版按 `1000 × 件数` 断言，四处金额全红。改成先按 mapper 同一条口径用 SQL 现算该会员的 F / M / R，再与接口逐项比 —— 既躲开满减干扰，也真正咬住了「全退不进 F、部分退款按净额」这两条主口径（对比：`B` 会员实付 100 退 70 → 净额 30 且仍计一次 F）。
+- **反向证明**：把 `orderAggBetween` 的 `(pay_amount - COALESCE(refunded_amount, 0)) > 0` 临时改成 `>= 0`（让全退单混进 F），脚本立刻红 4 条（基线阈值复刻、8 人口径、全退不计 F、阈值中位数），回滚后 62/62 —— 说明断言咬的是口径，不是数字巧合。
+- 全量验收：`mvn -B clean verify`（**1575 单测 / 行 86.34% / 分支 73.96%**）+ 管理端四连（560 例）+ H5 291 不碰 + **43 套 2864 项** e2e 全绿 + 4 张截图。
+
 ## 九、边界与风险
 
 - **中位数在小样本下退化**：`fThreshold = 1` 时全员 F 高，分群实际只由 R 与 M 决定。这不是 bug，但页面必须显示真实阈值，否则同一个「重要价值客户」在不同店、不同窗口含义完全不同。
