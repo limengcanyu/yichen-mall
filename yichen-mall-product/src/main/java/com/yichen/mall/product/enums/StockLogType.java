@@ -43,6 +43,19 @@ public enum StockLogType {
         this.label = label;
     }
 
+    /** 类型文案的唯一实现（M65 点差解释用）；未知类型回落「类型N」，不抛异常。 */
+    public static String labelOf(Integer code) {
+        if (code == null) {
+            return "未知";
+        }
+        for (StockLogType type : values()) {
+            if (type.code == code) {
+                return type.label;
+            }
+        }
+        return "类型" + code;
+    }
+
     public int getCode() {
         return code;
     }

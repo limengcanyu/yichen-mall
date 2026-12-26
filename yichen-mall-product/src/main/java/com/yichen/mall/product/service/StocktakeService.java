@@ -652,7 +652,8 @@ public class StocktakeService {
                 .collect(Collectors.toMap(Spu::getId, spu -> nz(spu.getName())));
     }
 
-    private List<StocktakeItem> itemsOf(Long stocktakeId) {
+    /** 明细按 id 升序；包内可见供 {@link StocktakeGapService} 复用（不复制第二份取明细逻辑）。 */
+    List<StocktakeItem> itemsOf(Long stocktakeId) {
         return itemMapper.selectList(new LambdaQueryWrapper<StocktakeItem>()
                 .eq(StocktakeItem::getStocktakeId, stocktakeId)
                 .orderByAsc(StocktakeItem::getId));
@@ -663,7 +664,8 @@ public class StocktakeService {
                 .eq(Stocktake::getStatus, status));
     }
 
-    private Stocktake require(Long id) {
+    /** 取单，不存在报「盘点单不存在」；包内可见供 {@link StocktakeGapService} 复用。 */
+    Stocktake require(Long id) {
         Stocktake entity = id == null ? null : stocktakeMapper.selectById(id);
         if (entity == null) {
             throw new BizException("盘点单不存在：" + id);

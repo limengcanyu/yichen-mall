@@ -4,9 +4,11 @@ import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.framework.web.CsvDownload;
+import com.yichen.mall.product.dto.StocktakeGapViews;
 import com.yichen.mall.product.dto.StocktakeRequests;
 import com.yichen.mall.product.dto.StocktakeTrendViews;
 import com.yichen.mall.product.dto.StocktakeViews;
+import com.yichen.mall.product.service.StocktakeGapService;
 import com.yichen.mall.product.service.StocktakeService;
 import com.yichen.mall.product.service.StocktakeTrendService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,11 +38,14 @@ public class StocktakeController {
 
     private final StocktakeService stocktakeService;
     private final StocktakeTrendService stocktakeTrendService;
+    private final StocktakeGapService stocktakeGapService;
 
     public StocktakeController(StocktakeService stocktakeService,
-                               StocktakeTrendService stocktakeTrendService) {
+                               StocktakeTrendService stocktakeTrendService,
+                               StocktakeGapService stocktakeGapService) {
         this.stocktakeService = stocktakeService;
         this.stocktakeTrendService = stocktakeTrendService;
+        this.stocktakeGapService = stocktakeGapService;
     }
 
     @Operation(summary = "盘点单分页",
@@ -172,6 +177,27 @@ public class StocktakeController {
             @Parameter(description = "方向：loss 盘亏 / gain 盘盈，其他值回落 loss", example = "loss")
             @RequestParam(required = false) String direction) {
         return R.ok(stocktakeService.reasonSummary(numberOrNull(months), direction));
+    }
+
+    @Operation(summary = "盘点点差解释",
+            description = "逐明细行把「生成快照 → 此刻」的库存流水按类型汇总，摊开恒等式"
+                    + "「当前 = 账面 + 期间变动 + 差额」；差额（unexplainedQty）是流水解释不了的部分，"
+                    + "如实返回不修正、不回填。锁定增量单列不进等式。1/2/3/4 四种状态都可看。纯读")
+    @GetMapping("/{id}/gaps")
+    public R<StocktakeGapViews.GapView> gaps(@Parameter(description = "盘点单 ID") @PathVariable Long id) {
+        return R.ok(stocktakeGapService.gaps(id));
+    }
+
+    @Operation(summary = "单行期间流水",
+            description = "该明细 SKU 从盘点单生成到此刻的库存流水，时间正序、只返回最近 N 条；"
+                    + "limit 只认 20/50/100/200（其他值回落 100）。itemId 不属于该单报「盘点明细不存在」。纯读")
+    @GetMapping("/{id}/gaps/{itemId}/logs")
+    public R<StocktakeGapViews.LogView> gapLogs(
+            @Parameter(description = "盘点单 ID") @PathVariable Long id,
+            @Parameter(description = "盘点明细行 ID") @PathVariable Long itemId,
+            @Parameter(description = "最近条数：20 / 50 / 100 / 200，其他值回落 100", example = "100")
+            @RequestParam(required = false) String limit) {
+        return R.ok(stocktakeGapService.logs(id, itemId, numberOrNull(limit)));
     }
 
     @Operation(summary = "导出盘点明细",

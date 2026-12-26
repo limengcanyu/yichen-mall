@@ -2,9 +2,11 @@ package com.yichen.mall.product.controller;
 
 import com.yichen.mall.framework.web.advice.GlobalExceptionHandler;
 import com.yichen.mall.common.api.PageResult;
+import com.yichen.mall.product.dto.StocktakeGapViews;
 import com.yichen.mall.product.dto.StocktakeRequests;
 import com.yichen.mall.product.dto.StocktakeTrendViews;
 import com.yichen.mall.product.dto.StocktakeViews;
+import com.yichen.mall.product.service.StocktakeGapService;
 import com.yichen.mall.product.service.StocktakeService;
 import com.yichen.mall.product.service.StocktakeTrendService;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,16 +44,19 @@ class StocktakeControllerTest {
 
     private StocktakeService stocktakeService;
     private StocktakeTrendService stocktakeTrendService;
+    private StocktakeGapService stocktakeGapService;
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         stocktakeService = mock(StocktakeService.class);
         stocktakeTrendService = mock(StocktakeTrendService.class);
+        stocktakeGapService = mock(StocktakeGapService.class);
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
         mvc = MockMvcBuilders
-                .standaloneSetup(new StocktakeController(stocktakeService, stocktakeTrendService))
+                .standaloneSetup(new StocktakeController(stocktakeService, stocktakeTrendService,
+                        stocktakeGapService))
                 .setValidator(validator)
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
@@ -157,6 +162,41 @@ class StocktakeControllerTest {
         mvc.perform(post("/api/admin/stocktakes/1/cancel"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.statusLabel").value("已取消"));
+    }
+
+    @Test
+    void gapsReturnsRows() throws Exception {
+        when(stocktakeGapService.gaps(1L)).thenReturn(new StocktakeGapViews.GapView(1L,
+                "PC20261226000001", "12 月全量盘点", 3, "已完成", LocalDateTime.now(),
+                LocalDateTime.now(), List.of(new StocktakeGapViews.GapRow(11L, 1000L, "SP000100-1000",
+                "9 号电池", "星辰电池", 50, 50, 0, 45, List.of(new StocktakeGapViews.GapBucket(
+                2, "支付扣减", 3L, -5L)), -5L, 0L, 0L)), false));
+
+        mvc.perform(get("/api/admin/stocktakes/1/gaps"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.rows[0].sumChange").value(-5))
+                .andExpect(jsonPath("$.data.rows[0].unexplainedQty").value(0))
+                .andExpect(jsonPath("$.data.rows[0].buckets[0].label").value("支付扣减"));
+    }
+
+    @Test
+    void gapLogsPassesLimitAndFallsBackOnNonNumeric() throws Exception {
+        when(stocktakeGapService.logs(1L, 11L, 50)).thenReturn(new StocktakeGapViews.LogView(11L,
+                1000L, "SP000100-1000", "9 号电池", LocalDateTime.now(), LocalDateTime.now(),
+                List.of(new StocktakeGapViews.LogRow(1L, 2, "支付扣减", -1, -1, 45, 0, "YC1",
+                        "system", null, LocalDateTime.now())), false));
+        when(stocktakeGapService.logs(1L, 11L, null)).thenReturn(new StocktakeGapViews.LogView(11L,
+                1000L, "SP000100-1000", "9 号电池", LocalDateTime.now(), LocalDateTime.now(),
+                List.of(), true));
+
+        mvc.perform(get("/api/admin/stocktakes/1/gaps/11/logs").param("limit", "50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.rows[0].changeTypeLabel").value("支付扣减"));
+        mvc.perform(get("/api/admin/stocktakes/1/gaps/11/logs").param("limit", "abc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.truncated").value(true));
+
+        verify(stocktakeGapService).logs(1L, 11L, null);
     }
 
     @Test
