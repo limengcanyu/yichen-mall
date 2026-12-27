@@ -3,6 +3,43 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.68.0] - 2026-12-27
+
+### Added
+
+- **应付账期与付款计划（M71）** —— M60 管「对得上多少账」、M69 管「按时」、M70 管「质量」，本版补最后一环：**这些入库的货该什么时候付、已经付了多少、还欠多少、欠了多久。** `V48` 加两列（`pms_supplier.payment_days` 默认 30、`pms_replenish_receipt.payment_days` 到货快照）+ 两表（`pms_payment` / `pms_payment_item`）。
+- **`GET /api/admin/payables/summary?days=&supplierId=&keyword=`**：应付 / 已付 / 未付 / 逾期未付（金额 + 单数 + 家数）+ 金额待补单数 + 在册应付单数；未付金额**账龄 5 桶**（未到期 / 0-30 / 31-60 / 61-90 / 90 以上）；供应商排行（未指定恒最后、计入合计）。
+- **`GET /api/admin/payables?status=&supplierId=&keyword=&pageNo=&pageSize=`**：到货单粒度台账，逾期在前 → 到期日升序 → ID 兜底；**不设时间窗口**。
+- **`GET /api/admin/payables/{receiptId}`**：到货明细行（件数 / 单价 / 行金额，缺价行为空）+ 冲过该单的付款记录（含已撤销）。
+- **`POST /api/admin/payments`** / **`GET /api/admin/payments`** / **`POST /api/admin/payments/{id}/void`**：登记付款（一单冲多家到货单，1~50 行）、付款记录（按付款时间倒序、带冲销明细）、撤销（`0 → 1` 条件更新、重复撤销幂等）。
+- **管理端「应付与付款」页**（`views/Payables.vue`，`#/payables`）：30 / 90 / 180 + 4 KPI + 账龄构成条 + 供应商排行 + 筛选卡 + 9 列台账 + 页尾五段口径；三个抽屉——详情 **1000px**、登记付款 **720px**、付款记录 **1000px**（展开冲销明细 + 撤销）；`utils/payable.ts` 32 例。
+- **供应商页补「账期」**：列表加列、抽屉加输入（0~365 天，默认 30，`0 = 现结`）。
+
+### Changed
+
+- **一条应付 = 一张到货单**：一张补货单分三次到货就是三条应付——分次到货各有各的账期起算日，合并会把晚到的货提前算成逾期。
+- **金额与 M61 完全同源**：`Σ (qualified_qty + conceded_qty) × cost_price`（下单快照，**拒收件不进金额**）；口径只写一遍（`RECEIPT_FROM` 一份派生表骨架，列表 / 计数 / 汇总 / 详情四语句共用）。
+- **缺价不当作 0**：一行缺成本价即整张到货单 `payableAmount = null`（`4 金额待补`），不给「有价部分之和」，且**禁止登记付款**。
+- **到期日 = `DATE(arrived_at) + COALESCE(payment_days, 30)`**；`0 = 现结`（到期日 = 到货当天）；账期只认**到货快照**，改供应商账期不回刷历史单，快照为空按 30 天兜底。
+- **逾期 = 今天 > 到期日 且 未付 > 0**（等于到期日当天不算）；状态现算不落列：`0 未付 / 1 部分已付 / 2 已付清 / 4 金额待补`（`3` 留空）。
+- **已付只认有效付款单**：撤销只置 `status = 1`，明细保留、金额自然释放，不删行、不做负数红冲。
+- **`summary` 有窗口、`list` 不设窗口**（台账从 `1970-01-01` 起算）：三个季度前到货一直没付的单必须看得见。
+- **`summary` 关键词只匹配供应商名**（按供应商分组），`list` 匹配「到货单号 + 供应商名」；**全拒收单（0 元）不进台账**；`supplierId = 0` = 未指定供应商组。
+- **付款是纯财务动作**：不改库存、不写 `pms_stock_log`；并发兜底靠「插完明细后回查 `paidOf`」，超额整单回滚。
+- **不做**：预付款 / 挂账 / 核销、应付台账落表、账期提醒与付款计划日历、批量付款 CSV、发票与税率、币种、银行流水对接、付款审批流、账龄报表导出、跨租户。
+
+### Fixed
+
+- **撤销付款后父页不刷新**：`PaymentRecordsDrawer` 早已 `emit('changed')`，但 `Payables.vue` 挂载时漏了 `@changed="reload"`，撤销关闭抽屉后 KPI 与台账仍显示旧金额。
+- **三处列宽在真机上溢出**：台账 9 列 1240px → **984px**（供应商列被横向滚走）；付款记录抽屉 8 列 1078px → **930px**（登记人 / 操作被裁）；供应商页原列宽合计 **1170px 是 M57 遗留的溢出**（加账期列后「编辑」被切）→ **934px**。
+- **`PurchasePaymentService` bean 名冲突**：新建类原名 `PaymentService` 与 `payment.service.PaymentService` 撞 bean 名，`ConflictingBeanDefinitionException` 让 10 个 `@SpringBootTest` 全红，改名后恢复。
+
+### Tests
+
+- 后端 1655 → **1691** 单测（`PayableServiceTest` 18 + `PurchasePaymentServiceTest` 16 + `ReplenishReceiptServiceTest` 补到 37 + `SupplierServiceTest` 补到 15），九个模块 JaCoCo 门槛 + `checkstyle` + `spotless` 全过。
+- 管理端 vitest 615 → **647** 例（47 文件全绿）、`vue-tsc --noEmit` 无错、eslint 干净、build 通过。
+- **第 47 套 `scripts/payable_e2e.py` 101 项**并入 `scripts/ci-e2e.sh`（累计 **47 套 3197 项**）：自建 2 家供应商（账期 30 / 0）+ 6 张到货单（全合格 / 部分拒收 / 窗口外逾期 / 现结 / 缺价 / 未指定）；覆盖账期快照不回刷与 30 天兜底、逾期 45 / 120 天与账龄 5 桶求和、`receiptCount` 90 天 2 张 / 180 天 3 张、付款 11 条负向校验、4 笔正向 + 撤销回落与幂等、与 M60 同窗口金额对账、权限 401/403、只读与「付款不动库存」。连跑三次 101/101，反向验证恰红 1 条。
+
 ## [0.67.0] - 2026-12-27
 
 ### Added

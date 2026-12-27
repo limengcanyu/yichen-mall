@@ -6,9 +6,9 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-1655%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-1691%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-86.3%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
-[![E2E](https://img.shields.io/badge/e2e-46%20suites%20%C2%B7%203096%20asserts-informational.svg)](scripts/ci-e2e.sh)
+[![E2E](https://img.shields.io/badge/e2e-47%20suites%20%C2%B7%203197%20asserts-informational.svg)](scripts/ci-e2e.sh)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen.svg)](https://spring.io/projects/spring-boot)
@@ -30,11 +30,12 @@
 
 - **交易闭环**：分类 → 商品（SPU/SKU）→ 购物车 → 下单（成交价 − 满减 − 券 − 积分 + 运费五层算价）→ 支付 → 拆包裹发货 → 自动确认收货
 - **售后闭环**：按明细分件申请「仅退款 / 退货退款 / 换货」，换货可换规格、可退差价、可补收差价；额度、库存、积分、券全程留痕
+- [x] M71 应付账期与付款计划：M60 管「对得上多少账」、M69 管「按时」、M70 管「质量」，本版补最后一环——这批入库的货**该什么时候付、已付多少、还欠多少、欠了多久**。`V48` 加两列（`pms_supplier.payment_days` 默认 30、`pms_replenish_receipt.payment_days` 到货快照）+ 两表（`pms_payment` / `pms_payment_item`）；硬口径：**一条应付 = 一张到货单**（分次到货各有账期起算日，合并会把晚到的货提前算逾期）、金额与 M61 同源（`Σ 入库件数 × 下单成本价快照`，拒收件不计，`RECEIPT_FROM` 一份派生表骨架被列表/计数/汇总/详情四语句共用）、**一行缺价即整单 `null`**（`4 金额待补`、禁止付款、不给部分和）、到期日 = `DATE(到货日) + COALESCE(快照账期, 30)`（`0 = 现结`，改供应商账期**不回刷**历史单）、**逾期 = 今天 > 到期日 且 未付 > 0**（等于当天不算）、状态现算 `0 未付 / 1 部分已付 / 2 已付清 / 4 金额待补`（`3` 留空）、已付只认有效付款单（撤销只置 `status`、明细保留、金额自动释放，不做负数红冲）、**summary 有窗口而台账不设窗口**（三个季度前到货一直没付的单必须看得见）、账龄 5 桶合计恒等于未付；6 端点 `GET /api/admin/payables/{summary,list,detail}` + `GET/POST /api/admin/payments` + `POST /payments/{id}/void`；付款是纯财务动作（不改库存、不写 `pms_stock_log`），并发靠「插完明细后回查 `paidOf`」兜底；管理端「应付与付款」页（30/90/180 + 4 KPI + 账龄构成条 + 供应商排行 + 筛选卡 + 9 列台账 + 页尾五段口径）与 1000 / 720 / 1000 三个抽屉，`utils/payable.ts` 32 例；踩坑：`PaymentService` bean 名与既有支付域撞名（10 个 `@SpringBootTest` 全红，改名 `PurchasePaymentService`）、台账 9 列 1240px / 付款记录 8 列 1078px / 供应商页 1170px 三处横向溢出（收到 984 / 930 / 934px）、撤销后父页漏接 `@changed="reload"` 不刷新、e2e 超额用例写 200.01（A1 应付 500 并不超额）竟真落库连带 6 条断言全红；后端 1655→**1691** 单测、管理端 615→**647**、H5 291、**47 套 3197 项**；v0.68.0 发布
 - **会员运营**：等级按成长值现算、积分冻结→扣减→发放→退款回滚、每日签到、评价即得积分、积分兑券、RFM 九群分层（只读）
 - **一套部署多店**：业务表 `tenant_id` 由 MyBatis-Plus 插件强制隔离，平台超管建店 + 一键初始化主数据 + 跨店运营看板，子店数据互不可见
 - **批量作业**：商品/库存/改价 CSV 导入导出、售后批量审核、订单批量发货，都是「部分成功 + 逐行原因 + 可重试」
-- **能对账的账**：店铺结算单靠看板同一套聚合、支付对账逐笔比渠道账单、供应商对账把到货 / 入库 / 拒收 / 已退 / 待退按月汇总并导出 CSV、库存盘点按账面快照与实盘的差异量调整库存、供应商交付绩效按约定到货日算准时率与超期天数、供应商质量分级把合格 / 让步 / 拒收三分与退货处理按固定阈值打成 A/B/C
-- **可复现的质量**：1655 后端单测（行覆盖 86.3%）+ 906 前端单测 + 46 套 e2e（3096 项断言），CI 三 job 并行
+- **能对账的账**：店铺结算单靠看板同一套聚合、支付对账逐笔比渠道账单、供应商对账把到货 / 入库 / 拒收 / 已退 / 待退按月汇总并导出 CSV、库存盘点按账面快照与实盘的差异量调整库存、供应商交付绩效按约定到货日算准时率与超期天数、供应商质量分级把合格 / 让步 / 拒收三分与退货处理按固定阈值打成 A/B/C、应付账期按到货快照账期算到期日与逾期账龄并支持付款登记与撤销
+- **可复现的质量**：1691 后端单测（行覆盖 86.3%）+ 938 前端单测 + 47 套 e2e（3197 项断言），CI 三 job 并行
 
 ## 为什么叫「易宸商城」
 
