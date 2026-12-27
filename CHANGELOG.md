@@ -3,6 +3,34 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.66.0] - 2026-12-27
+
+### Added
+
+- **供应商交付绩效（OTIF · M69 · 一列 DDL）** —— 采购侧「这家供应商有没有按说好的日子到货、拖了几天、到货质量如何」此前没有任何页面回答：M60 只按到货时间对账件数，M58 只看到货质检结论，M57 只有主数据。本版补三个只读视图 + 交期录入，schema 到 **V47**（唯一 DDL：`pms_replenish_order.expected_date DATE NULL`）。
+- **`GET /api/admin/supplier-eval/summary?days=&supplierId=`**：按供应商汇总 `deliveredOrders / pendingOrders / withDueOrders / onTimeOrders / onTimeRate / coverRate / lateOrders / avgLateDays / maxLateDays / p50Days / p90Days / arrivedQty / receivedQty / rejectedQty / returnedQty / pendingReturnQty / rejectRate / receiveRate / returnRate / receivedAmount / missingCostRows` + `totals` + `suppliers[{supplierId, code, name, metrics, watch}]`。
+- **`GET /api/admin/supplier-eval/detail?supplierId=&days=`**：同套指标 + `months[{month, deliveredOrders, onTimeOrders, lateOrders, rejectRate, receivedAmount}]` + `orders[]`（最多 50 条 + `ordersTruncated`）。
+- **`GET /api/admin/supplier-eval/late?days=&limit=`**：超期最严重的单，跨供应商，`limit` 默认 10、只认 1~20。
+- **交期录入**：`POST /api/admin/replenish/orders` 与 `PUT /{id}/markOrdered` 收可选 `expectedDate`；**创建后不可改**（已有交期再传不同值报「承诺到货日创建后不可改（当前：…）」）。
+- **管理端「交付绩效」页**（`views/SupplierEval.vue`，`#/supplier-eval`）：30 / 90 / 180 + 6 张 KPI + 全店合计条 + 供应商准时率表 10 列 + 超期排行 5/10/20 + 页尾四行口径；`components/SupplierEvalDetailDrawer.vue` **1120px**（四列指标 + 分月柱 + 单据 8 列）；`utils/supplierEval.ts` 20 纯函数 + 20 例；`Replenish.vue` 的「标记已下单」改为弹层（备注 + 承诺到货日，已有交期置灰）。
+
+### Changed
+
+- **窗口**：`days` 只认 30 / 90 / 180，其它值回落 90；`from = 今天 − (days−1)`，查询 `[from 00:00, to+1 00:00)`，下发 `end = to`（闭区间最后一天）。
+- **参与条件的单**：`deleted = 0 AND status IN (1,3,4) AND ordered_at IS NOT NULL` 且首到货落在窗口内；首到货取该单**全量** `MIN(created_at)`；**当天到货算准时**；`withDueOrders` 是准时率分母、`coverRate = withDueOrders / deliveredOrders`。
+- **交付周期** P50 / P90 用 Java nearest-rank（`ceil(p/100 × n)`，空集 `null`）；`lateOrders = 0` 时 `avgLateDays` / `maxLateDays` 为 `null`。
+- **件数与金额复用 M60 / M61**：`receiveRate + rejectRate = 100`（**原设计稿的 `concedeRate` 已删**，M60 聚合没有让步单列）；`returnRate = 已退 / 拒收`，无拒收为 `null`；缺价行只计 `missingCostRows`，不把整行金额抹成 `NULL`。
+- **在途单**不得进准时率分母；**关注标记** `lateOrders > 0 || (rejectRate > 5.00 && arrivedQty >= 100)` 写死常量，不做配置。
+- **排序**：未指定供应商恒最后 → 超期单数 desc → 拒收率 desc（null 最后）→ 入库金额 desc（null 最后）→ id asc；合计由行 Java 累加、比率按合计重算。
+- **`supplierId = 0` = 未指定供应商组**，summary / detail / late 都支持；**`detail` 在 M69-3 修掉了不归一的 bug**（原来按 `id = 0` 查，返回空组 + 名字「供应商 0」）。
+- **不做**：评分模型与权重可配置、供应商分级准入与淘汰、质量评分 / 缺陷分类 / AQL、账期与付款表现、价格竞争力与比价、导出 CSV、跨租户、绩效落表与历史快照、阈值告警、按 SKU 维度、读缓存。
+
+### Tests
+
+- 后端 1596 → **1621** 单测（`SupplierEvalServiceTest` 25 例、`ReplenishServiceTest` 51 例补新参数），九个模块门槛与 `spotless:check` 全过（行覆盖 86%+）。
+- 管理端 573 → **593** 例 / 45 文件（`supplierEval.spec.ts` 20 例）；lint / `vue-tsc --noEmit` / build 全绿。H5 291 不变。
+- 新增第 45 套 `scripts/supplier_eval_e2e.py` **75 项**（自建供应商 + 临时挂演示 SKU → 4 张单覆盖准时 / 超期 / 无交期 / 未指定 → 在途单与「交期不可改」→ 准时率 50.00 / 覆盖率 66.67 / P50 6 / P90 20 / 到货 24 / 入库 22 / 金额 275.00 → 与对账「两窗合计」同源 → `detail(0)` 未指定组 → 参数与报错 → 401 / 403 → 纯读 → 清场回基线）；全量回归 **45 套 3014 项**。
+
 ## [0.65.0] - 2026-12-27
 
 ### Added
