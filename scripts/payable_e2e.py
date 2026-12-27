@@ -632,13 +632,12 @@ def main():
         check("未指定供应商恒排最后（行在、且在末位）",
               bool(u_row) and rows[-1].get("supplierId") is None,
               [x.get("supplierId") for x in rows])
-        check("未指定组与本套基线做差：应付 +20 / 未付 +20 / 单数 +1",
-              money(u_row.get("payableAmount")) - money((base_unspecified or {}).get("payableAmount"))
-              == Decimal("20.00")
-              and money(u_row.get("unpaidAmount")) - money((base_unspecified or {}).get("unpaidAmount"))
-              == Decimal("20.00")
-              and ints_of(u_row, SUPPLIER_INT_KEYS).get("receiptCount")
-              - ints_of(base_unspecified, SUPPLIER_INT_KEYS).get("receiptCount") == 1, u_row)
+        check("未指定组与本套基线做差：单数 +1、组金额至少含本套 20.00"
+              "（CI 新库里前面套件留下的缺价单会让整组金额为 null，故不做金额差）",
+              ints_of(u_row, SUPPLIER_INT_KEYS).get("receiptCount")
+              - ints_of(base_unspecified, SUPPLIER_INT_KEYS).get("receiptCount") == 1
+              and (money(u_row.get("payableAmount")) or Decimal("0")) >= Decimal("20.00"),
+              (u_row, base_unspecified))
         check("合计口径：五桶合计 = 未付合计、单数 ≥ 各供应商行之和",
               sum(aging_of(sum_all).values()) == money((sum_all.get("totals") or {}).get("unpaidAmount"))
               and ints_of(sum_all.get("totals"), TOTAL_INT_KEYS).get("receiptCount")

@@ -13,6 +13,30 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-68-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.68.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.68.0
+          name: v0.68.0 · 应付账期与付款计划（该付多少、已付多少、欠了多久）
+          body_path: docs/RELEASE_NOTES_v0.68.0.md
+
+  release-v0-67-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.67.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.67.0
+          name: v0.67.0 · 供应商质量分级（谁该继续压量、谁该减量）
+          body_path: docs/RELEASE_NOTES_v0.67.0.md
+
   release-v0-66-0:
     runs-on: ubuntu-latest
     steps:

@@ -75,3 +75,4 @@
 4. 8080 端口与 yichen-postgres/yichen-redis 容器属于另一项目 yichen-erp-admin，勿动
 5. app 容器入口是 `docker/entrypoint.sh`（chown uploads 卷 → `gosu mall` 降权，进程 uid 10001）；改 `Dockerfile` 时别把 ENTRYPOINT 改回直连云 java，否则又变 root 运行
 6. 状态机校验必须用订单**实际状态** `OrderStatus.of(order.getStatus()).checkTransitTo(target)`，不能写死枚举常量（M2 踩过：写死 UNPAID 导致已支付订单可被取消）
+7. e2e 的**差量断言不能假设外部数据非空**：本地库有历史演示数据（金额算得出来）而 CI 是全新卷 + demo 种子，聚合列可能是 `null`——`money(null) - money(x)` 直接 `TypeError`（M71 第 47 套的「未指定供应商」组就这么在 CI 首跑红，本地连绿三次）。差量只做**计数**，金额一律落到「本套那张单」的硬断言上；同理清场断言只锁本套范围（M62 起的老纪律）
