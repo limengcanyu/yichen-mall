@@ -125,20 +125,22 @@ public class SupplierEvalService {
         int span = normalizeDays(days);
         LocalDate to = LocalDate.now();
         LocalDate from = to.minusDays(span - 1L);
-        assertSupplierExists(supplierId);
+        // 0 是「未指定供应商」的过滤值（同 M60），归一成 null 才能命中空供应商的单
+        Long target = supplierId != null && supplierId == UNSPECIFIED_ID ? null : supplierId;
+        assertSupplierExists(target);
 
-        List<SupplierEvalRows.EvalOrderRow> orders = evalMapper.selectDeliveredOrders(startOf(from), endOf(to), supplierId);
-        List<SupplierReconcileRow> quantities = reconcileMapper.summarize(startOf(from), endOf(to), supplierId, null);
-        List<SupplierEvalRows.PendingRow> pendings = evalMapper.selectPendingBySupplier(supplierId);
+        List<SupplierEvalRows.EvalOrderRow> orders = evalMapper.selectDeliveredOrders(startOf(from), endOf(to), target);
+        List<SupplierReconcileRow> quantities = reconcileMapper.summarize(startOf(from), endOf(to), target, null);
+        List<SupplierEvalRows.PendingRow> pendings = evalMapper.selectPendingBySupplier(target);
         List<SupplierEvalRows.MonthQtyRow> monthly =
-                evalMapper.selectMonthlyQuantities(startOf(from), endOf(to), supplierId);
+                evalMapper.selectMonthlyQuantities(startOf(from), endOf(to), target);
 
         Quantities qty = quantities.isEmpty() ? Quantities.EMPTY : quantityOf(quantities.get(0));
         int pending = pendings.isEmpty() ? 0 : nz(pendings.get(0).pendingCount());
         SupplierEvalViews.Metrics metrics = metricsOf(orders, qty, pending);
 
         String name = supplierNameOf(orders, quantities, pendings);
-        String code = codeOf(supplierCodes(), supplierId);
+        String code = codeOf(supplierCodes(), target);
 
         boolean truncated = orders.size() > MAX_DETAIL_ORDERS;
         List<SupplierEvalRows.EvalOrderRow> head = truncated ? orders.subList(0, MAX_DETAIL_ORDERS) : orders;
@@ -148,8 +150,8 @@ public class SupplierEvalService {
                     row.expectedDate(), row.firstArrivedAt(), lateDaysOf(row),
                     nz(row.arrivedQty()), nz(row.rejectedQty()), row.receivedAmount()));
         }
-        return new SupplierEvalViews.Detail(supplierId, code,
-                SupplierReconcileViews.nameOf(supplierId, name), span, label(span), metrics,
+        return new SupplierEvalViews.Detail(target, code,
+                SupplierReconcileViews.nameOf(target, name), span, label(span), metrics,
                 monthsOf(orders, monthly), detailOrders, truncated);
     }
 

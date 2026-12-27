@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -367,6 +368,22 @@ class SupplierEvalServiceTest {
         assertFalse(detail.ordersTruncated());
         assertEquals(0, detail.orders().get(0).lateDays());
         assertEquals(2, detail.orders().get(1).lateDays());
+    }
+
+    @Test
+    void detailTreatsZeroAsUnspecifiedSupplier() {
+        when(evalMapper.selectDeliveredOrders(any(), any(), isNull())).thenReturn(List.of(
+                order(null, LocalDate.of(2026, 12, 10), at(2026, 12, 11, 8))));
+
+        SupplierEvalViews.Detail detail = service.detail(0L, 90);
+
+        // 0 是「未指定供应商」的过滤值，详情必须归一成 null 才查得到那批单
+        assertNull(detail.supplierId());
+        assertEquals("未指定供应商", detail.name());
+        assertEquals("", detail.code());
+        assertEquals(1, detail.metrics().deliveredOrders());
+        verify(evalMapper).selectDeliveredOrders(any(), any(), isNull());
+        verify(reconcileMapper).summarize(any(), any(), isNull(), isNull());
     }
 
     // ---------- 构造 ----------
