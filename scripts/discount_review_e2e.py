@@ -234,8 +234,21 @@ def own_agg(order_ids):
     }
 
 
-def window_agg(days=DAYS):
-    """全量窗口的四层与商品额（供接口逐项比对）。"""
+def window_agg(view):
+    """全量窗口的四层与商品额（供接口逐项比对）。
+
+    窗口边界取**接口自己宣告的 start / end**，不用 MySQL 的 `now()`：脚本跑在 runner
+    （UTC）、后端跑在容器（CST）时，`pay_time < now()` 会把最近 8 小时的单整体漏掉，
+    而接口是按 JVM 时间算窗口的——CI 首次就因此红了 10 条（本地同机器同时区侥幸通过）。
+    """
+    start = (view or {}).get("start")
+    end = (view or {}).get("end")
+    if not start or not end:
+        raise SystemExit(f"接口没有下发窗口边界，无法复刻：{view}")
+    # end 被接口截断到分钟（`2026-12-27 08:40`），真实边界在这一分钟内的某一秒；
+    # 本套订单正是这一分钟造出来的，所以上界必须放到 `end + 1 分钟`，否则刚下的单会被整体漏掉。
+    window = (f"and o.pay_time >= '{start}' "
+              f"and o.pay_time < date_add('{end}', interval 1 minute) ")
     row = (db_rows(
         "select count(*), "
         "coalesce(sum(o.total_amount), 0), "
@@ -246,7 +259,7 @@ def window_agg(days=DAYS):
         "coalesce(sum(o.pay_amount), 0), "
         "coalesce(sum(o.pay_amount - coalesce(o.refunded_amount, 0)), 0) "
         "from oms_order o where o.deleted = 0 and o.tenant_id = 0 and o.pay_time is not null "
-        f"and o.pay_time >= date_sub(now(), interval {days} day) and o.pay_time < now() "
+        f"{window}"
         "and (o.pay_amount - coalesce(o.refunded_amount, 0)) > 0;") or
         [["0", "0", "0", "0", "0", "0", "0", "0"]])[0]
     line = (db_rows(
@@ -254,12 +267,12 @@ def window_agg(days=DAYS):
         "coalesce(sum(greatest(i.origin_price - i.sku_price, 0) * i.quantity), 0) "
         "from oms_order_item i join oms_order o on o.id = i.order_id "
         "where i.deleted = 0 and o.deleted = 0 and o.tenant_id = 0 and o.pay_time is not null "
-        f"and o.pay_time >= date_sub(now(), interval {days} day) and o.pay_time < now() "
+        f"{window}"
         "and (o.pay_amount - coalesce(o.refunded_amount, 0)) > 0;") or [["0", "0"]])[0]
     base = (db_rows(
         "select count(*), coalesce(sum(o.total_amount), 0) from oms_order o "
         "where o.deleted = 0 and o.tenant_id = 0 and o.pay_time is not null "
-        f"and o.pay_time >= date_sub(now(), interval {days} day) and o.pay_time < now() "
+        f"{window}"
         "and (o.pay_amount - coalesce(o.refunded_amount, 0)) > 0 "
         "and o.promotion_amount = 0 and o.coupon_amount = 0 and o.points_amount = 0 "
         "and not exists (select 1 from oms_order_item i where i.order_id = o.id "
@@ -579,7 +592,7 @@ def main():
 
         # ---------- 概览：与本套基线做差 ----------
         now_view = data_of(summary(DAYS)) or {}
-        now = window_agg(DAYS)
+        now = window_agg(now_view)
         check("概览：orderCount 差值 = 本套有效单数",
               int(now_view.get("orderCount") or 0) - int(base.get("orderCount") or 0)
               == own["orderCount"],
@@ -634,11 +647,11 @@ def main():
         # ---------- 趋势 ----------
         trend_view = data_of(trend(DAYS)) or {}
         points = trend_view.get("points") or []
-        check("趋势：点集恒 days 个、按日期升序、末点为今天",
+        check("趋势：点集恒 days 个、按日期升序、末点为今天（取接口的窗口终点，不用脚本本机时钟）",
               len(points) == DAYS
               and [p.get("date") for p in points] == sorted(p.get("date") for p in points)
-              and points[-1].get("date") == datetime.now().strftime("%Y-%m-%d"),
-              [p.get("date") for p in points])
+              and points[-1].get("date") == str(now_view.get("end"))[:10],
+              ([p.get("date") for p in points], now_view.get("end")))
         check("趋势：Σ 让利 = 概览让利合计",
               sum(money(p.get("discountAmount")) for p in points)
               == money(now_view.get("discountAmount")),
@@ -687,7 +700,8 @@ def main():
                 "select coalesce(sum(o.total_amount), 0) from oms_order o "
                 f"where o.promotion_id = {promotion_id} and o.deleted = 0 and o.tenant_id = 0 "
                 "and o.pay_time is not null "
-                f"and o.pay_time >= date_sub(now(), interval {DAYS} day) and o.pay_time < now() "
+                f"and o.pay_time >= '{now_view.get('start')}' "
+                f"and o.pay_time < date_add('{now_view.get('end')}', interval 1 minute) "
                 "and (o.pay_amount - coalesce(o.refunded_amount, 0)) > 0;") or [["0"]])[0][0]
             check("排行·满减：商品客单价 = 覆盖单商品额 / 单数",
                   money(promo_row.get("goodsAov"))
