@@ -40,6 +40,9 @@ public class Supplier {
     /** 1 启用 0 停用 */
     private Integer status;
 
+    /** 账期天数（M71）：0 现结、1~365 天；只影响之后新增的到货单，历史到货单按到货时快照 */
+    private Integer paymentDays;
+
     private String remark;
 
     @TableLogic
@@ -111,6 +114,14 @@ public class Supplier {
 
     public void setStatus(Integer status) {
         this.status = status;
+    }
+
+    public Integer getPaymentDays() {
+        return paymentDays;
+    }
+
+    public void setPaymentDays(Integer paymentDays) {
+        this.paymentDays = paymentDays;
     }
 
     public String getRemark() {

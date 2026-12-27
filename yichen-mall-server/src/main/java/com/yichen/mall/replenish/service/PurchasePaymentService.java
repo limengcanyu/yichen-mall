@@ -1,0 +1,305 @@
+package com.yichen.mall.replenish.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yichen.mall.common.api.PageQuery;
+import com.yichen.mall.common.api.PageResult;
+import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.tenant.TenantContext;
+import com.yichen.mall.replenish.dto.PayableViews;
+import com.yichen.mall.replenish.dto.PaymentRequests;
+import com.yichen.mall.replenish.dto.PaymentViews;
+import com.yichen.mall.replenish.entity.Payment;
+import com.yichen.mall.replenish.entity.PaymentItem;
+import com.yichen.mall.replenish.mapper.PayableQueryMapper;
+import com.yichen.mall.replenish.mapper.PayableRow;
+import com.yichen.mall.replenish.mapper.PaymentItemMapper;
+import com.yichen.mall.replenish.mapper.PaymentItemRow;
+import com.yichen.mall.replenish.mapper.PaymentMapper;
+import com.yichen.mall.replenish.mapper.SupplierBriefRow;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 付款登记与撤销（M71）。
+ *
+ * <p>五条硬规则：
+ * <ol>
+ *   <li><b>一张付款单只对一家供应商</b>：明细里的每张到货单都要属于该供应商，且未指定供应商的到货单不能付款；</li>
+ *   <li><b>逐单冲销、不得超付</b>：每行金额 ≤ 该单未付额；同一到货单在同一张付款单里只能出现一次；</li>
+ *   <li><b>金额待补的到货单禁止付款</b>：应付为空说明有入库行缺成本价，付多少都是猜的；</li>
+ *   <li><b>总额服务端重算</b>：付款单 {@code amount = Σ 明细金额}，不信前端传的总额；</li>
+ *   <li><b>撤销只置状态</b>：{@code 0 → 1} 条件更新，明细不动，已付金额随过滤自动回落；
+ *       重复撤销幂等返回当前单。</li>
+ * </ol>
+ *
+ * <p>并发：登记付款在事务内先按到货单预检、插入后再用 {@code paidOf} 二次校验，
+ * 两笔同时冲同一张单时后者整单回滚报「已超出可付金额」，不引入锁表与幂等键。
+ */
+@Service
+public class PurchasePaymentService {
+
+    private static final DateTimeFormatter DAY = DateTimeFormatter.BASIC_ISO_DATE;
+    private static final int MAX_ITEMS = 50;
+    private static final int MAX_KEYWORD = 32;
+    private static final int MAX_REMARK = 200;
+    private static final int MAX_VOID_REASON = 100;
+    private static final long DEFAULT_PAGE_SIZE = 20;
+
+    private final PaymentMapper paymentMapper;
+    private final PaymentItemMapper paymentItemMapper;
+    private final PayableQueryMapper payableMapper;
+
+    public PurchasePaymentService(PaymentMapper paymentMapper, PaymentItemMapper paymentItemMapper,
+                                  PayableQueryMapper payableMapper) {
+        this.paymentMapper = paymentMapper;
+        this.paymentItemMapper = paymentItemMapper;
+        this.payableMapper = payableMapper;
+    }
+
+    /** 付款记录分页：每行带冲销明细（一次 IN 取回，同 M47 订单列表带明细的做法）。 */
+    public PageResult<PaymentViews.View> list(Long supplierId, String keyword, long pageNo, long pageSize) {
+        String kw = normalizeKeyword(keyword);
+        long pn = PageQuery.pageNo(pageNo);
+        long ps = PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE);
+        LambdaQueryWrapper<Payment> wrapper = new LambdaQueryWrapper<Payment>()
+                .eq(supplierId != null, Payment::getSupplierId, supplierId)
+                .and(kw != null, w -> w.like(Payment::getPaymentNo, kw)
+                        .or().like(Payment::getSupplierName, kw))
+                .orderByDesc(Payment::getPaidAt)
+                .orderByDesc(Payment::getId);
+        Page<Payment> page = paymentMapper.selectPage(new Page<>(pn, ps), wrapper);
+        Map<Long, List<PaymentItemRow>> items = itemsOf(page.getRecords());
+        List<PaymentViews.View> records = new ArrayList<>();
+        for (Payment payment : page.getRecords()) {
+            records.add(toView(payment, items.getOrDefault(payment.getId(), List.of())));
+        }
+        return PageResult.of(page.getTotal(), records);
+    }
+
+    /** 登记付款：多张到货单一次冲销（同一供应商）。 */
+    @Transactional(rollbackFor = Exception.class)
+    public PaymentViews.CreateResult create(PaymentRequests.Create request, String operator) {
+        SupplierBriefRow supplier = payableMapper.selectSupplierBrief(request.supplierId());
+        if (supplier == null) {
+            throw new BizException("供应商不存在，请刷新后重试");
+        }
+        LocalDateTime paidAt = request.paidAt();
+        if (paidAt.isAfter(LocalDateTime.now())) {
+            throw new BizException("付款时间不能晚于当前时间");
+        }
+        String remark = request.remark() == null ? null : request.remark().trim();
+        if (remark != null && remark.isEmpty()) {
+            remark = null;
+        }
+        if (remark != null && remark.length() > MAX_REMARK) {
+            throw new BizException("备注最多 " + MAX_REMARK + " 字");
+        }
+
+        List<PaymentRequests.Item> lines = normalizeItems(request.items());
+        BigDecimal total = BigDecimal.ZERO;
+        Map<Long, BigDecimal> payableOf = new LinkedHashMap<>();
+        List<String> receiptNos = new ArrayList<>();
+        for (PaymentRequests.Item line : lines) {
+            PayableRow row = payableMapper.selectPayable(line.receiptId());
+            if (row == null) {
+                throw new BizException("到货单不存在或已删除：" + line.receiptId());
+            }
+            if (row.supplierId() == null) {
+                throw new BizException("「" + row.receiptNo() + "」这张到货单没指定供应商，无法登记付款");
+            }
+            if (!row.supplierId().equals(supplier.id())) {
+                throw new BizException("「" + row.receiptNo() + "」不属于供应商「" + supplier.name() + "」");
+            }
+            if (row.payableAmount() == null) {
+                throw new BizException("「" + row.receiptNo() + "」有 " + nz(row.missingCostRows())
+                        + " 行缺成本价，金额待补，无法登记付款");
+            }
+            BigDecimal paid = scale(row.paidAmount());
+            BigDecimal unpaid = row.payableAmount().subtract(paid).setScale(PurchaseAmounts.MONEY_SCALE,
+                    RoundingMode.HALF_UP);
+            BigDecimal amount = line.amount().setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP);
+            if (amount.signum() <= 0) {
+                throw new BizException("「" + row.receiptNo() + "」本次付款金额必须大于 0");
+            }
+            if (amount.compareTo(unpaid) > 0) {
+                throw new BizException("「" + row.receiptNo() + "」应付 " + money(row.payableAmount())
+                        + " 元，已付 " + money(paid) + " 元，本次最多可付 " + money(unpaid) + " 元");
+            }
+            total = total.add(amount);
+            payableOf.put(row.receiptId(), row.payableAmount());
+            receiptNos.add(row.receiptNo());
+        }
+
+        Payment payment = new Payment();
+        payment.setPaymentNo(nextPaymentNo());
+        payment.setSupplierId(supplier.id());
+        payment.setSupplierName(supplier.name());
+        payment.setPaidAt(paidAt);
+        payment.setAmount(total.setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP));
+        payment.setMethod(request.method());
+        payment.setRemark(remark);
+        payment.setStatus(Payment.ACTIVE);
+        payment.setCreatedBy(operator);
+        payment.setTenantId(TenantContext.getTenantId());
+        paymentMapper.insert(payment);
+
+        int index = 0;
+        for (PaymentRequests.Item line : lines) {
+            PaymentItem item = new PaymentItem();
+            item.setPaymentId(payment.getId());
+            item.setReceiptId(line.receiptId());
+            item.setReceiptNo(receiptNos.get(index++));
+            item.setAmount(line.amount().setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP));
+            item.setTenantId(TenantContext.getTenantId());
+            paymentItemMapper.insert(item);
+        }
+
+        // 二次校验：并发下两笔付款同时冲同一张单，这里能看见对手已落库的金额
+        for (Map.Entry<Long, BigDecimal> entry : payableOf.entrySet()) {
+            BigDecimal paidNow = scale(payableMapper.paidOf(entry.getKey()));
+            if (paidNow.compareTo(entry.getValue()) > 0) {
+                throw new BizException("付款失败：有到货单已超出可付金额（可能刚被他人付款），请刷新后重试");
+            }
+        }
+
+        return new PaymentViews.CreateResult(payment.getId(), payment.getPaymentNo(), supplier.id(),
+                supplier.name(), payment.getAmount(), lines.size());
+    }
+
+    /** 撤销付款：{@code 0 → 1} 条件更新；重复撤销幂等返回当前单。 */
+    @Transactional(rollbackFor = Exception.class)
+    public PaymentViews.View voidPayment(Long id, PaymentRequests.Void request) {
+        Payment existing = id == null ? null : paymentMapper.selectById(id);
+        if (existing == null) {
+            throw new BizException("付款单不存在，请刷新后重试");
+        }
+        String reason = request.reason() == null ? "" : request.reason().trim();
+        if (reason.isEmpty()) {
+            throw new BizException("请填写撤销原因");
+        }
+        if (reason.length() > MAX_VOID_REASON) {
+            throw new BizException("撤销原因最多 " + MAX_VOID_REASON + " 字");
+        }
+        int rows = paymentMapper.update(null, new LambdaUpdateWrapper<Payment>()
+                .eq(Payment::getId, id)
+                .eq(Payment::getStatus, Payment.ACTIVE)
+                .set(Payment::getStatus, Payment.VOIDED)
+                .set(Payment::getVoidedAt, LocalDateTime.now())
+                .set(Payment::getVoidReason, reason));
+        Payment latest = paymentMapper.selectById(id);
+        if (rows == 0 && (latest == null || latest.getStatus() == null
+                || latest.getStatus() != Payment.VOIDED)) {
+            throw new BizException("撤销失败，请刷新后重试");
+        }
+        return toView(latest, paymentItemMapper.selectByPayment(id));
+    }
+
+    // ---------- 内部 ----------
+
+    /** 明细去重保序：同一到货单重复出现直接报错（不静默合并，否则用户以为填了两笔）。 */
+    private static List<PaymentRequests.Item> normalizeItems(List<PaymentRequests.Item> items) {
+        if (items == null || items.isEmpty()) {
+            throw new BizException("请至少选择一张应付");
+        }
+        if (items.size() > MAX_ITEMS) {
+            throw new BizException("一次最多冲销 " + MAX_ITEMS + " 张应付");
+        }
+        Map<Long, PaymentRequests.Item> unique = new LinkedHashMap<>();
+        for (PaymentRequests.Item item : items) {
+            if (item == null || item.receiptId() == null) {
+                throw new BizException("请选择到货单");
+            }
+            if (unique.putIfAbsent(item.receiptId(), item) != null) {
+                throw new BizException("同一张到货单只能填一次：" + item.receiptId());
+            }
+        }
+        return new ArrayList<>(unique.values());
+    }
+
+    /** 一次 IN 取回本页所有付款单的冲销明细，再按付款单分组（不给每单多查一次）。 */
+    private Map<Long, List<PaymentItemRow>> itemsOf(List<Payment> payments) {
+        Map<Long, List<PaymentItemRow>> map = new LinkedHashMap<>();
+        if (payments == null || payments.isEmpty()) {
+            return map;
+        }
+        List<Long> ids = payments.stream().map(Payment::getId).toList();
+        for (PaymentItem item : paymentItemMapper.selectList(new LambdaQueryWrapper<PaymentItem>()
+                .in(PaymentItem::getPaymentId, ids)
+                .orderByAsc(PaymentItem::getId))) {
+            map.computeIfAbsent(item.getPaymentId(), key -> new ArrayList<>())
+                    .add(new PaymentItemRow(item.getId(), item.getReceiptId(), item.getReceiptNo(),
+                            item.getAmount()));
+        }
+        return map;
+    }
+
+    private PaymentViews.View toView(Payment payment, List<PaymentItemRow> items) {
+        List<PaymentViews.Line> lines = new ArrayList<>();
+        for (PaymentItemRow item : items) {
+            lines.add(new PaymentViews.Line(item.id(), item.receiptId(), item.receiptNo(), item.amount()));
+        }
+        int status = payment.getStatus() == null ? Payment.ACTIVE : payment.getStatus();
+        return new PaymentViews.View(payment.getId(), payment.getPaymentNo(), payment.getSupplierId(),
+                payment.getSupplierName(), payment.getPaidAt(), payment.getAmount(),
+                payment.getMethod() == null ? Payment.METHOD_TRANSFER : payment.getMethod(),
+                PayableViews.methodLabelOf(payment.getMethod() == null ? 1 : payment.getMethod()),
+                status, PaymentViews.statusLabelOf(status), payment.getRemark(), lines.size(), lines,
+                payment.getVoidedAt(), payment.getVoidReason(), payment.getCreatedBy());
+    }
+
+    /** 付款单号：{@code PM + yyyyMMdd + 6 位当日序号}；撞号顺延（同到货单号做法）。 */
+    private String nextPaymentNo() {
+        String prefix = "PM" + LocalDate.now().format(DAY);
+        long seq = paymentMapper.selectCount(new LambdaQueryWrapper<Payment>()
+                .likeRight(Payment::getPaymentNo, prefix)) + 1;
+        for (int i = 0; i < 5; i++) {
+            String candidate = prefix + String.format("%06d", seq + i);
+            long used = paymentMapper.selectCount(new LambdaQueryWrapper<Payment>()
+                    .eq(Payment::getPaymentNo, candidate));
+            if (used == 0) {
+                return candidate;
+            }
+        }
+        throw new BizException("付款单号生成失败，请重试");
+    }
+
+    private String normalizeKeyword(String keyword) {
+        if (keyword == null) {
+            return null;
+        }
+        String text = keyword.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (text.length() > MAX_KEYWORD) {
+            throw new BizException("关键词最多 " + MAX_KEYWORD + " 字");
+        }
+        return text;
+    }
+
+    private static BigDecimal scale(BigDecimal value) {
+        return value == null
+                ? BigDecimal.ZERO.setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP)
+                : value.setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private static String money(BigDecimal value) {
+        return scale(value).toPlainString();
+    }
+
+    private static int nz(Integer value) {
+        return value == null ? 0 : value;
+    }
+}

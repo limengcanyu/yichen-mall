@@ -37,6 +37,9 @@ public class SupplierService {
 
     private static final long DEFAULT_PAGE_SIZE = 10;
 
+    /** 默认账期天数（与 V48 列默认值一致）。 */
+    private static final int DEFAULT_PAYMENT_DAYS = 30;
+
     private final SupplierMapper supplierMapper;
     private final SupplierNoService supplierNoService;
 
@@ -80,6 +83,7 @@ public class SupplierService {
         supplier.setPhone(trimToNull(request.phone()));
         supplier.setAddress(trimToNull(request.address()));
         supplier.setStatus(Supplier.ENABLED);
+        supplier.setPaymentDays(normalizePaymentDays(request.paymentDays()));
         supplier.setRemark(trimToNull(request.remark()));
         supplierMapper.insert(supplier);
         supplierNoService.ensureCode(supplier);
@@ -99,6 +103,7 @@ public class SupplierService {
                 .set(Supplier::getContact, trimToNull(request.contact()))
                 .set(Supplier::getPhone, trimToNull(request.phone()))
                 .set(Supplier::getAddress, trimToNull(request.address()))
+                .set(Supplier::getPaymentDays, normalizePaymentDays(request.paymentDays()))
                 .set(Supplier::getRemark, trimToNull(request.remark())));
         return toMap(require(existing.getId()), skuCounts().getOrDefault(id, 0L));
     }
@@ -176,6 +181,16 @@ public class SupplierService {
         }
     }
 
+    /**
+     * 账期天数（M71）：留空按 30 天默认（与 {@code V48} 的列默认值一致），0 = 现结。
+     *
+     * <p>改账期只影响<b>之后新增</b>的到货单：到货时会把当时的天数快照进
+     * {@code pms_replenish_receipt.payment_days}，历史单不回刷。
+     */
+    private static int normalizePaymentDays(Integer paymentDays) {
+        return paymentDays == null ? DEFAULT_PAYMENT_DAYS : paymentDays;
+    }
+
     private static int normalizeStatus(Integer status) {
         return status != null && status == Supplier.DISABLED ? Supplier.DISABLED : Supplier.ENABLED;
     }
@@ -197,6 +212,7 @@ public class SupplierService {
         map.put("phone", supplier.getPhone());
         map.put("address", supplier.getAddress());
         map.put("status", supplier.getStatus());
+        map.put("paymentDays", supplier.getPaymentDays());
         map.put("remark", supplier.getRemark());
         map.put("skuCount", skuCount);
         map.put("updatedAt", supplier.getUpdatedAt());

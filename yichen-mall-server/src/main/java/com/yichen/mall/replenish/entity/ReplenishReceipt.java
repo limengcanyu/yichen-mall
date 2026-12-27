@@ -28,6 +28,12 @@ public class ReplenishReceipt {
     /** 本次到货件数（Σ 明细） */
     private Integer arrivedQty;
 
+    /**
+     * 到货时快照的账期天数（M71）：之后改供应商账期不影响这张单。
+     * 为空 = 本列上线前的历史单，或在没有供应商的情况下到货，读时按 30 天算。
+     */
+    private Integer paymentDays;
+
     /** 备注 */
     private String remark;
 
@@ -80,6 +86,14 @@ public class ReplenishReceipt {
 
     public void setArrivedQty(Integer arrivedQty) {
         this.arrivedQty = arrivedQty;
+    }
+
+    public Integer getPaymentDays() {
+        return paymentDays;
+    }
+
+    public void setPaymentDays(Integer paymentDays) {
+        this.paymentDays = paymentDays;
     }
 
     public String getRemark() {

@@ -33,6 +33,9 @@ public final class SupplierRequest {
             String phone,
             @Schema(description = "地址，最多 256 字", example = "上海市徐汇区漕溪北路 88 号")
             @Size(max = 256, message = "地址最多 256 字") String address,
+            @Schema(description = "账期天数（M71）：0 现结、1~365 天；留空按 30 天", example = "30")
+            @Min(value = 0, message = "账期只能是 0~365 天")
+            @Max(value = 365, message = "账期只能是 0~365 天") Integer paymentDays,
             @Schema(description = "备注，最多 200 字") @Size(max = 200, message = "备注最多 200 字") String remark) {
     }
 
@@ -46,6 +49,10 @@ public final class SupplierRequest {
             @Pattern(regexp = "^[0-9+\\- ]{5,20}$", message = "电话格式不正确（5~20 位数字、加号、中划线或空格）")
             String phone,
             @Schema(description = "地址，最多 256 字") @Size(max = 256, message = "地址最多 256 字") String address,
+            @Schema(description = "账期天数（M71）：0 现结、1~365 天；留空按 30 天（只影响之后新增的到货单）",
+                    example = "15")
+            @Min(value = 0, message = "账期只能是 0~365 天")
+            @Max(value = 365, message = "账期只能是 0~365 天") Integer paymentDays,
             @Schema(description = "备注，最多 200 字") @Size(max = 200, message = "备注最多 200 字") String remark) {
     }
 

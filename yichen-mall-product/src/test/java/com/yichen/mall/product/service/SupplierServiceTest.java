@@ -95,7 +95,7 @@ class SupplierServiceTest {
         when(supplierMapper.selectById(21L)).thenReturn(supplier(21L, "SUP0021", "华东数码供应链", 1));
 
         Map<String, Object> created = service.create(
-                new SupplierRequest.Create(null, " 华东数码供应链 ", "陈立", "021-55660011", " 上海 ", null));
+                new SupplierRequest.Create(null, " 华东数码供应链 ", "陈立", "021-55660011", " 上海 ", 30, null));
 
         assertEquals("SUP0021", created.get("code"));
         assertEquals(1, created.get("status"));
@@ -108,7 +108,7 @@ class SupplierServiceTest {
         when(supplierMapper.selectCount(any(Wrapper.class))).thenReturn(1L);
 
         BizException ex = assertThrows(BizException.class, () -> service.create(
-                new SupplierRequest.Create("GYS-SH-01", "华东数码供应链", null, null, null, null)));
+                new SupplierRequest.Create("GYS-SH-01", "华东数码供应链", null, null, null, 30, null)));
         assertTrue(ex.getMessage().contains("供应商编码已存在"));
         verify(supplierMapper, never()).insert(any(Supplier.class));
     }
@@ -120,7 +120,7 @@ class SupplierServiceTest {
         when(supplierMapper.selectCount(any(Wrapper.class))).thenReturn(1L);
 
         BizException ex = assertThrows(BizException.class, () -> service.create(
-                new SupplierRequest.Create(null, "华东数码供应链", null, null, null, null)));
+                new SupplierRequest.Create(null, "华东数码供应链", null, null, null, 30, null)));
         assertTrue(ex.getMessage().contains("供应商名称已存在"));
     }
 
@@ -131,7 +131,7 @@ class SupplierServiceTest {
         when(supplierMapper.selectById(404L)).thenReturn(null);
 
         BizException ex = assertThrows(BizException.class, () -> service.update(404L,
-                new SupplierRequest.Update("华东数码供应链", null, null, null, null)));
+                new SupplierRequest.Update("华东数码供应链", null, null, null, 30, null)));
         assertTrue(ex.getMessage().contains("供应商不存在"));
     }
 
@@ -141,7 +141,7 @@ class SupplierServiceTest {
         when(supplierMapper.selectCount(any(Wrapper.class))).thenReturn(1L);
 
         BizException ex = assertThrows(BizException.class, () -> service.update(1L,
-                new SupplierRequest.Update("深圳优选电子", null, null, null, null)));
+                new SupplierRequest.Update("深圳优选电子", null, null, null, 30, null)));
         assertTrue(ex.getMessage().contains("供应商名称已存在"));
         verify(supplierMapper, never()).update(isNull(), any(Wrapper.class));
     }
@@ -154,7 +154,7 @@ class SupplierServiceTest {
         when(supplierMapper.countSkuBySupplier()).thenReturn(List.of());
 
         Map<String, Object> updated = service.update(1L,
-                new SupplierRequest.Update("华东数码供应链", "  ", "021-55660011", null, "  "));
+                new SupplierRequest.Update("华东数码供应链", "  ", "021-55660011", null, 30, "  "));
 
         // 空白串归一成 null 清空，而不是写进库
         assertNull(updated.get("contact"));

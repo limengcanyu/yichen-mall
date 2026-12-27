@@ -15,6 +15,8 @@ import com.yichen.mall.replenish.entity.ReplenishOrderItem;
 import com.yichen.mall.replenish.entity.ReplenishReceipt;
 import com.yichen.mall.replenish.entity.ReplenishReceiptItem;
 import com.yichen.mall.replenish.entity.ReplenishRule;
+import com.yichen.mall.replenish.mapper.PayableQueryMapper;
+import com.yichen.mall.replenish.mapper.SupplierBriefRow;
 import com.yichen.mall.replenish.mapper.ReplenishOrderItemMapper;
 import com.yichen.mall.replenish.mapper.ReplenishOrderMapper;
 import com.yichen.mall.replenish.mapper.ReplenishReceiptItemMapper;
@@ -83,6 +85,9 @@ class ReplenishReceiptServiceTest {
     @Mock
     private SkuStockService skuStockService;
 
+    @Mock
+    private PayableQueryMapper payableQueryMapper;
+
     private ReplenishReceiptService service;
 
     /** LambdaUpdateWrapper 需要实体元数据缓存；纯单测无 Spring 容器，手动初始化。 */
@@ -98,7 +103,7 @@ class ReplenishReceiptServiceTest {
     @BeforeEach
     void setUp() {
         service = new ReplenishReceiptService(orderMapper, itemMapper, receiptMapper, receiptItemMapper,
-                ruleMapper, skuMapper, skuStockService);
+                ruleMapper, skuMapper, skuStockService, payableQueryMapper);
         when(receiptMapper.selectCount(any(Wrapper.class))).thenReturn(0L);
         when(receiptMapper.insert(any(ReplenishReceipt.class))).thenAnswer(inv -> {
             inv.<ReplenishReceipt>getArgument(0).setId(9L);
@@ -304,6 +309,42 @@ class ReplenishReceiptServiceTest {
         assertEquals("SP000111-0010", saved.getSkuNo());
         assertEquals("红色 L", saved.getSkuName());
         assertEquals(2, saved.getArrivedQty());
+    }
+
+    @Test
+    void receiveSnapshotsSupplierPaymentDays() {
+        ReplenishOrder order = order(1, 0);
+        order.setSupplierId(5L);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order, order(3, 2));
+        when(itemMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 0)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 2)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 2)));
+        // 账期 0 = 现结：快照必须原样落 0（不能当成「没设置」回落 30）
+        when(payableQueryMapper.selectSupplierBrief(5L))
+                .thenReturn(new SupplierBriefRow(5L, "华东数码供应链", 0));
+
+        service.receive(ORDER_ID, create(2), "admin");
+
+        ArgumentCaptor<ReplenishReceipt> captor = ArgumentCaptor.forClass(ReplenishReceipt.class);
+        verify(receiptMapper).insert(captor.capture());
+        assertEquals(0, captor.getValue().getPaymentDays());
+    }
+
+    @Test
+    void receiveLeavesPaymentDaysNullWithoutSupplier() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(1, 0), order(3, 2));
+        when(itemMapper.selectList(any(Wrapper.class)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 0)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 2)))
+                .thenReturn(List.of(item(ITEM_ID, 10, 2)));
+
+        service.receive(ORDER_ID, create(2), "admin");
+
+        ArgumentCaptor<ReplenishReceipt> captor = ArgumentCaptor.forClass(ReplenishReceipt.class);
+        verify(receiptMapper).insert(captor.capture());
+        assertNull(captor.getValue().getPaymentDays());
+        verify(payableQueryMapper, never()).selectSupplierBrief(anyLong());
     }
 
     @Test

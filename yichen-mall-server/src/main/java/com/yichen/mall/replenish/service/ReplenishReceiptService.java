@@ -13,11 +13,13 @@ import com.yichen.mall.replenish.entity.ReplenishOrderItem;
 import com.yichen.mall.replenish.entity.ReplenishReceipt;
 import com.yichen.mall.replenish.entity.ReplenishReceiptItem;
 import com.yichen.mall.replenish.entity.ReplenishRule;
+import com.yichen.mall.replenish.mapper.PayableQueryMapper;
 import com.yichen.mall.replenish.mapper.ReplenishOrderItemMapper;
 import com.yichen.mall.replenish.mapper.ReplenishOrderMapper;
 import com.yichen.mall.replenish.mapper.ReplenishReceiptItemMapper;
 import com.yichen.mall.replenish.mapper.ReplenishReceiptMapper;
 import com.yichen.mall.replenish.mapper.ReplenishRuleMapper;
+import com.yichen.mall.replenish.mapper.SupplierBriefRow;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -69,6 +71,7 @@ public class ReplenishReceiptService {
     private final ReplenishRuleMapper ruleMapper;
     private final SkuMapper skuMapper;
     private final SkuStockService skuStockService;
+    private final PayableQueryMapper payableQueryMapper;
 
     public ReplenishReceiptService(ReplenishOrderMapper orderMapper,
                                    ReplenishOrderItemMapper itemMapper,
@@ -76,7 +79,8 @@ public class ReplenishReceiptService {
                                    ReplenishReceiptItemMapper receiptItemMapper,
                                    ReplenishRuleMapper ruleMapper,
                                    SkuMapper skuMapper,
-                                   SkuStockService skuStockService) {
+                                   SkuStockService skuStockService,
+                                   PayableQueryMapper payableQueryMapper) {
         this.orderMapper = orderMapper;
         this.itemMapper = itemMapper;
         this.receiptMapper = receiptMapper;
@@ -84,6 +88,16 @@ public class ReplenishReceiptService {
         this.ruleMapper = ruleMapper;
         this.skuMapper = skuMapper;
         this.skuStockService = skuStockService;
+        this.payableQueryMapper = payableQueryMapper;
+    }
+
+    /** 到货时要快照的账期天数（M71）：读供应商主数据当前值；没挂供应商返回 null（读时按 30 天）。 */
+    private Integer paymentDaysOf(Long supplierId) {
+        if (supplierId == null) {
+            return null;
+        }
+        SupplierBriefRow brief = payableQueryMapper.selectSupplierBrief(supplierId);
+        return brief == null ? null : brief.paymentDays();
     }
 
     /**
@@ -157,6 +171,8 @@ public class ReplenishReceiptService {
         receipt.setOrderId(order.getId());
         receipt.setReplenishNo(order.getReplenishNo());
         receipt.setArrivedQty(totalQty);
+        // M71：账期在到货时快照，之后改供应商账期不影响这张单；没挂供应商的补货单快照为空（读时按 30 天）
+        receipt.setPaymentDays(paymentDaysOf(order.getSupplierId()));
         receipt.setRemark(remark);
         receipt.setCreatedBy(operator);
         receiptMapper.insert(receipt);
