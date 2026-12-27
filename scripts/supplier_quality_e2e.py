@@ -731,10 +731,11 @@ def main():
               db_scalar(f"select count(*) from pms_replenish_rule where remark='e2e-{TAG}';") == "0", TAG)
         st, r = quality_summary(90)
         restored = data_of((st, r)) or {}
+        restored_unspecified = row_of(restored, None)
         check("清场后汇总与本套基线深度相等（清场干净且没误伤别的数据）",
-              row_of(restored, None) is not None
+              (restored_unspecified is None) == (base_unspecified is None)
               and metrics_of(restored.get("totals")) == metrics_of(base_total)
-              and metrics_of(row_of(restored, None)) == metrics_of(base_unspecified),
+              and metrics_of(restored_unspecified) == metrics_of(base_unspecified),
               (restored.get("totals"), base_total))
         check("清场后本套供应商行全部消失",
               all(row_of(restored, sid) is None for sid in supplier_ids), supplier_ids)
