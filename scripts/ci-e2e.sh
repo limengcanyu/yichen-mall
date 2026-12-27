@@ -221,6 +221,11 @@ run "让利复盘"   scripts/discount_review_e2e.py
 # 首到货取全量 MIN（一单两批只算一张）/ P50·P90 nearest-rank / 与对账同源 / 未指定组差量 /
 # limit 与 days 归一 / 清场还原供应商·成本价·库存并回基线
 run "供应商交付绩效" scripts/supplier_eval_e2e.py
+# 供应商质量分级（M70）：纯读零 DDL —— 权限 401/403 / 自建 4 家供应商分挂 6 个演示 SKU（行指标本套独享）/
+# 三分件数与三率（让步率单列、三率之和恒 100）/ A·B·C 与样本不足四档评级 / 退货建单即占额度 /
+# 上一等长窗口环比（改善 / 恶化 / 无上期）与评级升降 / 最差行排行与 limit 边界 / detail 分月与让步行走廊 /
+# 与 M69 同窗口七项对账 / days·limit 归一（abc 不落 500）/ 清场还原供应商·成本价·库存并回基线
+run "供应商质量分级" scripts/supplier_quality_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
