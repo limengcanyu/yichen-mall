@@ -280,6 +280,25 @@ class SupplierEvalServiceTest {
     }
 
     @Test
+    void parseDaysTreatsNonNumericAsAbsent() {
+        // days=abc / 空串都只是「没传」，回落 90（不再由 Spring 兜底成 500）
+        assertNull(SupplierEvalService.parseDays("abc"));
+        assertNull(SupplierEvalService.parseDays(""));
+        assertNull(SupplierEvalService.parseDays("  "));
+        assertNull(SupplierEvalService.parseDays(null));
+        assertEquals(30, SupplierEvalService.parseDays(" 30 "));
+        assertEquals(45, SupplierEvalService.parseDays("45"));
+    }
+
+    @Test
+    void parseLimitRejectsNonNumeric() {
+        BizException ex = assertThrows(BizException.class, () -> SupplierEvalService.parseLimit("x"));
+        assertEquals("条数只能是 1~20 条", ex.getMessage());
+        assertNull(SupplierEvalService.parseLimit(""));
+        assertEquals(5, SupplierEvalService.parseLimit("5"));
+    }
+
+    @Test
     void limitRejectsOutOfRange() {
         assertEquals(10, SupplierEvalService.normalizeLimit(null));
         assertEquals(1, SupplierEvalService.normalizeLimit(1));

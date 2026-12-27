@@ -41,10 +41,10 @@ public class AdminSupplierEvalController {
     @GetMapping("/summary")
     public R<SupplierEvalViews.Summary> summary(
             @Parameter(description = "区间天数：30 / 90 / 180，缺省 90", example = "90")
-            @RequestParam(required = false) Integer days,
+            @RequestParam(required = false) String days,
             @Parameter(description = "供应商 ID；0 表示未指定供应商组", example = "1")
             @RequestParam(required = false) Long supplierId) {
-        return R.ok(supplierEvalService.summary(days, supplierId));
+        return R.ok(supplierEvalService.summary(SupplierEvalService.parseDays(days), supplierId));
     }
 
     @Operation(summary = "单供应商绩效明细",
@@ -53,10 +53,10 @@ public class AdminSupplierEvalController {
     @GetMapping("/detail")
     public R<SupplierEvalViews.Detail> detail(
             @Parameter(description = "区间天数：30 / 90 / 180，缺省 90", example = "90")
-            @RequestParam(required = false) Integer days,
+            @RequestParam(required = false) String days,
             @Parameter(description = "供应商 ID；0 表示未指定供应商组", example = "1")
             @RequestParam(required = false) Long supplierId) {
-        return R.ok(supplierEvalService.detail(supplierId, days));
+        return R.ok(supplierEvalService.detail(supplierId, SupplierEvalService.parseDays(days)));
     }
 
     @Operation(summary = "超期最严重的单",
@@ -65,9 +65,10 @@ public class AdminSupplierEvalController {
     @GetMapping("/late")
     public R<SupplierEvalViews.Late> late(
             @Parameter(description = "区间天数：30 / 90 / 180，缺省 90", example = "90")
-            @RequestParam(required = false) Integer days,
+            @RequestParam(required = false) String days,
             @Parameter(description = "返回条数，1~20，缺省 10", example = "10")
-            @RequestParam(required = false) Integer limit) {
-        return R.ok(supplierEvalService.late(days, limit));
+            @RequestParam(required = false) String limit) {
+        return R.ok(supplierEvalService.late(
+                SupplierEvalService.parseDays(days), SupplierEvalService.parseLimit(limit)));
     }
 }

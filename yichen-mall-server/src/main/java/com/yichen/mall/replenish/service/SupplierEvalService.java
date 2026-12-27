@@ -425,6 +425,42 @@ public class SupplierEvalService {
 
     // ---------- 参数 ----------
 
+    /**
+     * 把请求里的 {@code days} 原文转成整数：空串 / 非数字一律返回 {@code null}，交给
+     * {@link #normalizeDays(Integer)} 回落默认值。
+     *
+     * <p>Controller 用 {@code String} 收参而不是 {@code Integer}：Spring 的类型转换失败会被全局兜底成
+     * 500「系统繁忙」，`days=abc` 这种输入不该表现成服务器故障（M70 用 {@code parseDays} 发现了本页同类问题，
+     * 两页一并收口）。
+     */
+    public static Integer parseDays(String raw) {
+        return parseInt(raw);
+    }
+
+    /** {@code limit} 同 {@link #parseDays(String)}，但非数字报「条数只能是 1~20 条」而不是静默回落。 */
+    public static Integer parseLimit(String raw) {
+        Integer value = parseInt(raw);
+        if (value == null && raw != null && !raw.trim().isEmpty()) {
+            throw new BizException("条数只能是 1~" + MAX_LATE_LIMIT + " 条");
+        }
+        return value;
+    }
+
+    private static Integer parseInt(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String text = raw.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(text);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     static int normalizeDays(Integer days) {
         return days != null && DAYS.contains(days) ? days : DEFAULT_DAYS;
     }
