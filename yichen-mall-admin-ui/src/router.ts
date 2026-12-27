@@ -116,6 +116,11 @@ const router = createRouter({
           meta: { title: '交付绩效' },
         },
         {
+          path: 'supplier-quality',
+          component: () => import('./views/SupplierQuality.vue'),
+          meta: { title: '质量分级' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

@@ -2005,3 +2005,136 @@ export function adminSupplierEvalLate(params: {
 }): Promise<SupplierEvalLate> {
   return api.get('/admin/supplier-eval/late', { params }) as any
 }
+
+// ===== M70 供应商质量分级 =====
+
+/** 一套质量指标；分母为 0 的比率为 null（空 ≠ 0），三率之和恒为 100。 */
+export interface SupplierQualityMetrics {
+  arrivedQty: number
+  qualifiedQty: number
+  concededQty: number
+  rejectedQty: number
+  receivedQty: number
+  returnedQty: number
+  pendingReturnQty: number
+  qualifiedRate: number | null
+  concedeRate: number | null
+  rejectRate: number | null
+  receiveRate: number | null
+  returnRate: number | null
+  pendingReturnRate: number | null
+  receivedAmount: number | null
+  missingCostRows: number
+}
+
+/** 上一等长窗口的对照值。 */
+export interface SupplierQualityCompare {
+  arrivedQty: number | null
+  rejectRate: number | null
+  concedeRate: number | null
+  rejectRateDelta: number | null
+}
+
+export interface SupplierQualityRow {
+  /** null 表示补货单未指定供应商 */
+  supplierId: number | null
+  code: string
+  name: string
+  /** A / B / C；样本不足（到货 < 100 件）时为 null */
+  grade: string | null
+  metrics: SupplierQualityMetrics
+  prev: SupplierQualityCompare
+  /** 1 改善 / 2 恶化 / 0 持平 / null 无上期 */
+  trend: number | null
+  /** 1 升级 / 2 降级 / 0 不变 / null 任一期样本不足 */
+  gradeChange: number | null
+  watch: boolean
+}
+
+export interface SupplierQualitySummary {
+  days: number
+  label: string
+  start: string
+  end: string
+  totals: SupplierQualityMetrics
+  suppliers: SupplierQualityRow[]
+}
+
+export interface SupplierQualityMonthRow {
+  month: string
+  arrivedQty: number
+  qualifiedQty: number
+  concededQty: number
+  rejectedQty: number
+  rejectRate: number | null
+  concedeRate: number | null
+  returnedQty: number
+}
+
+export interface SupplierQualityLine {
+  replenishNo: string
+  skuNo: string
+  skuName: string
+  arrivedAt: string | null
+  arrivedQty: number
+  qualifiedQty: number
+  concededQty: number
+  rejectedQty: number
+  returnedQty: number
+  amount: number | null
+}
+
+export interface SupplierQualityDetail {
+  supplierId: number | null
+  code: string
+  name: string
+  days: number
+  label: string
+  grade: string | null
+  metrics: SupplierQualityMetrics
+  prev: SupplierQualityCompare
+  trend: number | null
+  gradeChange: number | null
+  months: SupplierQualityMonthRow[]
+  rows: SupplierQualityLine[]
+  rowsTruncated: boolean
+}
+
+export interface SupplierQualityWorstItem {
+  replenishNo: string
+  skuNo: string
+  skuName: string
+  supplierId: number | null
+  supplierName: string
+  arrivedAt: string | null
+  arrivedQty: number
+  rejectedQty: number
+  rejectRate: number | null
+}
+
+export interface SupplierQualityWorst {
+  days: number
+  label: string
+  items: SupplierQualityWorstItem[]
+}
+
+export function adminSupplierQualitySummary(params: {
+  days: number
+  supplierId?: number
+}): Promise<SupplierQualitySummary> {
+  return api.get('/admin/supplier-quality/summary', { params }) as any
+}
+
+export function adminSupplierQualityDetail(
+  supplierId: number,
+  days: number,
+): Promise<SupplierQualityDetail> {
+  return api.get('/admin/supplier-quality/detail', { params: { supplierId, days } }) as any
+}
+
+export function adminSupplierQualityWorst(params: {
+  days: number
+  limit?: number
+}): Promise<SupplierQualityWorst> {
+  return api.get('/admin/supplier-quality/worst', { params }) as any
+}
