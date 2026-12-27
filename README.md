@@ -6,13 +6,13 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-1621%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-1655%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/coverage-86.3%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
-[![E2E](https://img.shields.io/badge/e2e-45%20suites%20%C2%B7%203014%20asserts-informational.svg)](scripts/ci-e2e.sh)
+[![E2E](https://img.shields.io/badge/e2e-46%20suites%20%C2%B7%203096%20asserts-informational.svg)](scripts/ci-e2e.sh)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.65.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.65.0)
+[![Release](https://img.shields.io/badge/release-v0.67.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.67.0)
 
 单店 B2C 起家 · 一套部署开多家店 · 模块化单体 · Apache-2.0
 
@@ -33,8 +33,8 @@
 - **会员运营**：等级按成长值现算、积分冻结→扣减→发放→退款回滚、每日签到、评价即得积分、积分兑券、RFM 九群分层（只读）
 - **一套部署多店**：业务表 `tenant_id` 由 MyBatis-Plus 插件强制隔离，平台超管建店 + 一键初始化主数据 + 跨店运营看板，子店数据互不可见
 - **批量作业**：商品/库存/改价 CSV 导入导出、售后批量审核、订单批量发货，都是「部分成功 + 逐行原因 + 可重试」
-- **能对账的账**：店铺结算单靠看板同一套聚合、支付对账逐笔比渠道账单、供应商对账把到货 / 入库 / 拒收 / 已退 / 待退按月汇总并导出 CSV、库存盘点按账面快照与实盘的差异量调整库存、供应商交付绩效按约定到货日算准时率与超期天数
-- **可复现的质量**：1621 后端单测（行覆盖 86.3%）+ 884 前端单测 + 45 套 e2e（3014 项断言），CI 三 job 并行
+- **能对账的账**：店铺结算单靠看板同一套聚合、支付对账逐笔比渠道账单、供应商对账把到货 / 入库 / 拒收 / 已退 / 待退按月汇总并导出 CSV、库存盘点按账面快照与实盘的差异量调整库存、供应商交付绩效按约定到货日算准时率与超期天数、供应商质量分级把合格 / 让步 / 拒收三分与退货处理按固定阈值打成 A/B/C
+- **可复现的质量**：1655 后端单测（行覆盖 86.3%）+ 906 前端单测 + 46 套 e2e（3096 项断言），CI 三 job 并行
 
 ## 为什么叫「易宸商城」
 
@@ -298,6 +298,7 @@ OpenAPI JSON 在 `http://localhost:8081/v3/api-docs`；生产部署请设 `SWAGG
 - [x] M67 会员 RFM 分层：会员域到 M34 只有「等级 / 积分 / 签到」，没有一页回答「谁最值钱、谁正要流失」（M26 只看店、M66 只看货）——本版把 **R（最近购买）× F（购买频次）× M（净额）** 放进九宫格，**纯读 · 零 DDL**（schema 停 V46，走 `oms_order.idx_pay_time`）；三条硬口径：**有效订单 = `pay_time` 非空且「实付 − 已退 > 0」**（不用状态白名单：全退单既不进 F 也不进 M、部分退款按净额、取消/超时天然排除）、**R 用自然日差**（今天 0）、**阈值取活跃会员中位数**（偶数平均、判定含等号，一个 5 万的大客户拉不动全员）；九群固定序 `CHAMPION → … → LAPSED`、LAPSED 不参与中位数且时间列显示注册时间、`空 ≠ 0`（无活跃会员时人均与三阈值全 null）；3 个只读端点 `GET /api/admin/members/rfm/{summary,members,members/{id}/profile}`；管理端「会员分群」页（30/90/180 + 4 KPI + 阈值条 + 九群 3×3 卡）与 720px 清单 / 620px 画像抽屉（12 月 CSS 柱 + 最近 10 单）；踩坑：record 访问器是 `id()`、`OrderStatus.of` 未知值抛异常要遍历 `values()` 兜底、未消费会员首版时间列为空（补 `createdAt`）、菜单是 `Layout.vue` 手写清单、e2e 硬编码单价被演示满减打红后改成 SQL 现算复刻（v0.64.0）
 - [x] M68 价格与折扣运营复盘：四层让利（限时折扣 / 满减 / 券 / 积分）各自都有入口，**但没有任何页面回答「这一段时间一共让掉多少、花在哪一层、有没有换来更高的客单」**（M26 只看店、M66 只看货）——本版把四层拆开算并给出与「无让利单」的客单对照，**纯读 · 零 DDL**（schema 停 V46，走既有 `oms_order.idx_pay_time` 与明细索引）；四条硬口径：**有效单 = `pay_time` 非空且「实付 − 已退 > 0」**（全退单不计、部分退款按原单金额计、优惠不按退款比例拆分）、**限时折扣是明细级** `Σ max(原价 − 成交价, 0) × 件数`、**让利率分母用原价商品额**（不用成交商品额，否则折得越深分母一起缩）、**比较基准 = 无让利单**（`NOT EXISTS` 明细子查询，避免把「纯限时折扣单」算成基准）；两条恒等式 `原价额 − 限时折扣 = 成交商品额`、`成交商品额 − 满减 − 券 − 积分 + 运费 = 实付`（限时折扣不得在第二条再减一次）；4 个只读端点 `GET /api/admin/discount/{summary,trend,sources,stacking}`（`type` 取 `promotion|coupon|flash|point`、`limit` 1~20 越界报错、`days` 只认 7/30/90 回落 30）；管理端「让利复盘」页（7/30/90 + 5 KPI + 四层构成条 + 让利率趋势 CSS 柱 + 叠加分布 0~4 层 + 来源排行四页签 + 页尾口径说明）与 `utils/discountReview.ts` 13 纯函数 13 例；踩坑：`baseAov` 为空时 `subtract(null)` NPE（抽 `liftRateOf` 判空）、叠加分布要在派生表上 `GROUP BY layers`、限时折扣排行「一单两个活动各计一次」属已知近似、`DATE_FORMAT` 与 `month` 都会被租户插件/关键字坑、e2e 造数新建 SPU 默认下架要先上架且 `/api/coupons/mine` 字段是 `userCouponId`；后端 1575→**1596** 单测、管理端 560→**573**、H5 291、**44 套 2939 项**；v0.65.0 发布
 - [x] M69 供应商交付绩效（OTIF）：采购侧「这家供应商有没有按说好的日子到货、拖了几天、到货质量如何」此前没有页面回答（M60 只按到货时间对账件数、M58 只看到货质检结论）——本版补**一列 DDL**（`pms_replenish_order.expected_date`，schema 到 V47）+ 三个只读端点；硬口径：参与单需「首到货落在窗口内」且**首到货取该单全量 `MIN(created_at)`**（分批发货不影响判定）、**当天到货算准时**、`withDueOrders` 是准时率分母并下发 `coverRate` 暴露「只有 N/M 单填了交期」、`lateOrders = 0` 时平均/最长超期为 `null`、P50/P90 用 nearest-rank 现算、在途单不受区间限制但不进分母；件数金额全复用 M60/M61（`receiveRate + rejectRate = 100`，原稿的让步率已删）、缺价只计 `missingCostRows` 不抹整行金额；3 个端点 `GET /api/admin/supplier-eval/{summary,detail,late}`（`days` 只认 30/90/180 回落 90、`limit` 1~20、`supplierId=0` = 未指定供应商组）；交期从建单或「标记已下单」录入、**创建后不可改**；管理端「交付绩效」页（30/90/180 + 6 KPI + 合计条 + 准时率表 10 列 + 超期排行）与 1120px 明细抽屉，`utils/supplierEval.ts` 20 纯函数 20 例；踩坑：`detail` 的 `supplierId=0` 未归一导致「未指定供应商」查成空组 + 名字「供应商 0」（第 45 套抓到并修）、免检规则的到货不能传三数、对账（按到货时间）与绩效（按单全量）不是同一口径要用「两窗合计」才可比；后端 1596→**1621** 单测、管理端 573→**593**、H5 291、**45 套 3014 项**；v0.66.0 发布
+- [x] M70 供应商质量分级：M69 管「按时」，本版管「质量」——到货件数里**合格 / 让步 / 拒收**三分此前只散落在到货登记与质检弹层里，**没有一页回答「这家供应商该不该继续压量」**。**纯读 · 零 DDL**（schema 停 V47，时间锚点与 M60/M69 同为到货时间）；六条硬口径：主体是**到货明细行**（`arrived = qualified + conceded + rejected`）、**让步率单列**（M69 的 `receiveRate` 把让步并进入库率，本版拆出 `concedeRate` 并保留 `receiveRate` 便于两页对照）、**三率之和恒 100**（分母 0 时同为 `null`）、**评级写死常量**（样本 < 100 件 `grade = null`；拒收 ≥ 5.00% 或退货 > 50% 判 C；拒收 ≤ 2.00% 且退货 ≤ 20% 判 A；**判定顺序 C→A→B**）、**趋势带宽 0.50 个百分点**、**环比用紧邻等长窗口**（同一 mapper 调两次，不写第二套 SQL）；「已退 + 待退 = 拒收」恒成立（M59 建单即占额度）；3 个只读端点 `GET /api/admin/supplier-quality/{summary,detail,worst}`（`days` 只认 30/90/180、`limit` 1~20、`supplierId=0` = 未指定供应商组、**`String` 收参**：`days=abc` 回落 90 而不是 500）；与 M69 同窗口七项件数金额全等（第 46 套逐项断言）；管理端「质量分级」页（30/90/180 + 4 KPI + 三分构成条 + 11 列排行 + 质量最差行 5/10/20 + 页尾五段口径）与 **1200px** 明细抽屉，`utils/supplierQuality.ts` 约 30 纯函数 22 例；踩坑：补货建议**同一 SKU 会复用在途单**（上期/本期两张单必须两个 SKU）、`safetyStock` 决定单张建议量、CI 干净库**没有「未指定供应商」分组**（清场断言必须写成存在性双向一致，否则本地绿 CI 红）、`spotless:check` 干净 ≠ `checkstyle` 干净（未使用 import 只在全量 `verify` 才红）；顺带修 M69 三个端点 `days/limit` 传字符串返回 500；后端 1621→**1655** 单测、管理端 593→**615**、H5 291、**46 套 3096 项**；v0.67.0 发布
 - [ ] 微信/支付宝真实渠道接入（**暂缓**：需商户资质与密钥，当前仅 MOCK 支付闭环）
 - [ ] demo 云部署（**暂缓**：需云服务器或托管平台账号，当前仅 Docker Compose 本地部署）
 

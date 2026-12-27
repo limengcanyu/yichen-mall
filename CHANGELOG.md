@@ -3,6 +3,37 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.67.0] - 2026-12-27
+
+### Added
+
+- **供应商质量分级（M70 · 纯读零 DDL）** —— M69 回答「谁按时、谁拖了多久」，本版回答另一半：**这批货有多少合格、多少是将就收下的、多少被退回，这家供应商该不该继续压量。** 到货件数的「合格 / 让步 / 拒收」三分此前只散落在到货登记与质检弹层，没有任何页面按供应商归集；schema 停在 **V47**（无新表、无新列），时间锚点与 M60 / M69 同为**到货时间**。
+- **`GET /api/admin/supplier-quality/summary?days=`**：按供应商汇总 `arrivedQty / qualifiedQty / concededQty / rejectedQty / receivedQty / returnedQty / pendingReturnQty / qualifiedRate / concedeRate / rejectRate / receiveRate / returnRate / pendingReturnRate / receivedAmount / missingCostRows` + `totals` + `suppliers[{supplierId, code, name, grade, metrics, prev, trend, gradeChange, watch}]`。
+- **`GET /api/admin/supplier-quality/detail?supplierId=&days=`**：同套指标 + `months[{month, arrivedQty, qualifiedQty, concededQty, rejectedQty, rejectRate, concedeRate, returnedQty}]` + `rows[]`（拒收件倒序，最多 100 条 + `rowsTruncated`）。
+- **`GET /api/admin/supplier-quality/worst?days=&limit=`**：质量最差的到货行，跨供应商，`limit` 默认 10、只认 1~20。
+- **管理端「质量分级」页**（`views/SupplierQuality.vue`，`#/supplier-quality`）：30 / 90 / 180 + 4 张 KPI（合格率 / 让步率 / 拒收率 / 待整改家数）+ 三分构成条 + 11 列供应商排行 + 质量最差行 5/10/20 + 页尾五段口径；`components/SupplierQualityDetailDrawer.vue` **1200px**（三分构成条 + 12 项指标 + 分月双柱 + 到货行清单，拒收行淡红、让步行淡黄）；`utils/supplierQuality.ts` 约 30 纯函数 + 22 例。
+
+### Changed
+
+- **让步率单列**：M69 的 `receiveRate = (合格 + 让步) / 到货`，本版拆出 `concedeRate`，同时保留 `receiveRate` 便于两页对照；`qualifiedRate + concedeRate + rejectRate = 100.00`，分母为 0 时三率同为 `null`。
+- **评级写死常量**（不做配置）：样本 `arrivedQty < 100` → `grade = null`；拒收率 `≥ 5.00%` 或退货率 `> 50%` → **C**；拒收率 `≤ 2.00%` 且退货率 `≤ 20%` → **A**；其余 **B**；判定顺序 **C → A → B**。
+- **趋势带宽 0.50 个百分点**（`0` 持平 / `1` 改善 / `2` 恶化，上期无数据 `null`）；**环比用紧邻等长窗口**，同一 mapper 方法调两次。
+- **退货率 = 已退 / 拒收**、**待退率 = 待退 / 拒收**（无拒收为 `null`）；「已退」含已建单未确认的额度占用，`已退 + 待退 = 拒收` 恒成立。
+- **排序**：未指定供应商恒最后 → C → B → A → 拒收率 desc → 到货件 desc → id asc；`supplierId = 0` = 未指定供应商组；合计由行 Java 累加、比率按合计重算。
+- **不做**：加权总分与权重可配置、缺陷项 / 不良分类 / AQL 抽样、准入淘汰审批流、整改单 / 8D、账期付款表现、价格竞争力、导出 CSV、跨租户、落表快照、阈值告警、按 SKU 维度质量、读缓存。
+
+### Fixed
+
+- **`days` / `limit` 传非数字返回 500**：`GET /api/admin/supplier-quality/summary?days=abc` 原会因 `Integer` 绑定失败兜底成 HTTP 200 + `code 500`「系统繁忙」；两个 Controller 改 `String` 收参、由 `parseDays` / `parseLimit` 归一（`days` 空或非数字回落 90，`limit` 非数字与超范围统一「条数只能是 1~20 条」）。
+- **M69 三个端点同病一并修**：`/api/admin/supplier-eval/{summary,detail,late}` 同样改 `String` 收参。
+- **CI `build` 红在 checkstyle 不是单测**：`SupplierQualityService` 的两个未使用 import（`java.util.LinkedHashSet` / `java.util.Set`）触发 `UnusedImports`，`maven-checkstyle-plugin` 在 `verify` 阶段直接失败——`spotless:check` 干净不代表 checkstyle 干净。
+
+### Tests
+
+- 后端 1621 → **1655** 单测（`SupplierQualityServiceTest` 32 例、`SupplierEvalServiceTest` 补 2 例到 27 例），九个模块 JaCoCo 门槛 + `checkstyle` + `spotless` 全过。
+- 管理端 vitest 593 → **615** 例（46 文件全绿）、`vue-tsc --noEmit` 无错、eslint 干净、build 通过。
+- **第 46 套 `scripts/supplier_quality_e2e.py` 82 项**并入 `scripts/ci-e2e.sh`（累计 **46 套 3096 项**）：A 档 `100 = 95 合格 + 4 让步 + 1 拒收`、C 档上期拒收 8 / 本期拒收 6 再退 2 件（`trend = 1`、`returnRate 33.33%`、`pendingReturnRate 66.67%`）、B 档上期全合格 / 本期拒收 3（`trend = 2`、`gradeChange = 2`）、样本不足 50 件 `grade = null`、未指定组按基线做差；与 M69 同窗口七项件数金额全等；三端点纯读（库存与 `pms_stock_log` 全库条数不变）。连跑两次 82/82，反向验证恰红 1 条。
+
 ## [0.66.0] - 2026-12-27
 
 ### Added
