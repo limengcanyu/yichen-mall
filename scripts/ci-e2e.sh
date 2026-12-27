@@ -127,7 +127,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 44 套端到端回归 …\n'
+printf '\n[e2e] 开始 47 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -226,6 +226,12 @@ run "供应商交付绩效" scripts/supplier_eval_e2e.py
 # 上一等长窗口环比（改善 / 恶化 / 无上期）与评级升降 / 最差行排行与 limit 边界 / detail 分月与让步行走廊 /
 # 与 M69 同窗口七项对账 / days·limit 归一（abc 不落 500）/ 清场还原供应商·成本价·库存并回基线
 run "供应商质量分级" scripts/supplier_quality_e2e.py
+# 应付账期与付款计划（M71）：V48 加账期两列 + 付款两表 —— 权限 401/403 / 自建 2 家供应商（账期 30 / 0）
+# 分挂 5 个演示 SKU + 1 个未指定 SKU / 到货即快照账期（改供应商账期不回刷、快照为空按 30 天兜底）/
+# 一条应付 = 一张到货单（拒收件不进金额、一行缺价整单待补不给部分和）/ 逾期与账龄 5 桶（和 = 未付）/
+# summary 有窗口而列表不设窗口 / 付款登记（超额·跨供应商·未指定·待补·重复行·未来时间全拒、不动库存不写流水）/
+# 撤销后已付自动回落且重复撤销幂等 / 清场删付款与单并还原供应商·成本价·库存回基线
+run "应付账期" scripts/payable_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
