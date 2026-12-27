@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-65-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.65.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.65.0
+          name: v0.65.0 · 价格与折扣运营复盘（让利花在哪、有没有换来更高的客单）
+          body_path: docs/RELEASE_NOTES_v0.65.0.md
+
   release-v0-64-0:
     runs-on: ubuntu-latest
     steps:

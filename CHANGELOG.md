@@ -3,6 +3,33 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.65.0] - 2026-12-27
+
+### Added
+
+- **价格与折扣运营复盘（M68 · 纯读 · 零 DDL）** —— 订单域满减、券、限时折扣、积分四层让利各自都有入口，**但没有任何页面回答「这一段时间一共让掉多少、花在哪一层、有没有换来更高的客单」**：M26 看板只看 GMV 与退款，M66 只看库存。本版补四个只读视图，把四层让利拆开算并给出与「无让利单」的客单对照。schema 停 V46（不加表、不加列，走既有 `oms_order.idx_pay_time` 与明细索引）。
+- **`GET /api/admin/discount/summary?days=`**：`orderCount / originalAmount / goodsAmount / flashAmount / promotionAmount / couponAmount / pointAmount / discountAmount / discountRate / freightAmount / payAmount / netPayAmount / aov / discountOrderCount / discountOrderRate / baseOrderCount / baseAov / goodsAov / liftRate` + `days / label / start / end`。
+- **`GET /api/admin/discount/trend?days=`**：逐日点集恒 `days` 个（无成交日补 0、让利率 `null`），每点 `date / label / orderCount / originalAmount / discountAmount / discountRate`。
+- **`GET /api/admin/discount/sources?type=&days=&limit=`**：`type` 取 `promotion | coupon | flash | point`，返回该类让利合计与排行行（`id / name / orderCount / discountAmount / share / goodsAov / liftRate`）；`limit` 1~20，非数字回落 10、越界报业务错误。
+- **`GET /api/admin/discount/stacking?days=`**：固定 5 桶（0~4 层），每桶 `orderCount / rate / discountAmount`，`Σ orderCount = 总单数`。
+- **管理端「让利复盘」页**（`views/DiscountReview.vue`，`#/discount-review`）：7 / 30 / 90 + 5 张 KPI + 四层构成条 + 让利率趋势 CSS 柱 + 叠加分布 0~4 层 + 来源排行四页签 + 页尾四行口径；`utils/discountReview.ts` 13 纯函数 + 13 例。
+
+### Changed
+
+- **窗口**：`days` 只认 7 / 30 / 90，其它值（含 `abc`）回落 30；区间 `[now − days, now)` 左闭右开，按 `oms_order.pay_time` 归集。
+- **有效单 = `deleted = 0 AND pay_time IS NOT NULL AND (pay_amount − COALESCE(refunded_amount, 0)) > 0`**：全退单不计、部分退款按原单金额计（优惠不按退款比例拆分）。
+- **四层口径**：限时折扣是明细级 `Σ max(origin_price − sku_price, 0) × quantity`，满减 / 券 / 积分取订单头快照；**让利率分母用原价商品额**（`Σ origin_price × quantity`），不用成交商品额。
+- **两条恒等式**：`原价商品额 − 限时折扣 = 成交商品额`；`成交商品额 − 满减 − 券 − 积分 + 运费 = 实付`（限时折扣不得在第二条再减一次）。
+- **比较基准 = 无让利单**（四层全 0 且明细无降价），用 `NOT EXISTS` 明细子查询判定，避免把「纯限时折扣单」错算成基准。
+- **空 ≠ 0**：分母为 0 的比率一律 `null`；`liftRate` 在基准客单为 null 或 0 时也为 `null`。
+- **不做**：毛利与成本联动、活动 ROI 归因 / A/B、券发放→领取→核销漏斗、导出、跨租户对比、让利预算与阈值告警、读缓存、让利结果落表、券名列。
+
+### Tests
+
+- 后端 1575 → **1596** 单测（`DiscountServiceTest` 15 例 + `AdminDiscountControllerTest` 6 例），九个模块门槛与 `spotless:check` 全过。
+- 管理端 560 → **573** 例 / 44 个文件（`discountReview.spec.ts` 13 例）；lint / `vue-tsc --noEmit` / build 全绿。H5 291 不变。
+- 新增第 44 套 `scripts/discount_review_e2e.py` **75 项**（四读口权限 401/403 → 基线做差 → 1 商品 2 SKU + 自建满减·券·限时折扣 + 3 会员 8 单覆盖 0~4 层叠加 → 部分退款按原单 / 全退单不计 → 逐单两条恒等式 → 概览·趋势·叠加三视图与 SQL 独立复刻 → 无让利基准与有让利客单 → 四类来源排行 → `days/type/limit` 归一 → 清场回基线，连跑两次幂等）；e2e 43 套 2864 项 → **44 套 2939 项**。
+
 ## [0.64.0] - 2026-12-26
 
 ### Added
