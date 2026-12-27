@@ -369,10 +369,7 @@ export function adminConfirmSettlement(id: number | string): Promise<SettlementI
 }
 
 /** 作废：0 → 2，可带原因（覆盖备注），作废后同区间可重新生成。 */
-export function adminVoidSettlement(
-  id: number | string,
-  remark?: string,
-): Promise<SettlementItem> {
+export function adminVoidSettlement(id: number | string, remark?: string): Promise<SettlementItem> {
   return api.put(`/admin/settlements/${id}/void`, null, {
     params: remark ? { remark } : {},
   }) as any
@@ -422,10 +419,12 @@ export function exportSettlementsCsv(params: Record<string, string>): Promise<Cs
  * 按报表路径导出 CSV（M53 起三张报表共用这一个入口）。
  * 路径来自 `EXPORT_REPORTS[].path`，新增报表只需加元信息，不必再加包装函数。
  */
-export function exportReportCsv(path: string, params: Record<string, string>): Promise<CsvFileResult> {
+export function exportReportCsv(
+  path: string,
+  params: Record<string, string>,
+): Promise<CsvFileResult> {
   return downloadCsvExport(path, params)
 }
-
 
 // ---------- M54 支付对账 ----------
 
@@ -542,7 +541,11 @@ export function adminReconImport(params: {
   const form = new FormData()
   form.append('file', params.file)
   return api.post('/admin/recon/batches/import', form, {
-    params: { channel: params.channel, reconDate: params.reconDate, ...(params.remark ? { remark: params.remark } : {}) },
+    params: {
+      channel: params.channel,
+      reconDate: params.reconDate,
+      ...(params.remark ? { remark: params.remark } : {}),
+    },
     timeout: 60000,
   }) as any
 }
@@ -615,6 +618,8 @@ export interface SupplierRow {
   /** 1 启用 0 停用 */
   status: number
   remark?: string | null
+  /** 账期天数（M71）：到货后多少天应付到期，0 = 现结 */
+  paymentDays: number
   /** 该供应商关联的 SKU 数 */
   skuCount: number
   updatedAt?: string | null
@@ -631,6 +636,8 @@ export interface SupplierPayload {
   contact?: string | null
   phone?: string | null
   address?: string | null
+  /** 账期天数（M71）：0~365，0 = 现结；不传按 30 天 */
+  paymentDays?: number | null
   remark?: string | null
 }
 
@@ -842,12 +849,14 @@ export interface ReplenishCreateResult {
 }
 
 /** 供应商列表：keyword 命中编码/名称/联系人，每行带 skuCount。 */
-export function adminSuppliers(params: {
-  keyword?: string
-  status?: number
-  pageNo?: number
-  pageSize?: number
-} = {}): Promise<SupplierPage> {
+export function adminSuppliers(
+  params: {
+    keyword?: string
+    status?: number
+    pageNo?: number
+    pageSize?: number
+  } = {},
+): Promise<SupplierPage> {
   return api.get('/admin/suppliers', { params }) as any
 }
 
@@ -857,7 +866,10 @@ export function adminSupplierCreate(body: SupplierPayload): Promise<SupplierRow>
 }
 
 /** 编辑供应商：编码不可改；名称仍要求同店唯一。 */
-export function adminSupplierUpdate(id: number | string, body: SupplierPayload): Promise<SupplierRow> {
+export function adminSupplierUpdate(
+  id: number | string,
+  body: SupplierPayload,
+): Promise<SupplierRow> {
   return api.put(`/admin/suppliers/${id}`, body) as any
 }
 
@@ -867,11 +879,13 @@ export function adminSupplierStatus(id: number | string, enabled: number): Promi
 }
 
 /** 补货参数列表（keyword 命中 SKU 编码/名称与商品名）。 */
-export function adminReplenishRules(params: {
-  keyword?: string
-  pageNo?: number
-  pageSize?: number
-} = {}): Promise<ReplenishRulePage> {
+export function adminReplenishRules(
+  params: {
+    keyword?: string
+    pageNo?: number
+    pageSize?: number
+  } = {},
+): Promise<ReplenishRulePage> {
   return api.get('/admin/replenish/rules', { params }) as any
 }
 
@@ -910,12 +924,14 @@ export function adminReplenishRuleStatus(id: number | string, enabled: number): 
 }
 
 /** 建议补货量预览：coverDays 传值覆盖各 SKU 规则值，onlyLow 只看缺货。 */
-export function adminReplenishPreview(params: {
-  salesDays?: number
-  coverDays?: number
-  keyword?: string
-  onlyLow?: boolean
-} = {}): Promise<ReplenishPreview> {
+export function adminReplenishPreview(
+  params: {
+    salesDays?: number
+    coverDays?: number
+    keyword?: string
+    onlyLow?: boolean
+  } = {},
+): Promise<ReplenishPreview> {
   return api.get('/admin/replenish/preview', { params }) as any
 }
 
@@ -930,13 +946,15 @@ export function adminReplenishCreateOrder(body: {
   return api.post('/admin/replenish/orders', body) as any
 }
 
-export function adminReplenishOrders(params: {
-  status?: number
-  from?: string
-  to?: string
-  pageNo?: number
-  pageSize?: number
-} = {}): Promise<ReplenishOrderPage> {
+export function adminReplenishOrders(
+  params: {
+    status?: number
+    from?: string
+    to?: string
+    pageNo?: number
+    pageSize?: number
+  } = {},
+): Promise<ReplenishOrderPage> {
   return api.get('/admin/replenish/orders', { params }) as any
 }
 
@@ -962,7 +980,10 @@ export function adminReplenishMarkOrdered(
 }
 
 /** 取消补货单（只 0→2）。 */
-export function adminReplenishCancel(id: number | string, remark?: string): Promise<ReplenishOrderItem> {
+export function adminReplenishCancel(
+  id: number | string,
+  remark?: string,
+): Promise<ReplenishOrderItem> {
   return api.put(`/admin/replenish/orders/${id}/cancel`, remark ? { remark } : {}) as any
 }
 
@@ -1186,9 +1207,12 @@ export interface SupplierReconcileDetailPage {
  *
  * supplierId 传 0 只看「未指定供应商」组；keyword 匹配供应商名称（≤32 字）。
  */
-export function adminSupplierReconcileSummary(
-  params: { from: string; to: string; supplierId?: number; keyword?: string },
-): Promise<SupplierReconcileSummary> {
+export function adminSupplierReconcileSummary(params: {
+  from: string
+  to: string
+  supplierId?: number
+  keyword?: string
+}): Promise<SupplierReconcileSummary> {
   return api.get('/admin/supplier-reconcile/summary', { params }) as any
 }
 
@@ -1683,7 +1707,9 @@ export function adminInventoryTurnoverHistory(
   months = 6,
   days = 90,
 ): Promise<TurnoverHistory> {
-  return api.get('/admin/inventory/turnover/sku-history', { params: { skuId, months, days } }) as any
+  return api.get('/admin/inventory/turnover/sku-history', {
+    params: { skuId, months, days },
+  }) as any
 }
 /* ---------- M67 会员 RFM 分层（纯读三端点） ---------- */
 
@@ -2137,4 +2163,197 @@ export function adminSupplierQualityWorst(params: {
   limit?: number
 }): Promise<SupplierQualityWorst> {
   return api.get('/admin/supplier-quality/worst', { params }) as any
+}
+
+// ---------- M71 应付账期与付款登记 ----------
+
+/** 应付状态：0 未付 / 1 部分已付 / 2 已付清 / 4 金额待补（缺成本价，禁止付款）。 */
+export interface PayableTotals {
+  payableAmount: number | null
+  paidAmount: number | null
+  unpaidAmount: number | null
+  overdueAmount: number | null
+  overdueCount: number
+  overdueSuppliers: number
+  pendingCostCount: number
+  receiptCount: number
+}
+
+/** 未付金额的账龄 5 桶：按「今天 − 到期日」划分，五桶之和 = totals.unpaidAmount。 */
+export interface PayableAging {
+  notDue: number | null
+  d0to30: number | null
+  d31to60: number | null
+  d61to90: number | null
+  d90plus: number | null
+}
+
+export interface PayableSupplierLine {
+  supplierId: number | null
+  code: string | null
+  name: string
+  payableAmount: number | null
+  paidAmount: number | null
+  unpaidAmount: number | null
+  overdueAmount: number | null
+  overdueCount: number
+  maxOverdueDays: number | null
+  receiptCount: number
+  pendingCostCount: number
+}
+
+export interface PayableSummary {
+  days: number
+  label: string
+  start: string
+  end: string
+  totals: PayableTotals
+  aging: PayableAging
+  suppliers: PayableSupplierLine[]
+}
+
+/** 应付列表一行（一条应付 = 一张到货单）。 */
+export interface PayableRow {
+  receiptId: number
+  receiptNo: string
+  replenishNo: string
+  supplierId: number | null
+  supplierName: string
+  arrivedAt: string | null
+  paymentDays: number
+  dueDate: string
+  payableAmount: number | null
+  paidAmount: number | null
+  unpaidAmount: number | null
+  overdue: boolean
+  overdueDays: number | null
+  status: number
+  statusLabel: string
+  missingCostRows: number
+}
+
+export interface PayablePage {
+  total: number
+  records: PayableRow[]
+}
+
+export interface PayableLine {
+  itemId: number
+  skuId: number
+  skuNo: string
+  skuName: string
+  arrivedQty: number
+  receivedQty: number
+  rejectedQty: number
+  unitPrice: number | null
+  lineAmount: number | null
+}
+
+export interface PayablePaymentRef {
+  paymentId: number
+  paymentNo: string
+  paidAt: string | null
+  amount: number
+  method: number
+  methodLabel: string
+  status: number
+  statusLabel: string
+  remark: string | null
+  voidedAt: string | null
+  voidReason: string | null
+  createdBy: string | null
+}
+
+export interface PayableDetail {
+  payable: PayableRow
+  lines: PayableLine[]
+  payments: PayablePaymentRef[]
+}
+
+/** 付款单一行（含冲销明细，付款记录抽屉展开用）。 */
+export interface PaymentRecordLine {
+  id: number
+  receiptId: number
+  receiptNo: string
+  amount: number
+}
+
+export interface PaymentRecord {
+  id: number
+  paymentNo: string
+  supplierId: number
+  supplierName: string
+  paidAt: string | null
+  amount: number
+  method: number
+  methodLabel: string
+  status: number
+  statusLabel: string
+  remark: string | null
+  itemCount: number
+  items: PaymentRecordLine[]
+  voidedAt: string | null
+  voidReason: string | null
+  createdBy: string | null
+}
+
+export interface PaymentRecordPage {
+  total: number
+  records: PaymentRecord[]
+}
+
+export interface PaymentCreateBody {
+  supplierId: number
+  paidAt: string
+  method: number
+  remark?: string
+  items: { receiptId: number; amount: number }[]
+}
+
+export interface PaymentCreateResult {
+  paymentId: number
+  paymentNo: string
+  supplierId: number
+  supplierName: string
+  amount: number
+  itemCount: number
+}
+
+export function adminPayableSummary(params: {
+  days?: number
+  supplierId?: number
+  keyword?: string
+}): Promise<PayableSummary> {
+  return api.get('/admin/payables/summary', { params }) as any
+}
+
+export function adminPayableList(params: {
+  status?: number
+  supplierId?: number
+  keyword?: string
+  pageNo?: number
+  pageSize?: number
+}): Promise<PayablePage> {
+  return api.get('/admin/payables', { params }) as any
+}
+
+export function adminPayableDetail(receiptId: number): Promise<PayableDetail> {
+  return api.get(`/admin/payables/${receiptId}`) as any
+}
+
+export function adminPaymentList(params: {
+  supplierId?: number
+  keyword?: string
+  pageNo?: number
+  pageSize?: number
+}): Promise<PaymentRecordPage> {
+  return api.get('/admin/payments', { params }) as any
+}
+
+export function adminPaymentCreate(body: PaymentCreateBody): Promise<PaymentCreateResult> {
+  return api.post('/admin/payments', body) as any
+}
+
+export function adminPaymentVoid(id: number, reason: string): Promise<PaymentRecord> {
+  return api.post(`/admin/payments/${id}/void`, { reason }) as any
 }

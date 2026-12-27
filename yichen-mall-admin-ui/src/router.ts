@@ -121,6 +121,11 @@ const router = createRouter({
           meta: { title: '质量分级' },
         },
         {
+          path: 'payables',
+          component: () => import('./views/Payables.vue'),
+          meta: { title: '应付账期' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

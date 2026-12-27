@@ -150,6 +150,7 @@ import {
   TakeawayBox,
   Files,
   CircleCheck,
+  Calendar,
 } from '@element-plus/icons-vue'
 import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
 
@@ -187,6 +188,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/supplier-reconcile', title: '供应商对账', icon: DataLine },
   { path: '/supplier-eval', title: '交付绩效', icon: Timer },
   { path: '/supplier-quality', title: '质量分级', icon: CircleCheck },
+  { path: '/payables', title: '应付账期', icon: Calendar },
   { path: '/exports', title: '数据导出', icon: Download },
   { path: '/recon', title: '支付对账', icon: Wallet },
   { path: '/comments', title: '评价管理', icon: ChatDotRound },

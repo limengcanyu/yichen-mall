@@ -21,7 +21,13 @@
           <span class="legend-item"><i class="dot off" />停用 {{ total - enabledCount }} 家</span>
         </div>
         <div class="head-right">
-          <el-select v-model="filterStatus" placeholder="全部状态" clearable class="mini-select" @change="reload">
+          <el-select
+            v-model="filterStatus"
+            placeholder="全部状态"
+            clearable
+            class="mini-select"
+            @change="reload"
+          >
             <el-option label="仅启用" :value="1" />
             <el-option label="仅停用" :value="0" />
           </el-select>
@@ -41,38 +47,55 @@
       </div>
 
       <div class="table-body">
-        <el-table v-loading="loading" :data="rows" row-key="id" empty-text="还没有供应商，点右上角新增">
-          <el-table-column label="编码" width="140">
+        <el-table
+          v-loading="loading"
+          :data="rows"
+          row-key="id"
+          empty-text="还没有供应商，点右上角新增"
+        >
+          <el-table-column label="编码" width="104">
             <template #default="{ row }"
               ><span class="yc-mono strong">{{ row.code || '—' }}</span></template
             >
           </el-table-column>
-          <el-table-column label="供应商名称" min-width="200">
+          <el-table-column label="供应商名称" min-width="132">
             <template #default="{ row }">
               <span class="strong">{{ row.name }}</span>
               <div v-if="row.remark" class="sub-line muted">{{ row.remark }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="联系人 · 电话" min-width="180">
+          <el-table-column label="联系人 · 电话" min-width="124">
             <template #default="{ row }">
               <div>{{ row.contact || '—' }}</div>
               <div v-if="row.phone" class="sub-line muted yc-mono">{{ row.phone }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="地址" min-width="200">
+          <el-table-column label="地址" min-width="128" show-overflow-tooltip>
             <template #default="{ row }">
               <span class="muted">{{ row.address || '—' }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="关联 SKU" width="100" align="right">
+          <el-table-column label="账期" width="80">
             <template #default="{ row }">
-              <button v-if="row.skuCount" type="button" class="link" @click="gotoProducts(row as SupplierRow)">
+              <span :class="{ muted: !row.paymentDays }">{{
+                row.paymentDays === 0 ? '现结' : `${row.paymentDays ?? 30} 天`
+              }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="关联 SKU" width="86" align="right">
+            <template #default="{ row }">
+              <button
+                v-if="row.skuCount"
+                type="button"
+                class="link"
+                @click="gotoProducts(row as SupplierRow)"
+              >
                 {{ row.skuCount }} 个
               </button>
               <span v-else class="muted">0 个</span>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="100">
+          <el-table-column label="状态" width="84">
             <template #default="{ row }">
               <el-switch
                 :model-value="row.status === 1"
@@ -81,12 +104,12 @@
               />
             </template>
           </el-table-column>
-          <el-table-column label="更新时间" width="160">
+          <el-table-column label="更新时间" width="112">
             <template #default="{ row }"
               ><span class="muted">{{ dt(row.updatedAt) }}</span></template
             >
           </el-table-column>
-          <el-table-column label="操作" width="90" align="right">
+          <el-table-column label="操作" width="84" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openEdit(row as SupplierRow)">编辑</el-button>
             </template>
@@ -105,11 +128,7 @@
       </div>
     </div>
 
-    <el-drawer
-      v-model="drawerVisible"
-      :title="editing ? '编辑供应商' : '新增供应商'"
-      size="460px"
-    >
+    <el-drawer v-model="drawerVisible" :title="editing ? '编辑供应商' : '新增供应商'" size="460px">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="92px" @submit.prevent>
         <el-form-item label="编码" prop="code">
           <el-input
@@ -128,7 +147,12 @@
           </p>
         </el-form-item>
         <el-form-item label="名称" prop="name">
-          <el-input v-model="form.name" placeholder="如 华东数码供应链" maxlength="64" show-word-limit />
+          <el-input
+            v-model="form.name"
+            placeholder="如 华东数码供应链"
+            maxlength="64"
+            show-word-limit
+          />
           <p class="field-hint">同店不可重名；停用后仍显示在历史补货单上</p>
         </el-form-item>
         <el-form-item label="联系人" prop="contact">
@@ -139,6 +163,16 @@
         </el-form-item>
         <el-form-item label="地址" prop="address">
           <el-input v-model="form.address" placeholder="选填" maxlength="256" show-word-limit />
+        </el-form-item>
+        <el-form-item label="账期" prop="paymentDays">
+          <el-input-number
+            v-model="form.paymentDays"
+            :min="0"
+            :max="365"
+            :step="1"
+            :precision="0"
+          />
+          <span class="form-tip">天；0 = 现结。到货时快照进到货单，之后改这里不回刷历史到货单</span>
         </el-form-item>
         <el-form-item label="备注" prop="remark">
           <el-input
@@ -194,6 +228,8 @@ const form = reactive({
   contact: '',
   phone: '',
   address: '',
+  /** 账期天数（M71）：0 = 现结，不填按 30 天 */
+  paymentDays: 30 as number | undefined,
   remark: '',
 })
 
@@ -253,6 +289,7 @@ function openCreate() {
   form.contact = ''
   form.phone = ''
   form.address = ''
+  form.paymentDays = 30
   form.remark = ''
   drawerVisible.value = true
 }
@@ -264,6 +301,7 @@ function openEdit(row: SupplierRow) {
   form.contact = row.contact || ''
   form.phone = row.phone || ''
   form.address = row.address || ''
+  form.paymentDays = row.paymentDays ?? 30
   form.remark = row.remark || ''
   drawerVisible.value = true
 }
@@ -279,6 +317,8 @@ async function submit() {
       contact: form.contact.trim() || undefined,
       phone: form.phone.trim() || undefined,
       address: form.address.trim() || undefined,
+      paymentDays:
+        form.paymentDays === undefined || form.paymentDays === null ? undefined : form.paymentDays,
       remark: form.remark.trim() || undefined,
     }
     if (editing.value) {
@@ -399,5 +439,10 @@ onMounted(load)
   font-size: 11px;
   line-height: 1.5;
   color: #9ca3af;
+}
+.form-tip {
+  margin-left: 8px;
+  font-size: 12px;
+  color: #94a3b8;
 }
 </style>
