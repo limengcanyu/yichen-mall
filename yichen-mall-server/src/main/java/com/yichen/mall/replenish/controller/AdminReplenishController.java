@@ -134,12 +134,16 @@ public class AdminReplenishController {
     }
 
     @Operation(summary = "标记补货单已下单",
-            description = "只允许 0 待下单 → 1 已下单；条件更新失败会给「状态已被其他操作改变」提示。")
+            description = "只允许 0 待下单 → 1 已下单；条件更新失败会给「状态已被其他操作改变」提示。"
+                    + "M69 起可同时补填承诺到货日（expectedDate），但只在创建时没填过时生效——"
+                    + "补货单一旦有交期就不可改（改交期会让历史准时率悄悄变化），传不同值会被拒。")
     @PutMapping("/orders/{id}/markOrdered")
     public R<ReplenishViews.OrderView> markOrdered(
             @Parameter(description = "补货单ID") @PathVariable Long id,
-            @Valid @RequestBody(required = false) ReplenishRequests.Remark request) {
-        return R.ok(replenishService.markOrdered(id, request == null ? null : request.remark(), operator()));
+            @Valid @RequestBody(required = false) ReplenishRequests.OrderedRequest request) {
+        return R.ok(replenishService.markOrdered(id,
+                request == null ? null : request.remark(),
+                request == null ? null : request.expectedDate(), operator()));
     }
 
     @Operation(summary = "取消补货单", description = "只允许 0 待下单 → 2 已取消。")

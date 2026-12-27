@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -74,7 +75,21 @@ public final class ReplenishRequests {
             @Schema(description = "销售窗口天数，1~90，缺省 30", example = "30")
             @Min(value = 1, message = "销售窗口至少 1 天")
             @Max(value = 90, message = "销售窗口最多 90 天") Integer salesDays,
+            @Schema(description = "M69 承诺到货日（可选，yyyy-MM-dd；空=未约定交期，不参与准时率）",
+                    example = "2027-01-10") LocalDate expectedDate,
             @Schema(description = "备注，最多 200 字") @Size(max = 200, message = "备注最多 200 字") String remark) {
+    }
+
+    /**
+     * 标记已下单（M69 起可同时补填承诺到货日）。
+     *
+     * <p>{@code expectedDate} 只在创建时没填过的情况下生效：补货单一旦有了交期就不可改，
+     * 否则历史准时率会随改交期悄悄变化（同 {@code origin_price} / {@code supplier_name} 的快照语义）。
+     */
+    public record OrderedRequest(
+            @Schema(description = "备注，最多 200 字") @Size(max = 200, message = "备注最多 200 字") String remark,
+            @Schema(description = "M69 承诺到货日（创建时未填才允许补填，yyyy-MM-dd）", example = "2027-01-10")
+            LocalDate expectedDate) {
     }
 
     /** 到货登记的一行：补货明细行 + 本次到货件数。 */

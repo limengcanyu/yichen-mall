@@ -9,6 +9,7 @@ import com.yichen.mall.replenish.service.PurchaseAmounts;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -98,6 +99,8 @@ public final class ReplenishViews {
             LocalDateTime createdAt,
             String orderedBy,
             LocalDateTime orderedAt,
+            @Schema(description = "M69 承诺到货日（空=未约定交期，不参与准时率）", example = "2027-01-10")
+            LocalDate expectedDate,
             String remark,
             @Schema(description = "建议采购金额快照（M61，有明细缺成本价时为 null）", example = "5600.00") BigDecimal totalAmount,
             @Schema(description = "缺成本价的明细行数（按明细现算，不落列）", example = "0") Integer missingCostCount) {
@@ -115,7 +118,7 @@ public final class ReplenishViews {
                     order.getSupplierId(), order.getSupplierName(), arrived,
                     order.getReceivedQty(), order.getRejectedQty(), Math.max(total - arrived, 0), order.getReceivedAt(),
                     order.getSalesDays(), order.getCreatedBy(), order.getCreatedAt(),
-                    order.getOrderedBy(), order.getOrderedAt(), order.getRemark(),
+                    order.getOrderedBy(), order.getOrderedAt(), order.getExpectedDate(), order.getRemark(),
                     order.getTotalAmount(), missingCostCount);
         }
 

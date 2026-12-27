@@ -425,6 +425,8 @@ public class ReplenishService {
                     .toList()));
             order.setStatus(STATUS_PENDING);
             order.setSalesDays(days);
+            // M69：承诺到货日在生成这一刻落库，之后不可改（改交期会让历史准时率悄悄变化）
+            order.setExpectedDate(request.expectedDate());
             order.setCreatedBy(operator);
             order.setRemark(trimToNull(request.remark()));
             orderMapper.insert(order);
@@ -495,18 +497,25 @@ public class ReplenishService {
 
     /** 标记已下单（只 0→1）。 */
     @Transactional(rollbackFor = Exception.class)
-    public ReplenishViews.OrderView markOrdered(Long id, String remark, String operator) {
+    public ReplenishViews.OrderView markOrdered(Long id, String remark, LocalDate expectedDate, String operator) {
         validateRemark(remark);
         ReplenishOrder order = requireOrder(id);
         if (!Integer.valueOf(STATUS_PENDING).equals(order.getStatus())) {
             throw new BizException("只有待下单的补货单可以标记已下单，当前状态：" + statusLabel(order.getStatus()));
         }
+        // M69：交期只能「从空补上一次」，已填过的单不接受不同的新值（改交期会让历史准时率变化）
+        LocalDate due = order.getExpectedDate();
+        if (due != null && expectedDate != null && !due.equals(expectedDate)) {
+            throw new BizException("承诺到货日创建后不可改（当前：" + due + "）");
+        }
+        LocalDate effectiveDue = due != null ? due : expectedDate;
         int rows = orderMapper.update(null, new LambdaUpdateWrapper<ReplenishOrder>()
                 .eq(ReplenishOrder::getId, id)
                 .eq(ReplenishOrder::getStatus, STATUS_PENDING)
                 .set(ReplenishOrder::getStatus, STATUS_ORDERED)
                 .set(ReplenishOrder::getOrderedBy, operator)
                 .set(ReplenishOrder::getOrderedAt, LocalDateTime.now())
+                .set(due == null && effectiveDue != null, ReplenishOrder::getExpectedDate, effectiveDue)
                 .set(remark != null, ReplenishOrder::getRemark, trimToNull(remark)));
         if (rows == 0) {
             throw new BizException("补货单状态已被其他操作改变，请刷新后重试");

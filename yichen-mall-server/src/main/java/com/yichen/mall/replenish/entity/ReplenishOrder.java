@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -60,6 +61,9 @@ public class ReplenishOrder {
 
     /** 标记已下单的时间 */
     private LocalDateTime orderedAt;
+
+    /** 承诺到货日（M69，可空：空=未约定交期，不参与准时率；落库后不可改） */
+    private LocalDate expectedDate;
 
     /** 备注 */
     private String remark;
@@ -198,6 +202,14 @@ public class ReplenishOrder {
 
     public void setOrderedAt(LocalDateTime orderedAt) {
         this.orderedAt = orderedAt;
+    }
+
+    public LocalDate getExpectedDate() {
+        return expectedDate;
+    }
+
+    public void setExpectedDate(LocalDate expectedDate) {
+        this.expectedDate = expectedDate;
     }
 
     public String getRemark() {

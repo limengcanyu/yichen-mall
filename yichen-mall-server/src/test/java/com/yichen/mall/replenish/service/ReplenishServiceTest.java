@@ -388,7 +388,7 @@ class ReplenishServiceTest {
     @Test
     void createOrderRejectsEmptySelection() {
         BizException ex = assertThrows(BizException.class,
-                () -> service.createOrder(new ReplenishRequests.OrderCreate(List.of(), null, null), "admin"));
+                () -> service.createOrder(new ReplenishRequests.OrderCreate(List.of(), null, null, null), "admin"));
         assertEquals("请至少选择一个 SKU", ex.getMessage());
     }
 
@@ -396,7 +396,7 @@ class ReplenishServiceTest {
     void createOrderRejectsTooManySkus() {
         List<Long> ids = java.util.stream.LongStream.rangeClosed(1, 201).boxed().toList();
         BizException ex = assertThrows(BizException.class,
-                () -> service.createOrder(new ReplenishRequests.OrderCreate(ids, null, null), "admin"));
+                () -> service.createOrder(new ReplenishRequests.OrderCreate(ids, null, null, null), "admin"));
         assertTrue(ex.getMessage().contains("一次最多选择 200 个"));
     }
 
@@ -415,7 +415,7 @@ class ReplenishServiceTest {
         when(itemMapper.selectList(any(Wrapper.class))).thenReturn(List.of(pendingItem));
 
         ReplenishViews.CreateResult result = service.createOrder(
-                new ReplenishRequests.OrderCreate(List.of(7L, 8L, 404L, 9L), 30, null), "admin");
+                new ReplenishRequests.OrderCreate(List.of(7L, 8L, 404L, 9L), 30, null, null), "admin");
 
         // 7 无销量但有安全库存 → 进单；8 已有待下单；404 不存在；9 也进单
         assertEquals(2, result.created());
@@ -436,7 +436,7 @@ class ReplenishServiceTest {
         when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
 
         ReplenishViews.CreateResult result = service.createOrder(
-                new ReplenishRequests.OrderCreate(List.of(7L, 8L), 30, null), "admin");
+                new ReplenishRequests.OrderCreate(List.of(7L, 8L), 30, null, null), "admin");
 
         assertNull(result.orderId());
         assertNull(result.replenishNo());
@@ -454,7 +454,7 @@ class ReplenishServiceTest {
         when(orderMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
 
         ReplenishViews.CreateResult result = service.createOrder(
-                new ReplenishRequests.OrderCreate(List.of(7L, 7L), 30, "急"), "admin");
+                new ReplenishRequests.OrderCreate(List.of(7L, 7L), 30, null, "急"), "admin");
 
         assertEquals(1, result.created());
         assertEquals(20, result.totalQty());
@@ -481,9 +481,9 @@ class ReplenishServiceTest {
     @Test
     void createOrderRejectsInvalidSalesDays() {
         assertThrows(BizException.class,
-                () -> service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 0, null), "admin"));
+                () -> service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 0, null, null), "admin"));
         assertThrows(BizException.class,
-                () -> service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 91, null), "admin"));
+                () -> service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 91, null, null), "admin"));
     }
 
     @Test
@@ -499,7 +499,7 @@ class ReplenishServiceTest {
                 2L, supplier(2L, "深圳优选电子", 1)));
 
         ReplenishViews.CreateResult result = service.createOrder(
-                new ReplenishRequests.OrderCreate(List.of(9L, 8L, 7L), 30, null), "admin");
+                new ReplenishRequests.OrderCreate(List.of(9L, 8L, 7L), 30, null, null), "admin");
 
         // 三家（含未指定）→ 三张单，顺序 = supplier_id 升序、未指定排最后
         assertEquals(3, result.created());
@@ -528,7 +528,7 @@ class ReplenishServiceTest {
         when(supplierService.byIds(any())).thenReturn(Map.of(5L, supplier(5L, "云栖自营仓", 1)));
 
         ReplenishViews.CreateResult result = service.createOrder(
-                new ReplenishRequests.OrderCreate(List.of(7L, 8L), 30, null), "admin");
+                new ReplenishRequests.OrderCreate(List.of(7L, 8L), 30, null, null), "admin");
 
         assertEquals(1, result.orderCount());
         assertNotNull(result.orderId());
@@ -547,7 +547,7 @@ class ReplenishServiceTest {
         when(orderMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
         when(supplierService.byIds(any())).thenReturn(Map.of(3L, supplier(3L, "云栖自营仓", 1)));
 
-        service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 30, null), "admin");
+        service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 30, null, null), "admin");
 
         ArgumentCaptor<ReplenishOrder> captor = ArgumentCaptor.forClass(ReplenishOrder.class);
         verify(orderMapper).insert(captor.capture());
@@ -624,7 +624,7 @@ class ReplenishServiceTest {
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1L, 7L)));
         when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
 
-        service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 30, null), "admin");
+        service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L), 30, null, null), "admin");
 
         ArgumentCaptor<ReplenishOrderItem> itemCaptor = ArgumentCaptor.forClass(ReplenishOrderItem.class);
         verify(itemMapper).insert(itemCaptor.capture());
@@ -643,7 +643,7 @@ class ReplenishServiceTest {
         when(ruleMapper.selectList(any(Wrapper.class))).thenReturn(List.of(rule(1L, 7L), rule(2L, 8L)));
         when(queryMapper.sumPaidQuantityBySku(any(), any())).thenReturn(List.of());
 
-        service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L, 8L), 30, null), "admin");
+        service.createOrder(new ReplenishRequests.OrderCreate(List.of(7L, 8L), 30, null, null), "admin");
 
         ArgumentCaptor<ReplenishOrder> captor = ArgumentCaptor.forClass(ReplenishOrder.class);
         verify(orderMapper).insert(captor.capture());
@@ -678,7 +678,7 @@ class ReplenishServiceTest {
     void markOrderedRejectsNonPendingOrder() {
         ReplenishOrder order = order(5L, 1);
         when(orderMapper.selectById(5L)).thenReturn(order);
-        BizException ex = assertThrows(BizException.class, () -> service.markOrdered(5L, null, "admin"));
+        BizException ex = assertThrows(BizException.class, () -> service.markOrdered(5L, null, null, "admin"));
         assertTrue(ex.getMessage().contains("只有待下单的补货单可以标记已下单"));
     }
 
@@ -686,7 +686,7 @@ class ReplenishServiceTest {
     void markOrderedReportsConcurrentChange() {
         when(orderMapper.selectById(5L)).thenReturn(order(5L, 0));
         when(orderMapper.update(isNull(), any(Wrapper.class))).thenReturn(0);
-        BizException ex = assertThrows(BizException.class, () -> service.markOrdered(5L, null, "admin"));
+        BizException ex = assertThrows(BizException.class, () -> service.markOrdered(5L, null, null, "admin"));
         assertTrue(ex.getMessage().contains("状态已被其他操作改变"));
     }
 
@@ -697,7 +697,7 @@ class ReplenishServiceTest {
         when(orderMapper.selectById(5L)).thenReturn(pending, done);
         when(orderMapper.update(isNull(), any(Wrapper.class))).thenReturn(1);
 
-        ReplenishViews.OrderView view = service.markOrdered(5L, "已下采购单", "admin");
+        ReplenishViews.OrderView view = service.markOrdered(5L, "已下采购单", null, "admin");
 
         assertEquals(1, view.status());
         assertEquals("已下单", view.statusLabel());
