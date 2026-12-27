@@ -695,6 +695,8 @@ export interface ReplenishOrderItem {
   remainQty: number
   /** 首次全部到齐时间，部分到货时为 null */
   receivedAt?: string | null
+  /** M69 承诺到货日（yyyy-MM-dd；空=未约定交期，不进准时率分母） */
+  expectedDate?: string | null
   salesDays: number
   createdBy?: string | null
   createdAt?: string | null
@@ -921,6 +923,8 @@ export function adminReplenishPreview(params: {
 export function adminReplenishCreateOrder(body: {
   skuIds: number[]
   salesDays?: number
+  /** M69 承诺到货日（yyyy-MM-dd，可选） */
+  expectedDate?: string
   remark?: string
 }): Promise<ReplenishCreateResult> {
   return api.post('/admin/replenish/orders', body) as any
@@ -940,9 +944,21 @@ export function adminReplenishOrderDetail(id: number | string): Promise<Replenis
   return api.get(`/admin/replenish/orders/${id}`) as any
 }
 
-/** 标记已下单（只 0→1）。 */
-export function adminReplenishMarkOrdered(id: number | string, remark?: string): Promise<ReplenishOrderItem> {
-  return api.put(`/admin/replenish/orders/${id}/markOrdered`, remark ? { remark } : {}) as any
+/**
+ * 标记已下单（只 0→1）。
+ *
+ * <p>M69 的承诺到货日只能在这里「从空补上一次」：单上已有交期时服务端拒绝不同的新值
+ * （改交期会让历史准时率变化），所以页面在已有交期时把日期框置灰。
+ */
+export function adminReplenishMarkOrdered(
+  id: number | string,
+  remark?: string,
+  expectedDate?: string,
+): Promise<ReplenishOrderItem> {
+  const body: { remark?: string; expectedDate?: string } = {}
+  if (remark) body.remark = remark
+  if (expectedDate) body.expectedDate = expectedDate
+  return api.put(`/admin/replenish/orders/${id}/markOrdered`, body) as any
 }
 
 /** 取消补货单（只 0→2）。 */
@@ -1875,4 +1891,117 @@ export function adminDiscountSources(params: {
 
 export function adminDiscountStacking(days: number): Promise<DiscountStacking> {
   return api.get('/admin/discount/stacking', { params: { days } }) as any
+}
+
+// ===== M69 供应商交付绩效（OTIF） =====
+
+/** 一套绩效指标；比率是百分数（66.67 = 66.67%），分母为 0 时为 null（空 ≠ 0）。 */
+export interface SupplierEvalMetrics {
+  deliveredOrders: number
+  pendingOrders: number
+  withDueOrders: number
+  onTimeOrders: number
+  onTimeRate: number | null
+  coverRate: number | null
+  lateOrders: number
+  avgLateDays: number | null
+  maxLateDays: number | null
+  p50Days: number | null
+  p90Days: number | null
+  arrivedQty: number
+  receivedQty: number
+  rejectedQty: number
+  returnedQty: number
+  pendingReturnQty: number
+  rejectRate: number | null
+  receiveRate: number | null
+  returnRate: number | null
+  receivedAmount: number | null
+  missingCostRows: number
+}
+
+export interface SupplierEvalRow {
+  /** null 表示补货单未指定供应商 */
+  supplierId: number | null
+  code: string
+  name: string
+  metrics: SupplierEvalMetrics
+  watch: boolean
+}
+
+export interface SupplierEvalSummary {
+  days: number
+  label: string
+  start: string
+  end: string
+  totals: SupplierEvalMetrics
+  suppliers: SupplierEvalRow[]
+}
+
+export interface SupplierEvalMonthRow {
+  month: string
+  deliveredOrders: number
+  onTimeOrders: number
+  lateOrders: number
+  rejectRate: number | null
+  receivedAmount: number | null
+}
+
+export interface SupplierEvalDetailOrder {
+  replenishNo: string
+  orderedAt: string | null
+  expectedDate: string | null
+  firstArrivedAt: string | null
+  lateDays: number
+  arrivedQty: number
+  rejectedQty: number
+  receivedAmount: number | null
+}
+
+export interface SupplierEvalDetail {
+  supplierId: number | null
+  code: string
+  name: string
+  days: number
+  label: string
+  metrics: SupplierEvalMetrics
+  months: SupplierEvalMonthRow[]
+  orders: SupplierEvalDetailOrder[]
+  ordersTruncated: boolean
+}
+
+export interface SupplierEvalLateItem {
+  replenishNo: string
+  supplierId: number | null
+  supplierName: string
+  expectedDate: string | null
+  firstArrivedAt: string | null
+  lateDays: number
+}
+
+export interface SupplierEvalLate {
+  days: number
+  label: string
+  items: SupplierEvalLateItem[]
+}
+
+export function adminSupplierEvalSummary(params: {
+  days: number
+  supplierId?: number
+}): Promise<SupplierEvalSummary> {
+  return api.get('/admin/supplier-eval/summary', { params }) as any
+}
+
+export function adminSupplierEvalDetail(
+  supplierId: number,
+  days: number,
+): Promise<SupplierEvalDetail> {
+  return api.get('/admin/supplier-eval/detail', { params: { supplierId, days } }) as any
+}
+
+export function adminSupplierEvalLate(params: {
+  days: number
+  limit?: number
+}): Promise<SupplierEvalLate> {
+  return api.get('/admin/supplier-eval/late', { params }) as any
 }

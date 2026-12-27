@@ -259,7 +259,7 @@
               >
                 登记到货
               </el-button>
-              <el-button v-if="row.status === 0" link type="success" @click="markOrdered(row as ReplenishOrderItem)">
+              <el-button v-if="row.status === 0" link type="success" @click="openMarkOrdered(row as ReplenishOrderItem)">
                 标记已下单
               </el-button>
               <el-button v-if="row.status === 0" link type="warning" @click="cancelOrder(row as ReplenishOrderItem)">
@@ -384,6 +384,12 @@
             <span class="muted">标记已下单</span>
             <strong>{{ detail.data.order.orderedAt ? formatDateTime(detail.data.order.orderedAt) : '—' }}</strong>
           </div>
+          <div>
+            <span class="muted">承诺到货（M69）</span>
+            <strong :class="{ muted: !detail.data.order.expectedDate }">{{
+              detail.data.order.expectedDate || '未约定'
+            }}</strong>
+          </div>
         </div>
         <p v-if="detail.data.order.remark" class="detail-remark">备注：{{ detail.data.order.remark }}</p>
         <el-table :data="detail.data.items" size="small" empty-text="没有明细">
@@ -502,13 +508,50 @@
           <el-button
             v-if="detail.data?.order.status === 0"
             type="primary"
-            @click="markOrdered(detail.data.order)"
+            @click="openMarkOrdered(detail.data.order)"
           >
             标记已下单
           </el-button>
         </div>
       </template>
     </el-drawer>
+
+    <!-- 标记已下单 + 承诺到货日（M69）：交期只能从空补一次，已有交期时置灰 -->
+    <el-dialog
+      v-model="markForm.visible"
+      title="标记已下单"
+      width="460px"
+      destroy-on-close
+    >
+      <p class="drawer-tip">
+        交期一旦填了就<strong>不能再改</strong>（改交期会让历史准时率变化）；留空表示这批没和供应商约日子，
+        该单不进准时率分母。
+      </p>
+      <el-form label-width="96px" label-position="left">
+        <el-form-item label="承诺到货日">
+          <el-date-picker
+            v-model="markForm.expectedDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="选择日期（可留空）"
+            :disabled="Boolean(markForm.order?.expectedDate)"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input
+            v-model="markForm.remark"
+            maxlength="200"
+            show-word-limit
+            placeholder="采购单号 / 沟通记录"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="markForm.visible = false">取消</el-button>
+        <el-button type="primary" :loading="marking" @click="submitMarkOrdered">标记</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 登记到货（M56）：登记一件就真入库一件 -->
     <el-drawer v-model="receipt.visible" title="登记采购到货" size="780px" destroy-on-close>
@@ -1007,22 +1050,42 @@ async function askRemark(options: {
   }
 }
 
-async function markOrdered(order: ReplenishOrderItem) {
-  const remark = await askRemark({
-    title: '标记已下单',
-    message: '标记已下单可留一句备注（例如采购单号），留空也行',
-    confirmText: '标记',
-    cancelText: '取消',
-    placeholder: '采购单号 / 预计到货',
-  })
-  if (remark === null) return
+const marking = ref(false)
+const markForm = reactive({
+  visible: false,
+  order: null as ReplenishOrderItem | null,
+  expectedDate: '',
+  remark: '',
+})
+
+/** 打开「标记已下单」：顺手把承诺到货日记下来（M69，交期只能从空补一次）。 */
+function openMarkOrdered(order: ReplenishOrderItem) {
+  markForm.order = order
+  markForm.expectedDate = order.expectedDate || ''
+  markForm.remark = ''
+  markForm.visible = true
+}
+
+async function submitMarkOrdered() {
+  const order = markForm.order
+  if (!order) return
+  marking.value = true
   try {
-    await adminReplenishMarkOrdered(order.id, remark || undefined)
-    ElMessage.success('已标记为已下单')
+    await adminReplenishMarkOrdered(
+      order.id,
+      markForm.remark.trim() || undefined,
+      markForm.expectedDate || undefined,
+    )
+    ElMessage.success(
+      markForm.expectedDate ? `已标记为已下单，承诺到货 ${markForm.expectedDate}` : '已标记为已下单',
+    )
+    markForm.visible = false
     await Promise.all([loadOrders(), loadPendingCount()])
     if (detail.visible) detail.data = await adminReplenishOrderDetail(order.id)
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '操作失败')
+  } finally {
+    marking.value = false
   }
 }
 

@@ -111,6 +111,11 @@ const router = createRouter({
           meta: { title: '供应商对账' },
         },
         {
+          path: 'supplier-eval',
+          component: () => import('./views/SupplierEval.vue'),
+          meta: { title: '交付绩效' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },
