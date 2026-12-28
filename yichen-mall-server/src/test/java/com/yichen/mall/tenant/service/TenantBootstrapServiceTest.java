@@ -5,6 +5,7 @@ import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.product.service.CategoryService;
 import com.yichen.mall.product.service.StocktakeReasonService;
+import com.yichen.mall.replenish.service.PaymentAccountService;
 import com.yichen.mall.system.entity.SysTenant;
 import com.yichen.mall.system.mapper.SysTenantMapper;
 import com.yichen.mall.trade.service.FreightRuleService;
@@ -36,7 +37,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * 新店铺初始化：七类主数据的播种条数、幂等跳过、上下文切换与权限/状态校验。
+ * 新店铺初始化：九类主数据的播种条数、幂等跳过、上下文切换与权限/状态校验。
  */
 @ExtendWith(MockitoExtension.class)
 class TenantBootstrapServiceTest {
@@ -63,6 +64,8 @@ class TenantBootstrapServiceTest {
     private PromotionService promotionService;
     @Mock
     private StocktakeReasonService stocktakeReasonService;
+    @Mock
+    private PaymentAccountService paymentAccountService;
 
     private TenantBootstrapService service;
 
@@ -70,7 +73,7 @@ class TenantBootstrapServiceTest {
     void setUp() {
         service = new TenantBootstrapService(tenantMapper, jdbcTemplate, categoryService,
                 freightRuleService, memberLevelService, signInService, commentRewardRuleService,
-                refundReasonService, promotionService, stocktakeReasonService);
+                refundReasonService, promotionService, stocktakeReasonService, paymentAccountService);
         TenantContext.clear();
     }
 
@@ -80,7 +83,7 @@ class TenantBootstrapServiceTest {
     }
 
     @Test
-    void bootstrapSeedsEightKindsInTargetTenant() {
+    void bootstrapSeedsNineKindsInTargetTenant() {
         when(tenantMapper.selectById(TENANT_ID)).thenReturn(tenant(1));
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any())).thenReturn(0);
         // 播种必须在目标租户上下文里执行，否则主数据会落到平台自营
@@ -99,6 +102,7 @@ class TenantBootstrapServiceTest {
         assertEquals(10, result.getCreated().get(TenantBootstrapService.KEY_REFUND_REASONS));
         assertEquals(1, result.getCreated().get(TenantBootstrapService.KEY_PROMOTION));
         assertEquals(8, result.getCreated().get(TenantBootstrapService.KEY_STOCKTAKE_REASONS));
+        assertEquals(1, result.getCreated().get(TenantBootstrapService.KEY_PAYMENT_ACCOUNTS));
         assertTrue(result.getSkipped().isEmpty());
 
         verify(categoryService, org.mockito.Mockito.times(3)).create(any());
@@ -108,6 +112,8 @@ class TenantBootstrapServiceTest {
         verify(commentRewardRuleService).adminSave(any());
         verify(promotionService).create(any());
         verify(stocktakeReasonService, org.mockito.Mockito.times(8)).create(any());
+        // 新店必须有 1 个现金账户，否则第一笔付款只能记成「未指定账户」
+        verify(paymentAccountService).create(any());
     }
 
     @Test
@@ -118,9 +124,10 @@ class TenantBootstrapServiceTest {
         TenantBootstrapResult result = service.bootstrap(TENANT_ID);
 
         assertTrue(result.getCreated().isEmpty());
-        assertEquals(8, result.getSkipped().size());
+        assertEquals(9, result.getSkipped().size());
         verifyNoInteractions(categoryService, memberLevelService, refundReasonService,
-                signInService, commentRewardRuleService, promotionService, stocktakeReasonService);
+                signInService, commentRewardRuleService, promotionService, stocktakeReasonService,
+                paymentAccountService);
     }
 
     @Test

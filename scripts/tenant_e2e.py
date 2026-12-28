@@ -272,22 +272,22 @@ st, r = call("POST", f"/api/admin/tenants/{SHOP_ID}/bootstrap", token=ADMIN)
 boot = data_of((st, r)) or {}
 created = boot.get("created") or {}
 check("首次初始化成功", code_of((st, r)) == 0 and boot.get("tenantId") == SHOP_ID, r)
-check("播种 8 类主数据", set(created) == {"categories", "freightRule", "levels", "signInRule",
+check("播种 9 类主数据", set(created) == {"categories", "freightRule", "levels", "signInRule",
                                         "commentRewardRule", "refundReasons", "promotion",
-                                        "stocktakeReasons"}, created)
+                                        "stocktakeReasons", "paymentAccounts"}, created)
 check("分类 3 条 / 运费 1 条 / 等级 4 档",
       created.get("categories") == 3 and created.get("freightRule") == 1
       and created.get("levels") == 4, created)
-check("签到 1 / 评价奖励 1 / 售后原因 10 / 满减 1 / 盘点原因 8",
+check("签到 1 / 评价奖励 1 / 售后原因 10 / 满减 1 / 盘点原因 8 / 资金账户 1",
       created.get("signInRule") == 1 and created.get("commentRewardRule") == 1
       and created.get("refundReasons") == 10 and created.get("promotion") == 1
-      and created.get("stocktakeReasons") == 8, created)
+      and created.get("stocktakeReasons") == 8 and created.get("paymentAccounts") == 1, created)
 check("首次初始化没有跳过项", not boot.get("skipped"), boot)
 
 st, r = call("POST", f"/api/admin/tenants/{SHOP_ID}/bootstrap", token=ADMIN)
 boot2 = data_of((st, r)) or {}
 check("二次初始化幂等：不再新建", code_of((st, r)) == 0 and not (boot2.get("created") or {}), boot2)
-check("二次初始化 8 类全部 skipped", set(boot2.get("skipped") or []) == set(created), boot2)
+check("二次初始化 9 类全部 skipped", set(boot2.get("skipped") or []) == set(created), boot2)
 
 st, r = call("GET", f"/api/admin/tenants?keyword={CODE_A}", token=ADMIN)
 row = (data_of((st, r)) or [{}])[0]

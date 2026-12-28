@@ -44,6 +44,12 @@ public class Payment {
     /** 1 银行转账 2 现金 3 其它 */
     private Integer method;
 
+    /** 付款账户 ID（M72，可空：空 = 未指定账户，历史单不回填） */
+    private Long accountId;
+
+    /** 账户名称快照（M72，改名不回刷） */
+    private String accountName;
+
     private String remark;
 
     /** 0 有效 1 已撤销 */
@@ -118,6 +124,22 @@ public class Payment {
 
     public void setMethod(Integer method) {
         this.method = method;
+    }
+
+    public Long getAccountId() {
+        return accountId;
+    }
+
+    public void setAccountId(Long accountId) {
+        this.accountId = accountId;
+    }
+
+    public String getAccountName() {
+        return accountName;
+    }
+
+    public void setAccountName(String accountName) {
+        this.accountName = accountName;
     }
 
     public String getRemark() {

@@ -30,6 +30,8 @@ public final class PaymentViews {
             @Schema(description = "付款方式：1 银行转账 / 2 现金 / 3 其它", allowableValues = {"1", "2", "3"},
                     example = "1") int method,
             @Schema(description = "付款方式文案", example = "银行转账") String methodLabel,
+            @Schema(description = "付款账户 ID（M72）；未指定为 null", example = "1") Long accountId,
+            @Schema(description = "账户名称快照（M72）；未指定为 null", example = "招商银行基本户") String accountName,
             @Schema(description = "状态：0 有效 / 1 已撤销", allowableValues = {"0", "1"}, example = "0") int status,
             @Schema(description = "状态文案", example = "有效") String statusLabel,
             @Schema(description = "备注") String remark,

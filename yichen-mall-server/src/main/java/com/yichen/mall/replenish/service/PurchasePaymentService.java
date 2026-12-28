@@ -11,6 +11,7 @@ import com.yichen.mall.replenish.dto.PayableViews;
 import com.yichen.mall.replenish.dto.PaymentRequests;
 import com.yichen.mall.replenish.dto.PaymentViews;
 import com.yichen.mall.replenish.entity.Payment;
+import com.yichen.mall.replenish.entity.PaymentAccount;
 import com.yichen.mall.replenish.entity.PaymentItem;
 import com.yichen.mall.replenish.mapper.PayableQueryMapper;
 import com.yichen.mall.replenish.mapper.PayableRow;
@@ -60,12 +61,14 @@ public class PurchasePaymentService {
     private final PaymentMapper paymentMapper;
     private final PaymentItemMapper paymentItemMapper;
     private final PayableQueryMapper payableMapper;
+    private final PaymentAccountService accountService;
 
     public PurchasePaymentService(PaymentMapper paymentMapper, PaymentItemMapper paymentItemMapper,
-                                  PayableQueryMapper payableMapper) {
+                                  PayableQueryMapper payableMapper, PaymentAccountService accountService) {
         this.paymentMapper = paymentMapper;
         this.paymentItemMapper = paymentItemMapper;
         this.payableMapper = payableMapper;
+        this.accountService = accountService;
     }
 
     /** 付款记录分页：每行带冲销明细（一次 IN 取回，同 M47 订单列表带明细的做法）。 */
@@ -95,6 +98,9 @@ public class PurchasePaymentService {
         if (supplier == null) {
             throw new BizException("供应商不存在，请刷新后重试");
         }
+        // 账户可选：传了就必须存在且启用（停用账户只禁止新付款单，历史付款仍统计）
+        PaymentAccount account = request.accountId() == null ? null
+                : accountService.requireEnabled(request.accountId());
         LocalDateTime paidAt = request.paidAt();
         if (paidAt.isAfter(LocalDateTime.now())) {
             throw new BizException("付款时间不能晚于当前时间");
@@ -149,6 +155,8 @@ public class PurchasePaymentService {
         payment.setPaidAt(paidAt);
         payment.setAmount(total.setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP));
         payment.setMethod(request.method());
+        payment.setAccountId(account == null ? null : account.getId());
+        payment.setAccountName(account == null ? null : account.getName());
         payment.setRemark(remark);
         payment.setStatus(Payment.ACTIVE);
         payment.setCreatedBy(operator);
@@ -255,6 +263,7 @@ public class PurchasePaymentService {
                 payment.getSupplierName(), payment.getPaidAt(), payment.getAmount(),
                 payment.getMethod() == null ? Payment.METHOD_TRANSFER : payment.getMethod(),
                 PayableViews.methodLabelOf(payment.getMethod() == null ? 1 : payment.getMethod()),
+                payment.getAccountId(), payment.getAccountName(),
                 status, PaymentViews.statusLabelOf(status), payment.getRemark(), lines.size(), lines,
                 payment.getVoidedAt(), payment.getVoidReason(), payment.getCreatedBy());
     }

@@ -7,6 +7,7 @@ import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.replenish.dto.PaymentRequests;
 import com.yichen.mall.replenish.dto.PaymentViews;
 import com.yichen.mall.replenish.entity.Payment;
+import com.yichen.mall.replenish.entity.PaymentAccount;
 import com.yichen.mall.replenish.entity.PaymentItem;
 import com.yichen.mall.replenish.mapper.PayableQueryMapper;
 import com.yichen.mall.replenish.mapper.PayableRow;
@@ -59,6 +60,9 @@ class PurchasePaymentServiceTest {
     @Mock
     private PayableQueryMapper payableMapper;
 
+    @Mock
+    private PaymentAccountService accountService;
+
     private PurchasePaymentService service;
 
     /** LambdaQueryWrapper / LambdaUpdateWrapper 需要实体元数据缓存；纯单测无 Spring 容器，手动初始化。 */
@@ -71,7 +75,7 @@ class PurchasePaymentServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PurchasePaymentService(paymentMapper, paymentItemMapper, payableMapper);
+        service = new PurchasePaymentService(paymentMapper, paymentItemMapper, payableMapper, accountService);
         when(payableMapper.selectSupplierBrief(SUPPLIER_ID))
                 .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30));
         when(payableMapper.selectPayable(RECEIPT_ID)).thenReturn(receipt(RECEIPT_ID, SUPPLIER_ID,
@@ -208,6 +212,36 @@ class PurchasePaymentServiceTest {
         assertTrue(e.getMessage().contains("超出可付金额"));
     }
 
+    @Test
+    void createWritesAccountSnapshotWhenAccountGiven() {
+        PaymentAccount account = new PaymentAccount();
+        account.setId(3L);
+        account.setName("现金备用金");
+        account.setStatus(PaymentAccount.STATUS_ENABLED);
+        when(accountService.requireEnabled(3L)).thenReturn(account);
+
+        service.create(new PaymentRequests.Create(SUPPLIER_ID, LocalDateTime.now().minusDays(1), 2, 3L,
+                "现金付款", List.of(new PaymentRequests.Item(RECEIPT_ID, new BigDecimal("100.00")))), "admin");
+
+        ArgumentCaptor<Payment> captor = ArgumentCaptor.forClass(Payment.class);
+        verify(paymentMapper).insert(captor.capture());
+        assertEquals(3L, captor.getValue().getAccountId());
+        assertEquals("现金备用金", captor.getValue().getAccountName());
+    }
+
+    @Test
+    void createRejectsDisabledAccountWithoutWritingPayment() {
+        when(accountService.requireEnabled(3L)).thenThrow(
+                new BizException("付款账户「现金备用金」已停用，请换一个账户"));
+
+        BizException e = assertThrows(BizException.class, () -> service.create(
+                new PaymentRequests.Create(SUPPLIER_ID, LocalDateTime.now().minusDays(1), 1, 3L, null,
+                        List.of(new PaymentRequests.Item(RECEIPT_ID, new BigDecimal("100.00")))), "admin"));
+
+        assertTrue(e.getMessage().contains("已停用"));
+        verify(paymentMapper, never()).insert(any(Payment.class));
+    }
+
     // ---------- 列表 ----------
 
     @Test
@@ -277,7 +311,7 @@ class PurchasePaymentServiceTest {
 
     private static PaymentRequests.Create request(Long supplierId, LocalDateTime paidAt, int method,
                                                   PaymentRequests.Item... items) {
-        return new PaymentRequests.Create(supplierId, paidAt, method, "首批货款", List.of(items));
+        return new PaymentRequests.Create(supplierId, paidAt, method, null, "首批货款", List.of(items));
     }
 
     private static PayableRow receipt(Long receiptId, Long supplierId, String receiptNo, BigDecimal payable,

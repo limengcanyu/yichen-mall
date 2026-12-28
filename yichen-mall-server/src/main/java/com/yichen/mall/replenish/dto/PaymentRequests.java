@@ -38,6 +38,9 @@ public final class PaymentRequests {
             @NotNull(message = "请选择付款方式")
             @Min(value = 1, message = "付款方式只能是 1 / 2 / 3")
             @Max(value = 3, message = "付款方式只能是 1 / 2 / 3") Integer method,
+            @Schema(description = "付款账户 ID（可选，M72）：只接受启用账户，登记后落账户名称快照；"
+                    + "不传 = 未指定账户（该笔不计入任何账户余额）", example = "1")
+            Long accountId,
             @Schema(description = "备注，最多 200 字") @Size(max = 200, message = "备注最多 200 字") String remark,
             @Schema(description = "冲销明细：1~50 行，同一到货单只能出现一次")
             @NotEmpty(message = "请至少选择一张应付")

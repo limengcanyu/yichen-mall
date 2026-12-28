@@ -9,6 +9,9 @@ import com.yichen.mall.product.dto.CategoryCreateRequest;
 import com.yichen.mall.product.dto.StocktakeRequests;
 import com.yichen.mall.product.service.CategoryService;
 import com.yichen.mall.product.service.StocktakeReasonService;
+import com.yichen.mall.replenish.dto.PaymentAccountRequests;
+import com.yichen.mall.replenish.entity.PaymentAccount;
+import com.yichen.mall.replenish.service.PaymentAccountService;
 import com.yichen.mall.system.entity.SysTenant;
 import com.yichen.mall.system.mapper.SysTenantMapper;
 import com.yichen.mall.trade.dto.FreightRuleRequest;
@@ -52,6 +55,7 @@ public class TenantBootstrapService {
     static final String KEY_REFUND_REASONS = "refundReasons";
     static final String KEY_PROMOTION = "promotion";
     static final String KEY_STOCKTAKE_REASONS = "stocktakeReasons";
+    static final String KEY_PAYMENT_ACCOUNTS = "paymentAccounts";
 
     private static final String SQL_EXISTS = "SELECT COUNT(*) FROM %s WHERE tenant_id = ? AND deleted = 0";
     private static final String TABLE_CATEGORY = "pms_category";
@@ -62,6 +66,7 @@ public class TenantBootstrapService {
     private static final String TABLE_REFUND_REASON = "oms_refund_reason";
     private static final String TABLE_PROMOTION = "mkt_promotion";
     private static final String TABLE_STOCKTAKE_REASON = "pms_stocktake_reason";
+    private static final String TABLE_PAYMENT_ACCOUNT = "pms_payment_account";
 
     private static final int ENABLED = 1;
     private static final int DEFAULT_SORT_NO = 10;
@@ -77,6 +82,7 @@ public class TenantBootstrapService {
     private final RefundReasonService refundReasonService;
     private final PromotionService promotionService;
     private final StocktakeReasonService stocktakeReasonService;
+    private final PaymentAccountService paymentAccountService;
 
     public TenantBootstrapService(SysTenantMapper tenantMapper, JdbcTemplate jdbcTemplate,
                                   CategoryService categoryService, FreightRuleService freightRuleService,
@@ -84,7 +90,8 @@ public class TenantBootstrapService {
                                   CommentRewardRuleService commentRewardRuleService,
                                   RefundReasonService refundReasonService,
                                   PromotionService promotionService,
-                                  StocktakeReasonService stocktakeReasonService) {
+                                  StocktakeReasonService stocktakeReasonService,
+                                  PaymentAccountService paymentAccountService) {
         this.tenantMapper = tenantMapper;
         this.jdbcTemplate = jdbcTemplate;
         this.categoryService = categoryService;
@@ -95,6 +102,7 @@ public class TenantBootstrapService {
         this.refundReasonService = refundReasonService;
         this.promotionService = promotionService;
         this.stocktakeReasonService = stocktakeReasonService;
+        this.paymentAccountService = paymentAccountService;
     }
 
     /**
@@ -131,6 +139,7 @@ public class TenantBootstrapService {
         seed(KEY_PROMOTION, TABLE_PROMOTION, created, skipped, this::seedPromotion);
         seed(KEY_STOCKTAKE_REASONS, TABLE_STOCKTAKE_REASON, created, skipped,
                 this::seedStocktakeReasons);
+        seed(KEY_PAYMENT_ACCOUNTS, TABLE_PAYMENT_ACCOUNT, created, skipped, this::seedPaymentAccounts);
         return new TenantBootstrapResult(tenantId, created, skipped);
     }
 
@@ -264,6 +273,16 @@ public class TenantBootstrapService {
     }
 
     private record StocktakeReasonSeed(String code, String name, int direction, int sortNo) {
+    }
+
+    /**
+     * 资金账户：新店给 1 个「现金」账户（期初 0、无期初日期），否则登记付款时选不到账户，
+     * 第一笔付款就变成「未指定账户」。银行/第三方账户留给店铺自己按实际开户情况建（要填开户行与账号）。
+     */
+    private int seedPaymentAccounts() {
+        paymentAccountService.create(new PaymentAccountRequests.Save(null, "现金", PaymentAccount.TYPE_CASH,
+                null, null, BigDecimal.ZERO, null, DEFAULT_SORT_NO, "新店铺初始化：库存现金"));
+        return 1;
     }
 
     private static PromotionRequest.Tier tier(String threshold, String discount) {
