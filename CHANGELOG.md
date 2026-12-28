@@ -3,6 +3,41 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.69.0] - 2026-12-28
+
+### Added
+
+- **付款账户与资金流水（M72）** —— M71 能记「这单付了 300」，但答不出「这 300 从哪个账户出的、那个账户还剩多少」。本版补**付款账户主数据**并让付款单可选挂账户：`V49` 建 `pms_payment_account` + `pms_payment` 加 `account_id` / `account_name`，种 3 个示例账户（`AC0001` 招商银行基本户 50000.00 / `AC0002` 现金备用金 2000.00 / `AC0003` 支付宝企业号 5000.00）。
+- **`GET /api/admin/payment-accounts?days=&keyword=&status=&pageNo=&pageSize=`**：账户行带已付合计 / 现算余额 / 有效付款笔数（一次聚合）；页头 KPI 六项 = 账户数 / 启用数 / 余额合计 / 账户已付合计 / **全店已付累计 `shopPaidTotal`** / 区间流出。
+- **`POST /api/admin/payment-accounts`** / **`PUT /{id}`** / **`PUT /{id}/status`**：新建（编码留空自动 `AC+4 位`、手填转大写且不得占 `AC+数字` 号段）、编辑（**编码建后不可改**、可空字段清空走 `set()`）、启停（停用只禁新付款）。
+- **`GET /{id}`**（账户行 + 最近 10 笔流水，含已撤销）、**`GET /{id}/flows?from=&to=&pageNo=&pageSize=`**（付款单粒度、区间 `[from, to+1)`、`from` 缺省期初日期）。
+- **管理端「资金账户」页**（`views/PaymentAccounts.vue`，`#/payment-accounts`）：30 / 90 / 180 + 4 KPI + 未归户 banner + 9 列台账 + 20 条分页 + 五段口径；新建/编辑抽屉 **560px**、详情抽屉 **1200px**（余额大字 + 负余额红底横幅 + 流水区间筛选分页）；`utils/paymentAccount.ts` 28 例。
+- **M71 抽屉接入账户**：「登记付款」加账户下拉（选中按类型默认带出付款方式：银行→银行转账 / 现金→现金 / 第三方→其它；不选 = 未指定），「付款记录」加「账户」列（未指定显示 `—`）。
+- **子店播种第 9 类**：`TenantBootstrapService` 播种 1 个「现金（期初 0）」账户，第 22 套 `tenant_e2e.py` 的精确集合断言同步改「9 类」。
+
+### Changed
+
+- **余额不落列、现算**：`balance = opening_balance − Σ(status = 0 的付款金额)`；撤销付款只置 `status = 1`，余额**自动回加**，不写反向流水、不做负数红冲。
+- **不拦余额不足**：付款是已发生的财务事实，余额为负照算照显示（页面标红），不做「付超校验」开关。
+- **账户与付款方式 `method` 分离**：`method` 保留为独立维度（历史单不清洗、不删列、接口不硬校验联动），只在管理端做「选中账户 → 默认带出方式」。
+- **账户可选、历史不回填**：`account_id` 可空，M71 历史付款单保持 `NULL` 显示「未指定账户」——回填假账户等于伪造资金去向。
+- **停用不影响历史**：已挂该账户的付款、余额、笔数、流水照常统计；不提供删除账户。
+- **账号明文存、接口只回末四位**（`**** 5678`），`accountNo` 从不下发；期初日期可空（空则流水左界按 `1970-01-01`）。
+- **不做**：资金流水落表、期初调整单 / 余额校正、账户间转账调拨、多币种、银行流水导入与自动对账、账户权限与审批、删除账户、跨租户。
+
+### Fixed
+
+- **退款 / 撤销类统计口径二义**：`Totals.shopPaidTotal` 直接取全店 `status = 0` 付款合计，与 `paidTotal` 之差即「未归户」，不再靠前端两个页面互减。
+- **付款记录抽屉 9 列溢出**：加「账户」列后从 1078px 收到 **922px**（1000px 抽屉一屏放下），「登记人」列名缩成「登记」。
+- **`el-select` 不接受 `null`**：状态筛选取值改 `number` + `ACCOUNT_ALL_STATUS = 0` 占位，页面传参前归一成不筛，修 `vue-tsc` 泛型报错。
+- **`accountStatusTagType` 返回类型含空串**：从 `'' | 'success' | 'info'` 收成 `'success' | 'info'`，修 el-tag `type` 的类型报错。
+
+### Tests
+
+- 后端 1691 → **1722** 单测（`PaymentAccountServiceTest` 29 + `PurchasePaymentServiceTest` 16→18 + `TenantBootstrapServiceTest` 补第 9 类），九个模块 JaCoCo 门槛 + `checkstyle` + `spotless` 全过。
+- 管理端 vitest 647 → **675** 例（48 文件全绿，`utils/paymentAccount.ts` 28 例）、`vue-tsc --noEmit` 无错、eslint 干净、build 通过；H5 未改（291 例）。
+- **第 48 套 `scripts/payable_account_e2e.py` 101 项**并入 `scripts/ci-e2e.sh`（累计 **48 套 3298 项**）：自建 4 个账户（自动码 / 手填码 / 第三方 / 停用）+ 1 家供应商 + 2 张到货单（500.00 / 800.00），覆盖编码四类校验与 12 条建单负向、余额现算与撤销回加、负余额不拦、流水含已撤销行与区间边界、`account_name` 快照改名不回刷、停用只禁新付款、未归户差量 100.00、权限 401/403、纯读与清场回基线；连跑第 47 → 第 48 套 101/101 + 101/101，反向验证（余额差量期望改 301.00）恰红 1 条。
+
 ## [0.68.0] - 2026-12-27
 
 ### Added

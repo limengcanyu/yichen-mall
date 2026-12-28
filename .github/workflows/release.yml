@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-69-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.69.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.69.0
+          name: v0.69.0 · 付款账户与资金流水（钱从哪出、余额还剩多少）
+          body_path: docs/RELEASE_NOTES_v0.69.0.md
+
   release-v0-68-0:
     runs-on: ubuntu-latest
     steps:
