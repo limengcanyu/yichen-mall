@@ -30,14 +30,18 @@ public interface DiscountQueryMapper {
     /**
      * 单据级区间聚合（summary / sources / trend 共用一次）。
      *
-     * <p>空窗口时 {@code COUNT} 为 0、其余 {@code SUM} 为 {@code null}。
+     * <p>空窗口时 {@code COUNT} 为 0、金额列 {@code SUM} 为 {@code null}（service 侧 amount2 兜底），
+     * 而映射到基本类型 {@code long} 的三个 {@code SUM(CASE ...)} 必须自带
+     * {@code COALESCE(..., 0)}——空集时它们同样是 {@code null}，MyBatis 往 {@code long} 参数塞
+     * {@code null} 会直接抛 {@code ReflectionException} 让接口 500（M68 首版漏了这三处，
+     * 干净卷上「近 7 天无已付款订单」就整页 500，第 44 套 e2e 首条断言即红）。
      */
     @Select("SELECT COUNT(*), SUM(total_amount), SUM(promotion_amount), SUM(coupon_amount), "
             + "SUM(points_amount), SUM(freight_amount), SUM(pay_amount), "
             + "SUM(pay_amount - COALESCE(refunded_amount, 0)), "
-            + "SUM(CASE WHEN promotion_amount > 0 THEN 1 ELSE 0 END), "
-            + "SUM(CASE WHEN coupon_amount > 0 THEN 1 ELSE 0 END), "
-            + "SUM(CASE WHEN points_amount > 0 THEN 1 ELSE 0 END), "
+            + "COALESCE(SUM(CASE WHEN promotion_amount > 0 THEN 1 ELSE 0 END), 0), "
+            + "COALESCE(SUM(CASE WHEN coupon_amount > 0 THEN 1 ELSE 0 END), 0), "
+            + "COALESCE(SUM(CASE WHEN points_amount > 0 THEN 1 ELSE 0 END), 0), "
             + "SUM(CASE WHEN points_amount > 0 THEN total_amount ELSE 0 END) "
             + "FROM oms_order "
             + "WHERE deleted = 0 AND pay_time IS NOT NULL "

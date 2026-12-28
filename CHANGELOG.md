@@ -3,6 +3,21 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.69.1] - 2026-12-28
+
+### Fixed
+
+- **让利复盘空窗口 500（M68 遗留）**：`DiscountQueryMapper.orderAggBetween` 的三个 `SUM(CASE WHEN ... THEN 1 ELSE 0 END)` 在空集返回 `NULL`，映射到 `DiscountRows.OrderAgg` 的 `long` 字段时抛 `ReflectionException`，`GET /api/admin/discount/summary` 回 `code 500`「系统繁忙」——任何近 7 / 30 / 90 天没有已付款订单的店（新开店、清库后、只采购不零售的子店）打开「价格与让利复盘」整页打不开。三处计数聚合改 `COALESCE(SUM(...), 0)`，金额列仍保留 `NULL` 由 service `amount2` 兜底，前端照旧区分「无数据」与「0.00」。
+
+### Changed
+
+- **依赖升级**：`axios 1.22.0 → 1.23.0`、`vite 8.4.5 → 8.4.6`（管理端与 H5 各一份）、`springdoc-openapi-starter-webmvc-ui 2.10.2 → 2.10.3`（父 pom，Spring Boot 3.x 仍走 springdoc 2.x 线）。`swagger-annotations-jakarta` / `maven-compiler-plugin` / `jacoco` / `spotless` 主线已是新版本，不动。
+
+### Tests
+
+- 后端 **1722** 单测（`DiscountServiceTest` 15 例）全绿，JaCoCo 门槛 + checkstyle + spotless 全过；管理端 **675** / H5 **291** 全绿，`vue-tsc` / eslint / build 通过。
+- **第 44 套 `discount_review_e2e.py` 75 项**：修复前空库复现 500，修复后 75/75；本地全量 `ci-e2e.sh` **48 套 3298 项全绿**。
+
 ## [0.69.0] - 2026-12-28
 
 ### Added
