@@ -337,7 +337,7 @@ class PaymentAccountServiceTest {
                 row("AC0007", "招商银行基本户", PaymentAccount.TYPE_BANK, new BigDecimal("50000.00"),
                         new BigDecimal("300.00"), new BigDecimal("49700.00"))));
         when(accountMapper.selectTotals()).thenReturn(new PaymentAccountTotalsRow(1L, 1L,
-                new BigDecimal("49700.00"), new BigDecimal("300.00")));
+                new BigDecimal("49700.00"), new BigDecimal("300.00"), new BigDecimal("350.00")));
         when(accountMapper.selectWindowPaid(any(), any())).thenReturn(new BigDecimal("300.00"));
 
         PaymentAccountViews.ListView view = service.list("7", null, null, 1, 20);
@@ -347,6 +347,7 @@ class PaymentAccountServiceTest {
         assertEquals(1L, view.totals().accountCount());
         assertEquals(0, new BigDecimal("49700.00").compareTo(view.totals().balanceTotal()));
         assertEquals(0, new BigDecimal("300.00").compareTo(view.totals().windowPaid()));
+        assertEquals(0, new BigDecimal("350.00").compareTo(view.totals().shopPaidTotal()));
         assertEquals(1L, view.total());
         assertEquals("启用", view.rows().get(0).statusLabel());
         assertEquals(1L, view.rows().get(0).paymentCount());

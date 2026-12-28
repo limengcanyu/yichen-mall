@@ -55,27 +55,32 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="付款单号" min-width="150">
+        <el-table-column label="付款单号" min-width="138">
           <template #default="{ row }">
             <span class="yc-mono strong">{{ row.paymentNo }}</span>
             <div v-if="row.remark" class="sub-line muted">{{ row.remark }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="供应商" min-width="130">
+        <el-table-column label="供应商" min-width="112">
           <template #default="{ row }">{{ row.supplierName }}</template>
         </el-table-column>
-        <el-table-column label="付款时间" width="132">
+        <el-table-column label="付款时间" width="128">
           <template #default="{ row }">{{ dateTimeText(row.paidAt) }}</template>
         </el-table-column>
-        <el-table-column label="金额" width="110" align="right">
+        <el-table-column label="金额" width="96" align="right">
           <template #default="{ row }">
             <span :class="{ 'voided-text': row.status === 1 }">{{ moneyText(row.amount) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="方式" width="88">
+        <el-table-column label="方式" width="72">
           <template #default="{ row }">{{ row.methodLabel }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="96">
+        <el-table-column label="账户" width="112">
+          <template #default="{ row }">
+            <span :class="{ muted: !row.accountName }">{{ accountCellText(row.accountName) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="88">
           <template #default="{ row }">
             <el-tag size="small" :type="paymentStatusTagTypeOf(row.status)" effect="light">
               {{ row.statusLabel }}
@@ -83,10 +88,10 @@
             <div v-if="row.voidReason" class="sub-line up">{{ row.voidReason }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="登记人" width="96">
+        <el-table-column label="登记" width="64">
           <template #default="{ row }">{{ row.createdBy || '—' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="80" align="right">
+        <el-table-column label="操作" width="64" align="right">
           <template #default="{ row }">
             <el-button
               v-if="row.status === 0"
@@ -113,6 +118,10 @@
 
       <div class="footnote">
         <p>
+          <strong>账户列</strong>：显示付款时选的资金账户，没选或历史单一律 <code>—</code>（未指定账户），
+          这类付款不进任何账户余额——去「资金账户」页看未归户金额。
+        </p>
+        <p>
           <strong>撤销只置状态</strong>：付款单状态
           <code>0 有效 → 1 已撤销</code> 条件更新，冲销明细原样保留，
           被冲的到货单已付金额随之自动回落（统计一律按
@@ -138,6 +147,7 @@ import {
   type PaymentRecord,
   type SupplierRow,
 } from '../api'
+import { accountCellText } from '../utils/paymentAccount'
 import { dateTimeText, moneyText, paymentStatusTagTypeOf } from '../utils/payable'
 
 const props = defineProps<{

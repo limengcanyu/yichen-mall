@@ -93,6 +93,7 @@ public class PaymentAccountService {
                 totals == null ? 0 : nzLong(totals.enabledCount()),
                 totals == null ? BigDecimal.ZERO : nz(totals.balanceTotal()),
                 totals == null ? BigDecimal.ZERO : nz(totals.paidTotal()),
+                totals == null ? BigDecimal.ZERO : nz(totals.shopPaidTotal()),
                 windowPaid);
         return new PaymentAccountViews.ListView(pn, ps, total, kpi, rows);
     }

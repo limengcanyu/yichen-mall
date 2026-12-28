@@ -126,6 +126,11 @@ const router = createRouter({
           meta: { title: '应付账期' },
         },
         {
+          path: 'payment-accounts',
+          component: () => import('./views/PaymentAccounts.vue'),
+          meta: { title: '资金账户' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

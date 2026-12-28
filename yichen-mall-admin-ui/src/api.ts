@@ -2287,6 +2287,8 @@ export interface PaymentRecord {
   amount: number
   method: number
   methodLabel: string
+  accountId: number | null
+  accountName: string | null
   status: number
   statusLabel: string
   remark: string | null
@@ -2306,6 +2308,7 @@ export interface PaymentCreateBody {
   supplierId: number
   paidAt: string
   method: number
+  accountId?: number | null
   remark?: string
   items: { receiptId: number; amount: number }[]
 }
@@ -2356,4 +2359,122 @@ export function adminPaymentCreate(body: PaymentCreateBody): Promise<PaymentCrea
 
 export function adminPaymentVoid(id: number, reason: string): Promise<PaymentRecord> {
   return api.post(`/admin/payments/${id}/void`, { reason }) as any
+}
+
+/** 资金账户一行（M72）：已付与余额由后端现算。 */
+export interface PaymentAccountRow {
+  id: number
+  code: string | null
+  name: string
+  type: number
+  typeLabel: string
+  bankName: string | null
+  accountNoMasked: string | null
+  openingBalance: number
+  openingDate: string | null
+  paidAmount: number
+  balance: number
+  paymentCount: number
+  status: number
+  statusLabel: string
+  sortNo: number | null
+  remark: string | null
+}
+
+export interface PaymentAccountTotals {
+  days: number
+  label: string
+  accountCount: number
+  enabledCount: number
+  balanceTotal: number
+  paidTotal: number
+  shopPaidTotal: number
+  windowPaid: number
+}
+
+export interface PaymentAccountList {
+  pageNo: number
+  pageSize: number
+  total: number
+  totals: PaymentAccountTotals
+  rows: PaymentAccountRow[]
+}
+
+export interface PaymentAccountFlow {
+  paymentId: number
+  paymentNo: string
+  paidAt: string | null
+  amount: number
+  supplierId: number | null
+  supplierName: string | null
+  method: number
+  methodLabel: string
+  status: number
+  statusLabel: string
+  voidedAt: string | null
+  voidReason: string | null
+  remark: string | null
+  itemCount: number
+}
+
+export interface PaymentAccountDetail {
+  account: PaymentAccountRow
+  recentFlows: PaymentAccountFlow[]
+}
+
+export interface PaymentAccountFlowPage {
+  accountId: number
+  from: string | null
+  to: string | null
+  balance: number
+  paidTotal: number
+  pageNo: number
+  pageSize: number
+  total: number
+  rows: PaymentAccountFlow[]
+}
+
+export interface PaymentAccountSaveBody {
+  code?: string | null
+  name: string
+  type: number
+  bankName?: string | null
+  accountNo?: string | null
+  openingBalance?: number | null
+  openingDate?: string | null
+  sortNo?: number | null
+  remark?: string | null
+}
+
+export function adminPaymentAccountList(params: {
+  days?: number
+  keyword?: string
+  status?: number
+  pageNo?: number
+  pageSize?: number
+}): Promise<PaymentAccountList> {
+  return api.get('/admin/payment-accounts', { params }) as any
+}
+
+export function adminPaymentAccountCreate(body: PaymentAccountSaveBody): Promise<PaymentAccountRow> {
+  return api.post('/admin/payment-accounts', body) as any
+}
+
+export function adminPaymentAccountUpdate(id: number, body: PaymentAccountSaveBody): Promise<PaymentAccountRow> {
+  return api.put(`/admin/payment-accounts/${id}`, body) as any
+}
+
+export function adminPaymentAccountStatus(id: number, status: number): Promise<PaymentAccountRow> {
+  return api.put(`/admin/payment-accounts/${id}/status`, { status }) as any
+}
+
+export function adminPaymentAccountDetail(id: number): Promise<PaymentAccountDetail> {
+  return api.get(`/admin/payment-accounts/${id}`) as any
+}
+
+export function adminPaymentAccountFlows(
+  id: number,
+  params: { from?: string; to?: string; pageNo?: number; pageSize?: number },
+): Promise<PaymentAccountFlowPage> {
+  return api.get(`/admin/payment-accounts/${id}/flows`, { params }) as any
 }

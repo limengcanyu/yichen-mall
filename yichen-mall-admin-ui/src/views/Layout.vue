@@ -151,6 +151,7 @@ import {
   Files,
   CircleCheck,
   Calendar,
+  CreditCard,
 } from '@element-plus/icons-vue'
 import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
 
@@ -189,6 +190,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/supplier-eval', title: '交付绩效', icon: Timer },
   { path: '/supplier-quality', title: '质量分级', icon: CircleCheck },
   { path: '/payables', title: '应付账期', icon: Calendar },
+  { path: '/payment-accounts', title: '资金账户', icon: CreditCard },
   { path: '/exports', title: '数据导出', icon: Download },
   { path: '/recon', title: '支付对账', icon: Wallet },
   { path: '/comments', title: '评价管理', icon: ChatDotRound },

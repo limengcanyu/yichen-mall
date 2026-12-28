@@ -44,6 +44,9 @@ public final class PaymentAccountViews {
             @Schema(description = "余额合计 = Σ 各账户余额（含负数，不含未归户付款）", example = "56400.00")
             BigDecimal balanceTotal,
             @Schema(description = "已付合计 = Σ 各账户有效付款金额", example = "600.00") BigDecimal paidTotal,
+            @Schema(description = "全店已付累计（含未指定账户的付款）；与 paidTotal 之差 = 未归户金额",
+                    example = "900.00")
+            BigDecimal shopPaidTotal,
             @Schema(description = "区间流出：窗口内全店有效付款合计（含未归户付款）", example = "600.00")
             BigDecimal windowPaid) {
     }

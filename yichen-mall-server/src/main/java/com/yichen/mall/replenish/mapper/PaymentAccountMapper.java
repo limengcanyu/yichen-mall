@@ -92,7 +92,9 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
             SELECT COUNT(*) AS account_count,
                    SUM(CASE WHEN a.status = 1 THEN 1 ELSE 0 END) AS enabled_count,
                    COALESCE(SUM(a.opening_balance - COALESCE(p.paid, 0)), 0) AS balance_total,
-                   COALESCE(SUM(COALESCE(p.paid, 0)), 0) AS paid_total
+                   COALESCE(SUM(COALESCE(p.paid, 0)), 0) AS paid_total,
+                   (SELECT COALESCE(SUM(s.amount), 0) FROM pms_payment s
+                    WHERE s.deleted = 0 AND s.status = 0) AS shop_paid_total
             FROM pms_payment_account a
             LEFT JOIN (
                 SELECT account_id, SUM(amount) AS paid

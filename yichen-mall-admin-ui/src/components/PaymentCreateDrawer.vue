@@ -44,6 +44,22 @@
             />
           </el-select>
         </el-form-item>
+        <el-form-item label="付款账户">
+          <el-select
+            v-model="accountId"
+            class="full"
+            clearable
+            placeholder="不选 = 未指定账户"
+            @change="onAccountChange"
+          >
+            <el-option
+              v-for="item in accounts"
+              :key="item.id"
+              :label="accountOptionLabel(item)"
+              :value="item.id"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item label="备注">
           <el-input
             v-model="remark"
@@ -112,6 +128,11 @@
             <strong>只填要付的</strong>：同一张到货单在一笔付款里只能出现一次；填 0
             或留空的行不提交。 <strong>金额待补</strong>的单（有入库行缺成本价）不出现在列表里。
           </p>
+          <p>
+            <strong>付款账户</strong>：只列启用账户，余额括号里带着（付超了是负数）。
+            选中后会按类型默认带出方式（银行→转账、现金→现金、第三方→其它），仍可手改；
+            不选就是「未指定账户」，这笔不进任何账户余额，页面上会提示还有多少没归户。
+          </p>
         </div>
       </template>
     </div>
@@ -138,7 +159,18 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { adminPaymentCreate, adminPayableList, type SupplierRow } from '../api'
+import {
+  adminPaymentAccountList,
+  adminPaymentCreate,
+  adminPayableList,
+  type PaymentAccountRow,
+  type SupplierRow,
+} from '../api'
+import {
+  accountOptionLabel,
+  methodOfType,
+  selectableAccounts,
+} from '../utils/paymentAccount'
 import {
   PAYMENT_METHOD_OPTIONS,
   clearAmountsOf,
@@ -169,6 +201,8 @@ const emit = defineEmits<{
 const supplierId = ref<number | null>(null)
 const paidAt = ref(nowText())
 const method = ref(1)
+const accountId = ref<number | null>(null)
+const accounts = ref<PaymentAccountRow[]>([])
 const remark = ref('')
 const loading = ref(false)
 const saving = ref(false)
@@ -185,15 +219,35 @@ watch(
     }
     paidAt.value = nowText()
     method.value = 1
+    accountId.value = null
     remark.value = ''
     drafts.value = []
     supplierId.value = props.presetSupplierId
+    void loadAccounts()
     if (supplierId.value !== null) {
       void loadDrafts()
     }
   },
   { immediate: true },
 )
+
+/** 账户只列启用的（停用的不能再选进新付款单），余额一并带出来让人当场看见付超。 */
+async function loadAccounts() {
+  try {
+    const page = await adminPaymentAccountList({ pageNo: 1, pageSize: 50 })
+    accounts.value = selectableAccounts(page.rows)
+  } catch {
+    accounts.value = []
+  }
+}
+
+/** 选中账户 → 默认带出付款方式；清空则不动方式（方式与账户是两个维度）。 */
+function onAccountChange(value: number | null) {
+  const account = accounts.value.find(x => x.id === value)
+  if (account) {
+    method.value = methodOfType(account.type)
+  }
+}
 
 async function onSupplierChange() {
   drafts.value = []
@@ -251,6 +305,7 @@ async function submit() {
       supplierId: supplierId.value,
       paidAt: paidAt.value,
       method: method.value,
+      accountId: accountId.value,
       remark: remark.value.trim() || undefined,
       items,
     })
