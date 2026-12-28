@@ -17,6 +17,7 @@
 
 - 后端 **1722** 单测（`DiscountServiceTest` 15 例）全绿，JaCoCo 门槛 + checkstyle + spotless 全过；管理端 **675** / H5 **291** 全绿，`vue-tsc` / eslint / build 通过。
 - **第 44 套 `discount_review_e2e.py` 75 项**：修复前空库复现 500，修复后 75/75；本地全量 `ci-e2e.sh` **48 套 3298 项全绿**。
+- **第 43 套 `member_rfm_e2e.py` 空库误红**：`money(None)` 兜成 `0.00` 与 SQL 侧 `None` 不等，改 `same_num()` 判空后空库与有数据都 **62/62**。
 
 ## [0.69.0] - 2026-12-28
 

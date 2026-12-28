@@ -234,6 +234,17 @@ def median_amounts(values):
     return (total / 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def same_num(api_value, sql_value, as_money=False):
+    """接口阈值与 SQL 复刻比对：两边都为空视为相等。
+
+    空库（没有活跃会员）时接口把 rDays / fOrders / mAmount 都下发 null，SQL 侧空集也是空，
+    但 money(None) 会兜成 0.00，直接用 money(api) == sql 会在干净库上误红（第 43 套实测）。
+    """
+    if api_value is None or sql_value is None:
+        return api_value is None and sql_value is None
+    return money(api_value) == sql_value if as_money else int(api_value) == int(sql_value)
+
+
 def segment_by(r_days, orders, net, thresholds):
     r_thr = thresholds.get("rDays")
     f_thr = thresholds.get("fOrders")
@@ -375,9 +386,10 @@ def main():
               [row.get("code") for row in base.get("segments") or []])
         base_sql = active_rows_sql(90)
         check("基线：阈值与 SQL 独立复刻一致",
-              base.get("thresholds", {}).get("rDays") == median_ints([x["rDays"] for x in base_sql])
-              and base.get("thresholds", {}).get("fOrders") == median_ints([x["orders"] for x in base_sql])
-              and money(base.get("thresholds", {}).get("mAmount")) == median_amounts([x["net"] for x in base_sql]),
+              same_num(base.get("thresholds", {}).get("rDays"), median_ints([x["rDays"] for x in base_sql]))
+              and same_num(base.get("thresholds", {}).get("fOrders"), median_ints([x["orders"] for x in base_sql]))
+              and same_num(base.get("thresholds", {}).get("mAmount"),
+                           median_amounts([x["net"] for x in base_sql]), as_money=True),
               (base.get("thresholds"), base_sql))
 
         # ---------- 权限（探针就是「不消费会员 I」，不额外多造人：基线才不会被它污染） ----------
@@ -495,13 +507,13 @@ def main():
         rows90 = active_rows_sql(90)
         thr = view.get("thresholds") or {}
         check("阈值：rDays = SQL 复刻的中位数",
-              thr.get("rDays") == median_ints([x["rDays"] for x in rows90]),
+              same_num(thr.get("rDays"), median_ints([x["rDays"] for x in rows90])),
               (thr.get("rDays"), median_ints([x["rDays"] for x in rows90])))
         check("阈值：fOrders = SQL 复刻的中位数",
-              thr.get("fOrders") == median_ints([x["orders"] for x in rows90]),
+              same_num(thr.get("fOrders"), median_ints([x["orders"] for x in rows90])),
               (thr.get("fOrders"), median_ints([x["orders"] for x in rows90])))
         check("阈值：mAmount = SQL 复刻的中位数（2 位小数）",
-              money(thr.get("mAmount")) == median_amounts([x["net"] for x in rows90]),
+              same_num(thr.get("mAmount"), median_amounts([x["net"] for x in rows90]), as_money=True),
               (thr.get("mAmount"), str(median_amounts([x["net"] for x in rows90]))))
 
         # ---------- 本套 8 个活跃会员的 F / M / R（金额按 SQL 现算，不硬编码单价：演示满减会改写实付） ----------

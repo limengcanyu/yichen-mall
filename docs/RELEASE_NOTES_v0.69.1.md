@@ -49,6 +49,7 @@ COALESCE(SUM(CASE WHEN points_amount    > 0 THEN 1 ELSE 0 END), 0),
 - 后端 **1722** 单测（`DiscountServiceTest` 15 例回归）全绿，九模块 JaCoCo 门槛（行 ≥70% / 分支 ≥55%）、`checkstyle`、`spotless:check` 全过。
 - 管理端 **675** 例 / 48 文件 + `vue-tsc --noEmit` + `eslint` + `build` 全绿；H5 **291** 例 + `vite build` 全绿（axios / vite 升级后无回归）。
 - **第 44 套 `scripts/discount_review_e2e.py` 75 项**：修复前空库复现 `summary` 500（应用日志见上述 `ReflectionException`），修复后 **75/75**；本地全量 `scripts/ci-e2e.sh` 48 套 **3298 项全绿**。
+- 顺带修 **第 43 套 `member_rfm_e2e.py` 在完全空库（一个活跃会员都没有）时误红**：脚本用 `money(api.thresholds.mAmount) == median_amounts([])` 比对，`money(None)` 会兜成 `0.00` 而与 SQL 侧的 `None` 不等；改成 `same_num()` 判空后，空库与有数据两种状态都 **62/62**。
 - CI（`CI` workflow 五项 job：build / Frontend ×3 / E2E regression）与 `Docs`、`Release` 均以本提交为 head 通过。
 
 ## 四、升级说明
