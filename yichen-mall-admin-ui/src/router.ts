@@ -146,6 +146,11 @@ const router = createRouter({
           meta: { title: '期末结账' },
         },
         {
+          path: 'bank-statements',
+          component: () => import('./views/BankStatements.vue'),
+          meta: { title: '银行对账' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

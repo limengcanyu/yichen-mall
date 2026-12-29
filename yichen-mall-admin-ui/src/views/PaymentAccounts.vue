@@ -14,6 +14,7 @@
       <div class="head-actions">
         <el-button type="primary" :icon="Plus" @click="openCreate">新建账户</el-button>
         <el-button :icon="Switch" @click="goTransfers">账户转账</el-button>
+        <el-button :icon="Money" @click="goBankStatements">银行对账</el-button>
         <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
       </div>
     </div>
@@ -250,7 +251,7 @@
 
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, Search, Switch } from '@element-plus/icons-vue'
+import { Money, Plus, Refresh, Search, Switch } from '@element-plus/icons-vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -366,6 +367,11 @@ async function load() {
 /** 跳到独立的「账户转账」页：搬钱是两账户的事，放账户页里做会让人只改一边。 */
 function goTransfers() {
   void router.push('/cash-transfers')
+}
+
+/** 银行对账在账户页也不带筛：本页台账是全部账户，筛单选反而会让人以为只对这一个 */
+function goBankStatements() {
+  void router.push('/bank-statements')
 }
 
 function openCreate() {

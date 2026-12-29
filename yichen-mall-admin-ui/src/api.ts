@@ -2822,3 +2822,215 @@ export function adminAccountCloseReopen(id: number, reason: string): Promise<Acc
 export function exportAccountCloseCsv(id: number): Promise<CsvFileResult> {
   return downloadCsvExport(`/api/admin/account-closes/${id}/export`, {})
 }
+
+// ---------- 银行对账单与余额调节（M76） ----------
+
+/** 批次状态：1 对账中 / 2 已定稿。 */
+export type BankStatementStatus = 1 | 2
+
+/** 勾对来源：1 回款 / 2 采购付款 / 3 费用 / 4 转账（与账户流水同源）。 */
+export type BankFlowSource = 1 | 2 | 3 | 4
+
+/** 勾对方式：1 自动 / 2 手工。 */
+export type BankMatchType = 1 | 2
+
+export interface BankStatementRow {
+  id: number
+  batchNo: string
+  accountId: number
+  accountCode: string | null
+  accountName: string | null
+  periodFrom: string
+  periodTo: string
+  lineCount: number
+  matchedCount: number
+  statementBalance: number | null
+  status: BankStatementStatus
+  statusLabel: string
+  createdBy: string | null
+  createdAt: string | null
+  settledAt: string | null
+  remark: string | null
+}
+
+export interface BankStatementTotals {
+  batchCount: number
+  openCount: number
+  pendingLines: number
+  latestBatchNo: string | null
+  latestVariance: number | null
+}
+
+export interface BankStatementList {
+  pageNo: number
+  pageSize: number
+  total: number
+  totals: BankStatementTotals
+  rows: BankStatementRow[]
+}
+
+export interface BankStatementBatch extends BankStatementRow {
+  settledBy: string | null
+}
+
+export interface BankReconcileView {
+  statementBalance: number | null
+  bookBalance: number
+  bankOnlyNet: number
+  bookOnlyNet: number
+  adjustedBank: number | null
+  adjustedBook: number
+  variance: number | null
+  balanced: boolean
+}
+
+export interface BankStatementLine {
+  id: number
+  txnDate: string
+  direction: 1 | 2
+  directionLabel: string
+  amount: number
+  balanceAfter: number | null
+  counterparty: string | null
+  summary: string | null
+  bankTxnNo: string | null
+  matchSource: BankFlowSource | null
+  matchSourceLabel: string | null
+  matchRefId: number | null
+  matchRefNo: string | null
+  matchFlowDate: string | null
+  matchType: BankMatchType | null
+  matchTypeLabel: string | null
+  matchedAt: string | null
+  matchedBy: string | null
+}
+
+export interface BankStatementFlow {
+  source: BankFlowSource
+  sourceLabel: string
+  refId: number
+  refNo: string
+  occurredOn: string | null
+  direction: 1 | 2
+  directionLabel: string
+  amount: number
+  partyName: string | null
+  remark: string | null
+}
+
+export interface BankStatementDetail {
+  batch: BankStatementBatch
+  reconcile: BankReconcileView
+  lines: BankStatementLine[]
+  bookOnly: BankStatementFlow[]
+}
+
+export interface BankStatementPreviewLine {
+  txnDate: string
+  direction: 1 | 2
+  directionLabel: string
+  amount: number
+  balanceAfter: number | null
+  counterparty: string | null
+  summary: string | null
+  bankTxnNo: string | null
+}
+
+export interface BankStatementPreview {
+  accountId: number
+  accountName: string | null
+  accountEnabled: boolean
+  lineCount: number
+  periodFrom: string | null
+  periodTo: string | null
+  statementBalance: number | null
+  sample: BankStatementPreviewLine[]
+  errors: string[]
+  warnings: string[]
+  valid: boolean
+}
+
+export interface BankAutoMatchResult {
+  matched: number
+  ambiguous: number
+  noCandidate: number
+  remain: number
+}
+
+export interface BankStatementQuery {
+  accountId?: number
+  status?: number
+  from?: string
+  to?: string
+  pageNo?: number
+  pageSize?: number
+}
+
+/** 对账批次列表（KPI 不受账户与状态筛选影响）。 */
+export function adminBankStatementList(params: BankStatementQuery = {}): Promise<BankStatementList> {
+  return api.get('/admin/bank-statements', { params }) as any
+}
+
+export function adminBankStatementDetail(id: number): Promise<BankStatementDetail> {
+  return api.get(`/admin/bank-statements/${id}`) as any
+}
+
+/** 只校验不落库：选完文件先看行数、区间、期末余额与错误清单。 */
+export function adminBankStatementPreview(accountId: number, file: File): Promise<BankStatementPreview> {
+  const form = new FormData()
+  form.append('accountId', String(accountId))
+  form.append('file', file)
+  return api.post('/admin/bank-statements/preview', form, { timeout: 60000 }) as any
+}
+
+/** 导入并建批：文件有错整批拒绝，逐行落库。 */
+export function adminBankStatementCreate(params: {
+  accountId: number
+  remark?: string
+  file: File
+}): Promise<BankStatementDetail> {
+  const form = new FormData()
+  form.append('accountId', String(params.accountId))
+  if (params.remark) form.append('remark', params.remark)
+  form.append('file', params.file)
+  return api.post('/admin/bank-statements', form, { timeout: 60000 }) as any
+}
+
+/** 自动勾对：同账户 / 同方向 / 同金额 / 日期差 ≤3 天 / 候选唯一。 */
+export function adminBankStatementAutoMatch(id: number): Promise<BankAutoMatchResult> {
+  return api.post(`/admin/bank-statements/${id}/auto-match`) as any
+}
+
+/** 手工勾对候选：只列「未被任何批次勾过」的账内流水，最多 20 条。 */
+export function adminBankStatementCandidates(id: number, lineId: number): Promise<BankStatementFlow[]> {
+  return api.get(`/admin/bank-statements/${id}/candidates`, { params: { lineId } }) as any
+}
+
+export function adminBankStatementMatch(
+  lineId: number,
+  body: { source: BankFlowSource; refId: number },
+): Promise<BankStatementDetail> {
+  return api.post(`/admin/bank-statements/lines/${lineId}/match`, body) as any
+}
+
+export function adminBankStatementUnmatch(lineId: number): Promise<BankStatementDetail> {
+  return api.post(`/admin/bank-statements/lines/${lineId}/unmatch`) as any
+}
+
+/** 定稿：必须填了银行期末余额且差额为 0；已定稿幂等。 */
+export function adminBankStatementSettle(id: number): Promise<BankStatementDetail> {
+  return api.post(`/admin/bank-statements/${id}/settle`) as any
+}
+
+export function adminBankStatementUnsettle(id: number): Promise<BankStatementDetail> {
+  return api.post(`/admin/bank-statements/${id}/unsettle`) as any
+}
+
+export function adminBankStatementDelete(id: number): Promise<void> {
+  return api.delete(`/admin/bank-statements/${id}`) as any
+}
+
+/** 导出批次逐行（13 列 CSV，不走 R<T>）。 */
+export function exportBankStatementCsv(id: number): Promise<CsvFileResult> {
+  return downloadCsvExport(`/api/admin/bank-statements/${id}/export`, {})
+}

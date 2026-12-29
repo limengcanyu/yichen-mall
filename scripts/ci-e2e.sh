@@ -16,7 +16,7 @@
 #      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
 #      stocktake / stocktake-trend / stocktake-reason / stocktake-gap / inventory-turnover /
 #      member-rfm / discount-review / cash-journal / cash-transfer / account-close /
-#      tenant-expire 五十一套回归
+#      bank-statement 五十二套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -264,6 +264,13 @@ run "账户转账" scripts/cash_transfer_e2e.py
 # 反结账只剥最后一期（更晚批次先拦）、原因必填 ≤100、幂等不覆盖原因、重开后可再记 /
 # 导出 15 列 CSV 带 BOM / 清场删本套单据·费用·转账·账户并断言 KPI 深度回基线
 run "期末结账" scripts/account_close_e2e.py
+# 银行对账单与余额调节（M76）：multipart 导入预览/建批（表头 7 列、方向 1/2、金额>0 两位小数、
+# 同文件流水号不重、≤2000 行、区间≤366 天、停用账户仅 warning）/ 批次号 BD+yyyyMMdd+6 位 /
+# 自动勾对四数守恒（唯一候选·多候选留手工·无候选）/ 手工勾对（跨批次全局唯一、方向金额不符拒）/
+# 调节表三算式（调整后银行 = 银行期末 − 银有账无、调整后账面 = 账面期末 − 账有银无、差额为二者之差）/
+# 定稿两前置（缺余额·差额非 0）+ 定稿后勾对冻结 + 取消定稿幂等 / 删除两前置 / 导出 13 列带 BOM /
+# 列表状态归一与区间重叠过滤 / 清场删本套批次·行·费用·账户并断言 KPI 深度回基线
+run "银行对账" scripts/bank_statement_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 

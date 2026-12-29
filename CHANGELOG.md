@@ -3,6 +3,37 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.73.0] - 2026-12-29
+
+### Added
+
+- **银行对账单与余额调节（M76）** —— M75 之后账内有了「这一期我认了」的落点，但那个数字**没有任何外部对手方校验**：日记账说期末 44,320，银行 App 说 44,500，差的 180 只能在群里问。本版补上 ERP 里最标准的**银行存款余额调节表**：导入银行流水 → 与账内资金流水逐笔勾对 → 未达账项两类各自从本侧期末里减掉 → 调整后余额相等才能定稿。
+- **`V53__bank_statement.sql`**：`pms_bank_statement`（`batch_no` = `BD + yyyyMMdd + 6 位` / `account_id` + 账户编码与名称快照 / `period_from` / `period_to` 两端含 / `line_count` / `statement_balance` 银行期末 / `book_balance` 账面期末 / `bank_only_net` 银有账无 / `book_only_net` 账有银无 / `status` 1 对账中 2 已定稿 / `settled_by` + `settled_at` / `remark`）+ `pms_bank_statement_line`（`txn_date` / `direction` 1 收 2 支 / `amount` / `balance_after` / `counterparty` / `summary` / `bank_txn_no` / `match_source` 3 费用 5 采购付款 6 退款 / `match_ref_id` / `match_type` 1 自动 2 手工 / `matched_at` / `matched_by`），4 索引，两表均**不建带 `deleted` 的唯一键**（撞号由 `nextNo` 现查顺延）。
+- **调节表三算式唯一入口 `BankReconcile`**：`调整后银行 = 银行期末 − 银有账无`、`调整后账面 = 账面期末 − 账有银无`、`variance = 调整后银行 − 调整后账面`；两个净额都是「收入 − 支出」的带号净额，`balanced` 只在 `variance = 0` 且银行期末非空时为真，五个数全部现算不落冗余列。
+- **勾对唯一实现 `BankMatchRules`**：同账户 / 同方向 / 同金额 / 日期差 ≤3 天为可勾；自动勾对只勾**候选恰好 1 条**的行，0 条或 ≥2 条留待手工，返回 `{matched, ambiguous, noCandidate, remain}`；`(account, source, refId)` **全局唯一**——同一笔账内流水不能被任何两个批次各勾一次（跨批次重叠区间也算重复）。
+- **CSV 导入 12 类校验（`BankStatementCsv`）**：表头必须含 7 列（顺序 / 大小写无关）、日期 ISO 或 `yyyy/MM/dd`、方向只 1/2、金额 `> 0` 且最多两位小数（不四舍五入）、`balanceAfter` 可空**可为负**、同文件 `bankTxnNo` 不得重复、≤2000 行、区间 ≤366 天、错误上限 20 条并带「第 N 行」；**逐行错误不抛异常**，走 `valid=false + errors[]` 让前端逐行标红，只有文件级问题（空文件 / >2MB / 账户不存在）才报业务错误。
+- **12 端点** `/api/admin/bank-statements`：`POST /preview`（只校验不落库）、`POST`（落库，有任一校验错误整批拒绝）、`GET`（`accountId` / `status` / `from` / `to` / 分页，区间按**重叠**语义过滤）、`GET /{id}`（批次 + 逐行 + 调节表 + 账有银无段）、`POST /{id}/auto-match`、`GET /{id}/candidates?lineId`、`POST /lines/{lineId}/match`、`POST /lines/{lineId}/unmatch`、`POST /{id}/settle`、`POST /{id}/unsettle`、`DELETE /{id}`、`GET /{id}/export`（13 列 CSV + BOM，方向 / 来源 / 方式落中文，未勾行末三列留空）。
+- **定稿是「认了这一期」，不改余额**：定稿要求导入时带了银行期末余额、且差额为 0；定稿后自动勾对 / 手工勾对 / 取消勾对全部冻结，要改先取消定稿；删除只允许「未定稿且零勾对」；取消定稿幂等且不覆盖首次记录。
+- **管理端「银行对账」独立页**（`#/bank-statements`）：4 张 KPI（对账批次 / 未定稿批次 / 待勾对行数 / 最近一期差额）+ 两态 banner + 区间 / 账户 / 状态三段筛选 + 8 列台账（批次号单元格带导入人与时间）+ 分页 + 4 段脚注；640px 导入抽屉（选账户 → 拖 CSV → 预览行数 / 区间 / 期末余额 / 错误与警告 / 前 10 行样表）；1120px 详情抽屉（批次头 + 4 动作 + 三态 banner + **7 格调节表卡片** + 银行流水表 + 「账有银无」段）；「期末结账」菜单后新增「银行对账」入口，资金账户页头部加「银行对账」按钮。
+
+### Changed
+
+- **`@RequestParam` 必填参数缺失走 500 的问题（顺手修）**：预览 / 建批的 `accountId` 与 `file` 由必填改为 `required = false` + 服务层文案（`请选择对账账户` / `请上传对账单文件`），否则 Spring 抛 `MissingServletRequestParameterException` 被全局兜底成 HTTP 200 + `code 500 系统繁忙`，前端不可读。
+- **已勾行的候选返回空数组**：`candidates` 在行已勾对时直接返回 `[]`，避免「已勾行还能列出候选」的误导（前端本来只在未勾行给入口）。
+- **列表 9 列压到 8 列**：「导入人 / 时间」并入批次号单元格第二行，否则合计超表体约 1015px、操作列被挤出可视区。
+
+### Fixed
+
+- **`BankStatementCsvTest` 两处把 `Parsed` 声明成 `String`**：`zero` / `negative` 两个用例编译报 `Parsed cannot be converted to String`。
+- **`PaymentAccountMapper.selectFlows` 的 `limit` 是 `long`**：单测用 `anyInt()` 当第 6 个匹配器导致 stub 永不命中（表现为 `matchRefNo` 恒 null、导出末列少单号），改 `anyLong()`；`BankStatementLineMapper.selectOpenFlows` 的 `limit` 仍是 `int`，那里继续用 `anyInt()`。
+- **平衡用例的期望值写反**：银行已扣、账未记时两个调整后余额相等才是「已平」；e2e 一开始把「两边都记了但没勾」当成不平，实际两个净额互相抵消、差额为 0（算术事实），改用「末行余额与流水不咬合」造 −99.78 的非零差额。
+
+### 测试与验收
+
+- 后端单测 `BankMatchRulesTest` 9 例、`BankReconcileTest` 7 例、`BankStatementCsvTest` 17 例、`BankStatementServiceTest` 22 例（合计 **55 例**）；第 52 套 e2e `scripts/bank_statement_e2e.py` **90 项**（权限 3 / 预览 13 / 建批与恒等式 8 / 自动勾对 5 / 候选与手工 9 / 取消勾对 2 / 定稿与冻结 11 / 删除 4 / 导出 6 / 列表 5 / 清场 5），清场按本套账户 id 删批次 · 行 · 费用 · 账户并与基线做差。
+- 管理端四连（eslint / vitest **52 文件 758 例** / `vue-tsc` / build）、真机截图三张（列表 / 导入抽屉 / 详情抽屉）。
+- schema 到 **V53**，详细设计见 `docs/设计_M76-银行对账单与余额调节.md`。
+
 ## [0.72.0] - 2026-12-29
 
 ### Added
