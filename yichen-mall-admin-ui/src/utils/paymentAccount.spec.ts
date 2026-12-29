@@ -56,6 +56,7 @@ function account(over: Partial<PaymentAccountRow> = {}): PaymentAccountRow {
     statusLabel: '启用',
     sortNo: 10,
     remark: null,
+    closedUntil: null,
     ...over,
   }
 }

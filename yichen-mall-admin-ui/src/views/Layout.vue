@@ -153,6 +153,7 @@ import {
   CircleCheck,
   Calendar,
   CreditCard,
+  Finished,
 } from '@element-plus/icons-vue'
 import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
 
@@ -194,6 +195,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/payment-accounts', title: '资金账户', icon: CreditCard },
   { path: '/expenses', title: '费用支出', icon: Coin },
   { path: '/cash-transfers', title: '账户转账', icon: Switch },
+  { path: '/account-closes', title: '期末结账', icon: Finished },
   { path: '/exports', title: '数据导出', icon: Download },
   { path: '/recon', title: '支付对账', icon: Wallet },
   { path: '/comments', title: '评价管理', icon: ChatDotRound },

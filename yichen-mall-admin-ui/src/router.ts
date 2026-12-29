@@ -141,6 +141,11 @@ const router = createRouter({
           meta: { title: '账户转账' },
         },
         {
+          path: 'account-closes',
+          component: () => import('./views/AccountCloses.vue'),
+          meta: { title: '期末结账' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

@@ -146,18 +146,27 @@ export function journalIssues(journal: PaymentAccountJournal | null | undefined)
   const rows = journal.rows ?? []
   if (rows.length === 0) return issues
   let previous = Math.round((journal.openingBalance ?? 0) * 100)
+  // 已结账区间的末日之后，日初以快照期末为准（M75）；此时「日初 = 上一日末」不再成立
+  let anchor: number | null = null
   for (const day of rows) {
     const opening = Math.round((day.opening ?? 0) * 100)
     const inflow = Math.round((day.inflow ?? 0) * 100)
     const outflow = Math.round((day.outflow ?? 0) * 100)
     const closing = Math.round((day.closing ?? 0) * 100)
-    if (opening !== previous) {
+    if (anchor !== null) {
+      if (opening !== anchor) {
+        issues.push(`${day.day} 日初应从快照期末 ${formatMoney(anchor / 100)} 起算，实际 ${formatMoney(opening / 100)}`)
+      }
+    } else if (opening !== previous) {
       issues.push(`${day.day} 日初 ${formatMoney(opening / 100)} 与上一日末 ${formatMoney(previous / 100)} 不等`)
     }
     if (closing !== opening + inflow - outflow) {
       issues.push(`${day.day} 日末不等于「日初 + 流入 − 流出」`)
     }
     previous = closing
+    anchor = day.snapshotClosing === null || day.snapshotClosing === undefined
+      ? null
+      : Math.round(day.snapshotClosing * 100)
   }
   if (previous !== Math.round((journal.endBalance ?? 0) * 100)) {
     issues.push('末日累计与区间期末不等')

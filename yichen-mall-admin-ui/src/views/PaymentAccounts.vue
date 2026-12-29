@@ -7,7 +7,8 @@
           应付台账回答「欠了多久」，这一页回答<strong>钱在哪个账户里进出</strong>。账户是主数据，
           余额<strong>不落库、现算</strong>（期初 + 回款净额 − 有效付款 − 有效费用 + 有效转入 − 有效转出），
           撤销付款/费用/转账、订单退款自动回加；收款渠道绑到账户后，<strong>支付成功的回款自动归户</strong>，
-          没绑渠道的散在「未归户回款」里
+          没绑渠道的散在「未归户回款」里；余额下面的「已结账至」来自<strong>期末结账</strong>，
+          已结账日期不能再记付款 / 费用 / 转账
         </p>
       </div>
       <div class="head-actions">
@@ -165,6 +166,9 @@
               <div v-if="(row.transferInAmount ?? 0) !== 0 || (row.transferOutAmount ?? 0) !== 0" class="muted transfer-sub">
                 转入 {{ formatBalance(row.transferInAmount) }} · 转出 {{ formatBalance(row.transferOutAmount) }}
               </div>
+              <div v-if="row.closedUntil" class="muted transfer-sub close-sub">
+                {{ closedUntilText(row.closedUntil) }}
+              </div>
             </template>
           </el-table-column>
           <el-table-column label="笔数" width="46" align="right">
@@ -270,6 +274,7 @@ import {
   unassignedGap,
   unassignedHint,
 } from '../utils/paymentAccount'
+import { closedUntilText } from '../utils/accountClose'
 import {
   amountTone,
   formatSignedAmount,

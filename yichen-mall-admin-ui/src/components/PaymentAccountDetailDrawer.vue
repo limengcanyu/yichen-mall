@@ -168,7 +168,7 @@
               </div>
               <div class="sum-cell">
                 <span class="muted">流出（付款 + 费用）</span>
-                <b class="tone-out">-{{ formatBalance(journalData?.outflowTotal) }}</b>
+                <b class="tone-out">{{ outflowText }}</b>
               </div>
               <div class="sum-cell">
                 <span class="muted">净变动</span>
@@ -181,10 +181,12 @@
               </div>
             </div>
 
-            <div v-if="journalHint" class="banner warn">{{ journalHint }}</div>
-            <div v-else-if="journalData" class="banner ok">
-              区间期末 {{ formatBalance(journalData.endBalance) }} 与账户当前余额一致 ——
-              这段区间内的每一笔进出都归到了本账户。
+            <div
+              v-if="journalBanner.text"
+              class="banner"
+              :class="journalBanner.type === 'ok' ? 'ok' : 'warn'"
+            >
+              {{ journalBanner.text }}
             </div>
 
             <el-table
@@ -195,9 +197,14 @@
               empty-text="这段时间没有流水"
               max-height="420"
             >
-              <el-table-column label="日期" width="116">
+              <el-table-column label="日期" width="122">
                 <template #default="{ row }">
-                  <span class="yc-mono">{{ row.day }}</span>
+                  <div class="day-cell">
+                    <span class="yc-mono">{{ row.day }}</span>
+                    <span v-if="row.closed" class="close-flag">
+                      <el-icon><Lock /></el-icon>已结账
+                    </span>
+                  </div>
                 </template>
               </el-table-column>
               <el-table-column label="日初" width="118" align="right" prop="openingText" />
@@ -216,9 +223,18 @@
                   <span :class="`tone-${row.closingTone}`">{{ row.closingText }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="说明" min-width="180">
+              <el-table-column label="说明" min-width="150">
                 <template #default="{ row }">
                   <span :class="{ muted: row.idle }">{{ row.flowText }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="快照 / 差异" width="124" align="right">
+                <template #default="{ row }">
+                  <template v-if="row.snapshotText">
+                    <div>{{ row.snapshotText }}</div>
+                    <div :class="`snap-${row.varianceTone}`">{{ row.varianceText }}</div>
+                  </template>
+                  <span v-else class="muted">—</span>
                 </template>
               </el-table-column>
             </el-table>
@@ -248,7 +264,7 @@
 
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { Lock, Refresh, Search } from '@element-plus/icons-vue'
 import { computed, ref } from 'vue'
 import {
   adminPaymentAccountDetail,
@@ -280,8 +296,8 @@ import {
   flowTimeText,
   formatSignedAmount,
   journalDaysLabel,
-  journalMismatchHint,
 } from '../utils/cashJournal'
+import { journalCloseBanner, varianceText, varianceTone } from '../utils/accountClose'
 
 const props = defineProps<{
   modelValue: boolean
@@ -353,13 +369,23 @@ const journalRows = computed(() =>
     closingTone: amountTone(day.closing),
     flowText: dayFlowText(day),
     idle: dayTone(day) === 'idle',
+    closed: day.closed === true,
+    snapshotText: day.snapshotClosing === null || day.snapshotClosing === undefined
+      ? ''
+      : formatBalance(day.snapshotClosing),
+    varianceTone: varianceTone(day.variance),
+    varianceText: varianceText(day.variance),
   })),
 )
 
-/** 期末与余额不一致时的提示（不变量 I1 的页面投影）。 */
-const journalHint = computed(() =>
-  journalData.value ? journalMismatchHint(journalData.value.endBalance, account.value?.balance) : '',
-)
+/** 日记账 banner：已结账按快照给绿/黄两态，未结账沿用「期末 = 当前余额」校验（M75）。 */
+const journalBanner = computed(() => journalCloseBanner(journalData.value, account.value?.balance))
+
+/** 流出汇总：有发生额才带 `-`，0 显示 `0.00`（直接拼 `-` 会写出 `-0.00`）。 */
+const outflowText = computed(() => {
+  const value = journalData.value?.outflowTotal ?? 0
+  return value > 0 ? `-${formatBalance(value)}` : formatBalance(0)
+})
 
 async function loadAll() {
   pageNo.value = 1
@@ -544,6 +570,30 @@ function journalRowClass({ row }: { row: { idle: boolean } }) {
   background: #f0fdf4;
   border: 1px solid #bbf7d0;
   color: #15803d;
+}
+.day-cell {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.5;
+}
+.close-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  color: #b45309;
+}
+.snap-zero {
+  color: #15803d;
+}
+.snap-plus {
+  color: #b45309;
+}
+.snap-minus {
+  color: #b91c1c;
+}
+.snap-none {
+  color: #94a3b8;
 }
 .detail-grid {
   display: flex;

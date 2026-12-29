@@ -2389,6 +2389,8 @@ export interface PaymentAccountRow {
   statusLabel: string
   sortNo: number | null
   remark: string | null
+  /** 已结账覆盖的最远日期（M75）；从未结账为 null */
+  closedUntil: string | null
 }
 
 export interface PaymentAccountTotals {
@@ -2484,6 +2486,12 @@ export interface JournalDay {
   inflow: number
   outflow: number
   closing: number
+  /** 该日是否落在已结账区间内（M75） */
+  closed: boolean
+  /** 已结账区间的快照期末：只有该日恰为某个已结账区间的末日才有值 */
+  snapshotClosing: number | null
+  /** 末日差异 = 快照期末 − 实时日末；非已结账末日为 null */
+  variance: number | null
 }
 
 export interface PaymentAccountJournal {
@@ -2495,9 +2503,15 @@ export interface PaymentAccountJournal {
   inflowTotal: number
   outflowTotal: number
   netChange: number
-  /** 区间期末；必须等于账户当前余额 */
+  /** 区间期末；必须等于账户当前余额（已结账后从快照锚点重新起算，可能不等） */
   endBalance: number
   rows: JournalDay[]
+  /** 该账户已结账覆盖的最远日期（M75）；从未结账为 null */
+  closedUntil: string | null
+  /** 区间内最后一个已结账日的快照期末；区间内无已结账日为 null */
+  snapshotClosing: number | null
+  /** 差异 = 快照期末 − 区间实时期末（跨期退款为正）；无已结账日为 null */
+  closingVariance: number | null
 }
 
 export interface PaymentAccountSaveBody {
@@ -2703,4 +2717,108 @@ export function adminCashTransferCreate(body: CashTransferSaveBody): Promise<Cas
 
 export function adminCashTransferVoid(id: number, reason: string): Promise<CashTransferRow> {
   return api.post(`/admin/cash-transfers/${id}/void`, { reason }) as any
+}
+
+// ---------- M75 资金日结与结账锁定 ----------
+
+/** 结账批次一行（区间两端都含）。 */
+export interface AccountCloseRow {
+  id: number
+  /** 结账单号：JS + yyyyMMdd + 6 位 */
+  closeNo: string
+  periodFrom: string
+  periodTo: string
+  /** 1 指定账户 / 2 全部账户 */
+  scope: number
+  scopeLabel: string
+  accountCount: number
+  /** 1 已结账 / 2 已重开 */
+  status: number
+  statusLabel: string
+  createdBy: string | null
+  createdAt: string | null
+  reopenedBy: string | null
+  reopenedAt: string | null
+  reopenReason: string | null
+  remark: string | null
+}
+
+/** 结账 KPI：期数、覆盖截止日、最近一期及其差异合计。 */
+export interface AccountCloseTotals {
+  closedCount: number
+  reopenedCount: number
+  closedUntil: string | null
+  latestCloseNo: string | null
+  latestAccountCount: number
+  latestVariance: number
+}
+
+export interface AccountCloseList {
+  pageNo: number
+  pageSize: number
+  total: number
+  totals: AccountCloseTotals
+  rows: AccountCloseRow[]
+}
+
+/** 逐账户快照一行：五数 + 五来源分项 + 实时期末与差异。 */
+export interface AccountCloseItem {
+  accountId: number | null
+  accountCode: string | null
+  accountName: string | null
+  openingBalance: number
+  inflow: number
+  outflow: number
+  closingBalance: number
+  paidAmount: number
+  receivedAmount: number
+  expenseAmount: number
+  transferIn: number
+  transferOut: number
+  dayCount: number
+  /** 实时重算的区间末日期末；账户已删为 null */
+  liveClosing: number | null
+  /** 差异 = 快照期末 − 实时期末；账户已删为 null */
+  variance: number | null
+}
+
+export interface AccountCloseDetail {
+  close: AccountCloseRow
+  items: AccountCloseItem[]
+}
+
+export interface AccountCloseSaveBody {
+  /** 留空 = 全部启用账户 */
+  accountIds?: number[] | null
+  from: string
+  to: string
+  remark?: string | null
+}
+
+export function adminAccountCloseList(params: {
+  from?: string
+  to?: string
+  accountId?: number
+  status?: number
+  pageNo?: number
+  pageSize?: number
+}): Promise<AccountCloseList> {
+  return api.get('/admin/account-closes', { params }) as any
+}
+
+export function adminAccountCloseDetail(id: number): Promise<AccountCloseDetail> {
+  return api.get(`/admin/account-closes/${id}`) as any
+}
+
+export function adminAccountCloseCreate(body: AccountCloseSaveBody): Promise<AccountCloseDetail> {
+  return api.post('/admin/account-closes', body) as any
+}
+
+export function adminAccountCloseReopen(id: number, reason: string): Promise<AccountCloseDetail> {
+  return api.post(`/admin/account-closes/${id}/reopen`, { reason }) as any
+}
+
+/** 导出批次明细（15 列 CSV，不走 R<T>）。 */
+export function exportAccountCloseCsv(id: number): Promise<CsvFileResult> {
+  return downloadCsvExport(`/api/admin/account-closes/${id}/export`, {})
 }

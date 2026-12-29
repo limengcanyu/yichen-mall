@@ -29,7 +29,10 @@ import {
 } from './cashJournal'
 
 function day(over: Partial<JournalDay> = {}): JournalDay {
-  return { day: '2026-12-01', opening: 0, inflow: 0, outflow: 0, closing: 0, ...over }
+  return {
+    day: '2026-12-01', opening: 0, inflow: 0, outflow: 0, closing: 0,
+    closed: false, snapshotClosing: null, variance: null, ...over,
+  }
 }
 
 function journal(over: Partial<PaymentAccountJournal> = {}): PaymentAccountJournal {
@@ -47,6 +50,9 @@ function journal(over: Partial<PaymentAccountJournal> = {}): PaymentAccountJourn
       day({ day: '2026-12-01', opening: 50000, inflow: 1200, outflow: 0, closing: 51200 }),
       day({ day: '2026-12-02', opening: 51200, inflow: 0, outflow: 0, closing: 51200 }),
     ],
+    closedUntil: null,
+    snapshotClosing: null,
+    closingVariance: null,
     ...over,
   }
 }
