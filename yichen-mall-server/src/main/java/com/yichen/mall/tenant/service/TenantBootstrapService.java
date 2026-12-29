@@ -281,7 +281,7 @@ public class TenantBootstrapService {
      */
     private int seedPaymentAccounts() {
         paymentAccountService.create(new PaymentAccountRequests.Save(null, "现金", PaymentAccount.TYPE_CASH,
-                null, null, BigDecimal.ZERO, null, DEFAULT_SORT_NO, "新店铺初始化：库存现金"));
+                null, null, null, BigDecimal.ZERO, null, DEFAULT_SORT_NO, "新店铺初始化：库存现金"));
         return 1;
     }
 

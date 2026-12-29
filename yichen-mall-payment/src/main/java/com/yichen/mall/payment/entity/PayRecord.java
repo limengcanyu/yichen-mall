@@ -39,6 +39,12 @@ public class PayRecord {
     /** 渠道回调报文（排查用） */
     private String callbackBody;
 
+    /** 归户账户 ID（M73）：支付成功时按渠道解析写入，空 = 未归户 */
+    private Long accountId;
+
+    /** 归户账户名称快照（M73）：改名不回刷历史支付单 */
+    private String accountName;
+
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -126,6 +132,22 @@ public class PayRecord {
 
     public void setCallbackBody(String callbackBody) {
         this.callbackBody = callbackBody;
+    }
+
+    public Long getAccountId() {
+        return accountId;
+    }
+
+    public void setAccountId(Long accountId) {
+        this.accountId = accountId;
+    }
+
+    public String getAccountName() {
+        return accountName;
+    }
+
+    public void setAccountName(String accountName) {
+        this.accountName = accountName;
     }
 
     public Long getTenantId() {

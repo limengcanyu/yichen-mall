@@ -55,7 +55,8 @@ public class AdminPaymentAccountController {
     @Operation(summary = "新建账户",
             description = "编码留空自动 AC+4 位（建后不可改）；手填不得占用 AC+数字 号段。"
                     + "名称同店唯一；银行类型必须填开户行；期初余额最多两位小数（超两位直接拒绝）；"
-                    + "期初日期不晚于今天。新建账户默认启用。")
+                    + "期初日期不晚于今天。收款渠道只能取 mock / wechat / alipay，同店同渠道只能绑一个账户"
+                    + "（留空 = 不接收回款）。新建账户默认启用。")
     @PostMapping
     public R<PaymentAccountViews.Row> create(@Valid @RequestBody PaymentAccountRequests.Save request) {
         return R.ok(accountService.create(request));
@@ -63,7 +64,8 @@ public class AdminPaymentAccountController {
 
     @Operation(summary = "编辑账户",
             description = "编码不可改（请求里的 code 一律忽略）；名称同店唯一；"
-                    + "把开户行/账号/期初日期清空要显式传 null，服务层走 set() 写入。")
+                    + "把开户行/账号/渠道/期初日期清空要显式传 null，服务层走 set() 写入。"
+                    + "换渠道时校验「同店同渠道唯一」，自身不参与冲突判断。")
     @PutMapping("/{id}")
     public R<PaymentAccountViews.Row> update(
             @Parameter(description = "账户 ID", required = true) @PathVariable Long id,
@@ -89,19 +91,36 @@ public class AdminPaymentAccountController {
     }
 
     @Operation(summary = "账户流水",
-            description = "付款单粒度，含已撤销行（撤销只在状态列标注）。区间 [from, to+1) 左闭右开；"
-                    + "from 缺省取账户期初日期（为空取 1970-01-01），to 缺省取今天；"
-                    + "to 早于 from 报「结束日期不能早于开始日期」。")
+            description = "三来源合并（1 销售回款 / 2 采购付款 / 3 费用支出），含已撤销行（撤销只在状态列标注）。"
+                    + "区间 [from, to+1) 左闭右开；from 缺省取账户期初日期（为空取 1970-01-01），to 缺省取今天；"
+                    + "source 可选过滤，未知值当作不过滤；to 早于 from 报「结束日期不能早于开始日期」。")
     @GetMapping("/{id}/flows")
     public R<PaymentAccountViews.FlowList> flows(
             @Parameter(description = "账户 ID", required = true) @PathVariable Long id,
             @Parameter(description = "区间起（含），yyyy-MM-dd", example = "2026-01-01")
             @RequestParam(required = false) String from,
-            @Parameter(description = "区间止（含），yyyy-MM-dd", example = "2026-12-28")
+            @Parameter(description = "区间止（含），yyyy-MM-dd", example = "2026-12-29")
             @RequestParam(required = false) String to,
+            @Parameter(description = "来源：1 回款 / 2 付款 / 3 费用，缺省全部", example = "2")
+            @RequestParam(required = false) String source,
             @Parameter(description = "页码，最小 1", example = "1") @RequestParam(defaultValue = "1") long pageNo,
             @Parameter(description = "每页条数，1~50", example = "20") @RequestParam(defaultValue = "20")
             long pageSize) {
-        return R.ok(accountService.flows(id, from, to, pageNo, pageSize));
+        return R.ok(accountService.flows(id, from, to, source, pageNo, pageSize));
+    }
+
+    @Operation(summary = "资金日记账",
+            description = "区间逐日的日初 / 流入 / 流出 / 日末 + 区间合计（期初、流入合计、流出合计、净变动、期末）。"
+                    + "日初 = 账户期初余额 + 区间之前净流量累计；没发生额的日期补零行，区间不断档；"
+                    + "区间 [from, to] 左闭右闭、最长 366 天（缺省近 30 天），from 早于期初日期时按期初日期起算。"
+                    + "当 to 为今天时，期末必须等于账户当前余额（不变量 I1）。")
+    @GetMapping("/{id}/journal")
+    public R<PaymentAccountViews.Journal> journal(
+            @Parameter(description = "账户 ID", required = true) @PathVariable Long id,
+            @Parameter(description = "区间起（含），yyyy-MM-dd，缺省 29 天前", example = "2026-12-01")
+            @RequestParam(required = false) String from,
+            @Parameter(description = "区间止（含），yyyy-MM-dd，缺省今天", example = "2026-12-29")
+            @RequestParam(required = false) String to) {
+        return R.ok(accountService.journal(id, from, to));
     }
 }

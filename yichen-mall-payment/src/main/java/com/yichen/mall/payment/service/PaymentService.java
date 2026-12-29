@@ -9,6 +9,7 @@ import com.yichen.mall.payment.entity.PayRecord;
 import com.yichen.mall.payment.enums.PayChannelType;
 import com.yichen.mall.payment.enums.PayRecordStatus;
 import com.yichen.mall.payment.mapper.PayRecordMapper;
+import com.yichen.mall.payment.spi.PayAccountResolver;
 import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SkuMapper;
 import com.yichen.mall.product.mapper.SpuMapper;
@@ -19,6 +20,9 @@ import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import com.yichen.mall.trade.service.PointService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +45,7 @@ import java.util.stream.Collectors;
 @Service
 public class PaymentService {
 
+    private static final Logger LOG = LoggerFactory.getLogger(PaymentService.class);
     private static final DateTimeFormatter PAY_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final Random PAY_NO_RANDOM = new Random();
 
@@ -53,11 +58,14 @@ public class PaymentService {
     private final PointService pointService;
     private final NotifyReplayGuard replayGuard;
     private final Map<String, PaymentChannel> channels;
+    /** 回款归户解析器（M73）：server 侧实现；切片测试或未装配时为 null，只跳过归户 */
+    private final ObjectProvider<PayAccountResolver> accountResolverProvider;
 
     public PaymentService(PayRecordMapper payRecordMapper, OrderMapper orderMapper,
                           OrderItemMapper orderItemMapper, SkuMapper skuMapper, SpuMapper spuMapper,
                           StockLogService stockLogService, PointService pointService,
-                          NotifyReplayGuard replayGuard, List<PaymentChannel> channelList) {
+                          NotifyReplayGuard replayGuard, List<PaymentChannel> channelList,
+                          ObjectProvider<PayAccountResolver> accountResolverProvider) {
         this.payRecordMapper = payRecordMapper;
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
@@ -68,6 +76,7 @@ public class PaymentService {
         this.replayGuard = replayGuard;
         this.channels = channelList.stream()
                 .collect(Collectors.toMap(PaymentChannel::getType, Function.identity()));
+        this.accountResolverProvider = accountResolverProvider;
     }
 
     /**
@@ -212,10 +221,38 @@ public class PaymentService {
             throw new IllegalStateException("支付单状态异常，无法确认支付：" + record.getPayNo());
         }
 
+        // 回款归户（M73）：按渠道找资金账户挂到支付单上；解析不到/抛异常都只跳过，不阻断支付
+        bindAccount(record);
         deductLockedStock(order);
         // 积分结算（M32）：冻结转扣减 + 按「实付 − 运费」× 等级倍率发放；内部只 warn，不影响支付结果
         pointService.settle(order);
         return resultOf(record);
+    }
+
+    /**
+     * 回款归户（M73）：把成功支付单挂到渠道对应的资金账户上。
+     *
+     * <p>失败一律吞掉只 warn——归户是记账辅助，不能让「钱已经收了」的支付回滚；
+     * 未归户的金额会体现在资金账户页的「未归户回款」差量里，人工可对账。
+     */
+    private void bindAccount(PayRecord record) {
+        PayAccountResolver resolver = accountResolverProvider == null
+                ? null : accountResolverProvider.getIfAvailable();
+        if (resolver == null) {
+            return;
+        }
+        try {
+            PayAccountResolver.Binding binding = resolver.resolve(record.getChannel());
+            if (binding == null || binding.accountId() == null) {
+                return;
+            }
+            payRecordMapper.bindAccount(record.getId(), binding.accountId(), binding.accountName());
+            record.setAccountId(binding.accountId());
+            record.setAccountName(binding.accountName());
+        } catch (RuntimeException ex) {
+            LOG.warn("支付单 {} 回款归户失败（渠道 {}），按未归户处理", record.getPayNo(),
+                    record.getChannel(), ex);
+        }
     }
 
     /** 支付失败/订单已失效：支付单落为已关闭（noRollbackFor 保证其不被回滚）。 */

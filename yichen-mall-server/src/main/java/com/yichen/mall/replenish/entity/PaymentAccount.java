@@ -46,6 +46,9 @@ public class PaymentAccount {
     /** 账号/卡号：明文存，接口只回末四位 */
     private String accountNo;
 
+    /** 绑定收款渠道（M73）：mock/wechat/alipay，空 = 不接收回款；同租户一渠道最多一个账户 */
+    private String channelCode;
+
     /** 期初余额 */
     private BigDecimal openingBalance;
 
@@ -114,6 +117,14 @@ public class PaymentAccount {
 
     public void setAccountNo(String accountNo) {
         this.accountNo = accountNo;
+    }
+
+    public String getChannelCode() {
+        return channelCode;
+    }
+
+    public void setChannelCode(String channelCode) {
+        this.channelCode = channelCode;
     }
 
     public BigDecimal getOpeningBalance() {

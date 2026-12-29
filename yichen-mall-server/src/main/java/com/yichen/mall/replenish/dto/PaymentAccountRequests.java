@@ -45,6 +45,9 @@ public final class PaymentAccountRequests {
             @Size(max = 64, message = "开户行最多 64 字") String bankName,
             @Schema(description = "账号/卡号（明文存，接口只回末四位）", example = "6225880012345678")
             @Size(max = 64, message = "账号最多 64 字") String accountNo,
+            @Schema(description = "绑定收款渠道：mock / wechat / alipay，留空 = 不接收回款（同店一渠道最多一个账户）",
+                    allowableValues = {"mock", "wechat", "alipay"}, example = "wechat")
+            @Size(max = 16, message = "渠道编码最多 16 字") String channelCode,
             @Schema(description = "期初余额：允许负数，最多两位小数（超两位直接拒绝，不四舍五入）",
                     example = "50000.00")
             @Digits(integer = 12, fraction = 2, message = "期初余额最多两位小数")

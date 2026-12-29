@@ -8,14 +8,17 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 付款账户与资金流水（M72）的返回结构。
+ * 付款账户与资金日记账（M72 起，M73 扩为四来源）的返回结构。
  *
- * <p>四条口径：
+ * <p>五条口径：
  * <ol>
- *   <li><b>余额现算不落列</b>：{@code balance = openingBalance − paidAmount}，撤销付款自动回加；</li>
- *   <li><b>未指定账户的付款不进任何账户</b>：它们只出现在全店付款记录里，「余额合计」不含；</li>
+ *   <li><b>余额现算不落列</b>：{@code balance = openingBalance + receivedAmount − paidAmount − expenseAmount}，
+ *       撤销付款 / 撤销费用 / 退款自动回加，不写反向流水；</li>
+ *   <li><b>未归户的款项不进任何账户</b>：付款与回款都只出现在全店口径里，「余额合计」不含；</li>
  *   <li><b>流水含已撤销行</b>：撤销只在状态列标注，否则账面差额查不出原因；</li>
- *   <li><b>账号只回末四位</b>：库里明文存，接口一律 {@code **** 1234}。</li>
+ *   <li><b>账号只回末四位</b>：库里明文存，接口一律 {@code **** 1234}；</li>
+ *   <li><b>日记账逐日累加</b>：区间首日的「日初」= 账户期初 + 区间之前净流量，
+ *       末日期末必须等于账户当前余额（不变量 I1）。</li>
  * </ol>
  */
 public final class PaymentAccountViews {
@@ -35,20 +38,29 @@ public final class PaymentAccountViews {
             @Schema(description = "账户行") List<Row> rows) {
     }
 
-    /** 全店 KPI。 */
+    /** 全店 KPI：四来源的账户口径与全店口径，差量就是「未归户」。 */
     public record Totals(
             @Schema(description = "区间天数的取值：30 / 90 / 180（回落 30）", example = "30") int days,
             @Schema(description = "区间显示名", example = "近 30 天") String label,
             @Schema(description = "账户总数（含停用）", example = "3") long accountCount,
             @Schema(description = "启用账户数", example = "3") long enabledCount,
-            @Schema(description = "余额合计 = Σ 各账户余额（含负数，不含未归户付款）", example = "56400.00")
+            @Schema(description = "余额合计 = Σ（期初 + 已收 − 已付 − 费用）", example = "56400.00")
             BigDecimal balanceTotal,
             @Schema(description = "已付合计 = Σ 各账户有效付款金额", example = "600.00") BigDecimal paidTotal,
-            @Schema(description = "全店已付累计（含未指定账户的付款）；与 paidTotal 之差 = 未归户金额",
-                    example = "900.00")
-            BigDecimal shopPaidTotal,
-            @Schema(description = "区间流出：窗口内全店有效付款合计（含未归户付款）", example = "600.00")
-            BigDecimal windowPaid) {
+            @Schema(description = "全店已付累计（含未指定账户的付款）", example = "900.00") BigDecimal shopPaidTotal,
+            @Schema(description = "已收合计 = Σ 各账户回款净额（成功支付 − 订单已退）", example = "1200.00")
+            BigDecimal receivedTotal,
+            @Schema(description = "费用合计 = Σ 各账户有效费用", example = "3200.00") BigDecimal expenseTotal,
+            @Schema(description = "全店已收累计（含未归户的成功支付单）", example = "1500.00")
+            BigDecimal shopReceivedTotal,
+            @Schema(description = "未归户回款 = 全店已收 − 账户已收", example = "300.00")
+            BigDecimal unassignedReceived,
+            @Schema(description = "区间流入：窗口内回款净额（含未归户）", example = "1200.00")
+            BigDecimal windowReceived,
+            @Schema(description = "区间流出：窗口内有效付款合计（含未归户付款）", example = "600.00")
+            BigDecimal windowPaid,
+            @Schema(description = "区间费用：窗口内有效费用合计", example = "3200.00") BigDecimal windowExpense,
+            @Schema(description = "区间净流量 = 流入 − 流出 − 费用", example = "-2600.00") BigDecimal windowNet) {
     }
 
     /** 账户一行。 */
@@ -61,10 +73,17 @@ public final class PaymentAccountViews {
             @Schema(description = "类型文案", example = "银行") String typeLabel,
             @Schema(description = "开户行（现金/第三方可为空）", example = "招商银行上海分行") String bankName,
             @Schema(description = "账号脱敏（只回末四位）", example = "**** 5678") String accountNoMasked,
+            @Schema(description = "绑定收款渠道：mock/wechat/alipay，空 = 不接收回款", example = "wechat")
+            String channelCode,
+            @Schema(description = "渠道文案", example = "微信支付") String channelLabel,
             @Schema(description = "期初余额", example = "50000.00") BigDecimal openingBalance,
             @Schema(description = "期初日期（流水区间默认左界）", example = "2026-01-01") LocalDate openingDate,
             @Schema(description = "已付合计（只算有效付款单）", example = "300.00") BigDecimal paidAmount,
-            @Schema(description = "当前余额 = 期初 − 已付（可为负）", example = "49700.00") BigDecimal balance,
+            @Schema(description = "已收合计（回款净额 = 成功支付 − 订单已退）", example = "1200.00")
+            BigDecimal receivedAmount,
+            @Schema(description = "费用合计（只算有效费用）", example = "3200.00") BigDecimal expenseAmount,
+            @Schema(description = "当前余额 = 期初 + 已收 − 已付 − 费用（可为负）", example = "47700.00")
+            BigDecimal balance,
             @Schema(description = "有效付款笔数", example = "1") long paymentCount,
             @Schema(description = "状态：1 启用 / 2 停用", allowableValues = {"1", "2"}, example = "1") int status,
             @Schema(description = "状态文案", example = "启用") String statusLabel,
@@ -74,40 +93,82 @@ public final class PaymentAccountViews {
 
     /** 详情：账户行 + 最近流水（默认 10 笔）。 */
     public record Detail(
-            @Schema(description = "账户行（含余额与已付）") Row account,
-            @Schema(description = "最近流水（付款时间倒序，含已撤销）") List<Flow> recentFlows) {
+            @Schema(description = "账户行（含余额与三来源合计）") Row account,
+            @Schema(description = "最近流水（时间倒序，含已撤销）") List<Flow> recentFlows) {
     }
 
-    /** 账户流水一页。 */
+    /** 账户流水一页（M73 起三来源合并）。 */
     public record FlowList(
             @Schema(description = "账户 ID", example = "1") long accountId,
             @Schema(description = "区间起（含）", example = "2026-01-01") LocalDate from,
             @Schema(description = "区间止（含）", example = "2026-12-28") LocalDate to,
-            @Schema(description = "当前余额（不受区间影响）", example = "49700.00") BigDecimal balance,
+            @Schema(description = "当前余额（不受区间影响）", example = "47700.00") BigDecimal balance,
             @Schema(description = "已付合计（不受区间影响）", example = "300.00") BigDecimal paidTotal,
+            @Schema(description = "已收合计（不受区间影响）", example = "1200.00") BigDecimal receivedTotal,
+            @Schema(description = "费用合计（不受区间影响）", example = "3200.00") BigDecimal expenseTotal,
             @Schema(description = "页码", example = "1") long pageNo,
             @Schema(description = "每页条数", example = "20") long pageSize,
             @Schema(description = "总条数（区间内，含已撤销）", example = "1") long total,
             @Schema(description = "流水行") List<Flow> rows) {
     }
 
-    /** 流水一行：一张付款单。 */
+    /** 流水一行：回款单 / 付款单 / 费用单三选一。 */
     public record Flow(
-            @Schema(description = "付款单 ID", example = "8") Long paymentId,
-            @Schema(description = "付款单号", example = "PM20261227000003") String paymentNo,
-            @Schema(description = "付款时间", example = "2026-12-27T10:00:00") LocalDateTime paidAt,
-            @Schema(description = "付款金额", example = "300.00") BigDecimal amount,
-            @Schema(description = "供应商 ID", example = "1") Long supplierId,
-            @Schema(description = "供应商名称快照", example = "华东数码供应链") String supplierName,
-            @Schema(description = "付款方式：1 银行转账 / 2 现金 / 3 其它", allowableValues = {"1", "2", "3"},
-                    example = "1") int method,
-            @Schema(description = "付款方式文案", example = "银行转账") String methodLabel,
-            @Schema(description = "状态：0 有效 / 1 已撤销", allowableValues = {"0", "1"}, example = "0") int status,
+            @Schema(description = "来源：1 回款 / 2 采购付款 / 3 费用", allowableValues = {"1", "2", "3"},
+                    example = "2") int source,
+            @Schema(description = "来源文案", example = "采购付款") String sourceLabel,
+            @Schema(description = "方向：1 流入 / 2 流出", allowableValues = {"1", "2"}, example = "2")
+            int direction,
+            @Schema(description = "方向文案", example = "流出") String directionLabel,
+            @Schema(description = "来源单据 ID（支付单/付款单/费用单）", example = "8") Long refId,
+            @Schema(description = "来源单号", example = "PM20261227000003") String refNo,
+            @Schema(description = "发生时间", example = "2026-12-27T10:00:00") LocalDateTime occurredAt,
+            @Schema(description = "金额（绝对值）", example = "300.00") BigDecimal amount,
+            @Schema(description = "关联方 ID（付款 = 供应商 ID，回款 = 订单 ID）", example = "1") Long partyId,
+            @Schema(description = "关联方名称（回款 = 订单号，付款 = 供应商名，费用 = 经办人）",
+                    example = "华东数码供应链") String partyName,
+            @Schema(description = "来源内分类码：付款 = 方式（1/2/3）、费用 = 科目（1~6/9）、回款 = null",
+                    example = "1") Integer method,
+            @Schema(description = "分类文案：付款方式 / 费用科目 / 回款渠道", example = "银行转账")
+            String methodLabel,
+            @Schema(description = "回款渠道：mock/wechat/alipay（只回款行有）", example = "wechat")
+            String channelCode,
+            @Schema(description = "状态：0 有效 / 1 已撤销（回款恒 0）", allowableValues = {"0", "1"}, example = "0")
+            int status,
             @Schema(description = "状态文案", example = "有效") String statusLabel,
             @Schema(description = "撤销时间；未撤销为 null") LocalDateTime voidedAt,
             @Schema(description = "撤销原因；未撤销为 null") String voidReason,
             @Schema(description = "备注") String remark,
-            @Schema(description = "冲销的到货单数", example = "1") int itemCount) {
+            @Schema(description = "付款行：冲销的到货单数；其余来源恒 0", example = "1") int itemCount,
+            @Schema(description = "兼容别名（M72 契约）：付款行的付款单 ID；其余来源为 null",
+                    example = "8") Long paymentId,
+            @Schema(description = "兼容别名（M72 契约）：付款行的供应商名称；其余来源为 null",
+                    example = "华东数码供应链") String supplierName) {
+    }
+
+    /** 资金日记账（M73）：区间逐日 + 区间合计。 */
+    public record Journal(
+            @Schema(description = "账户 ID", example = "1") long accountId,
+            @Schema(description = "账户名称", example = "招商银行基本户") String accountName,
+            @Schema(description = "区间起（含）", example = "2026-12-01") LocalDate from,
+            @Schema(description = "区间止（含）", example = "2026-12-29") LocalDate to,
+            @Schema(description = "区间期初 = 区间首日前一天的期末", example = "50000.00")
+            BigDecimal openingBalance,
+            @Schema(description = "区间流入合计", example = "1200.00") BigDecimal inflowTotal,
+            @Schema(description = "区间流出合计 = 付款 + 费用", example = "3800.00") BigDecimal outflowTotal,
+            @Schema(description = "区间净变动 = 流入 − 流出", example = "-2600.00") BigDecimal netChange,
+            @Schema(description = "区间期末余额（必须等于账户当前余额）", example = "47400.00")
+            BigDecimal endBalance,
+            @Schema(description = "逐日行（含无发生额的日期，全部为 0）") List<JournalDay> rows) {
+    }
+
+    /** 日记账一行（一天）。 */
+    public record JournalDay(
+            @Schema(description = "日期", example = "2026-12-27") LocalDate day,
+            @Schema(description = "日初余额", example = "50000.00") BigDecimal opening,
+            @Schema(description = "当日流入", example = "1200.00") BigDecimal inflow,
+            @Schema(description = "当日流出", example = "300.00") BigDecimal outflow,
+            @Schema(description = "日末余额", example = "50900.00") BigDecimal closing) {
     }
 
     public static String typeLabelOf(int type) {
@@ -125,6 +186,19 @@ public final class PaymentAccountViews {
 
     public static String flowStatusLabelOf(int status) {
         return status == 1 ? "已撤销" : "有效";
+    }
+
+    /** 渠道文案：空 = 不接收回款（页面显示 —）。 */
+    public static String channelLabelOf(String channelCode) {
+        if (channelCode == null || channelCode.isBlank()) {
+            return null;
+        }
+        return switch (channelCode) {
+            case "mock" -> "模拟支付";
+            case "wechat" -> "微信支付";
+            case "alipay" -> "支付宝";
+            default -> channelCode;
+        };
     }
 
     /** 账号脱敏：只回末四位，空值返回 {@code null}（页面显示 —）。 */

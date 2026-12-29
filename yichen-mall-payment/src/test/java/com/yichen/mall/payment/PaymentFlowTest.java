@@ -52,7 +52,7 @@ class PaymentFlowTest {
                 mock(com.yichen.mall.product.mapper.SpuMapper.class),
                 mock(com.yichen.mall.product.service.StockLogService.class),
                 mock(com.yichen.mall.trade.service.PointService.class),
-                new NotifyReplayGuard(null), List.of(new MockChannel()));
+                new NotifyReplayGuard(null), List.of(new MockChannel()), null);
     }
 
     @Test

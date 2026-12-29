@@ -51,6 +51,17 @@ public interface PayRecordMapper extends BaseMapper<PayRecord> {
     int markSuccess(@Param("id") Long id, @Param("payTime") LocalDateTime payTime,
                     @Param("callbackBody") String callbackBody);
 
+    /**
+     * 回款归户（M73）：把成功支付单挂到资金账户上。
+     *
+     * <p>条件里带 {@code account_id IS NULL} 保证只归一次——重复回调、并发重放都不会覆盖首次归户
+     * （后到的解析结果与首次不一致时，账面以先到者为准，避免同一笔钱被算进两个账户）。
+     */
+    @Update("UPDATE oms_pay_record SET account_id = #{accountId}, account_name = #{accountName} "
+            + "WHERE id = #{id} AND deleted = 0 AND account_id IS NULL")
+    int bindAccount(@Param("id") Long id, @Param("accountId") Long accountId,
+                    @Param("accountName") String accountName);
+
     /** 待支付 → 已关闭（条件更新）：返回 0 表示已是终态，调用方按幂等处理。 */
     @Update("UPDATE oms_pay_record SET status = 3, callback_body = #{callbackBody} "
             + "WHERE id = #{id} AND status = 0 AND deleted = 0")

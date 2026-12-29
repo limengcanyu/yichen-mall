@@ -75,7 +75,7 @@ class PaymentConfirmTest {
         // 条件更新默认成功；个别用例覆盖为 0 行，验证幂等兜底分支
         when(payRecordMapper.markSuccess(anyLong(), any(), anyString())).thenReturn(1);
         service = new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper,
-                spuMapper, stockLogService, pointService, new NotifyReplayGuard(null), channels);
+                spuMapper, stockLogService, pointService, new NotifyReplayGuard(null), channels, null);
     }
 
     /** 仅用于验证「回调渠道与支付单渠道不一致」分支，不实现真实支付。 */
@@ -297,7 +297,7 @@ class PaymentConfirmTest {
 
     private PaymentService serviceWith(PaymentChannel channel, NotifyReplayGuard guard) {
         return new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper,
-                spuMapper, stockLogService, pointService, guard, List.of(channel));
+                spuMapper, stockLogService, pointService, guard, List.of(channel), null);
     }
 
     @Test

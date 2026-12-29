@@ -34,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -205,7 +207,8 @@ class PaymentAccountServiceTest {
         assertTrue(setSql.contains("bank_name"), setSql);
         assertTrue(setSql.contains("account_no"), setSql);
         assertTrue(setSql.contains("opening_date"), setSql);
-        assertTrue(!setSql.contains("code"), setSql);
+        // 编码不可改：只判断独立的 code 段，不能被 channel_code 误伤
+        assertTrue(!setSql.contains("code=") || !setSql.matches("(?s).*(^|,\\s*)code=.*"), setSql);
     }
 
     @Test
@@ -282,7 +285,7 @@ class PaymentAccountServiceTest {
 
     @Test
     void detailReturnsRecentFlowsOfAccount() {
-        when(accountMapper.selectFlows(eq(ACCOUNT_ID), any(), any(), eq(0L), eq(10L)))
+        when(accountMapper.selectFlows(eq(ACCOUNT_ID), any(), any(), any(), eq(0L), eq(10L)))
                 .thenReturn(List.of(flow(8L, "PM20261227000003", 0, new BigDecimal("300.00"))));
 
         PaymentAccountViews.Detail detail = service.detail(ACCOUNT_ID);
@@ -295,11 +298,11 @@ class PaymentAccountServiceTest {
 
     @Test
     void flowsUseOpeningDateWhenFromOmitted() {
-        when(accountMapper.countFlows(eq(ACCOUNT_ID), any(), any())).thenReturn(1L);
-        when(accountMapper.selectFlows(eq(ACCOUNT_ID), any(), any(), eq(0L), eq(20L)))
+        when(accountMapper.countFlows(eq(ACCOUNT_ID), any(), any(), any())).thenReturn(1L);
+        when(accountMapper.selectFlows(eq(ACCOUNT_ID), any(), any(), any(), eq(0L), eq(20L)))
                 .thenReturn(List.of(flow(9L, "PM20261227000001", 1, new BigDecimal("500.00"))));
 
-        PaymentAccountViews.FlowList list = service.flows(ACCOUNT_ID, null, null, 1, 20);
+        PaymentAccountViews.FlowList list = service.flows(ACCOUNT_ID, null, null, null, 1, 20);
 
         // from 缺省取账户期初日期（2026-01-01），to 缺省取今天
         assertEquals(LocalDate.of(2026, 1, 1), list.from());
@@ -311,21 +314,21 @@ class PaymentAccountServiceTest {
     @Test
     void flowsRejectFromAfterTo() {
         BizException e = assertThrows(BizException.class,
-                () -> service.flows(ACCOUNT_ID, "2026-12-28", "2026-01-01", 1, 20));
+                () -> service.flows(ACCOUNT_ID, "2026-12-28", "2026-01-01", null, 1, 20));
         assertTrue(e.getMessage().contains("结束日期不能早于开始日期"));
     }
 
     @Test
     void flowsRejectBadDate() {
         BizException e = assertThrows(BizException.class,
-                () -> service.flows(ACCOUNT_ID, "2026/01/01", null, 1, 20));
+                () -> service.flows(ACCOUNT_ID, "2026/01/01", null, null, 1, 20));
         assertTrue(e.getMessage().contains("日期格式不正确"));
     }
 
     @Test
     void flowsRejectMissingAccount() {
         when(accountMapper.selectRow(99L)).thenReturn(null);
-        assertThrows(BizException.class, () -> service.flows(99L, null, null, 1, 20));
+        assertThrows(BizException.class, () -> service.flows(99L, null, null, null, 1, 20));
     }
 
     // ---------- 列表 ----------
@@ -337,7 +340,8 @@ class PaymentAccountServiceTest {
                 row("AC0007", "招商银行基本户", PaymentAccount.TYPE_BANK, new BigDecimal("50000.00"),
                         new BigDecimal("300.00"), new BigDecimal("49700.00"))));
         when(accountMapper.selectTotals()).thenReturn(new PaymentAccountTotalsRow(1L, 1L,
-                new BigDecimal("49700.00"), new BigDecimal("300.00"), new BigDecimal("350.00")));
+                new BigDecimal("49700.00"), new BigDecimal("300.00"), new BigDecimal("350.00"),
+                new BigDecimal("1200.00"), new BigDecimal("3200.00"), new BigDecimal("1500.00")));
         when(accountMapper.selectWindowPaid(any(), any())).thenReturn(new BigDecimal("300.00"));
 
         PaymentAccountViews.ListView view = service.list("7", null, null, 1, 20);
@@ -386,13 +390,66 @@ class PaymentAccountServiceTest {
         assertEquals("未知", PaymentAccountViews.typeLabelOf(9));
     }
 
+    // ---------- M73 收款渠道绑定 ----------
+
+    @Test
+    void createNormalizesChannelToLowercase() {
+        service.create(saveWithChannel("第三方收款", PaymentAccount.TYPE_THIRD, " Alipay "));
+
+        ArgumentCaptor<PaymentAccount> captor = ArgumentCaptor.forClass(PaymentAccount.class);
+        verify(accountMapper).insert(captor.capture());
+        // 归一后才能和支付单的 channel 对上，回款才归得进户
+        assertEquals("alipay", captor.getValue().getChannelCode());
+    }
+
+    @Test
+    void createRejectsUnknownChannel() {
+        BizException e = assertThrows(BizException.class,
+                () -> service.create(saveWithChannel("第三方收款", PaymentAccount.TYPE_THIRD, "unionpay")));
+        assertTrue(e.getMessage().contains("收款渠道只能是 mock / wechat / alipay"));
+    }
+
+    @Test
+    void createRejectsChannelBoundByAnotherAccount() {
+        when(accountMapper.countByChannel(eq("wechat"), isNull())).thenReturn(1L);
+
+        BizException e = assertThrows(BizException.class,
+                () -> service.create(saveWithChannel("微信收款", PaymentAccount.TYPE_THIRD, "wechat")));
+        // 一渠道一账户：否则同一笔回款归到哪个户说不清
+        assertTrue(e.getMessage().contains("已绑定其它账户"), e.getMessage());
+    }
+
+    @Test
+    void updateClearsChannelWhenNull() {
+        PaymentAccount existing = new PaymentAccount();
+        existing.setId(ACCOUNT_ID);
+        when(accountMapper.selectById(ACCOUNT_ID)).thenReturn(existing);
+        when(accountMapper.selectRow(ACCOUNT_ID)).thenReturn(row("AC0007", "支付宝收款", PaymentAccount.TYPE_THIRD,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+
+        service.update(ACCOUNT_ID, saveWithChannel("支付宝收款", PaymentAccount.TYPE_THIRD, null));
+
+        ArgumentCaptor<Wrapper<PaymentAccount>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(accountMapper).update(eq(null), captor.capture());
+        // 解绑也要能写进去（updateById 会跳过 null）
+        assertTrue(captor.getValue().getSqlSet().contains("channel_code"));
+        verify(accountMapper, never()).countByChannel(anyString(), any());
+    }
+
     // ---------- 造数 ----------
 
     private static PaymentAccountRequests.Save save(String code, String name, int type, String bankName,
                                                     String accountNo, String openingBalance,
                                                     LocalDate openingDate) {
-        return new PaymentAccountRequests.Save(code, name, type, bankName, accountNo,
+        return new PaymentAccountRequests.Save(code, name, type, bankName, accountNo, null,
                 openingBalance == null ? null : new BigDecimal(openingBalance), openingDate, 10, null);
+    }
+
+    private static PaymentAccountRequests.Save saveWithChannel(String name, int type, String channelCode) {
+        return new PaymentAccountRequests.Save(null, name, type,
+                type == PaymentAccount.TYPE_BANK ? "招商银行上海分行" : null,
+                type == PaymentAccount.TYPE_BANK ? "6225880012345678" : null, channelCode,
+                BigDecimal.ZERO, null, 10, null);
     }
 
     private static PaymentAccountRow row(String code, String name, int type, BigDecimal opening,
@@ -405,12 +462,16 @@ class PaymentAccountServiceTest {
         return new PaymentAccountRow(ACCOUNT_ID, code, name, type,
                 type == PaymentAccount.TYPE_BANK ? "招商银行上海分行" : null,
                 type == PaymentAccount.TYPE_BANK ? "6225880012345678" : null,
-                opening, LocalDate.of(2026, 1, 1), status, 10, null, paid, paid.signum() == 0 ? 0L : 1L, balance);
+                type == PaymentAccount.TYPE_THIRD ? "alipay" : null,
+                opening, LocalDate.of(2026, 1, 1), status, 10, null, paid, paid.signum() == 0 ? 0L : 1L,
+                BigDecimal.ZERO, BigDecimal.ZERO, balance);
     }
 
     private static AccountFlowRow flow(Long paymentId, String paymentNo, int status, BigDecimal amount) {
-        return new AccountFlowRow(paymentId, paymentNo, LocalDateTime.of(LocalDate.now(), LocalTime.of(10, 0)),
-                amount, 1L, "华东数码供应链", 1, status, status == 1 ? LocalDateTime.now() : null,
-                status == 1 ? "重复登记" : null, null, 1L);
+        return new AccountFlowRow(AccountFlowRow.SOURCE_PAYMENT, paymentId, paymentNo,
+                LocalDateTime.of(LocalDate.now(), LocalTime.of(10, 0)), AccountFlowRow.DIRECTION_OUT,
+                amount, 1L, "华东数码供应链", 1, null, status,
+                status == 1 ? LocalDateTime.now() : null,
+                status == 1 ? "重复登记" : null, null, null, 1L);
     }
 }

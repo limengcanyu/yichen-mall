@@ -8,38 +8,81 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 付款账户（M72）。三条口径：
+ * 付款账户（M72）与资金日记账（M73）。四条口径：
  *
  * <ol>
- *   <li><b>余额不落列</b>：{@code a.opening_balance − COALESCE(p.paid, 0)}，{@code p} 只算 {@code status = 0}，
- *       撤销后金额自动回加；</li>
- *   <li><b>未指定账户的付款不进任何账户</b>：派生表过滤 {@code account_id IS NOT NULL}；</li>
+ *   <li><b>余额不落列，M73 起是四来源</b>：{@code opening_balance + Σ回款净额 − Σ有效付款 − Σ有效费用}，
+ *       三处聚合各自 {@code COALESCE(..., 0)}（空集返 NULL 会炸基本类型，v0.69.1 的坑）；</li>
+ *   <li><b>回款净额</b>：{@code GREATEST(pay_record.amount − oms_order.refunded_amount, 0)}，只算
+ *       {@code status = 1} 的成功支付单、按 {@code pay_time} 归集——<b>退款不单独生成流水行</b>，
+ *       跨日退款会回溯历史日记账期末（设计 §五 的已知取舍）；</li>
+ *   <li><b>未归户的款项不进任何账户</b>：付款看 {@code pms_payment.account_id}，回款看
+ *       {@code oms_pay_record.account_id}，派生表都过滤 {@code IS NOT NULL}；</li>
  *   <li><b>流水含已撤销行</b>：撤销只在 {@code status} 上标注，行仍要看得见（否则对不上账）。</li>
  * </ol>
  *
  * <p>自定义 {@code @Select} 不走 MP 逻辑删除，{@code deleted = 0} 必须在 SQL 里手写。
+ * <b>四来源的列表达式与三张派生表都写成类常量</b>：列表 / 详情 / KPI 共用同一份，
+ * 避免 M72 那种「同一口径抄两遍」的漂移（改一处忘另一处就会一半页面余额不对）。
  */
 @Mapper
 public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
 
-    /** 账户列表：每条带已付合计、付款笔数与现算余额（一次聚合，不给每行再查一次）。 */
-    @Select("""
-            <script>
-            SELECT a.id, a.code, a.name, a.type, a.bank_name, a.account_no, a.opening_balance,
-                   a.opening_date, a.status, a.sort_no, a.remark,
-                   COALESCE(p.paid, 0) AS paid_amount, COALESCE(p.cnt, 0) AS payment_count,
-                   a.opening_balance - COALESCE(p.paid, 0) AS balance
-            FROM pms_payment_account a
+    /** 有效付款派生表（M71）：只算 {@code status = 0}，撤销后自然回落。 */
+    String PAID_JOIN = """
             LEFT JOIN (
                 SELECT account_id, SUM(amount) AS paid, COUNT(*) AS cnt
                 FROM pms_payment
                 WHERE status = 0 AND account_id IS NOT NULL AND deleted = 0
                 GROUP BY account_id
             ) p ON p.account_id = a.id
+            """;
+
+    /**
+     * 回款净额派生表（M73）：成功支付单减去订单已退金额，负数收敛为 0。
+     * <b>退款不进流水行</b>，只在净额里抵扣（跨日退款会回溯历史日记账期末）。
+     */
+    String RECEIVED_JOIN = """
+            LEFT JOIN (
+                SELECT r.account_id AS account_id,
+                       SUM(GREATEST(r.amount - COALESCE(o.refunded_amount, 0), 0)) AS received,
+                       COUNT(*) AS cnt
+                FROM oms_pay_record r
+                LEFT JOIN oms_order o ON o.id = r.order_id AND o.deleted = 0
+                WHERE r.status = 1 AND r.account_id IS NOT NULL AND r.deleted = 0
+                GROUP BY r.account_id
+            ) r ON r.account_id = a.id
+            """;
+
+    /** 有效费用派生表（M73）：{@code status = 0}，撤销后自然回落。 */
+    String EXPENSE_JOIN = """
+            LEFT JOIN (
+                SELECT account_id, SUM(amount) AS spent, COUNT(*) AS cnt
+                FROM pms_expense
+                WHERE status = 0 AND deleted = 0
+                GROUP BY account_id
+            ) x ON x.account_id = a.id
+            """;
+
+    /** 账户行公共列（含四来源余额）。列顺序必须与 {@link PaymentAccountRow} 一致。 */
+    String ACCOUNT_COLUMNS = """
+            a.id, a.code, a.name, a.type, a.bank_name, a.account_no, a.channel_code,
+            a.opening_balance, a.opening_date, a.status, a.sort_no, a.remark,
+            COALESCE(p.paid, 0) AS paid_amount, COALESCE(p.cnt, 0) AS payment_count,
+            COALESCE(r.received, 0) AS received_amount, COALESCE(x.spent, 0) AS expense_amount,
+            a.opening_balance + COALESCE(r.received, 0) - COALESCE(p.paid, 0) - COALESCE(x.spent, 0)
+                AS balance
+            """;
+
+    /** 账户列表：每条带已付/已收/费用合计与四来源现算余额（一次聚合，不给每行再查一次）。 */
+    @Select("<script>SELECT " + ACCOUNT_COLUMNS
+            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN
+            + """
             WHERE a.deleted = 0
             <if test="keyword != null">
                 AND (a.code LIKE CONCAT('%', #{keyword}, '%') OR a.name LIKE CONCAT('%', #{keyword}, '%'))
@@ -70,40 +113,32 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
             """)
     long countRows(@Param("keyword") String keyword, @Param("status") Integer status);
 
-    /** 单个账户（列表同款聚合），详情与「余额校验」共用。 */
-    @Select("""
-            SELECT a.id, a.code, a.name, a.type, a.bank_name, a.account_no, a.opening_balance,
-                   a.opening_date, a.status, a.sort_no, a.remark,
-                   COALESCE(p.paid, 0) AS paid_amount, COALESCE(p.cnt, 0) AS payment_count,
-                   a.opening_balance - COALESCE(p.paid, 0) AS balance
-            FROM pms_payment_account a
-            LEFT JOIN (
-                SELECT account_id, SUM(amount) AS paid, COUNT(*) AS cnt
-                FROM pms_payment
-                WHERE status = 0 AND account_id IS NOT NULL AND deleted = 0
-                GROUP BY account_id
-            ) p ON p.account_id = a.id
-            WHERE a.deleted = 0 AND a.id = #{id}
-            """)
+    /** 单个账户（列表同款聚合），详情、日记账与「余额校验」共用。 */
+    @Select("SELECT " + ACCOUNT_COLUMNS
+            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN
+            + " WHERE a.deleted = 0 AND a.id = #{id}")
     PaymentAccountRow selectRow(@Param("id") long id);
 
-    /** 全店 KPI：账户数 / 启用数 / 余额合计 / 已付合计（不受关键词与状态筛选影响）。 */
-    @Select("""
-            SELECT COUNT(*) AS account_count,
-                   SUM(CASE WHEN a.status = 1 THEN 1 ELSE 0 END) AS enabled_count,
-                   COALESCE(SUM(a.opening_balance - COALESCE(p.paid, 0)), 0) AS balance_total,
-                   COALESCE(SUM(COALESCE(p.paid, 0)), 0) AS paid_total,
-                   (SELECT COALESCE(SUM(s.amount), 0) FROM pms_payment s
-                    WHERE s.deleted = 0 AND s.status = 0) AS shop_paid_total
-            FROM pms_payment_account a
-            LEFT JOIN (
-                SELECT account_id, SUM(amount) AS paid
-                FROM pms_payment
-                WHERE status = 0 AND account_id IS NOT NULL AND deleted = 0
-                GROUP BY account_id
-            ) p ON p.account_id = a.id
-            WHERE a.deleted = 0
-            """)
+    /**
+     * 全店 KPI：账户数 / 启用数 / 余额合计 / 账户已付 / 全店已付 / 账户已收 / 全店已收 / 账户费用。
+     *
+     * <p>「未归户」是两个差量：付款看 {@code shopPaidTotal − paidTotal}，
+     * 回款看 {@code shopReceivedTotal − receivedTotal}。
+     */
+    @Select("SELECT COUNT(*) AS account_count,"
+            + " SUM(CASE WHEN a.status = 1 THEN 1 ELSE 0 END) AS enabled_count,"
+            + " COALESCE(SUM(a.opening_balance + COALESCE(r.received, 0) - COALESCE(p.paid, 0)"
+            + "          - COALESCE(x.spent, 0)), 0) AS balance_total,"
+            + " COALESCE(SUM(COALESCE(p.paid, 0)), 0) AS paid_total,"
+            + " (SELECT COALESCE(SUM(s.amount), 0) FROM pms_payment s"
+            + "  WHERE s.deleted = 0 AND s.status = 0) AS shop_paid_total,"
+            + " COALESCE(SUM(COALESCE(r.received, 0)), 0) AS received_total,"
+            + " COALESCE(SUM(COALESCE(x.spent, 0)), 0) AS expense_total,"
+            + " (SELECT COALESCE(SUM(GREATEST(pr.amount - COALESCE(od.refunded_amount, 0), 0)), 0)"
+            + "  FROM oms_pay_record pr LEFT JOIN oms_order od ON od.id = pr.order_id AND od.deleted = 0"
+            + "  WHERE pr.deleted = 0 AND pr.status = 1) AS shop_received_total"
+            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN
+            + " WHERE a.deleted = 0")
     PaymentAccountTotalsRow selectTotals();
 
     /** 区间流出：窗口内有效付款合计（{@code [from, to)} 左闭右开，与 M60 窗口同口径）。 */
@@ -114,6 +149,23 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
             """)
     BigDecimal selectWindowPaid(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
+    /** 区间流入：窗口内回款净额（含未归户的成功支付单，与全店口径一致）。 */
+    @Select("""
+            SELECT COALESCE(SUM(GREATEST(r.amount - COALESCE(o.refunded_amount, 0), 0)), 0)
+            FROM oms_pay_record r
+            LEFT JOIN oms_order o ON o.id = r.order_id AND o.deleted = 0
+            WHERE r.deleted = 0 AND r.status = 1 AND r.pay_time >= #{from} AND r.pay_time < #{to}
+            """)
+    BigDecimal selectWindowReceived(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    /** 区间费用：窗口内有效费用合计（按 {@code expense_date} 业务日归集）。 */
+    @Select("""
+            SELECT COALESCE(SUM(amount), 0)
+            FROM pms_expense
+            WHERE deleted = 0 AND status = 0 AND expense_date >= #{from} AND expense_date < #{to}
+            """)
+    BigDecimal selectWindowExpense(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
     /** 某账户当前已付合计（只算有效付款单）；撤销后自然回落。 */
     @Select("""
             SELECT COALESCE(SUM(amount), 0)
@@ -122,31 +174,83 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
             """)
     BigDecimal selectPaidOf(@Param("accountId") long accountId);
 
-    /** 账户流水：付款单粒度、含已撤销、按付款时间倒序。 */
+    /** 某账户当前回款净额（只算成功支付单，已退金额抵扣）。 */
     @Select("""
-            SELECT p.id AS payment_id, p.payment_no, p.paid_at, p.amount, p.supplier_id, p.supplier_name,
-                   p.method, p.status, p.voided_at, p.void_reason, p.remark,
-                   (SELECT COUNT(*) FROM pms_payment_item i
-                    WHERE i.payment_id = p.id AND i.deleted = 0) AS item_count
-            FROM pms_payment p
-            WHERE p.deleted = 0 AND p.account_id = #{accountId}
-              AND p.paid_at >= #{from} AND p.paid_at < #{to}
-            ORDER BY p.paid_at DESC, p.id DESC
+            SELECT COALESCE(SUM(GREATEST(r.amount - COALESCE(o.refunded_amount, 0), 0)), 0)
+            FROM oms_pay_record r
+            LEFT JOIN oms_order o ON o.id = r.order_id AND o.deleted = 0
+            WHERE r.deleted = 0 AND r.status = 1 AND r.account_id = #{accountId}
+            """)
+    BigDecimal selectReceivedOf(@Param("accountId") long accountId);
+
+    /**
+     * 账户流水（M73 起三来源合并）：回款 / 采购付款 / 费用，按发生时间倒序。
+     *
+     * <p>{@code method} 是「来源内的分类码」：付款 = 付款方式（1 银行 / 2 现金 / 3 其它）、
+     * 费用 = 科目（1 房租 … 9 其它）、回款 = null（渠道在 {@code channel} 列）。
+     * 三支都以 {@code ref_no} 为单号、{@code occurred_at} 为业务时间。
+     */
+    @Select("<script>SELECT * FROM (" + AccountFlowRow.UNION_SQL
+            + """
+            ) t
+            WHERE t.occurred_at >= #{from} AND t.occurred_at &lt; #{to}
+            <if test="source != null">
+                AND t.source = #{source}
+            </if>
+            ORDER BY t.occurred_at DESC, t.source ASC, t.ref_id DESC
             LIMIT #{offset}, #{limit}
+            </script>
             """)
     List<AccountFlowRow> selectFlows(@Param("accountId") long accountId,
                                      @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                                     @Param("source") Integer source,
                                      @Param("offset") long offset, @Param("limit") long limit);
 
-    /** 流水条数（与 {@link #selectFlows} 同一区间）。 */
-    @Select("""
-            SELECT COUNT(*)
-            FROM pms_payment p
-            WHERE p.deleted = 0 AND p.account_id = #{accountId}
-              AND p.paid_at >= #{from} AND p.paid_at < #{to}
+    /** 流水条数（与 {@link #selectFlows} 同一区间与来源过滤）。 */
+    @Select("<script>SELECT COUNT(*) FROM (" + AccountFlowRow.UNION_SQL
+            + """
+            ) t
+            WHERE t.occurred_at >= #{from} AND t.occurred_at &lt; #{to}
+            <if test="source != null">
+                AND t.source = #{source}
+            </if>
+            </script>
             """)
     long countFlows(@Param("accountId") long accountId,
-                    @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+                    @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                    @Param("source") Integer source);
+
+    /**
+     * 资金日记账：按日聚合三来源的流入/流出（{@code [from, to)} 左闭右开）。
+     *
+     * <p>只返回<b>有发生额的日子</b>，没流水的日期由服务层补空行（区间不能因为没动账就断档）。
+     */
+    @Select("""
+            SELECT t.d AS day,
+                   COALESCE(SUM(t.inflow), 0) AS inflow,
+                   COALESCE(SUM(t.outflow), 0) AS outflow
+            FROM (
+                SELECT DATE(r.pay_time) AS d,
+                       GREATEST(r.amount - COALESCE(o.refunded_amount, 0), 0) AS inflow,
+                       0 AS outflow
+                FROM oms_pay_record r
+                LEFT JOIN oms_order o ON o.id = r.order_id AND o.deleted = 0
+                WHERE r.deleted = 0 AND r.status = 1 AND r.account_id = #{accountId}
+                UNION ALL
+                SELECT DATE(pm.paid_at) AS d, 0 AS inflow, pm.amount AS outflow
+                FROM pms_payment pm
+                WHERE pm.deleted = 0 AND pm.status = 0 AND pm.account_id = #{accountId}
+                UNION ALL
+                SELECT ex.expense_date AS d, 0 AS inflow, ex.amount AS outflow
+                FROM pms_expense ex
+                WHERE ex.deleted = 0 AND ex.status = 0 AND ex.account_id = #{accountId}
+            ) t
+            WHERE t.d >= #{from} AND t.d < #{to}
+            GROUP BY t.d
+            ORDER BY t.d
+            """)
+    List<JournalDayRow> selectDailyFlows(@Param("accountId") long accountId,
+                                         @Param("from") LocalDate from, @Param("to") LocalDate to);
 
     /** 编码回写（先插后回写，0 行由上层回查兜底）；条件里带 {@code code IS NULL} 保证只回填一次。 */
     @Update("""
@@ -154,4 +258,23 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
             WHERE id = #{id} AND deleted = 0 AND code IS NULL
             """)
     int backfillCode(@Param("id") long id, @Param("code") String code);
+
+    /** 按渠道找绑定账户（回款归户用）：渠道唯一，返回 {@code id + name}，没绑返回 null。 */
+    @Select("""
+            SELECT a.id AS account_id, a.name AS account_name
+            FROM pms_payment_account a
+            WHERE a.deleted = 0 AND a.status = 1 AND a.channel_code = #{channelCode}
+            ORDER BY a.sort_no, a.id
+            LIMIT 1
+            """)
+    AccountChannelRow selectByChannel(@Param("channelCode") String channelCode);
+
+    /** 渠道占用检查：同一渠道是否已被别的账户绑（{@code excludeId} 为编辑时的自身）。 */
+    @Select("""
+            SELECT COUNT(*)
+            FROM pms_payment_account a
+            WHERE a.deleted = 0 AND a.channel_code = #{channelCode}
+              AND (#{excludeId} IS NULL OR a.id <> #{excludeId})
+            """)
+    long countByChannel(@Param("channelCode") String channelCode, @Param("excludeId") Long excludeId);
 }
