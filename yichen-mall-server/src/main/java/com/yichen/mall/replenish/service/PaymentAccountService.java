@@ -102,6 +102,8 @@ public class PaymentAccountService {
         BigDecimal windowPaid = nz(accountMapper.selectWindowPaid(from, to));
         BigDecimal windowReceived = nz(accountMapper.selectWindowReceived(from, to));
         BigDecimal windowExpense = nz(accountMapper.selectWindowExpense(fromDate, today.plusDays(1)));
+        BigDecimal windowTransferIn = nz(accountMapper.selectWindowTransferIn(fromDate, today.plusDays(1)));
+        BigDecimal windowTransferOut = nz(accountMapper.selectWindowTransferOut(fromDate, today.plusDays(1)));
         BigDecimal shopReceived = totals == null ? BigDecimal.ZERO : nz(totals.shopReceivedTotal());
         BigDecimal received = totals == null ? BigDecimal.ZERO : nz(totals.receivedTotal());
         PaymentAccountViews.Totals kpi = new PaymentAccountViews.Totals(range,
@@ -118,11 +120,14 @@ public class PaymentAccountService {
                 windowReceived,
                 windowPaid,
                 windowExpense,
-                windowReceived.subtract(windowPaid).subtract(windowExpense));
+                windowTransferIn,
+                windowTransferOut,
+                windowReceived.add(windowTransferIn).subtract(windowPaid).subtract(windowExpense)
+                        .subtract(windowTransferOut));
         return new PaymentAccountViews.ListView(pn, ps, total, kpi, rows);
     }
 
-    /** 账户详情：账户行 + 最近 10 笔流水（三来源、含已撤销）。 */
+    /** 账户详情：账户行 + 最近 10 笔流水（四来源、含已撤销）。 */
     public PaymentAccountViews.Detail detail(Long id) {
         PaymentAccountRow row = requireRow(id);
         LocalDate from = row.openingDate() == null ? EPOCH : row.openingDate();
@@ -162,7 +167,8 @@ public class PaymentAccountService {
             flows.add(toFlow(flow));
         }
         return new PaymentAccountViews.FlowList(row.id(), from, to, nz(row.balance()), nz(row.paidAmount()),
-                nz(row.receivedAmount()), nz(row.expenseAmount()), pn, ps, total, flows);
+                nz(row.receivedAmount()), nz(row.expenseAmount()), nz(row.transferInAmount()),
+                nz(row.transferOutAmount()), pn, ps, total, flows);
     }
 
     /**
@@ -512,8 +518,8 @@ public class PaymentAccountService {
         }
         try {
             int value = Integer.parseInt(text);
-            return value == AccountFlowRow.SOURCE_RECEIPT || value == AccountFlowRow.SOURCE_PAYMENT
-                    || value == AccountFlowRow.SOURCE_EXPENSE ? value : null;
+            return value >= AccountFlowRow.SOURCE_RECEIPT && value <= AccountFlowRow.SOURCE_TRANSFER
+                    ? value : null;
         } catch (NumberFormatException ex) {
             return null;
         }
@@ -551,7 +557,8 @@ public class PaymentAccountService {
                 PaymentAccountViews.maskAccountNo(row.accountNo()), row.channelCode(),
                 PaymentAccountViews.channelLabelOf(row.channelCode()),
                 nz(row.openingBalance()), row.openingDate(), nz(row.paidAmount()), nz(row.receivedAmount()),
-                nz(row.expenseAmount()), nz(row.balance()), nzLong(row.paymentCount()),
+                nz(row.expenseAmount()), nz(row.transferInAmount()), nz(row.transferOutAmount()),
+                nz(row.balance()), nzLong(row.paymentCount()),
                 status, PaymentAccountViews.statusLabelOf(status), row.sortNo(), row.remark());
     }
 
@@ -564,6 +571,7 @@ public class PaymentAccountService {
             case AccountFlowRow.SOURCE_RECEIPT -> PaymentAccountViews.channelLabelOf(row.channel());
             case AccountFlowRow.SOURCE_EXPENSE -> row.method() == null ? "其他"
                     : ExpenseViews.categoryLabelOf(row.method());
+            case AccountFlowRow.SOURCE_TRANSFER -> null;
             default -> {
                 int method = row.method() == null ? Payment.METHOD_TRANSFER : row.method();
                 yield PayableViews.methodLabelOf(method);
@@ -583,6 +591,7 @@ public class PaymentAccountService {
         return switch (source) {
             case AccountFlowRow.SOURCE_RECEIPT -> "销售回款";
             case AccountFlowRow.SOURCE_EXPENSE -> "费用支出";
+            case AccountFlowRow.SOURCE_TRANSFER -> "账户调拨";
             default -> "采购付款";
         };
     }

@@ -8,12 +8,14 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 付款账户与资金日记账（M72 起，M73 扩为四来源）的返回结构。
+ * 付款账户与资金日记账（M72 起，M73 扩为四来源，M74 扩为六来源）的返回结构。
  *
- * <p>五条口径：
+ * <p>六条口径：
  * <ol>
- *   <li><b>余额现算不落列</b>：{@code balance = openingBalance + receivedAmount − paidAmount − expenseAmount}，
- *       撤销付款 / 撤销费用 / 退款自动回加，不写反向流水；</li>
+ *   <li><b>余额现算不落列</b>：{@code balance = openingBalance + receivedAmount − paidAmount − expenseAmount
+ *       + transferInAmount − transferOutAmount}，撤销付款 / 费用 / 转账与退款自动回加，不写反向流水；</li>
+ *   <li><b>搬钱不改全店金额</b>：转入与转出是同一批转账单的两侧，{@code Σ转入 = Σ转出}，
+ *       所以「余额合计」不因账户间调拨而变；</li>
  *   <li><b>未归户的款项不进任何账户</b>：付款与回款都只出现在全店口径里，「余额合计」不含；</li>
  *   <li><b>流水含已撤销行</b>：撤销只在状态列标注，否则账面差额查不出原因；</li>
  *   <li><b>账号只回末四位</b>：库里明文存，接口一律 {@code **** 1234}；</li>
@@ -44,7 +46,7 @@ public final class PaymentAccountViews {
             @Schema(description = "区间显示名", example = "近 30 天") String label,
             @Schema(description = "账户总数（含停用）", example = "3") long accountCount,
             @Schema(description = "启用账户数", example = "3") long enabledCount,
-            @Schema(description = "余额合计 = Σ（期初 + 已收 − 已付 − 费用）", example = "56400.00")
+            @Schema(description = "余额合计 = Σ（期初 + 已收 − 已付 − 费用 + 转入 − 转出）", example = "56400.00")
             BigDecimal balanceTotal,
             @Schema(description = "已付合计 = Σ 各账户有效付款金额", example = "600.00") BigDecimal paidTotal,
             @Schema(description = "全店已付累计（含未指定账户的付款）", example = "900.00") BigDecimal shopPaidTotal,
@@ -60,7 +62,12 @@ public final class PaymentAccountViews {
             @Schema(description = "区间流出：窗口内有效付款合计（含未归户付款）", example = "600.00")
             BigDecimal windowPaid,
             @Schema(description = "区间费用：窗口内有效费用合计", example = "3200.00") BigDecimal windowExpense,
-            @Schema(description = "区间净流量 = 流入 − 流出 − 费用", example = "-2600.00") BigDecimal windowNet) {
+            @Schema(description = "区间转入：窗口内有效转入合计", example = "30000.00")
+            BigDecimal windowTransferIn,
+            @Schema(description = "区间转出：窗口内有效转出合计（恒等于区间转入）", example = "30000.00")
+            BigDecimal windowTransferOut,
+            @Schema(description = "区间净流量 = 流入 + 转入 − 流出 − 费用 − 转出", example = "-2600.00")
+            BigDecimal windowNet) {
     }
 
     /** 账户一行。 */
@@ -82,7 +89,11 @@ public final class PaymentAccountViews {
             @Schema(description = "已收合计（回款净额 = 成功支付 − 订单已退）", example = "1200.00")
             BigDecimal receivedAmount,
             @Schema(description = "费用合计（只算有效费用）", example = "3200.00") BigDecimal expenseAmount,
-            @Schema(description = "当前余额 = 期初 + 已收 − 已付 − 费用（可为负）", example = "47700.00")
+            @Schema(description = "转入合计（只算有效转账，本账户作为转入方）", example = "35000.00")
+            BigDecimal transferInAmount,
+            @Schema(description = "转出合计（只算有效转账，本账户作为转出方）", example = "5000.00")
+            BigDecimal transferOutAmount,
+            @Schema(description = "当前余额 = 期初 + 已收 − 已付 − 费用 + 转入 − 转出（可为负）", example = "47700.00")
             BigDecimal balance,
             @Schema(description = "有效付款笔数", example = "1") long paymentCount,
             @Schema(description = "状态：1 启用 / 2 停用", allowableValues = {"1", "2"}, example = "1") int status,
@@ -97,7 +108,7 @@ public final class PaymentAccountViews {
             @Schema(description = "最近流水（时间倒序，含已撤销）") List<Flow> recentFlows) {
     }
 
-    /** 账户流水一页（M73 起三来源合并）。 */
+    /** 账户流水一页（M73 起多来源合并，M74 加转账）。 */
     public record FlowList(
             @Schema(description = "账户 ID", example = "1") long accountId,
             @Schema(description = "区间起（含）", example = "2026-01-01") LocalDate from,
@@ -106,15 +117,17 @@ public final class PaymentAccountViews {
             @Schema(description = "已付合计（不受区间影响）", example = "300.00") BigDecimal paidTotal,
             @Schema(description = "已收合计（不受区间影响）", example = "1200.00") BigDecimal receivedTotal,
             @Schema(description = "费用合计（不受区间影响）", example = "3200.00") BigDecimal expenseTotal,
+            @Schema(description = "转入合计（不受区间影响）", example = "35000.00") BigDecimal transferInTotal,
+            @Schema(description = "转出合计（不受区间影响）", example = "5000.00") BigDecimal transferOutTotal,
             @Schema(description = "页码", example = "1") long pageNo,
             @Schema(description = "每页条数", example = "20") long pageSize,
             @Schema(description = "总条数（区间内，含已撤销）", example = "1") long total,
             @Schema(description = "流水行") List<Flow> rows) {
     }
 
-    /** 流水一行：回款单 / 付款单 / 费用单三选一。 */
+    /** 流水一行：回款单 / 付款单 / 费用单 / 转账单四选一。 */
     public record Flow(
-            @Schema(description = "来源：1 回款 / 2 采购付款 / 3 费用", allowableValues = {"1", "2", "3"},
+            @Schema(description = "来源：1 回款 / 2 采购付款 / 3 费用 / 4 转账", allowableValues = {"1", "2", "3", "4"},
                     example = "2") int source,
             @Schema(description = "来源文案", example = "采购付款") String sourceLabel,
             @Schema(description = "方向：1 流入 / 2 流出", allowableValues = {"1", "2"}, example = "2")

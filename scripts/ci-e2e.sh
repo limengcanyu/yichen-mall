@@ -15,7 +15,7 @@
 #      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
 #      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
 #      stocktake / stocktake-trend / stocktake-reason / stocktake-gap / inventory-turnover /
-#      member-rfm / discount-review / cash-journal / tenant-expire 四十九套回归
+#      member-rfm / discount-review / cash-journal / cash-transfer / tenant-expire 五十套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -127,7 +127,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 49 套端到端回归 …\n'
+printf '\n[e2e] 开始 50 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -245,6 +245,15 @@ run "资金账户" scripts/payable_account_e2e.py
 # （期初 + 回款净额 − 有效付款 − 有效费用）/ 流水三来源合并 + source 过滤 / 日记账逐日不断档、
 # 区间期末必须等于当前余额、from 早于期初日静默抬平、366 天上限 / 清场删费用与账户并断言 KPI 回基线
 run "资金日记账" scripts/cash_journal_e2e.py
+# 账户间转账与资金调拨（M74）：V51 建转账表 + 账户余额升级六来源 —— 自建 3 账户（A 基本户 / B 备用金 /
+# C 停用）与若干张转账单，金额全由本套控制，断言一律「与本套基线做差」/ 建单校验 15 项（转出·转入·金额·
+# 日期必填、金额 >0 且两位小数不四舍五入、≤99999999.99、同一账户、账户不存在·已停用、日期不晚于今天、
+# 经办人 32 / 备注 200）/ 一张单覆盖双边：转出减转入增、全店余额合计不变、Σ转入 = Σ转出 /
+# 两侧各一条 source=4「账户调拨」流水（方向相反、关联方是对方账户、refNo 是转账单号）+ 区间转入·转出分列 /
+# 日记账当天一侧流出另一侧流入、区间期末 = 当前余额 / 撤销 0→1 条件更新：不删行不写反向流水、两侧余额回补、
+# 重复撤销幂等且不改首次原因、撤销后流水仍留且标已撤销、KPI 只算有效单 / 账户改名不回刷单上名称快照 /
+# 余额不足不拦（负余额交给页面）/ 清场按本套单号 in (...) 删转账并删自建账户，KPI 十三项深度回基线
+run "账户转账" scripts/cash_transfer_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 

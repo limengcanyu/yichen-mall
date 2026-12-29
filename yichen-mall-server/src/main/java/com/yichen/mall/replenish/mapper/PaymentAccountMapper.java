@@ -13,21 +13,24 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 付款账户（M72）与资金日记账（M73）。四条口径：
+ * 付款账户（M72）、资金日记账（M73）与账户间转账（M74）。五条口径：
  *
  * <ol>
- *   <li><b>余额不落列，M73 起是四来源</b>：{@code opening_balance + Σ回款净额 − Σ有效付款 − Σ有效费用}，
- *       三处聚合各自 {@code COALESCE(..., 0)}（空集返 NULL 会炸基本类型，v0.69.1 的坑）；</li>
+ *   <li><b>余额不落列，M74 起是六来源</b>：
+ *       {@code opening_balance + Σ回款净额 − Σ有效付款 − Σ有效费用 + Σ有效转入 − Σ有效转出}，
+ *       六处聚合各自 {@code COALESCE(..., 0)}（空集返 NULL 会炸基本类型，v0.69.1 的坑）；</li>
  *   <li><b>回款净额</b>：{@code GREATEST(pay_record.amount − oms_order.refunded_amount, 0)}，只算
  *       {@code status = 1} 的成功支付单、按 {@code pay_time} 归集——<b>退款不单独生成流水行</b>，
  *       跨日退款会回溯历史日记账期末（设计 §五 的已知取舍）；</li>
+ *   <li><b>转账两边同源</b>：转入 / 转出两个派生表都从 {@code pms_cash_transfer} 取、只算
+ *       {@code status = 0}，所以全店 {@code Σ转入 = Σ转出}，<b>搬钱不改「余额合计」</b>；</li>
  *   <li><b>未归户的款项不进任何账户</b>：付款看 {@code pms_payment.account_id}，回款看
  *       {@code oms_pay_record.account_id}，派生表都过滤 {@code IS NOT NULL}；</li>
  *   <li><b>流水含已撤销行</b>：撤销只在 {@code status} 上标注，行仍要看得见（否则对不上账）。</li>
  * </ol>
  *
  * <p>自定义 {@code @Select} 不走 MP 逻辑删除，{@code deleted = 0} 必须在 SQL 里手写。
- * <b>四来源的列表达式与三张派生表都写成类常量</b>：列表 / 详情 / KPI 共用同一份，
+ * <b>六来源的列表达式与五张派生表都写成类常量</b>：列表 / 详情 / KPI 共用同一份，
  * 避免 M72 那种「同一口径抄两遍」的漂移（改一处忘另一处就会一半页面余额不对）。
  */
 @Mapper
@@ -69,19 +72,45 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
             ) x ON x.account_id = a.id
             """;
 
-    /** 账户行公共列（含四来源余额）。列顺序必须与 {@link PaymentAccountRow} 一致。 */
+    /** 有效转入派生表（M74）：只算 {@code status = 0}，撤销后自然回落。 */
+    String TRANSFER_IN_JOIN = """
+            LEFT JOIN (
+                SELECT to_account_id AS account_id, SUM(amount) AS transferred_in, COUNT(*) AS cnt
+                FROM pms_cash_transfer
+                WHERE status = 0 AND deleted = 0
+                GROUP BY to_account_id
+            ) ti ON ti.account_id = a.id
+            """;
+
+    /**
+     * 有效转出派生表（M74）：与 {@link #TRANSFER_IN_JOIN} 是同一批单的两侧，
+     * 所以全店 {@code Σ转入 = Σ转出}——搬钱不改「余额合计」，这是 M74 的核心不变量。
+     */
+    String TRANSFER_OUT_JOIN = """
+            LEFT JOIN (
+                SELECT from_account_id AS account_id, SUM(amount) AS transferred_out, COUNT(*) AS cnt
+                FROM pms_cash_transfer
+                WHERE status = 0 AND deleted = 0
+                GROUP BY from_account_id
+            ) tfo ON tfo.account_id = a.id
+            """;
+
+    /** 账户行公共列（含六来源余额）。列顺序必须与 {@link PaymentAccountRow} 一致。 */
     String ACCOUNT_COLUMNS = """
             a.id, a.code, a.name, a.type, a.bank_name, a.account_no, a.channel_code,
             a.opening_balance, a.opening_date, a.status, a.sort_no, a.remark,
             COALESCE(p.paid, 0) AS paid_amount, COALESCE(p.cnt, 0) AS payment_count,
             COALESCE(r.received, 0) AS received_amount, COALESCE(x.spent, 0) AS expense_amount,
+            COALESCE(ti.transferred_in, 0) AS transfer_in_amount,
+            COALESCE(tfo.transferred_out, 0) AS transfer_out_amount,
             a.opening_balance + COALESCE(r.received, 0) - COALESCE(p.paid, 0) - COALESCE(x.spent, 0)
-                AS balance
+                + COALESCE(ti.transferred_in, 0) - COALESCE(tfo.transferred_out, 0) AS balance
             """;
 
     /** 账户列表：每条带已付/已收/费用合计与四来源现算余额（一次聚合，不给每行再查一次）。 */
     @Select("<script>SELECT " + ACCOUNT_COLUMNS
-            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN
+            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN + TRANSFER_IN_JOIN
+            + TRANSFER_OUT_JOIN
             + """
             WHERE a.deleted = 0
             <if test="keyword != null">
@@ -115,7 +144,8 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
 
     /** 单个账户（列表同款聚合），详情、日记账与「余额校验」共用。 */
     @Select("SELECT " + ACCOUNT_COLUMNS
-            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN
+            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN + TRANSFER_IN_JOIN
+            + TRANSFER_OUT_JOIN
             + " WHERE a.deleted = 0 AND a.id = #{id}")
     PaymentAccountRow selectRow(@Param("id") long id);
 
@@ -128,7 +158,8 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
     @Select("SELECT COUNT(*) AS account_count,"
             + " SUM(CASE WHEN a.status = 1 THEN 1 ELSE 0 END) AS enabled_count,"
             + " COALESCE(SUM(a.opening_balance + COALESCE(r.received, 0) - COALESCE(p.paid, 0)"
-            + "          - COALESCE(x.spent, 0)), 0) AS balance_total,"
+            + "          - COALESCE(x.spent, 0) + COALESCE(ti.transferred_in, 0)"
+            + "          - COALESCE(tfo.transferred_out, 0)), 0) AS balance_total,"
             + " COALESCE(SUM(COALESCE(p.paid, 0)), 0) AS paid_total,"
             + " (SELECT COALESCE(SUM(s.amount), 0) FROM pms_payment s"
             + "  WHERE s.deleted = 0 AND s.status = 0) AS shop_paid_total,"
@@ -137,7 +168,8 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
             + " (SELECT COALESCE(SUM(GREATEST(pr.amount - COALESCE(od.refunded_amount, 0), 0)), 0)"
             + "  FROM oms_pay_record pr LEFT JOIN oms_order od ON od.id = pr.order_id AND od.deleted = 0"
             + "  WHERE pr.deleted = 0 AND pr.status = 1) AS shop_received_total"
-            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN
+            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN + TRANSFER_IN_JOIN
+            + TRANSFER_OUT_JOIN
             + " WHERE a.deleted = 0")
     PaymentAccountTotalsRow selectTotals();
 
@@ -165,6 +197,22 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
             WHERE deleted = 0 AND status = 0 AND expense_date >= #{from} AND expense_date < #{to}
             """)
     BigDecimal selectWindowExpense(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /** 区间转入：窗口内有效转入合计（按 {@code transfer_date} 业务日归集）。 */
+    @Select("""
+            SELECT COALESCE(SUM(amount), 0)
+            FROM pms_cash_transfer
+            WHERE deleted = 0 AND status = 0 AND transfer_date >= #{from} AND transfer_date < #{to}
+            """)
+    BigDecimal selectWindowTransferIn(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /** 区间转出：窗口内有效转出合计（与 {@link #selectWindowTransferIn} 恒等，搬钱不改全店金额）。 */
+    @Select("""
+            SELECT COALESCE(SUM(amount), 0)
+            FROM pms_cash_transfer
+            WHERE deleted = 0 AND status = 0 AND transfer_date >= #{from} AND transfer_date < #{to}
+            """)
+    BigDecimal selectWindowTransferOut(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
     /** 某账户当前已付合计（只算有效付款单）；撤销后自然回落。 */
     @Select("""
@@ -244,6 +292,14 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
                 SELECT ex.expense_date AS d, 0 AS inflow, ex.amount AS outflow
                 FROM pms_expense ex
                 WHERE ex.deleted = 0 AND ex.status = 0 AND ex.account_id = #{accountId}
+                UNION ALL
+                SELECT tr.transfer_date AS d, tr.amount AS inflow, 0 AS outflow
+                FROM pms_cash_transfer tr
+                WHERE tr.deleted = 0 AND tr.status = 0 AND tr.to_account_id = #{accountId}
+                UNION ALL
+                SELECT tr.transfer_date AS d, 0 AS inflow, tr.amount AS outflow
+                FROM pms_cash_transfer tr
+                WHERE tr.deleted = 0 AND tr.status = 0 AND tr.from_account_id = #{accountId}
             ) t
             WHERE t.d >= #{from} AND t.d < #{to}
             GROUP BY t.d

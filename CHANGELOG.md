@@ -3,6 +3,41 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.71.0] - 2026-12-29
+
+### Added
+
+- **账户间转账与资金调拨（M74）** —— M73 之后账户能收（回款）、能付（采购）、能记费用，但**自己的钱在自己账户之间搬**没有落点：提现到银行卡、从银行取现进备用金、支付宝余额转回基本户，以前只能「撤销后重登」或干脆不记，于是某个账户的余额永远差一截。本版补上资金账户的**第五条腿**。
+- **`V51__cash_transfer.sql`**：`pms_cash_transfer`（`transfer_no` = `ZZ + yyyyMMdd + 6 位` / `from_account_id` + `from_account_name` 快照 / `to_account_id` + `to_account_name` 快照 / `amount` / `transfer_date` / `handler` / `status` 0 有效 1 已撤销 / `void_reason` / `voided_at` / `remark` + `tenant_id` / `deleted`）+ 4 索引；**不建带 `deleted` 的唯一键**，撞号由 `countNoOfPrefix` 现查顺延（上限 20 次）。
+- **六来源余额公式**（唯一算式）：`余额 = 期初 + 回款净额 − 有效付款 − 有效费用 − 有效转出 + 有效转入`；`PaymentAccountMapper` 派生表加第四支 `UNION ALL` 两侧展开（转出侧 `transfer_out`、转入侧 `transfer_in`），`PaymentAccountRow` 17 → **19 参**。
+- **4 端点**：`GET /api/admin/cash-transfers`（`from` / `to` / `keyword`（单号·经办人·备注·两账户名）/ `fromAccountId` / `toAccountId` / `status` / 分页，默认近 30 天、`pageSize` ≤100、区间 ≤366 天）、`POST`、`GET /{id}`（带 `fromBalance` / `toBalance`）、`POST /{id}/void`。
+- **一张单覆盖双边 + 恒等式**：`Totals` 另下发 `windowTransferIn` / `windowTransferOut`，「Σ转入 = Σ转出」且「全店余额合计不变」是硬不变量，管理端用绿/红 banner 实时校验。
+- **管理端「账户转账」独立页**（`#/cash-transfers`）：3 张 KPI（区间转出 / 有效笔数 / 已撤销笔数）+ 恒等式 banner + 日期/账户/状态/关键词四维筛选 + 8 列台账 + 4 段脚注 + 撤销 prompt；登记抽屉 560px，**两侧账户下拉互斥**、带「搬完之后的余额」预览（余额不足给提示但不拦）。
+- **账户页升级为六来源**：余额列下方小字「转入 X · 转出 Y」（不增列）、第 6 张 KPI 改「区间净流量（含调拨）」、详情抽屉来源筛选加「账户调拨（4）」、区间合计拆转入/转出两支、页头加「账户转账」入口。
+
+### Changed
+
+- **撤销只改状态，不删行、不写反向流水**：`0 → 1` 条件更新，两侧余额自动回补；重复撤销幂等且不改首次原因（同 M73 费用撤销范式）。
+- **不管银行同不同意，只管系统记没记**：不拦余额不足（钱已转出是事实，负余额页面标红）、转账日期不许未来（不做预约转账）、手续费另登费用单（不跨域写）。
+- **`GET /{id}/flows` 的 `source` 扩为 4**：`0 全部 / 1 付款 / 2 回款 / 3 费用 / 4 账户调拨`；转账流水是**两条**（转出侧流出、转入侧流入），`refNo` 是转账单号、`partyName` 是对方账户名，撤销后仍在流水里但标「已撤销」。
+- **不做**：预约转账、批量调拨、手续费自动生成费用单、账户对账单、多币种。
+
+### Fixed
+
+- **`PaymentAccountRow` 加两列牵动 4 处既有测试**：17 → 19 参（补 `transferInAmount` / `transferOutAmount`），`PaymentAccountJournalTest` 与 `PaymentAccountServiceTest` 的构造点同步。
+- **Mockito 对 `long` 形参用 `any()` 会 NPE**：`PaymentAccountTransferTest` 的 `accountId` 匹配器改 `anyLong()`（`any()` 返回 null，拆箱 NPE 并污染后续用例）。
+- **停用账户状态值是 `2` 不是 `0`**：e2e 传 `0` 被 DTO 拦掉，导致「已停用被拒」用例真建出两张 1.00 单并串红十几项余额断言——页面与脚本口径统一到 `1 启用 / 2 停用`。
+- **e2e helper 的 `token=None` 会被兜成管理员**（`token if token is not None else ADMIN`）：验未登录必须传空串。
+- **流水行的 `id` 是流水表主键不是转账 ID**：要用 `refNo == transferNo` 匹配，否则永远取不到。
+- **`PaymentAccountViews.Detail` 的账户行字段名是 `account` 不是 `row`**：用 `row` 静默取到 null。
+
+### Tests
+
+- 后端 1765 → **1797** 单测（`CashTransferServiceTest` 24、`PaymentAccountTransferTest` 6、`CashTransferModuleIsolationTest` 2），九个模块 JaCoCo 门槛 + checkstyle + spotless 全过；`V51` 在容器内 `success=1`。
+- 管理端 vitest 707 → **720** 例（50 文件，`utils/cashTransfer.spec.ts` 13 例）、`vue-tsc --noEmit` 无错、eslint 干净、build 通过；H5 未改（291 例）。
+- **第 50 套 `scripts/cash_transfer_e2e.py` 127 项**并入 `scripts/ci-e2e.sh`（累计 **50 套 3538 项**）：权限 4 项、建单校验 15 项、双边余额与流水方向、日记账交叉验（两侧期末 = 各自当前余额）、撤销幂等与「不删行不写反向流水」、KPI 只算有效单、改名不回刷名称快照、余额不足不拦、清场按本套单号 `in (...)` 删并回基线；连跑三次 127/127，反向把期望改错即 126/127 变红。
+- **真机验收**：基本户 → 支付宝备用金 5,000 登记成功（单号 `ZZ20261229000001`）→ 账户 1 47,000 → 42,000、账户 3 5,000 → 10,000、`balanceTotal` 恒 54,000；再登记现金备用金 → 支付宝 100 后撤销，两侧回补、合计不变、日记账期末回 10,000。
+
 ## [0.70.0] - 2026-12-29
 
 ### Added

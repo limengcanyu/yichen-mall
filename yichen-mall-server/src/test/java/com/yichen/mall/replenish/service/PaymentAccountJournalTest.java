@@ -161,12 +161,14 @@ class PaymentAccountJournalTest {
     private static PaymentAccountRow rowWithOpeningDate(LocalDate openingDate) {
         return new PaymentAccountRow(ACCOUNT_ID, "AC0007", "招商银行基本户", 1, "招商银行上海分行",
                 "6225880012345678", "wechat", new BigDecimal("50000.00"), openingDate, 1, 10, null,
-                new BigDecimal("300.00"), 1L, new BigDecimal("1200.00"), new BigDecimal("3200.00"), BALANCE);
+                new BigDecimal("300.00"), 1L, new BigDecimal("1200.00"), new BigDecimal("3200.00"),
+                BigDecimal.ZERO, BigDecimal.ZERO, BALANCE);
     }
 
     private static PaymentAccountRow row() {
         return new PaymentAccountRow(ACCOUNT_ID, "AC0007", "招商银行基本户", 1, "招商银行上海分行",
                 "6225880012345678", "wechat", new BigDecimal("50000.00"), OPENING, 1, 10, null,
-                new BigDecimal("300.00"), 1L, new BigDecimal("1200.00"), new BigDecimal("3200.00"), BALANCE);
+                new BigDecimal("300.00"), 1L, new BigDecimal("1200.00"), new BigDecimal("3200.00"),
+                BigDecimal.ZERO, BigDecimal.ZERO, BALANCE);
     }
 }

@@ -5,12 +5,14 @@
         <h1>资金账户</h1>
         <p>
           应付台账回答「欠了多久」，这一页回答<strong>钱在哪个账户里进出</strong>。账户是主数据，
-          余额<strong>不落库、现算</strong>（期初 + 回款净额 − 有效付款 − 有效费用），撤销付款/费用、订单退款自动回加；
-          收款渠道绑到账户后，<strong>支付成功的回款自动归户</strong>，没绑渠道的散在「未归户回款」里
+          余额<strong>不落库、现算</strong>（期初 + 回款净额 − 有效付款 − 有效费用 + 有效转入 − 有效转出），
+          撤销付款/费用/转账、订单退款自动回加；收款渠道绑到账户后，<strong>支付成功的回款自动归户</strong>，
+          没绑渠道的散在「未归户回款」里
         </p>
       </div>
       <div class="head-actions">
         <el-button type="primary" :icon="Plus" @click="openCreate">新建账户</el-button>
+        <el-button :icon="Switch" @click="goTransfers">账户转账</el-button>
         <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
       </div>
     </div>
@@ -29,7 +31,7 @@
           <div class="kpi-value" :class="{ up: totals.balanceTotal < 0 }">
             {{ formatBalance(totals.balanceTotal) }}
           </div>
-          <div class="kpi-sub">期初 + 已收 − 已付 − 费用（付超了出现负数）</div>
+          <div class="kpi-sub">期初 + 已收 − 已付 − 费用 + 转入 − 转出（付超了出现负数）</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">账户已收合计</div>
@@ -58,8 +60,10 @@
             {{ formatSignedAmount(totals.windowNet) }}
           </div>
           <div class="kpi-sub">
-            流入 {{ formatBalance(totals.windowReceived) }} − 流出
-            {{ formatBalance(totals.windowPaid + totals.windowExpense) }}
+            流入 {{ formatBalance(totals.windowReceived) }} + 转入 {{ formatBalance(totals.windowTransferIn) }}
+            − 流出 {{ formatBalance(totals.windowPaid + totals.windowExpense) }} − 转出
+            {{ formatBalance(totals.windowTransferOut) }}
+            <span v-if="(totals.windowTransferIn ?? 0) !== 0" class="muted">（搬钱两边抵消，不影响净额）</span>
           </div>
         </div>
       </div>
@@ -155,9 +159,12 @@
               <span :class="{ muted: row.expenseAmount === 0 }">{{ formatBalance(row.expenseAmount) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="余额" width="90" align="right">
+          <el-table-column label="余额" min-width="112" align="right">
             <template #default="{ row }">
-              <span :class="`tone-${balanceTone(row.balance)}`">{{ formatBalance(row.balance) }}</span>
+              <div :class="`tone-${balanceTone(row.balance)}`">{{ formatBalance(row.balance) }}</div>
+              <div v-if="(row.transferInAmount ?? 0) !== 0 || (row.transferOutAmount ?? 0) !== 0" class="muted transfer-sub">
+                转入 {{ formatBalance(row.transferInAmount) }} · 转出 {{ formatBalance(row.transferOutAmount) }}
+              </div>
             </template>
           </el-table-column>
           <el-table-column label="笔数" width="46" align="right">
@@ -204,7 +211,8 @@
 
       <div class="footnote">
         <p>
-          <strong>余额现算不落库</strong>：余额 = 期初余额 + 回款净额 − 该账户有效付款合计 − 有效费用合计。
+          <strong>余额现算不落库</strong>：余额 = 期初余额 + 回款净额 − 该账户有效付款合计 − 有效费用合计
+          + 有效转入 − 有效转出。
           撤销一笔付款或费用、订单退款，余额立刻根据条件自动回算；改期初余额，余额跟着变。
           账上不存余额列，也不写反向流水——避免「流水与余额两张账对不上」。
         </p>
@@ -238,8 +246,9 @@
 
 <script setup lang="ts">
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { Plus, Refresh, Search, Switch } from '@element-plus/icons-vue'
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   adminPaymentAccountList,
   adminPaymentAccountStatus,
@@ -270,6 +279,8 @@ import {
 
 const pageSize = 20
 
+const router = useRouter()
+
 const loading = ref(false)
 const days = ref(30)
 const keyword = ref('')
@@ -297,6 +308,8 @@ const totals = ref<PaymentAccountTotals>({
   windowReceived: 0,
   windowPaid: 0,
   windowExpense: 0,
+  windowTransferIn: 0,
+  windowTransferOut: 0,
   windowNet: 0,
 })
 
@@ -343,6 +356,11 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+/** 跳到独立的「账户转账」页：搬钱是两账户的事，放账户页里做会让人只改一边。 */
+function goTransfers() {
+  void router.push('/cash-transfers')
 }
 
 function openCreate() {
@@ -523,5 +541,9 @@ async function toggleStatus(row: PaymentAccountRow) {
 }
 .footnote strong {
   color: #334155;
+}
+.transfer-sub {
+  font-size: 11px;
+  line-height: 1.4;
 }
 </style>

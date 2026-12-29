@@ -37,13 +37,17 @@
             <div class="muted money-sub">
               期初 + 已收 {{ formatBalance(account.receivedAmount) }} − 已付
               {{ formatBalance(account.paidAmount) }} − 费用 {{ formatBalance(account.expenseAmount) }}
+              <template v-if="(account.transferInAmount ?? 0) !== 0 || (account.transferOutAmount ?? 0) !== 0">
+                · 转入 {{ formatBalance(account.transferInAmount) }} / 转出
+                {{ formatBalance(account.transferOutAmount) }}
+              </template>
             </div>
           </div>
         </div>
 
         <div v-if="balanceTone(account.balance) === 'negative'" class="banner warn">
-          余额为负：这个账户的有效流出已经超过期初 + 回款。付款与费用都是既成事实，系统不拦也不改期初，
-          请核对是否漏记了期初、充值，或有没有支出漏选账户。
+          余额为负：这个账户的有效流出已经超过期初 + 回款 + 转入。付款、费用与转出都是既成事实，
+          系统不拦也不改期初，请核对是否漏记了期初、充值，或有没有支出漏选账户。
         </div>
 
         <div class="detail-grid">
@@ -86,7 +90,8 @@
               <span class="muted">
                 共 {{ flowTotal }} 笔 · 区间 {{ rangeText(flowPage?.from, flowPage?.to) }} · 已收
                 {{ formatBalance(flowPage?.receivedTotal) }} / 已付 {{ formatBalance(flowPage?.paidTotal) }} /
-                费用 {{ formatBalance(flowPage?.expenseTotal) }}
+                费用 {{ formatBalance(flowPage?.expenseTotal) }} / 转入
+                {{ formatBalance(flowPage?.transferInTotal) }} / 转出 {{ formatBalance(flowPage?.transferOutTotal) }}
               </span>
             </div>
 
@@ -222,8 +227,8 @@
 
         <div class="footnote">
           <p>
-            <strong>余额四来源现算</strong>：余额 = 期初 + 回款净额 − 有效付款 − 有效费用。撤销付款 / 撤销费用 /
-            订单退款都会让余额自动回算；账上不存余额列，也不写反向流水。
+            <strong>余额六来源现算</strong>：余额 = 期初 + 回款净额 − 有效付款 − 有效费用 + 有效转入 − 有效转出。
+            撤销付款 / 撤销费用 / 撤销转账、订单退款都会让余额自动回算；账上不存余额列，也不写反向流水。
           </p>
           <p>
             <strong>流水含已撤销</strong>：撤销单仍在流水里（灰字 + 删除线 + 撤销原因），金额不计入对应合计；
@@ -287,14 +292,16 @@ const emit = defineEmits<{
   'update:modelValue': [boolean]
 }>()
 
-/** 来源值 0 表示「不筛」：后端把非 1/2/3 的 source 归一成不过滤。 */
+/** 来源值 0 表示「不筛」：后端把非 1/2/3/4 的 source 归一成不过滤。 */
 const SOURCE_PAYMENT = 2
 const SOURCE_ALL = 0
+const SOURCE_TRANSFER = 4
 const SOURCE_OPTIONS = [
   { value: SOURCE_ALL, label: '全部来源' },
   { value: 1, label: '销售回款' },
   { value: SOURCE_PAYMENT, label: '采购付款' },
   { value: 3, label: '费用支出' },
+  { value: SOURCE_TRANSFER, label: '账户调拨' },
 ]
 
 const pageSize = 20

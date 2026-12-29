@@ -464,7 +464,7 @@ class PaymentAccountServiceTest {
                 type == PaymentAccount.TYPE_BANK ? "6225880012345678" : null,
                 type == PaymentAccount.TYPE_THIRD ? "alipay" : null,
                 opening, LocalDate.of(2026, 1, 1), status, 10, null, paid, paid.signum() == 0 ? 0L : 1L,
-                BigDecimal.ZERO, BigDecimal.ZERO, balance);
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, balance);
     }
 
     private static AccountFlowRow flow(Long paymentId, String paymentNo, int status, BigDecimal amount) {

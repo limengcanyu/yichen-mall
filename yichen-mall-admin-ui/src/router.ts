@@ -136,6 +136,11 @@ const router = createRouter({
           meta: { title: '费用支出' },
         },
         {
+          path: 'cash-transfers',
+          component: () => import('./views/CashTransfers.vue'),
+          meta: { title: '账户转账' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

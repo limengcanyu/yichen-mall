@@ -2379,6 +2379,10 @@ export interface PaymentAccountRow {
   /** 回款净额（成功支付 − 订单已退） */
   receivedAmount: number
   expenseAmount: number
+  /** 有效转入合计（M74）：别人搬进来的钱 */
+  transferInAmount: number
+  /** 有效转出合计（M74）：搬出去给别人的钱 */
+  transferOutAmount: number
   balance: number
   paymentCount: number
   status: number
@@ -2402,6 +2406,10 @@ export interface PaymentAccountTotals {
   windowReceived: number
   windowPaid: number
   windowExpense: number
+  /** 区间转入（M74）：只统计有效转账单，搬钱不改全店余额合计 */
+  windowTransferIn: number
+  /** 区间转出（M74）：与转入恒相等 */
+  windowTransferOut: number
   windowNet: number
 }
 
@@ -2413,9 +2421,9 @@ export interface PaymentAccountList {
   rows: PaymentAccountRow[]
 }
 
-/** 流水一行：回款单 / 采购付款 / 费用单三选一（M73 起）。 */
+/** 流水一行：回款单 / 采购付款 / 费用单 / 账户调拨 四选一（M74 起）。 */
 export interface PaymentAccountFlow {
-  /** 来源：1 销售回款 / 2 采购付款 / 3 费用支出 */
+  /** 来源：1 销售回款 / 2 采购付款 / 3 费用支出 / 4 账户调拨 */
   source: number
   sourceLabel: string
   /** 方向：1 流入 / 2 流出 */
@@ -2459,6 +2467,10 @@ export interface PaymentAccountFlowPage {
   paidTotal: number
   receivedTotal: number
   expenseTotal: number
+  /** 转入合计（M74）：不受区间影响 */
+  transferInTotal: number
+  /** 转出合计（M74）：不受区间影响 */
+  transferOutTotal: number
   pageNo: number
   pageSize: number
   total: number
@@ -2612,4 +2624,83 @@ export function adminExpenseUpdate(id: number, body: ExpenseSaveBody): Promise<E
 
 export function adminExpenseVoid(id: number, reason: string): Promise<ExpenseRow> {
   return api.post(`/admin/expenses/${id}/void`, { reason }) as any
+}
+
+/** 账户间转账（M74）：一张单覆盖「转出腿 + 转入腿」，余额按六来源现算。 */
+export interface CashTransferRow {
+  id: number
+  /** 转账单号：ZZ + yyyyMMdd + 6 位 */
+  transferNo: string
+  fromAccountId: number
+  fromAccountName: string | null
+  toAccountId: number
+  toAccountName: string | null
+  amount: number
+  transferDate: string | null
+  handler: string | null
+  /** 0 有效 / 1 已撤销 */
+  status: number
+  statusLabel: string
+  voidReason: string | null
+  voidedAt: string | null
+  remark: string | null
+}
+
+/** 区间合计：转出与转入是同一批有效单的两侧，恒相等。 */
+export interface CashTransferTotals {
+  from: string
+  to: string
+  turnedOut: number
+  turnedIn: number
+  transferCount: number
+  voidedCount: number
+}
+
+export interface CashTransferList {
+  pageNo: number
+  pageSize: number
+  total: number
+  totals: CashTransferTotals
+  rows: CashTransferRow[]
+}
+
+/** 详情：转账单 + 两侧账户当前余额（账户已删为 null）。 */
+export interface CashTransferDetail {
+  row: CashTransferRow
+  fromBalance: number | null
+  toBalance: number | null
+}
+
+export interface CashTransferSaveBody {
+  fromAccountId: number
+  toAccountId: number
+  amount: number
+  transferDate: string
+  handler?: string | null
+  remark?: string | null
+}
+
+export function adminCashTransferList(params: {
+  from?: string
+  to?: string
+  keyword?: string
+  fromAccountId?: number
+  toAccountId?: number
+  status?: number
+  pageNo?: number
+  pageSize?: number
+}): Promise<CashTransferList> {
+  return api.get('/admin/cash-transfers', { params }) as any
+}
+
+export function adminCashTransferDetail(id: number): Promise<CashTransferDetail> {
+  return api.get(`/admin/cash-transfers/${id}`) as any
+}
+
+export function adminCashTransferCreate(body: CashTransferSaveBody): Promise<CashTransferRow> {
+  return api.post('/admin/cash-transfers', body) as any
+}
+
+export function adminCashTransferVoid(id: number, reason: string): Promise<CashTransferRow> {
+  return api.post(`/admin/cash-transfers/${id}/void`, { reason }) as any
 }
