@@ -15,7 +15,7 @@
 #      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
 #      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
 #      stocktake / stocktake-trend / stocktake-reason / stocktake-gap / inventory-turnover /
-#      member-rfm / discount-review / tenant-expire 四十四套回归
+#      member-rfm / discount-review / cash-journal / tenant-expire 四十九套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -127,7 +127,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 48 套端到端回归 …\n'
+printf '\n[e2e] 开始 49 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -238,6 +238,13 @@ run "应付账期" scripts/payable_e2e.py
 # 付款落 account_name 快照（改名不回刷）/ 未指定账户只进全店已付（差量即未归户）/ 权限 401·403 与纯读 /
 # 清场删账户·付款·到货并还原供应商·成本价·库存，KPI 六项回基线
 run "资金账户" scripts/payable_account_e2e.py
+# 资金日记账与收支对账（M73）：V50 账户挂渠道 + 支付单归户 + 费用表 —— 渠道只认 mock/wechat/alipay
+# （大小写归一、同店一渠道一账户、清空=不收回款）/ 支付成功按渠道自动归户并落 account_name 快照 /
+# 费用单号 FX+yyyyMMdd+6 位、科目只认内置 7 类、金额 >0 且两位小数不四舍五入、账户须启用、日期不晚于今天 /
+# 账户名是快照（改名不回刷）/ 撤销原因必填·重复撤销幂等·已撤销不可编辑 / 余额四来源现算
+# （期初 + 回款净额 − 有效付款 − 有效费用）/ 流水三来源合并 + source 过滤 / 日记账逐日不断档、
+# 区间期末必须等于当前余额、from 早于期初日静默抬平、366 天上限 / 清场删费用与账户并断言 KPI 回基线
+run "资金日记账" scripts/cash_journal_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 
