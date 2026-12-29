@@ -12,11 +12,15 @@ import com.yichen.mall.replenish.dto.PaymentAccountRequests;
 import com.yichen.mall.replenish.dto.PaymentAccountViews;
 import com.yichen.mall.replenish.entity.Payment;
 import com.yichen.mall.replenish.entity.PaymentAccount;
+import com.yichen.mall.replenish.mapper.AccountCloseItemMapper;
+import com.yichen.mall.replenish.mapper.AccountClosedUntilRow;
 import com.yichen.mall.replenish.mapper.AccountFlowRow;
+import com.yichen.mall.replenish.mapper.ClosedPeriodRow;
 import com.yichen.mall.replenish.mapper.JournalDayRow;
 import com.yichen.mall.replenish.mapper.PaymentAccountMapper;
 import com.yichen.mall.replenish.mapper.PaymentAccountRow;
 import com.yichen.mall.replenish.mapper.PaymentAccountTotalsRow;
+import com.yichen.mall.replenish.mapper.RangeBreakdownRow;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +30,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,9 +78,12 @@ public class PaymentAccountService {
     private static final Pattern MANUAL_CODE = Pattern.compile("^[A-Z0-9][A-Z0-9_-]{1,31}$");
 
     private final PaymentAccountMapper accountMapper;
+    /** 已结账区间（M75）：日记账打 closed、算锚点与快照差异；列表批量取「结到哪天」的截止日。 */
+    private final AccountCloseItemMapper closeItemMapper;
 
-    public PaymentAccountService(PaymentAccountMapper accountMapper) {
+    public PaymentAccountService(PaymentAccountMapper accountMapper, AccountCloseItemMapper closeItemMapper) {
         this.accountMapper = accountMapper;
+        this.closeItemMapper = closeItemMapper;
     }
 
     // ---------- 读 ----------
@@ -90,9 +98,10 @@ public class PaymentAccountService {
         long ps = Math.min(PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE);
         long total = accountMapper.countRows(kw, st);
         long offset = (pn - 1) * ps;
+        Map<Long, LocalDate> closedUntil = closedUntilMap();
         List<PaymentAccountViews.Row> rows = new ArrayList<>();
         for (PaymentAccountRow row : accountMapper.selectRows(kw, st, offset, ps)) {
-            rows.add(toRow(row));
+            rows.add(toRow(row, closedUntil.get(row.id())));
         }
         PaymentAccountTotalsRow totals = accountMapper.selectTotals();
         LocalDate today = LocalDate.now();
@@ -137,7 +146,7 @@ public class PaymentAccountService {
         for (AccountFlowRow flow : accountMapper.selectFlows(row.id(), start, end, null, 0, RECENT_FLOWS)) {
             flows.add(toFlow(flow));
         }
-        return new PaymentAccountViews.Detail(toRow(row), flows);
+        return new PaymentAccountViews.Detail(toRow(row, closedUntilOf(row.id())), flows);
     }
 
     /** 账户流水：三来源合并、含已撤销，区间 {@code [from, to+1)}；{@code source} 可选过滤。 */
@@ -199,34 +208,129 @@ public class PaymentAccountService {
             throw new BizException(ResultCode.PARAM_ERROR.getCode(),
                     "日记账区间不能超过 " + MAX_JOURNAL_DAYS + " 天");
         }
+        List<ClosedPeriodRow> periods = closedPeriodsOf(row.id());
+        // 锚点：已结账区间末日的快照期末，供次日日初使用（跨期退款不改写历史，链条从这里重新起算）
+        Map<LocalDate, BigDecimal> anchors = new HashMap<>();
+        LocalDate closedUntil = null;
+        for (ClosedPeriodRow period : periods) {
+            anchors.put(period.periodTo(), nz(period.closingBalance()));
+            closedUntil = period.periodTo();
+        }
         Map<LocalDate, JournalDayRow> byDay = new LinkedHashMap<>();
         for (JournalDayRow day : accountMapper.selectDailyFlows(row.id(), base, to.plusDays(1))) {
             byDay.put(day.day(), day);
         }
-        // 区间前的累计：从期初日走到 from 前一天，得到区间期初余额
         BigDecimal balance = nz(row.openingBalance());
         for (LocalDate cursor = base; cursor.isBefore(from); cursor = cursor.plusDays(1)) {
+            balance = anchored(balance, anchors, cursor);
             balance = balance.add(dayNet(byDay.get(cursor)));
         }
         BigDecimal openingBalance = balance;
         BigDecimal inflowTotal = BigDecimal.ZERO.setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP);
         BigDecimal outflowTotal = inflowTotal;
+        BigDecimal snapshotClosing = null;
+        BigDecimal closingVariance = null;
         List<PaymentAccountViews.JournalDay> days = new ArrayList<>();
         for (LocalDate cursor = from; !cursor.isAfter(to); cursor = cursor.plusDays(1)) {
+            balance = anchored(balance, anchors, cursor);
             JournalDayRow day = byDay.get(cursor);
             BigDecimal inflow = day == null ? zero() : nz(day.inflow());
             BigDecimal outflow = day == null ? zero() : nz(day.outflow());
             BigDecimal closing = balance.add(inflow).subtract(outflow);
-            days.add(new PaymentAccountViews.JournalDay(cursor, balance, inflow, outflow, closing));
+            BigDecimal snapshot = anchors.get(cursor);
+            BigDecimal variance = snapshot == null ? null : snapshot.subtract(closing);
+            if (snapshot != null) {
+                snapshotClosing = snapshot;
+                closingVariance = variance;
+            }
+            days.add(new PaymentAccountViews.JournalDay(cursor, balance, inflow, outflow, closing,
+                    closedOn(periods, cursor), snapshot, variance));
             balance = closing;
             inflowTotal = inflowTotal.add(inflow);
             outflowTotal = outflowTotal.add(outflow);
         }
         return new PaymentAccountViews.Journal(row.id(), row.name(), from, to, openingBalance,
-                inflowTotal, outflowTotal, inflowTotal.subtract(outflowTotal), balance, days);
+                inflowTotal, outflowTotal, inflowTotal.subtract(outflowTotal), balance, days,
+                closedUntil, snapshotClosing, closingVariance);
     }
 
-    /** 付款登记用：账户必须存在且在启用，返回实体供落快照。 */
+    /**
+     * 区间摘要（M75）：结账快照的唯一取数入口，与日记账共用同一份逐日聚合。
+     *
+     * <p>{@code from} 早于账户期初时从期初起算（期初日之前不存在的账不该被算成本）；
+     * {@code to} 晚于今天不额外拦——调用方（结账）自己不允许结未来。
+     */
+    public PaymentAccountViews.RangeSummary rangeSummary(PaymentAccountRow row, LocalDate from, LocalDate to) {
+        LocalDate base = row.openingDate() == null ? EPOCH : row.openingDate();
+        LocalDate start = from.isBefore(base) ? base : from;
+        Map<LocalDate, ClosedPeriodRow> closedByEnd = new HashMap<>();
+        for (ClosedPeriodRow period : closedPeriodsOf(row.id())) {
+            closedByEnd.put(period.periodTo(), period);
+        }
+        Map<LocalDate, JournalDayRow> byDay = new LinkedHashMap<>();
+        for (JournalDayRow day : accountMapper.selectDailyFlows(row.id(), base, to.plusDays(1))) {
+            byDay.put(day.day(), day);
+        }
+        BigDecimal balance = nz(row.openingBalance());
+        for (LocalDate cursor = base; cursor.isBefore(start); cursor = cursor.plusDays(1)) {
+            // 区间开始前的已结账末日：那一天的流水已被快照吸收，日初直接取快照期末（不能再加一遍当日流水）
+            ClosedPeriodRow anchor = closedByEnd.get(cursor);
+            if (anchor != null) {
+                balance = nz(anchor.closingBalance());
+                continue;
+            }
+            balance = balance.add(dayNet(byDay.get(cursor)));
+        }
+        BigDecimal opening = balance;
+        BigDecimal inflow = zero();
+        BigDecimal outflow = zero();
+        for (LocalDate cursor = start; !cursor.isAfter(to); cursor = cursor.plusDays(1)) {
+            // 区间内一律实时累加、不套锚点：跨期改动必须如实反映在期末里，差异由调用方与快照相减得出
+            JournalDayRow day = byDay.get(cursor);
+            BigDecimal in = day == null ? zero() : nz(day.inflow());
+            BigDecimal out = day == null ? zero() : nz(day.outflow());
+            inflow = inflow.add(in);
+            outflow = outflow.add(out);
+            balance = balance.add(in).subtract(out);
+        }
+        BigDecimal received = zero();
+        BigDecimal paid = zero();
+        BigDecimal expense = zero();
+        BigDecimal transferIn = zero();
+        BigDecimal transferOut = zero();
+        for (RangeBreakdownRow cell : accountMapper.selectRangeBreakdown(row.id(),
+                start.atStartOfDay(), to.plusDays(1).atStartOfDay(), start, to.plusDays(1))) {
+            if (cell.source() == null) {
+                continue;
+            }
+            BigDecimal amount = nz(cell.amount());
+            switch (cell.source()) {
+                case 1 -> received = amount;
+                case 2 -> paid = amount;
+                case 3 -> expense = amount;
+                case 4 -> transferIn = amount;
+                case 5 -> transferOut = amount;
+                default -> {
+                }
+            }
+        }
+        int dayCount = (int) ChronoUnit.DAYS.between(start, to) + 1;
+        return new PaymentAccountViews.RangeSummary(row.id(), start, to, opening, inflow, outflow, balance,
+                received, paid, expense, transferIn, transferOut, dayCount);
+    }
+
+    /** 某账户已结账覆盖的最远日期；从未结账返回 null（列表/详情/日记账共用）。 */
+    public LocalDate closedUntilOf(Long accountId) {
+        LocalDate last = null;
+        for (ClosedPeriodRow period : closedPeriodsOf(accountId)) {
+            last = period.periodTo();
+        }
+        return last;
+    }
+
+    /**
+     * 付款登记用：账户必须存在且在启用，返回实体供落快照。
+     */
     public PaymentAccount requireEnabled(Long accountId) {
         PaymentAccount account = accountId == null ? null : accountMapper.selectById(accountId);
         if (account == null) {
@@ -307,7 +411,7 @@ public class PaymentAccountService {
             String code = PaymentAccount.CODE_PREFIX + String.format("%04d", account.getId());
             accountMapper.backfillCode(account.getId(), code);
         }
-        return toRow(requireRow(account.getId()));
+        return toRow(requireRow(account.getId()), closedUntilOf(account.getId()));
     }
 
     /**
@@ -351,7 +455,7 @@ public class PaymentAccountService {
                 .set(PaymentAccount::getOpeningDate, openingDate)
                 .set(PaymentAccount::getSortNo, sortNo)
                 .set(PaymentAccount::getRemark, remark));
-        return toRow(requireRow(id));
+        return toRow(requireRow(id), closedUntilOf(id));
     }
 
     /** 启停：条件更新，重复设置幂等返回当前行。 */
@@ -365,10 +469,43 @@ public class PaymentAccountService {
         accountMapper.update(null, new LambdaUpdateWrapper<PaymentAccount>()
                 .eq(PaymentAccount::getId, id)
                 .set(PaymentAccount::getStatus, target));
-        return toRow(requireRow(id));
+        return toRow(requireRow(id), closedUntilOf(id));
     }
 
     // ---------- 内部 ----------
+
+    /** 已结账区间（status = 1，按 period_to 升序）；重开的批次不算。 */
+    private List<ClosedPeriodRow> closedPeriodsOf(Long accountId) {
+        List<ClosedPeriodRow> periods = closeItemMapper.selectClosedPeriods(accountId);
+        return periods == null ? List.of() : periods;
+    }
+
+    /** 列表用：一次查出全店各账户的已结账截止日。 */
+    private Map<Long, LocalDate> closedUntilMap() {
+        Map<Long, LocalDate> map = new HashMap<>();
+        for (AccountClosedUntilRow cell : closeItemMapper.selectClosedUntilByAccount()) {
+            if (cell.accountId() != null) {
+                map.put(cell.accountId(), cell.closedUntil());
+            }
+        }
+        return map;
+    }
+
+    /** 该日是否落在某条已结账区间内（两端都含）。 */
+    private static boolean closedOn(List<ClosedPeriodRow> periods, LocalDate day) {
+        for (ClosedPeriodRow period : periods) {
+            if (!day.isBefore(period.periodFrom()) && !day.isAfter(period.periodTo())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 若前一天是已结账区间末日，则今天日初 = 快照期末（锚点，截断跨期退款带来的历史漂移）。 */
+    private static BigDecimal anchored(BigDecimal balance, Map<LocalDate, BigDecimal> anchors, LocalDate day) {
+        BigDecimal anchor = anchors.get(day.minusDays(1));
+        return anchor == null ? balance : anchor;
+    }
 
     private PaymentAccountRow requireRow(Long id) {
         PaymentAccountRow row = id == null ? null : accountMapper.selectRow(id);
@@ -549,7 +686,7 @@ public class PaymentAccountService {
         }
     }
 
-    private PaymentAccountViews.Row toRow(PaymentAccountRow row) {
+    private PaymentAccountViews.Row toRow(PaymentAccountRow row, LocalDate closedUntil) {
         int type = row.type() == null ? PaymentAccount.TYPE_BANK : row.type();
         int status = row.status() == null ? PaymentAccount.STATUS_ENABLED : row.status();
         return new PaymentAccountViews.Row(row.id(), row.code(), row.name(), type,
@@ -559,7 +696,7 @@ public class PaymentAccountService {
                 nz(row.openingBalance()), row.openingDate(), nz(row.paidAmount()), nz(row.receivedAmount()),
                 nz(row.expenseAmount()), nz(row.transferInAmount()), nz(row.transferOutAmount()),
                 nz(row.balance()), nzLong(row.paymentCount()),
-                status, PaymentAccountViews.statusLabelOf(status), row.sortNo(), row.remark());
+                status, PaymentAccountViews.statusLabelOf(status), row.sortNo(), row.remark(), closedUntil);
     }
 
     /** 流水行 → 视图：{@code methodLabel} 按来源解释（付款方式 / 费用科目 / 回款渠道）。 */

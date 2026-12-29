@@ -99,7 +99,9 @@ public final class PaymentAccountViews {
             @Schema(description = "状态：1 启用 / 2 停用", allowableValues = {"1", "2"}, example = "1") int status,
             @Schema(description = "状态文案", example = "启用") String statusLabel,
             @Schema(description = "排序", example = "10") Integer sortNo,
-            @Schema(description = "备注") String remark) {
+            @Schema(description = "备注") String remark,
+            @Schema(description = "已结账截止日（M75）：该日及之前的记账被锁；从未结账为 null",
+                    example = "2026-12-29") LocalDate closedUntil) {
     }
 
     /** 详情：账户行 + 最近流水（默认 10 笔）。 */
@@ -159,7 +161,7 @@ public final class PaymentAccountViews {
                     example = "华东数码供应链") String supplierName) {
     }
 
-    /** 资金日记账（M73）：区间逐日 + 区间合计。 */
+    /** 资金日记账（M73）：区间逐日 + 区间合计；M75 起带「已结账」边界与快照对照。 */
     public record Journal(
             @Schema(description = "账户 ID", example = "1") long accountId,
             @Schema(description = "账户名称", example = "招商银行基本户") String accountName,
@@ -172,16 +174,55 @@ public final class PaymentAccountViews {
             @Schema(description = "区间净变动 = 流入 − 流出", example = "-2600.00") BigDecimal netChange,
             @Schema(description = "区间期末余额（必须等于账户当前余额）", example = "47400.00")
             BigDecimal endBalance,
-            @Schema(description = "逐日行（含无发生额的日期，全部为 0）") List<JournalDay> rows) {
+            @Schema(description = "逐日行（含无发生额的日期，全部为 0）") List<JournalDay> rows,
+            @Schema(description = "该账户已结账覆盖的最远日期；从未结账为 null", example = "2026-12-29")
+            LocalDate closedUntil,
+            @Schema(description = "区间内最后一个已结账日的快照期末；区间内无已结账日为 null",
+                    example = "47400.00") BigDecimal snapshotClosing,
+            @Schema(description = "差异 = 快照期末 − 区间实时期末（跨期退款为正）；无已结账日为 null",
+                    example = "0.00") BigDecimal closingVariance) {
     }
 
-    /** 日记账一行（一天）。 */
+    /**
+     * 日记账一行（一天）。
+     *
+     * <p>M75 起：{@code closed} 标记该日是否落在已结账区间内；若该日恰好是某个已结账区间的末日，
+     * 再给 {@code snapshotClosing} 与该日的 {@code variance}（快照 − 实时）。
+     * <b>其余数字仍是实时重算</b>——快照没有逐日粒度，设计 §4.4 的取舍。
+     */
     public record JournalDay(
             @Schema(description = "日期", example = "2026-12-27") LocalDate day,
             @Schema(description = "日初余额", example = "50000.00") BigDecimal opening,
             @Schema(description = "当日流入", example = "1200.00") BigDecimal inflow,
             @Schema(description = "当日流出", example = "300.00") BigDecimal outflow,
-            @Schema(description = "日末余额", example = "50900.00") BigDecimal closing) {
+            @Schema(description = "日末余额", example = "50900.00") BigDecimal closing,
+            @Schema(description = "是否已结账", example = "false") boolean closed,
+            @Schema(description = "区间末日快照期末（非已结账末日为 null）", example = "50900.00")
+            BigDecimal snapshotClosing,
+            @Schema(description = "末日差异 = 快照期末 − 实时日末（非已结账末日为 null）", example = "0.00")
+            BigDecimal variance) {
+    }
+
+    /**
+     * 区间摘要（M75）：结账快照与日记账共用同一份算式。
+     *
+     * <p>{@code closingBalance} = {@code openingBalance + inflow − outflow}，
+     * 五来源分项回款净额 / 付款 / 费用 / 转入 / 转出各一列，用来回答「这一期这个数是怎么来的」。
+     */
+    public record RangeSummary(
+            @Schema(description = "账户 ID", example = "1") long accountId,
+            @Schema(description = "区间起（含）", example = "2026-12-01") LocalDate from,
+            @Schema(description = "区间止（含）", example = "2026-12-31") LocalDate to,
+            @Schema(description = "区间首日日初", example = "50000.00") BigDecimal openingBalance,
+            @Schema(description = "区间流入（回款净额 + 转入）", example = "1200.00") BigDecimal inflow,
+            @Schema(description = "区间流出（付款 + 费用 + 转出）", example = "3800.00") BigDecimal outflow,
+            @Schema(description = "区间末日日末", example = "47400.00") BigDecimal closingBalance,
+            @Schema(description = "回款净额", example = "1200.00") BigDecimal receivedAmount,
+            @Schema(description = "有效付款", example = "300.00") BigDecimal paidAmount,
+            @Schema(description = "有效费用", example = "800.00") BigDecimal expenseAmount,
+            @Schema(description = "有效转入", example = "30000.00") BigDecimal transferIn,
+            @Schema(description = "有效转出", example = "27000.00") BigDecimal transferOut,
+            @Schema(description = "区间天数（含两端）", example = "31") int dayCount) {
     }
 
     public static String typeLabelOf(int type) {

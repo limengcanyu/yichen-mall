@@ -242,7 +242,7 @@ public class PaymentService {
             return;
         }
         try {
-            PayAccountResolver.Binding binding = resolver.resolve(record.getChannel());
+            PayAccountResolver.Binding binding = resolver.resolve(record.getChannel(), record.getPayTime());
             if (binding == null || binding.accountId() == null) {
                 return;
             }

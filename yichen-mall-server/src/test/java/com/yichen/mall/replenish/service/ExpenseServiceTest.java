@@ -55,6 +55,9 @@ class ExpenseServiceTest {
     @Mock
     private PaymentAccountService accountService;
 
+    @Mock
+    private AccountLockGuard lockGuard;
+
     private ExpenseService service;
 
     /** LambdaUpdateWrapper 需要实体元数据缓存；纯单测无 Spring 容器，手动初始化。 */
@@ -66,7 +69,7 @@ class ExpenseServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ExpenseService(expenseMapper, accountService);
+        service = new ExpenseService(expenseMapper, accountService, lockGuard);
         when(accountService.requireEnabled(anyLong())).thenReturn(account());
         when(expenseMapper.selectRow(EXPENSE_ID)).thenReturn(row(Expense.ACTIVE));
         // insert 时回填主键：创建后要按 id 回查详情

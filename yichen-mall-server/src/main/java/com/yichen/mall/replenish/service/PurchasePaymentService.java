@@ -62,13 +62,17 @@ public class PurchasePaymentService {
     private final PaymentItemMapper paymentItemMapper;
     private final PayableQueryMapper payableMapper;
     private final PaymentAccountService accountService;
+    /** 结账锁定（M75）：付款日期落在已结账区间就拒；未指定账户的付款不涉及账户账，不锁。 */
+    private final AccountLockGuard lockGuard;
 
     public PurchasePaymentService(PaymentMapper paymentMapper, PaymentItemMapper paymentItemMapper,
-                                  PayableQueryMapper payableMapper, PaymentAccountService accountService) {
+                                  PayableQueryMapper payableMapper, PaymentAccountService accountService,
+                                  AccountLockGuard lockGuard) {
         this.paymentMapper = paymentMapper;
         this.paymentItemMapper = paymentItemMapper;
         this.payableMapper = payableMapper;
         this.accountService = accountService;
+        this.lockGuard = lockGuard;
     }
 
     /** 付款记录分页：每行带冲销明细（一次 IN 取回，同 M47 订单列表带明细的做法）。 */
@@ -104,6 +108,9 @@ public class PurchasePaymentService {
         LocalDateTime paidAt = request.paidAt();
         if (paidAt.isAfter(LocalDateTime.now())) {
             throw new BizException("付款时间不能晚于当前时间");
+        }
+        if (account != null) {
+            lockGuard.requireOpen(account.getId(), account.getName(), paidAt.toLocalDate());
         }
         String remark = request.remark() == null ? null : request.remark().trim();
         if (remark != null && remark.isEmpty()) {
@@ -199,6 +206,10 @@ public class PurchasePaymentService {
         }
         if (reason.length() > MAX_VOID_REASON) {
             throw new BizException("撤销原因最多 " + MAX_VOID_REASON + " 字");
+        }
+        if (existing.getAccountId() != null && existing.getPaidAt() != null) {
+            lockGuard.requireOpen(existing.getAccountId(), existing.getAccountName(),
+                    existing.getPaidAt().toLocalDate());
         }
         int rows = paymentMapper.update(null, new LambdaUpdateWrapper<Payment>()
                 .eq(Payment::getId, id)

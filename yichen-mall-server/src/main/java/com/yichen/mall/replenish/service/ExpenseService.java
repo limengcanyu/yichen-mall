@@ -64,10 +64,14 @@ public class ExpenseService {
 
     private final ExpenseMapper expenseMapper;
     private final PaymentAccountService accountService;
+    /** 结账锁定（M75）：登记 / 编辑 / 撤销都要过「业务日期是否已结账」这一关。 */
+    private final AccountLockGuard lockGuard;
 
-    public ExpenseService(ExpenseMapper expenseMapper, PaymentAccountService accountService) {
+    public ExpenseService(ExpenseMapper expenseMapper, PaymentAccountService accountService,
+                          AccountLockGuard lockGuard) {
         this.expenseMapper = expenseMapper;
         this.accountService = accountService;
+        this.lockGuard = lockGuard;
     }
 
     // ---------- 读 ----------
@@ -113,6 +117,7 @@ public class ExpenseService {
         BigDecimal amount = normalizeAmount(request.amount());
         PaymentAccount account = accountService.requireEnabled(request.accountId());
         LocalDate expenseDate = requireDate(request.expenseDate());
+        lockGuard.requireOpen(account.getId(), account.getName(), expenseDate);
         String handler = limitText(request.handler(), MAX_HANDLER, "经办人");
         String remark = limitText(request.remark(), MAX_REMARK, "备注");
 
@@ -145,6 +150,9 @@ public class ExpenseService {
         BigDecimal amount = normalizeAmount(request.amount());
         PaymentAccount account = accountService.requireEnabled(request.accountId());
         LocalDate expenseDate = requireDate(request.expenseDate());
+        // 编辑会同时改「金额 / 账户 / 日期」，等于撤销原账再记新账：原位置与新位置都要未结账
+        lockGuard.requireOpen(existing.getAccountId(), existing.getAccountName(), existing.getExpenseDate());
+        lockGuard.requireOpen(account.getId(), account.getName(), expenseDate);
         String handler = limitText(request.handler(), MAX_HANDLER, "经办人");
         String remark = limitText(request.remark(), MAX_REMARK, "备注");
 
@@ -175,6 +183,8 @@ public class ExpenseService {
         if (reason.length() > MAX_VOID_REASON) {
             throw new BizException(ResultCode.PARAM_ERROR.getCode(), "撤销原因最多 " + MAX_VOID_REASON + " 字");
         }
+        // 撤销会改余额，与新增等价：已结账区间内的一笔账不能往回抹
+        lockGuard.requireOpen(existing.getAccountId(), existing.getAccountName(), existing.getExpenseDate());
         expenseMapper.voidExpense(id, reason, LocalDateTime.now());
         return toRow(requireRow(id));
     }

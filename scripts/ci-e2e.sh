@@ -15,7 +15,8 @@
 #      shop-entry / shop-dashboard / tenant-isolation / replenish / replenish-receipt / supplier /
 #      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
 #      stocktake / stocktake-trend / stocktake-reason / stocktake-gap / inventory-turnover /
-#      member-rfm / discount-review / cash-journal / cash-transfer / tenant-expire 五十套回归
+#      member-rfm / discount-review / cash-journal / cash-transfer / account-close /
+#      tenant-expire 五十一套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -127,7 +128,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 50 套端到端回归 …\n'
+printf '\n[e2e] 开始 51 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -254,6 +255,15 @@ run "资金日记账" scripts/cash_journal_e2e.py
 # 重复撤销幂等且不改首次原因、撤销后流水仍留且标已撤销、KPI 只算有效单 / 账户改名不回刷单上名称快照 /
 # 余额不足不拦（负余额交给页面）/ 清场按本套单号 in (...) 删转账并删自建账户，KPI 十三项深度回基线
 run "账户转账" scripts/cash_transfer_e2e.py
+# 资金日结快照与结账锁定（M75）：V52 建结账批次 + 逐账户快照两表 —— 单号 JS+yyyyMMdd+6 位、
+# 区间两端含、不结未来账、最长 366 天、重叠预检整批拒绝、显式账户可含停用但全停用拒绝 /
+# 快照五数（首日日初 / 流入流出 / 末日日末 / 五来源分项 / 天数）与日记账同一份 rangeSummary /
+# 锁定按日且只认已结账：费用新增·编辑·撤销、转账（转出侧）、已结账日一律拒，文案含账户名·日期·单号 /
+# 锁不阻断交易：已结账日回款只 skip 留在未归户 / 快照永不回写（SQL 直插跨期费用后 closing 不变、
+# liveClosing 减、variance = 快照 − 实时，KPI 最近一期差异同步）/ 已结账末日次日的日初 = 快照期末 /
+# 反结账只剥最后一期（更晚批次先拦）、原因必填 ≤100、幂等不覆盖原因、重开后可再记 /
+# 导出 15 列 CSV 带 BOM / 清场删本套单据·费用·转账·账户并断言 KPI 深度回基线
+run "期末结账" scripts/account_close_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 

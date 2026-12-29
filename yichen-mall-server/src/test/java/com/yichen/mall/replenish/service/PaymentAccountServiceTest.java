@@ -54,6 +54,9 @@ class PaymentAccountServiceTest {
     @Mock
     private PaymentAccountMapper accountMapper;
 
+    @Mock
+    private com.yichen.mall.replenish.mapper.AccountCloseItemMapper closeItemMapper;
+
     private PaymentAccountService service;
 
     /** LambdaQueryWrapper / LambdaUpdateWrapper 需要实体元数据缓存；纯单测无 Spring 容器，手动初始化。 */
@@ -65,7 +68,7 @@ class PaymentAccountServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PaymentAccountService(accountMapper);
+        service = new PaymentAccountService(accountMapper, closeItemMapper);
         when(accountMapper.selectCount(any())).thenReturn(0L);
         when(accountMapper.insert(any(PaymentAccount.class))).thenAnswer(inv -> {
             inv.<PaymentAccount>getArgument(0).setId(ACCOUNT_ID);

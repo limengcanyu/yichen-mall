@@ -43,11 +43,14 @@ class PaymentAccountTransferTest {
     @Mock
     private PaymentAccountMapper accountMapper;
 
+    @Mock
+    private com.yichen.mall.replenish.mapper.AccountCloseItemMapper closeItemMapper;
+
     private PaymentAccountService service;
 
     @BeforeEach
     void setUp() {
-        service = new PaymentAccountService(accountMapper);
+        service = new PaymentAccountService(accountMapper, closeItemMapper);
         when(accountMapper.selectRow(ACCOUNT_ID)).thenReturn(row("75000.00", "35000.00", "10000.00"));
     }
 

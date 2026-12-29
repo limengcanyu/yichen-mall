@@ -55,11 +55,14 @@ class CashTransferServiceTest {
     @Mock
     private PaymentAccountMapper accountMapper;
 
+    @Mock
+    private AccountLockGuard lockGuard;
+
     private CashTransferService service;
 
     @BeforeEach
     void setUp() {
-        service = new CashTransferService(transferMapper, accountMapper);
+        service = new CashTransferService(transferMapper, accountMapper, lockGuard);
         when(accountMapper.selectById(FROM_ID)).thenReturn(account(FROM_ID, "微信零钱"));
         when(accountMapper.selectById(TO_ID)).thenReturn(account(TO_ID, "招商银行基本户"));
         when(transferMapper.selectRow(TRANSFER_ID)).thenReturn(row(CashTransfer.ACTIVE));

@@ -308,6 +308,50 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
     List<JournalDayRow> selectDailyFlows(@Param("accountId") long accountId,
                                          @Param("from") LocalDate from, @Param("to") LocalDate to);
 
+    /**
+     * 区间分项小计（M75 结账快照用）：五支与 {@link #selectDailyFlows} 同一批数据、同一窗口
+     * （{@code [from, to)} 左闭右开），只是按来源分组而不是按日分组。
+     *
+     * <p>只返回有发生额的来源，空来源由服务层补 0；<b>不允许在结账服务里另写一份</b>
+     * ——两份口径漂移就是「结账期末与日记账期末对不上」（同 M72 的教训）。
+     */
+    @Select("""
+            SELECT s.source, SUM(s.amount) AS amount
+            FROM (
+                SELECT 1 AS source, GREATEST(r.amount - COALESCE(o.refunded_amount, 0), 0) AS amount
+                FROM oms_pay_record r
+                LEFT JOIN oms_order o ON o.id = r.order_id AND o.deleted = 0
+                WHERE r.deleted = 0 AND r.status = 1 AND r.account_id = #{accountId}
+                  AND r.pay_time >= #{from} AND r.pay_time < #{to}
+                UNION ALL
+                SELECT 2 AS source, pm.amount AS amount
+                FROM pms_payment pm
+                WHERE pm.deleted = 0 AND pm.status = 0 AND pm.account_id = #{accountId}
+                  AND pm.paid_at >= #{from} AND pm.paid_at < #{to}
+                UNION ALL
+                SELECT 3 AS source, ex.amount AS amount
+                FROM pms_expense ex
+                WHERE ex.deleted = 0 AND ex.status = 0 AND ex.account_id = #{accountId}
+                  AND ex.expense_date >= #{fromDate} AND ex.expense_date < #{toDate}
+                UNION ALL
+                SELECT 4 AS source, tr.amount AS amount
+                FROM pms_cash_transfer tr
+                WHERE tr.deleted = 0 AND tr.status = 0 AND tr.to_account_id = #{accountId}
+                  AND tr.transfer_date >= #{fromDate} AND tr.transfer_date < #{toDate}
+                UNION ALL
+                SELECT 5 AS source, tr.amount AS amount
+                FROM pms_cash_transfer tr
+                WHERE tr.deleted = 0 AND tr.status = 0 AND tr.from_account_id = #{accountId}
+                  AND tr.transfer_date >= #{fromDate} AND tr.transfer_date < #{toDate}
+            ) s
+            GROUP BY s.source
+            """)
+    List<RangeBreakdownRow> selectRangeBreakdown(@Param("accountId") long accountId,
+                                                 @Param("from") LocalDateTime from,
+                                                 @Param("to") LocalDateTime to,
+                                                 @Param("fromDate") LocalDate fromDate,
+                                                 @Param("toDate") LocalDate toDate);
+
     /** 编码回写（先插后回写，0 行由上层回查兜底）；条件里带 {@code code IS NULL} 保证只回填一次。 */
     @Update("""
             UPDATE pms_payment_account SET code = #{code}

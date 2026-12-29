@@ -1,5 +1,7 @@
 package com.yichen.mall.payment.spi;
 
+import java.time.LocalDateTime;
+
 /**
  * 回款归户解析器（M73）：支付成功后按渠道找到「钱进了哪个资金账户」。
  *
@@ -19,6 +21,19 @@ public interface PayAccountResolver {
      * @return 绑定的账户（id + 名称快照）；没绑或渠道为空返回 {@code null}
      */
     Binding resolve(String channelCode);
+
+    /**
+     * 按渠道 + 回款日期解析（M75）：账户在该日期已结账时返回 {@code null}，
+     * 该笔回款留在「未归户」等人工处理（<b>锁账不阻断交易</b>：钱已经到账，不能因为账务动作把支付搞挂）。
+     *
+     * <p>默认实现刻意退回老方法：没有账户域（切片测试、未装 server 实现）时行为与 M73 完全一致。
+     *
+     * @param channelCode 支付渠道编码
+     * @param payTime     支付成功时间；{@code null} 时按老方法处理
+     */
+    default Binding resolve(String channelCode, LocalDateTime payTime) {
+        return resolve(channelCode);
+    }
 
     /** 归户绑定：id 与名称快照，支付成功时一并落到支付单上。 */
     record Binding(Long accountId, String accountName) {

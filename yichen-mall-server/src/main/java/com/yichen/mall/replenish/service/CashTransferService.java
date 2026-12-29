@@ -62,10 +62,14 @@ public class CashTransferService {
 
     private final CashTransferMapper transferMapper;
     private final PaymentAccountMapper accountMapper;
+    /** 结账锁定（M75）：转账要改两个账户的余额，所以两侧都要未结账。 */
+    private final AccountLockGuard lockGuard;
 
-    public CashTransferService(CashTransferMapper transferMapper, PaymentAccountMapper accountMapper) {
+    public CashTransferService(CashTransferMapper transferMapper, PaymentAccountMapper accountMapper,
+                               AccountLockGuard lockGuard) {
         this.transferMapper = transferMapper;
         this.accountMapper = accountMapper;
+        this.lockGuard = lockGuard;
     }
 
     // ---------- 读 ----------
@@ -118,6 +122,8 @@ public class CashTransferService {
             throw new BizException(ResultCode.PARAM_ERROR.getCode(), "转出账户与转入账户不能相同");
         }
         LocalDate transferDate = requireDate(request.transferDate());
+        lockGuard.requireOpen(from.getId(), from.getName(), transferDate);
+        lockGuard.requireOpen(to.getId(), to.getName(), transferDate);
         String handler = limitText(request.handler(), MAX_HANDLER, "经办人");
         String remark = limitText(request.remark(), MAX_REMARK, "备注");
 
@@ -151,6 +157,11 @@ public class CashTransferService {
         if (reason.length() > MAX_VOID_REASON) {
             throw new BizException(ResultCode.PARAM_ERROR.getCode(), "撤销原因最多 " + MAX_VOID_REASON + " 字");
         }
+        // 撤销会回补两侧余额，与新增等价：搬钱的两端都不能落在已结账区间
+        lockGuard.requireOpen(existing.getFromAccountId(), existing.getFromAccountName(),
+                existing.getTransferDate());
+        lockGuard.requireOpen(existing.getToAccountId(), existing.getToAccountName(),
+                existing.getTransferDate());
         transferMapper.voidTransfer(id, reason, LocalDateTime.now());
         return toRow(requireRow(id));
     }
