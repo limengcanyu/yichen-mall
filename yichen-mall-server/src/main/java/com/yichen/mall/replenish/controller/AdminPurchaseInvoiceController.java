@@ -1,0 +1,135 @@
+package com.yichen.mall.replenish.controller;
+
+import com.yichen.mall.common.api.PageResult;
+import com.yichen.mall.common.api.R;
+import com.yichen.mall.framework.security.LoginContext;
+import com.yichen.mall.framework.web.CsvDownload;
+import com.yichen.mall.replenish.dto.PurchaseInvoiceRequests;
+import com.yichen.mall.replenish.dto.PurchaseInvoiceViews;
+import com.yichen.mall.replenish.service.PurchaseInvoiceService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 管理端采购发票（M77，仅 ADMIN）。
+ *
+ * <p>发票是独立维度：只记录「供应商开了多少票」，<b>不改应付金额（M61 现算）、不改付款（M71 按到货单冲销）</b>，
+ * 也不碰库存。作废只置状态，待开票额随 {@code status = 1} 过滤自动回落。
+ */
+@Tag(name = "管理端采购发票", description = "发票台账、登记（逐到货单开票）、作废、可开票到货单清单、汇总与 CSV 导出")
+@RestController
+@RequestMapping("/api/admin/purchase-invoices")
+public class AdminPurchaseInvoiceController {
+
+    private final PurchaseInvoiceService invoiceService;
+
+    public AdminPurchaseInvoiceController(PurchaseInvoiceService invoiceService) {
+        this.invoiceService = invoiceService;
+    }
+
+    @Operation(summary = "发票台账",
+            description = "按开票日期倒序（同日按登记时间倒序）；默认含已作废发票（status 2），金额统计只算有效的。"
+                    + "keyword 同时匹配发票号与供应商名（≤32 字）；supplierId=0 只看「未指定供应商」（不会出现，历史兜底）。")
+    @GetMapping
+    public R<PageResult<PurchaseInvoiceViews.Row>> list(
+            @Parameter(description = "供应商 ID") @RequestParam(required = false) Long supplierId,
+            @Parameter(description = "状态：1 有效 / 2 已作废") @RequestParam(required = false) Integer status,
+            @Parameter(description = "开票日期起（含），格式 yyyy-MM-dd") @RequestParam(required = false) String from,
+            @Parameter(description = "开票日期止（含），格式 yyyy-MM-dd") @RequestParam(required = false) String to,
+            @Parameter(description = "关键词：发票号或供应商名，最多 32 字") @RequestParam(required = false)
+            String keyword,
+            @Parameter(description = "页码，最小 1", example = "1") @RequestParam(defaultValue = "1") long pageNo,
+            @Parameter(description = "每页条数，1~100", example = "20") @RequestParam(defaultValue = "20")
+            long pageSize) {
+        return R.ok(invoiceService.list(supplierId, status, from, to, keyword, pageNo, pageSize));
+    }
+
+    @Operation(summary = "发票汇总",
+            description = "区间内有效发票的张数与三个金额（不含税 / 税额 / 价税合计），加当前<b>全量</b>待开票口径："
+                    + "可开票张数、待开票金额、金额待补张数、有价差的到货单数与价差合计（超开为正、欠开为负）。"
+                    + "from 缺省为本月 1 日、to 缺省为今天。")
+    @GetMapping("/summary")
+    public R<PurchaseInvoiceViews.Summary> summary(
+            @Parameter(description = "开票日期起（含），格式 yyyy-MM-dd") @RequestParam(required = false) String from,
+            @Parameter(description = "开票日期止（含），格式 yyyy-MM-dd") @RequestParam(required = false) String to) {
+        return R.ok(invoiceService.summary(from, to));
+    }
+
+    @Operation(summary = "可开票到货单",
+            description = "待开票额 = 入库金额 − 该单其它有效发票已开，只列 > 0 的单；金额待补（缺成本价）的单不进清单，"
+                    + "另给 pendingCostCount 提示。按到货时间升序（先到的先开），默认最多 50 行、上限 200。")
+    @GetMapping("/open-receipts")
+    public R<PurchaseInvoiceViews.OpenReceipts> openReceipts(
+            @Parameter(description = "供应商 ID") @RequestParam(required = false) Long supplierId,
+            @Parameter(description = "关键词：到货单号或供应商名，最多 32 字") @RequestParam(required = false)
+            String keyword,
+            @Parameter(description = "最多返回行数，1~200", example = "50") @RequestParam(required = false)
+            Integer limit) {
+        return R.ok(invoiceService.openReceipts(supplierId, keyword, limit));
+    }
+
+    @Operation(summary = "发票详情",
+            description = "头 + 逐到货单明细：本行开票额、该单入库金额、累计开票额、开票前待开票额、累计价差；"
+                    + "作废信息（时间 / 人 / 原因）在详情里。")
+    @GetMapping("/{id}")
+    public R<PurchaseInvoiceViews.Detail> detail(
+            @Parameter(description = "发票 ID", required = true) @PathVariable Long id) {
+        return R.ok(invoiceService.detail(id));
+    }
+
+    @Operation(summary = "登记发票",
+            description = "明细 1~50 行、同一到货单只能出现一次；每行金额 ≤ 该单待开票额（超额给待开票额）；"
+                    + "到货单必须属于所选供应商，未指定供应商的到货单不能开票；金额待补（缺成本价）禁止开票；"
+                    + "同供应商同号有效票不重复（作废后可重登）；税率只收 0/6/9/13；开票日期不晚于今天。"
+                    + "金额服务端重算：不含税 = Σ 明细、税额 = 不含税 × 税率 / 100、价税合计 = 两者相加。"
+                    + "不改应付、不改付款、不碰库存。")
+    @PostMapping
+    public R<PurchaseInvoiceViews.CreateResult> create(
+            @Valid @RequestBody PurchaseInvoiceRequests.Create request) {
+        return R.ok(invoiceService.create(request, operator()));
+    }
+
+    @Operation(summary = "作废发票",
+            description = "1 有效 → 2 已作废，写作废时间 / 人 / 原因；明细保留，待开票额随状态过滤自动回落，"
+                    + "同号可重新登记。重复作废幂等返回详情。")
+    @PostMapping("/{id}/void")
+    public R<PurchaseInvoiceViews.Detail> voidInvoice(
+            @Parameter(description = "发票 ID", required = true) @PathVariable Long id,
+            @Valid @RequestBody PurchaseInvoiceRequests.Void request) {
+        return R.ok(invoiceService.voidInvoice(id, request, operator()));
+    }
+
+    @Operation(summary = "台账 CSV 导出",
+            description = "与台账同一筛选，一行一张发票，覆盖的到货单号用「;」拼接；12 列，UTF-8 BOM。"
+                    + "不走 R<T>，直接落文件；超过 5000 行拒绝并提示缩小筛选范围。")
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> export(
+            @Parameter(description = "供应商 ID") @RequestParam(required = false) Long supplierId,
+            @Parameter(description = "状态：1 有效 / 2 已作废") @RequestParam(required = false) Integer status,
+            @Parameter(description = "开票日期起（含），格式 yyyy-MM-dd") @RequestParam(required = false) String from,
+            @Parameter(description = "开票日期止（含），格式 yyyy-MM-dd") @RequestParam(required = false) String to,
+            @Parameter(description = "关键词：发票号或供应商名，最多 32 字") @RequestParam(required = false)
+            String keyword) {
+        return CsvDownload.of(invoiceService.export(supplierId, status, from, to, keyword),
+                CsvDownload.stamped("purchase-invoices"));
+    }
+
+    /** 操作人记到发票上；拿不到登录名时落 system。 */
+    private static String operator() {
+        LoginContext.LoginUser user = LoginContext.get();
+        if (user == null || user.username() == null || user.username().isBlank()) {
+            return "system";
+        }
+        return user.username();
+    }
+}

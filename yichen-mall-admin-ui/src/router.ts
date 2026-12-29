@@ -151,6 +151,11 @@ const router = createRouter({
           meta: { title: '银行对账' },
         },
         {
+          path: 'purchase-invoices',
+          component: () => import('./views/PurchaseInvoices.vue'),
+          meta: { title: '采购发票' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

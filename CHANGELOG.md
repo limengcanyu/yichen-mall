@@ -3,6 +3,37 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.74.0] - 2026-12-29
+
+### Added
+
+- **采购发票登记与三单匹配（M77）** —— M61 知道「该付多少」、M71 知道「付了多少」、M76 知道「钱到没到」，但没人能回答审计必问的两句：**已入库未开票（GR/IR）有多少**、**这张到货单开的票金额与入库金额对得上吗**。本版给发票一个落点：发票挂到到货单上，待开票额 = 入库金额 − 已开票额，三单价差现算现看，对标 SAP `MIRO` / Oracle `AP Invoice` 的「发票独立维度」。
+- **`V54__purchase_invoice.sql`**：`pms_purchase_invoice`（`invoice_no` ≤32 / `supplier_id` + `supplier_name` 快照 / `invoice_date` 不许未来 / `amount` 不含税 / `tax_rate` / `tax_amount` / `total_amount` / `item_count` / `status` 1 有效 2 已作废 / `created_by` / `created_at` / `void_reason` ≤100 / `voided_by` / `voided_at` / `remark` ≤255）+ `pms_purchase_invoice_item`（`receipt_id` + `receipt_no` 快照 / `invoice_amount` / `sort_no`），4 索引，两表均**不建带 `deleted` 的唯一键**（同号报警与一单多次开票都由 Service 现查）。
+- **发票是另一个维度**：不参与应付金额算式（应付仍是 M61 `Σ(合格+让步) × 成本价` 现算）、不改付款（M71 仍按到货单冲销）、不动库存、不写库存流水；「已入库未开票」由 `入库 − 有效票已开` 现算得出。
+- **金额唯一算式**：`amount = Σ 明细`（服务端重算不信前端）、`taxAmount = amount × taxRate / 100`（2 位 HALF_UP）、`totalAmount = amount + taxAmount`；税率只收 **0 / 6 / 9 / 13**；发票是快照，之后改成本价 / 补到货金额都不回刷。
+- **待开票额度**：`open = payable − invoiced`（`invoiced` 只算 `status=1` 的有效票），容差 `yichen.mall.purchase.invoice-tolerance` 默认 1 分；超开拒绝并给出「「RRx」待开票 X 元，本次 Y 元」；**缺成本价的到货单不进清单、禁止开票**（`pendingCostCount` 计数提示）；**未指定供应商的到货单不许开**（发票必须有主体）。
+- **一单可分多次开票**：先开一半再开剩余，待开票额逐次回落，开满即从「可开票清单」消失；明细**只存本次开票额、不存入库金额快照**（否则补价后两套数打架），开票当时的额度用 `openBefore` 现算回看。
+- **作废只置状态**：`1 → 2` 条件更新，写时间 / 人 / 原因，金额与明细不动；额度按状态过滤自动释放，同号可重登；重复作废幂等且不覆盖首次原因。
+- **三单价差**：`累计开票 − 入库金额`，欠开为负、超开为正；`summary` 给出 `diffReceiptCount` / `diffAmount`，台账 KPI 直接显示「还差多少没开 / 超开多少」。
+- **7 端点** `/api/admin/purchase-invoices`：`GET`（区间 / 供应商 / 状态 / 关键词 / 分页，含作废）、`/summary`（区间有效票三金额 + 全量待开票 + 价差）、`/open-receipts`（可开票清单，默认 50 上限 200）、`/{id}`（头 + 逐行 `openBefore`/`diffAfter`）、`POST`（登记，含并发二次校验）、`POST /{id}/void`、`/export`（12 列 CSV + BOM，>5000 行拒绝）。
+- **管理端「采购发票」独立页**（`#/purchase-invoices`，菜单挂「银行对账」之后）：4 KPI（区间有效票 / 不含税与价税 / 当前待开票 / 三单价差）+ 缺价 banner + 日期区间 / 供应商 / 状态 / 关键词四段筛选 + 9 列台账 + 分页 + 导出；760px 登记抽屉（供应商 → 可开票清单 → 勾选 → 逐行金额默认取满、可改小 → 合计预告 → 阻塞时禁用保存）；900px 详情抽屉（头 + 4 金额卡 + 6 列明细 + 作废 alert）。
+
+### Changed
+
+- **`supplierId` 收紧为必填**（设计稿曾允许空）：没有供应商就没有发票主体，`supplierId=0` 的「未指定」分组在发票域不成立，服务层保留该语义只为读模型兜底。
+
+### Fixed
+
+- **`openReceiptTotals` 空集 500**：`SUM(CASE WHEN a.amount IS NULL THEN 1 ELSE 0 END)` 映射到 `long`，空集返回 `NULL` → `ReflectionException` → 接口 500「系统繁忙」（与 M68 `DiscountQueryMapper` 同一个坑），已补 `COALESCE(..., 0)`；第 53 套 e2e 的第一条汇总断言即时复现并守住。
+- **`PurchaseInvoiceServiceTest` 未用静态 import**：`import static org.mockito.Mockito.times` 被 checkstyle `UnusedImports` 拦在收口全量构建，定向测试不查 checkstyle。
+
+### 测试与验收
+
+- 后端 `PurchaseInvoiceServiceTest` **32 例**（税额四档与 2 位边界 100.05×13%→13.01、容差 1 分、跨供应商 / 未指定供应商 / 缺价 / 重复行 / 重复号 / 未来日期 / 税率 3、并发二次校验、作废幂等、`openBefore`/`diffAfter`、`limit` 上限 200、导出 5001 行拒绝与 12 列表头）；全量 `mvn clean verify` **1914 例**、JaCoCo 行 **86.76%** / 分支 **74.31%**。
+- 管理端四连：eslint / vitest **53 文件 773 例** / `vue-tsc --noEmit` / build；`utils/purchaseInvoice.ts` 15 例单测。
+- 第 53 套 e2e `scripts/purchase_invoice_e2e.py` **89 项**（可开票清单 / 登记 13 类校验 / 金额口径 / 一单多次开 / 台账与汇总 / 导出 / 作废 / 三单价差 / 缺价 / 只读 / 权限 / 清场），清场按本套发票号前缀与补货单 id 删并与基线做差；全量 **53 套全绿**。
+- schema 到 **V54**，详细设计见 `docs/设计_M77-采购发票与三单匹配.md`。
+
 ## [0.73.0] - 2026-12-29
 
 ### Added

@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-74-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.74.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.74.0
+          name: v0.74.0 · 采购发票登记与三单匹配（供应商开了多少票，一次看清）
+          body_path: docs/RELEASE_NOTES_v0.74.0.md
+
   release-v0-73-0:
     runs-on: ubuntu-latest
     steps:

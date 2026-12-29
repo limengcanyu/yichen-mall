@@ -197,6 +197,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/cash-transfers', title: '账户转账', icon: Switch },
   { path: '/account-closes', title: '期末结账', icon: Finished },
   { path: '/bank-statements', title: '银行对账', icon: Money },
+  { path: '/purchase-invoices', title: '采购发票', icon: Tickets },
   { path: '/exports', title: '数据导出', icon: Download },
   { path: '/recon', title: '支付对账', icon: Wallet },
   { path: '/comments', title: '评价管理', icon: ChatDotRound },

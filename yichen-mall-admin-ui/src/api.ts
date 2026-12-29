@@ -3034,3 +3034,154 @@ export function adminBankStatementDelete(id: number): Promise<void> {
 export function exportBankStatementCsv(id: number): Promise<CsvFileResult> {
   return downloadCsvExport(`/api/admin/bank-statements/${id}/export`, {})
 }
+
+// ---------- 采购发票登记与三单匹配（M77） ----------
+
+/** 发票状态：1 有效 / 2 已作废（作废只置状态，待开票额随过滤自动回落）。 */
+export type PurchaseInvoiceStatus = 1 | 2
+
+export interface PurchaseInvoiceRow {
+  id: number
+  invoiceNo: string
+  supplierId: number | null
+  supplierName: string | null
+  invoiceDate: string
+  amount: number
+  taxRate: number
+  taxAmount: number
+  totalAmount: number
+  itemCount: number
+  status: PurchaseInvoiceStatus
+  statusLabel: string
+  remark: string | null
+  createdBy: string | null
+  createdAt: string | null
+}
+
+export interface PurchaseInvoiceLine {
+  id: number
+  receiptId: number
+  receiptNo: string
+  invoiceAmount: number
+  /** 入库金额（缺价时后端给 null，前端按「金额待补」展示，不写 0） */
+  payableAmount: number | null
+  invoicedAmount: number | null
+  /** 开票前待开票额 */
+  openBefore: number | null
+  /** 累计价差 = 累计开票 − 入库金额（超开为正、欠开为负） */
+  diffAfter: number | null
+}
+
+export interface PurchaseInvoiceDetail {
+  invoice: PurchaseInvoiceRow
+  items: PurchaseInvoiceLine[]
+  voidedAt: string | null
+  voidReason: string | null
+  voidedBy: string | null
+}
+
+export interface PurchaseInvoiceSummary {
+  invoiceCount: number
+  amount: number
+  taxAmount: number
+  totalAmount: number
+  receiptCount: number
+  openReceiptCount: number
+  openReceiptAmount: number
+  pendingCostCount: number
+  diffReceiptCount: number
+  diffAmount: number
+}
+
+export interface PurchaseInvoiceOpenReceipt {
+  receiptId: number
+  receiptNo: string
+  arrivedAt: string
+  supplierId: number | null
+  supplierName: string | null
+  payableAmount: number
+  invoicedAmount: number
+  openAmount: number
+}
+
+export interface PurchaseInvoiceOpenReceipts {
+  totals: {
+    receiptCount: number
+    openAmount: number
+    pendingCostCount: number
+  }
+  records: PurchaseInvoiceOpenReceipt[]
+}
+
+export interface PurchaseInvoiceCreateResult {
+  invoiceId: number
+  invoiceNo: string
+  amount: number
+  taxAmount: number
+  totalAmount: number
+  itemCount: number
+}
+
+export interface PurchaseInvoiceQuery {
+  supplierId?: number
+  status?: number
+  from?: string
+  to?: string
+  keyword?: string
+  pageNo?: number
+  pageSize?: number
+}
+
+export interface PurchaseInvoicePage {
+  total: number
+  records: PurchaseInvoiceRow[]
+}
+
+/** 发票台账：默认含已作废（status 2），金额统计只算有效的。 */
+export function adminPurchaseInvoiceList(params: PurchaseInvoiceQuery = {}): Promise<PurchaseInvoicePage> {
+  return api.get('/admin/purchase-invoices', { params }) as any
+}
+
+/** 台账汇总：区间内有效发票 + 全量待开票口径（from 缺省本月 1 日、to 缺省今天）。 */
+export function adminPurchaseInvoiceSummary(params: { from?: string; to?: string } = {}): Promise<PurchaseInvoiceSummary> {
+  return api.get('/admin/purchase-invoices/summary', { params }) as any
+}
+
+/** 可开票到货单：待开票额 > 0 的单，金额待补的不进清单。 */
+export function adminPurchaseInvoiceOpenReceipts(
+  params: { supplierId?: number; keyword?: string; limit?: number } = {},
+): Promise<PurchaseInvoiceOpenReceipts> {
+  return api.get('/admin/purchase-invoices/open-receipts', { params }) as any
+}
+
+export function adminPurchaseInvoiceDetail(id: number): Promise<PurchaseInvoiceDetail> {
+  return api.get(`/admin/purchase-invoices/${id}`) as any
+}
+
+/** 登记发票：金额服务端重算，逐单不超待开票额（容差 1 分）。 */
+export function adminPurchaseInvoiceCreate(body: {
+  supplierId: number
+  invoiceNo: string
+  invoiceDate: string
+  taxRate: number
+  remark?: string
+  items: { receiptId: number; amount: number }[]
+}): Promise<PurchaseInvoiceCreateResult> {
+  return api.post('/admin/purchase-invoices', body) as any
+}
+
+/** 作废：1 → 2 条件更新，重复作废幂等返回详情。 */
+export function adminPurchaseInvoiceVoid(id: number, body: { reason: string }): Promise<PurchaseInvoiceDetail> {
+  return api.post(`/admin/purchase-invoices/${id}/void`, body) as any
+}
+
+/** 台账 CSV 导出（12 列，不走 R<T>）。 */
+export function exportPurchaseInvoiceCsv(params: PurchaseInvoiceQuery = {}): Promise<CsvFileResult> {
+  const query: Record<string, string> = {}
+  if (params.supplierId) query.supplierId = String(params.supplierId)
+  if (params.status) query.status = String(params.status)
+  if (params.from) query.from = params.from
+  if (params.to) query.to = params.to
+  if (params.keyword) query.keyword = params.keyword
+  return downloadCsvExport('/api/admin/purchase-invoices/export', query)
+}
