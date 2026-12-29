@@ -3,6 +3,43 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.70.0] - 2026-12-29
+
+### Added
+
+- **资金日记账与收支对账（M73）** —— M72 的账户余额只有一个减项（`期初 − Σ采购付款`），订单回款落在 `oms_pay_record`（有渠道、没账户）、非采购支出（房租/水电/工资/物流/办公/营销）在系统里**根本没有表**，店主看到「招商银行基本户 49,700」时答不出「这个月卖货收到的 8 万去哪了」。本版把账户升级成能当日记账用的现金日记账。
+- **`V50__cash_journal.sql`**：`pms_payment_account` 加 `channel_code`（+ `idx_account_channel`）；`oms_pay_record` 加 `account_id` / `account_name`（+ `idx_pay_record_account`）；新建 `pms_expense`（费用单，单号 `FX + yyyyMMdd + 6 位`）。
+- **四来源余额**（唯一算式）：`余额 = 期初 + 回款净额 − 有效付款 − 有效费用`，三处聚合各自 `COALESCE(..., 0)`；回款按**净额** `GREATEST(pay_record.amount − oms_order.refunded_amount, 0)`、只算 `status = 1`、按 `pay_time` 归集，**退款不生成单独流水行**。
+- **`GET /{id}/journal?from=&to=`**：按日的期初 / 流入 / 流出 / 净变动 / 期末 + 逐日 `opening/inflow/outflow/closing`，`from` 早于账户期初日**静默抬到 base**、跨度上限 366 天。
+- **费用域 5 端点**：`GET /api/admin/expenses`（from / to / keyword / category / accountId / status / 分页 + 区间合计）、`POST`、`PUT /{id}`、**`POST /{id}/void`**（撤销只改状态、备注原因 ≤100）、`GET /{id}`；科目内置 7 类（房租/水电/工资/物流/办公/营销/其他）。
+- **`GET /{id}/flows` 支持 `source`**：`0 全部 / 1 付款 / 2 回款 / 3 费用`，行带 `source` / `sourceLabel`，撤销行照旧在流水里（灰字）。
+- **一渠道一账户**：账户绑 `channel_code`（mock / wechat / alipay），渠道留空 = 不接收回款；同渠道二次绑定被拒；未归户的回款单列「未归户回款」，不计入任何账户余额。
+- **归户走 SPI 解依赖**：`yichen-mall-payment` 定义 `spi/PayAccountResolver`，`yichen-mall-server` 实现 `PaymentAccountChannelResolver`；payment 侧用 `ObjectProvider` 注入、解析不到只 skip，写库走自有 `PayRecordMapper.bindAccount`（`account_id IS NULL` 条件更新，幂等）。
+- **管理端「费用支出」页**（`#/expenses`）：3 张 KPI（有效费用合计 / 有效笔数 / 已撤销笔数，均「全店口径」）+ 9 列台账（已撤销行灰字 + 撤销原因红字）+ 登记抽屉 560px。
+- **资金账户页升级**：KPI 3 → **6 张**（账户数 / 余额合计 / 账户已收 / 账户已付 / 账户费用 / 区间净流量）、台账 9 → **10 列**（新增「收款渠道」「已收」「费用」）、未归户回款双段 banner；详情抽屉重写为 **1240px 两页签**（资金流水 8 列 / 资金日记账逐日表 + 期末=余额红绿 banner）。
+
+### Changed
+
+- **日记账是「当前状态重算」不是冻结快照**：跨日退款会回溯历史日记账的期末，页尾与设计文档都写明；不引入日结快照表（留 M74）。
+- **账户余额仍不是银行余额**：只反映系统登记过的钱（回款已归户 + 付款 + 费用），线下收支没登记就不准。
+- **费用合计是区间全店口径**：`totals` 不受 `accountId` / `category` / `status` / `keyword` 影响，页面用「· 全店口径」标注，避免「筛了一个账户却看到全店金额」的误解。
+- **列宽重算**：账户台账 1034 → **926**、费用表 1074 → **980**（超宽会把右侧操作列横向滚出可视区）；`.kpi-grid` 由 `repeat(6, minmax(0, 1fr))` 改 `auto-fit minmax(320px, 1fr)`（1280 下 3 列 2 行，不再挤出可视区）。
+- **不做**：账户间转账、日结快照与结账锁定、费用科目字典维护、多币种、资金报表导出。
+
+### Fixed
+
+- **`Period.getDays()` 是「天数余数」不是总天数**：`from.until(to).getDays() >= MAX_DAYS` 几乎永不触发，`PaymentAccountService.journal` 与 `ExpenseService.assertRange` 两处改 `ChronoUnit.DAYS.between(from, to)`。
+- **注解 SQL 的 `<` 转义分两种**：带 `<script>` 前缀的 `@Select` 走 XML 解析、裸 `<` 会启动即 `SAXParseException`；**不带 `<script>` 的必须写裸 `<`**，写成 `&lt;` 会字面进 SQL 变 `paid_at & lt`，报 `Parameter index out of range`（第 48 套 `keyword` 用例首跑红就是这个连带症状）。
+- **撤销端点契约漂移**：前端 `POST /{id}/void`、后端写成 `@PutMapping`，真机点出 `405` 后统一为 POST。
+- **`PaymentAccountViews.Flow` 保留 M72 两个别名**（`paymentId` / `supplierName`），让第 48 套 101 项**未改断言即绿**。
+
+### Tests
+
+- 后端 1722 → **1765** 单测（`PaymentAccountServiceTest` 33、`PaymentAccountJournalTest` 9、`ExpenseServiceTest` 24、payment 侧 `PaymentAccountBindTest` 4、`PaymentModuleIsolationTest` 2），九个模块 JaCoCo 门槛 + checkstyle + spotless 全过。
+- 管理端 vitest 675 → **707** 例（49 文件，`utils/cashJournal.spec.ts` 32 例）、`vue-tsc --noEmit` 无错、eslint 干净、build 通过；H5 未改（291 例）。
+- **第 49 套 `scripts/cash_journal_e2e.py` 113 项**并入 `scripts/ci-e2e.sh`（累计 **49 套 3411 项**）：渠道归一/一渠道一账户/清空渠道、支付成功归户落库、费用全量校验与快照、撤销幂等与「已撤销不可编辑」、余额四来源、流水三来源与 `source` 过滤、日记账逐日累加与期末=余额、366 天与 `to < from` 报错、`from` 早于期初日抬平、清场回基线；连跑两次 113/113，第 48 套仍 101/101。
+- **真机验收**：登记房租 3,000 → 账户余额 50,000 → 47,000 → 日记账期末 47,000 且绿 banner 一致 → 撤销「租金重复登记」→ 余额与期末都回 50,000。
+
 ## [0.69.1] - 2026-12-28
 
 ### Fixed

@@ -18,12 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Ensure v0.69.1 Release
+      - name: Ensure v0.70.0 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.69.1
-          name: v0.69.1 · 让利复盘空窗口修复
-          body_path: docs/RELEASE_NOTES_v0.69.1.md
+          tag_name: v0.70.0
+          name: v0.70.0 · 资金日记账与收支对账
+          body_path: docs/RELEASE_NOTES_v0.70.0.md
 
   release-v0-69-0:
     runs-on: ubuntu-latest
