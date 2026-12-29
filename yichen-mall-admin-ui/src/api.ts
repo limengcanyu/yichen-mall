@@ -2370,9 +2370,15 @@ export interface PaymentAccountRow {
   typeLabel: string
   bankName: string | null
   accountNoMasked: string | null
+  /** 绑定收款渠道：mock/wechat/alipay，空 = 不接收回款（M73） */
+  channelCode: string | null
+  channelLabel: string | null
   openingBalance: number
   openingDate: string | null
   paidAmount: number
+  /** 回款净额（成功支付 − 订单已退） */
+  receivedAmount: number
+  expenseAmount: number
   balance: number
   paymentCount: number
   status: number
@@ -2389,7 +2395,14 @@ export interface PaymentAccountTotals {
   balanceTotal: number
   paidTotal: number
   shopPaidTotal: number
+  receivedTotal: number
+  expenseTotal: number
+  shopReceivedTotal: number
+  unassignedReceived: number
+  windowReceived: number
   windowPaid: number
+  windowExpense: number
+  windowNet: number
 }
 
 export interface PaymentAccountList {
@@ -2400,21 +2413,37 @@ export interface PaymentAccountList {
   rows: PaymentAccountRow[]
 }
 
+/** 流水一行：回款单 / 采购付款 / 费用单三选一（M73 起）。 */
 export interface PaymentAccountFlow {
-  paymentId: number
-  paymentNo: string
-  paidAt: string | null
+  /** 来源：1 销售回款 / 2 采购付款 / 3 费用支出 */
+  source: number
+  sourceLabel: string
+  /** 方向：1 流入 / 2 流出 */
+  direction: number
+  directionLabel: string
+  refId: number | null
+  refNo: string | null
+  occurredAt: string | null
   amount: number
-  supplierId: number | null
-  supplierName: string | null
-  method: number
-  methodLabel: string
+  partyId: number | null
+  /** 关联方文案：回款 = 订单号、付款 = 供应商名、费用 = 经办人 */
+  partyName: string | null
+  method: number | null
+  /** 分类文案：付款方式 / 费用科目 / 回款渠道 */
+  methodLabel: string | null
+  channelCode: string | null
   status: number
   statusLabel: string
   voidedAt: string | null
   voidReason: string | null
   remark: string | null
   itemCount: number
+  /** M72 兼容别名：仅付款行有值 */
+  paymentId: number | null
+  paymentNo: string | null
+  paidAt: string | null
+  supplierId: number | null
+  supplierName: string | null
 }
 
 export interface PaymentAccountDetail {
@@ -2428,10 +2457,35 @@ export interface PaymentAccountFlowPage {
   to: string | null
   balance: number
   paidTotal: number
+  receivedTotal: number
+  expenseTotal: number
   pageNo: number
   pageSize: number
   total: number
   rows: PaymentAccountFlow[]
+}
+
+/** 资金日记账一天（M73）：日初 / 流入 / 流出 / 日末。 */
+export interface JournalDay {
+  day: string
+  opening: number
+  inflow: number
+  outflow: number
+  closing: number
+}
+
+export interface PaymentAccountJournal {
+  accountId: number
+  accountName: string
+  from: string
+  to: string
+  openingBalance: number
+  inflowTotal: number
+  outflowTotal: number
+  netChange: number
+  /** 区间期末；必须等于账户当前余额 */
+  endBalance: number
+  rows: JournalDay[]
 }
 
 export interface PaymentAccountSaveBody {
@@ -2440,6 +2494,7 @@ export interface PaymentAccountSaveBody {
   type: number
   bankName?: string | null
   accountNo?: string | null
+  channelCode?: string | null
   openingBalance?: number | null
   openingDate?: string | null
   sortNo?: number | null
@@ -2474,7 +2529,87 @@ export function adminPaymentAccountDetail(id: number): Promise<PaymentAccountDet
 
 export function adminPaymentAccountFlows(
   id: number,
-  params: { from?: string; to?: string; pageNo?: number; pageSize?: number },
+  params: { from?: string; to?: string; source?: number; pageNo?: number; pageSize?: number },
 ): Promise<PaymentAccountFlowPage> {
   return api.get(`/admin/payment-accounts/${id}/flows`, { params }) as any
+}
+
+/** 资金日记账（M73）：区间逐日，期末必须等于账户当前余额。 */
+export function adminPaymentAccountJournal(
+  id: number,
+  params: { from?: string; to?: string },
+): Promise<PaymentAccountJournal> {
+  return api.get(`/admin/payment-accounts/${id}/journal`, { params }) as any
+}
+
+/** 费用支出（M73）：非采购支出登记。 */
+export interface ExpenseRow {
+  id: number
+  expenseNo: string
+  category: number
+  categoryLabel: string
+  amount: number
+  accountId: number | null
+  accountName: string | null
+  expenseDate: string | null
+  handler: string | null
+  status: number
+  statusLabel: string
+  voidReason: string | null
+  voidedAt: string | null
+  remark: string | null
+}
+
+export interface ExpenseTotals {
+  from: string
+  to: string
+  expenseTotal: number
+  expenseCount: number
+  voidedCount: number
+}
+
+export interface ExpenseList {
+  pageNo: number
+  pageSize: number
+  total: number
+  totals: ExpenseTotals
+  rows: ExpenseRow[]
+}
+
+export interface ExpenseSaveBody {
+  category: number
+  amount: number
+  accountId: number
+  expenseDate: string
+  handler?: string | null
+  remark?: string | null
+}
+
+export function adminExpenseList(params: {
+  from?: string
+  to?: string
+  keyword?: string
+  category?: number
+  accountId?: number
+  status?: number
+  pageNo?: number
+  pageSize?: number
+}): Promise<ExpenseList> {
+  return api.get('/admin/expenses', { params }) as any
+}
+
+export function adminExpenseDetail(id: number): Promise<ExpenseRow> {
+  return api.get(`/admin/expenses/${id}`) as any
+}
+
+export function adminExpenseCreate(body: ExpenseSaveBody): Promise<ExpenseRow> {
+  return api.post('/admin/expenses', body) as any
+}
+
+export function adminExpenseUpdate(id: number, body: ExpenseSaveBody): Promise<ExpenseRow> {
+  return api.put(`/admin/expenses/${id}`, body) as any
+}
+
+export function adminExpenseVoid(id: number, reason: string): Promise<ExpenseRow> {
+  return api.post(`/admin/expenses/${id}/void`, { reason }) as any
 }

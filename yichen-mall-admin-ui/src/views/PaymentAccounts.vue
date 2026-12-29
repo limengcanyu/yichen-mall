@@ -4,10 +4,9 @@
       <div>
         <h1>资金账户</h1>
         <p>
-          应付台账回答「欠了多久」，这一页回答<strong>钱从哪个账户出</strong>。账户是主数据，
-          余额<strong>不落库、现算</strong>（期初 − 有效付款合计），撤销付款自动回加；
-          登记付款时可以选账户，<strong>不选就是「未指定账户」</strong>，不计入任何账户余额，
-          页面用「全店已付累计 − 账户已付合计」把没归户的部分摊在明面上
+          应付台账回答「欠了多久」，这一页回答<strong>钱在哪个账户里进出</strong>。账户是主数据，
+          余额<strong>不落库、现算</strong>（期初 + 回款净额 − 有效付款 − 有效费用），撤销付款/费用、订单退款自动回加；
+          收款渠道绑到账户后，<strong>支付成功的回款自动归户</strong>，没绑渠道的散在「未归户回款」里
         </p>
       </div>
       <div class="head-actions">
@@ -30,25 +29,45 @@
           <div class="kpi-value" :class="{ up: totals.balanceTotal < 0 }">
             {{ formatBalance(totals.balanceTotal) }}
           </div>
-          <div class="kpi-sub">期初合计 − 账户已付合计（付超了会出现负数）</div>
+          <div class="kpi-sub">期初 + 已收 − 已付 − 费用（付超了出现负数）</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">账户已收合计</div>
+          <div class="kpi-value in">{{ formatBalance(totals.receivedTotal) }}</div>
+          <div class="kpi-sub">
+            回款净额（成功支付 − 订单已退）
+            <span v-if="receivedGap > 0" class="up">· 未归户 {{ formatBalance(receivedGap) }}</span>
+          </div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">账户已付合计</div>
           <div class="kpi-value paid">{{ formatBalance(totals.paidTotal) }}</div>
-          <div class="kpi-sub">只算挂到账户上的有效付款</div>
+          <div class="kpi-sub">
+            只算挂到账户上的有效付款
+            <span v-if="paidGap > 0" class="up">· 未指定 {{ formatBalance(paidGap) }}</span>
+          </div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">区间流出（{{ totals.label }}）</div>
-          <div class="kpi-value">{{ formatBalance(totals.windowPaid) }}</div>
+          <div class="kpi-label">账户费用合计</div>
+          <div class="kpi-value">{{ formatBalance(totals.expenseTotal) }}</div>
+          <div class="kpi-sub">房租/水电/工资/物流/办公/营销/其他</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">区间净流量（{{ totals.label }}）</div>
+          <div class="kpi-value" :class="`tone-${amountTone(totals.windowNet)}`">
+            {{ formatSignedAmount(totals.windowNet) }}
+          </div>
           <div class="kpi-sub">
-            全店有效付款，含未归户
-            <span v-if="gap > 0" class="up">· 未归户 {{ formatBalance(gap) }}</span>
+            流入 {{ formatBalance(totals.windowReceived) }} − 流出
+            {{ formatBalance(totals.windowPaid + totals.windowExpense) }}
           </div>
         </div>
       </div>
 
-      <div v-if="gap > 0" class="banner">
-        {{ unassignedHint(gap) }}：登记付款时选一个账户，这部分资金去向才能对上账。
+      <div v-if="paidGap > 0 || receivedGap > 0" class="banner">
+        <span v-if="paidGap > 0">{{ unassignedHint(paidGap) }}。</span>
+        <span v-if="receivedGap > 0">{{ unassignedReceivedHint(receivedGap) }}。</span>
+        两端都要归户，账户余额才等于「真正进出的钱」。
       </div>
 
       <section class="block">
@@ -98,7 +117,7 @@
           class="clickable"
           @row-click="openDetail"
         >
-          <el-table-column label="账户" min-width="176">
+          <el-table-column label="账户" min-width="150">
             <template #default="{ row }">
               <div class="name-line">
                 <span class="strong">{{ row.name }}</span>
@@ -113,28 +132,35 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="开户行" min-width="104">
-            <template #default="{ row }">{{ row.bankName || '—' }}</template>
-          </el-table-column>
-          <el-table-column label="账号" width="92">
+          <el-table-column label="收款渠道" width="84">
             <template #default="{ row }">
-              <span class="yc-mono">{{ row.accountNoMasked || '—' }}</span>
+              <span :class="{ muted: !row.channelCode }">{{ row.channelLabel || '—' }}</span>
             </template>
           </el-table-column>
           <el-table-column label="期初余额" width="88" align="right">
             <template #default="{ row }">{{ formatBalance(row.openingBalance) }}</template>
+          </el-table-column>
+          <el-table-column label="已收" width="84" align="right">
+            <template #default="{ row }">
+              <span :class="{ muted: row.receivedAmount === 0 }">{{ formatBalance(row.receivedAmount) }}</span>
+            </template>
           </el-table-column>
           <el-table-column label="已付" width="84" align="right">
             <template #default="{ row }">
               <span :class="{ muted: row.paidAmount === 0 }">{{ formatBalance(row.paidAmount) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="余额" width="96" align="right">
+          <el-table-column label="费用" width="84" align="right">
+            <template #default="{ row }">
+              <span :class="{ muted: row.expenseAmount === 0 }">{{ formatBalance(row.expenseAmount) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="余额" width="90" align="right">
             <template #default="{ row }">
               <span :class="`tone-${balanceTone(row.balance)}`">{{ formatBalance(row.balance) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="笔数" width="48" align="right">
+          <el-table-column label="笔数" width="46" align="right">
             <template #default="{ row }">{{ row.paymentCount }}</template>
           </el-table-column>
           <el-table-column label="期初日" width="96">
@@ -142,7 +168,7 @@
               <span class="muted">{{ row.openingDate || '—' }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="160" align="right">
+          <el-table-column label="操作" width="132" align="right">
             <template #default="{ row }">
               <span class="ops">
               <el-button link type="primary" @click.stop="openDetail(row as PaymentAccountRow)">
@@ -178,23 +204,25 @@
 
       <div class="footnote">
         <p>
-          <strong>余额现算不落库</strong>：余额 = 期初余额 − 该账户有效付款合计。撤销一笔付款，余额立刻回加；
-          改期初余额，余额跟着变。账上不存余额列，也不写反向流水——避免「流水与余额两张账对不上」。
+          <strong>余额现算不落库</strong>：余额 = 期初余额 + 回款净额 − 该账户有效付款合计 − 有效费用合计。
+          撤销一笔付款或费用、订单退款，余额立刻根据条件自动回算；改期初余额，余额跟着变。
+          账上不存余额列，也不写反向流水——避免「流水与余额两张账对不上」。
         </p>
         <p>
-          <strong>账户可选、方式独立</strong>：付款单的「付款方式（转账/现金/其它）」与「账户」是两个维度，
-          选中账户只会默认带出方式，仍可手改；服务端不按账户类型硬校验方式。
+          <strong>回款按净额归集</strong>：回款只算成功的支付单，并扣掉订单已退金额（不足 0 按 0）。
+          退款不单独生成流水行，所以<strong>跨日退款会回溯历史日记账的期末</strong>——日记账是「当前状态重算」而不是冻结快照。
+        </p>
+        <p>
+          <strong>一渠道一账户</strong>：模拟支付 / 微信 / 支付宝 各自只能绑一个账户（否则同一笔回款归到哪个户说不清）；
+          渠道留空 = 不接收回款，这些支付单落在「未归户回款」里，不计入任何账户余额。
         </p>
         <p>
           <strong>未指定账户照旧可付款</strong>：M71 之前的付款单没有账户，不回填（回填假账户等于伪造资金去向），
-          显示「未指定账户」；它们不出现在任何账户的余额里，只在区间流出里。
+          显示「未指定账户」；它们不出现在任何账户的余额里，只在区间流出与未归户差额里。
         </p>
         <p>
-          <strong>负余额不拦</strong>：付款是既成财务事实，余额不足时系统不会拒绝登记（拦下来只会让人去改期初造假），
-          只把负数标红，核对时先查有没有付款漏选账户。
-        </p>
-        <p>
-          <strong>账号脱敏</strong>：库里明文存（对账需要），接口与页面一律只显示末四位。
+          <strong>负余额不拦</strong>：付款与费用都是既成财务事实，余额不足时系统不会拒绝登记（拦下来只会让人去改期初造假），
+          只把负数标红，核对时先查有没有付款漏选账户、费用漏选账户。
         </p>
       </div>
     </div>
@@ -233,6 +261,12 @@ import {
   unassignedGap,
   unassignedHint,
 } from '../utils/paymentAccount'
+import {
+  amountTone,
+  formatSignedAmount,
+  unassignedReceivedGap,
+  unassignedReceivedHint,
+} from '../utils/cashJournal'
 
 const pageSize = 20
 
@@ -256,7 +290,14 @@ const totals = ref<PaymentAccountTotals>({
   balanceTotal: 0,
   paidTotal: 0,
   shopPaidTotal: 0,
+  receivedTotal: 0,
+  expenseTotal: 0,
+  shopReceivedTotal: 0,
+  unassignedReceived: 0,
+  windowReceived: 0,
   windowPaid: 0,
+  windowExpense: 0,
+  windowNet: 0,
 })
 
 const drawerVisible = ref(false)
@@ -264,8 +305,12 @@ const editing = ref<PaymentAccountRow | null>(null)
 const detailVisible = ref(false)
 const detailId = ref<number | null>(null)
 
-/** 全店已付里没归到账户的部分：全店已付累计 − 账户已付合计（两者都是累计口径，不能再拿区间流出做差）。 */
-const gap = computed(() => unassignedGap(totals.value.shopPaidTotal, totals.value.paidTotal))
+/** 全店已付里没归到账户的部分：全店已付累计 − 账户已付合计（累计对累计，不能再拿区间流出做差）。 */
+const paidGap = computed(() => unassignedGap(totals.value.shopPaidTotal, totals.value.paidTotal))
+/** 全店已收里没归到账户的部分：全店已收 − 账户已收合计。 */
+const receivedGap = computed(() =>
+  unassignedReceivedGap(totals.value.shopReceivedTotal, totals.value.receivedTotal),
+)
 
 onMounted(load)
 
@@ -354,7 +399,8 @@ async function toggleStatus(row: PaymentAccountRow) {
 }
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* 6 张卡在 1280 宽下排 3 列 × 2 行，避免第 5/6 张被挤出可视区（同 M46 的列宽教训） */
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 12px;
 }
 .kpi-card {
@@ -376,6 +422,9 @@ async function toggleStatus(row: PaymentAccountRow) {
 }
 .kpi-value.paid {
   color: #16a34a;
+}
+.kpi-value.in {
+  color: #2563eb;
 }
 .kpi-value.up,
 .up {

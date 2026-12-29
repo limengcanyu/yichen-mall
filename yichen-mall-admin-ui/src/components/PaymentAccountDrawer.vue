@@ -50,6 +50,15 @@
           <el-input v-model="form.accountNo" maxlength="64" placeholder="可选，库里明文存、页面只显示末四位" />
         </el-form-item>
 
+        <el-form-item label="收款渠道">
+          <el-select v-model="form.channelCode" clearable placeholder="不绑定 = 不接收回款" class="channel">
+            <el-option v-for="item in CHANNEL_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
+          <div class="hint">
+            绑定后，该渠道支付成功的回款自动归到这个账户；一个渠道只能绑一个账户。
+          </div>
+        </el-form-item>
+
         <el-form-item label="期初余额">
           <el-input-number
             v-model="form.openingBalance"
@@ -60,7 +69,7 @@
             placeholder="0.00"
           />
           <div class="hint">
-            余额 = 期初 − 有效付款合计（现算，不落库）；付超了会显示负数，系统不拦
+            余额 = 期初 + 回款 − 有效付款 − 有效费用（现算，不落库）；付超了会显示负数，系统不拦
           </div>
         </el-form-item>
 
@@ -124,6 +133,7 @@ import {
   openingDateHint,
   validateAccountCode,
 } from '../utils/paymentAccount'
+import { CHANNEL_OPTIONS, normalizeChannel, validateChannel } from '../utils/cashJournal'
 
 const props = defineProps<{
   modelValue: boolean
@@ -145,6 +155,7 @@ const form = reactive<{
   type: number
   bankName: string
   accountNo: string
+  channelCode: string
   openingBalance: number | null
   openingDate: string | null
   sortNo: number | null
@@ -155,6 +166,7 @@ const form = reactive<{
   type: ACCOUNT_TYPE_BANK,
   bankName: '',
   accountNo: '',
+  channelCode: '',
   openingBalance: 0,
   openingDate: null,
   sortNo: 10,
@@ -191,6 +203,7 @@ function onOpen() {
   form.type = account?.type ?? ACCOUNT_TYPE_BANK
   form.bankName = account?.bankName ?? ''
   form.accountNo = ''
+  form.channelCode = account?.channelCode ?? ''
   form.openingBalance = account?.openingBalance ?? 0
   form.openingDate = account?.openingDate ?? null
   form.sortNo = account?.sortNo ?? 10
@@ -210,11 +223,17 @@ async function save() {
       return
     }
   }
+  const channelError = validateChannel(form.channelCode)
+  if (channelError) {
+    ElMessage.warning(channelError)
+    return
+  }
   const body: PaymentAccountSaveBody = {
     name: form.name.trim(),
     type: form.type,
     bankName: bankNameRequired(form.type) ? form.bankName.trim() : null,
     accountNo: form.accountNo.trim() === '' ? null : form.accountNo.trim(),
+    channelCode: normalizeChannel(form.channelCode),
     openingBalance: form.openingBalance ?? 0,
     openingDate: form.openingDate,
     sortNo: form.sortNo ?? 0,
@@ -253,6 +272,9 @@ async function save() {
 }
 .num {
   width: 160px;
+}
+.channel {
+  width: 200px;
 }
 .date {
   width: 160px;

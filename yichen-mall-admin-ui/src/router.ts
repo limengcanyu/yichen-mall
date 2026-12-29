@@ -131,6 +131,11 @@ const router = createRouter({
           meta: { title: '资金账户' },
         },
         {
+          path: 'expenses',
+          component: () => import('./views/Expenses.vue'),
+          meta: { title: '费用支出' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

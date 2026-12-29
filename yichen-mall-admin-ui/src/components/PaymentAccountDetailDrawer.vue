@@ -1,8 +1,8 @@
 <template>
   <el-drawer
     :model-value="modelValue"
-    :size="1200"
-    title="账户详情与资金流水"
+    :size="1240"
+    title="账户详情 · 资金流水 · 日记账"
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
     @open="loadAll"
@@ -15,6 +15,9 @@
               <span class="strong name">{{ account.name }}</span>
               <span class="yc-mono code">{{ account.code || '—' }}</span>
               <el-tag size="small" effect="plain">{{ account.typeLabel }}</el-tag>
+              <el-tag v-if="account.channelCode" size="small" type="warning" effect="light">
+                {{ account.channelLabel }}
+              </el-tag>
               <el-tag size="small" :type="accountStatusTagType(account.status)" effect="light">
                 {{ account.statusLabel }}
               </el-tag>
@@ -32,123 +35,204 @@
               {{ formatBalance(account.balance) }}
             </div>
             <div class="muted money-sub">
-              已付 {{ formatBalance(account.paidAmount) }} · {{ account.paymentCount }} 笔有效付款
+              期初 + 已收 {{ formatBalance(account.receivedAmount) }} − 已付
+              {{ formatBalance(account.paidAmount) }} − 费用 {{ formatBalance(account.expenseAmount) }}
             </div>
           </div>
         </div>
 
         <div v-if="balanceTone(account.balance) === 'negative'" class="banner warn">
-          余额为负：这个账户的有效付款已经超过期初余额。付款是既成事实，系统不拦也不改期初，
-          请核对是否漏记了期初或充值。
+          余额为负：这个账户的有效流出已经超过期初 + 回款。付款与费用都是既成事实，系统不拦也不改期初，
+          请核对是否漏记了期初、充值，或有没有支出漏选账户。
         </div>
 
         <div class="detail-grid">
+          <div class="cell"><span class="muted">收款渠道</span><b>{{ channelLabelOf(account.channelCode) }}</b></div>
+          <div class="cell"><span class="muted">有效付款</span><b>{{ account.paymentCount }} 笔</b></div>
           <div class="cell"><span class="muted">排序</span><b>{{ account.sortNo ?? 0 }}</b></div>
           <div class="cell"><span class="muted">备注</span><b>{{ account.remark || '—' }}</b></div>
         </div>
 
-        <section class="block">
-          <div class="block-head">
-            <span class="block-title">资金流水</span>
-            <span class="muted">
-              付款单粒度，含已撤销（撤销只改状态、行仍留着，否则账面差额查不出原因）
-            </span>
-          </div>
-          <div class="tools">
-            <el-date-picker
-              v-model="from"
-              type="date"
-              size="small"
-              value-format="YYYY-MM-DD"
-              placeholder="起（默认期初日期）"
-              class="date"
-            />
-            <span class="muted">→</span>
-            <el-date-picker
-              v-model="to"
-              type="date"
-              size="small"
-              value-format="YYYY-MM-DD"
-              placeholder="止（默认今天）"
-              class="date"
-            />
-            <el-button size="small" type="primary" :icon="Search" @click="reloadFlows">查询</el-button>
-            <span class="muted">
-              共 {{ flowTotal }} 笔 · 区间 {{ rangeText(flowPage?.from, flowPage?.to) }}
-            </span>
-            <el-button size="small" :icon="Refresh" :loading="flowLoading" @click="loadFlows">
-              刷新
-            </el-button>
-          </div>
+        <el-tabs v-model="tab" class="tabs">
+          <el-tab-pane label="资金流水" name="flows">
+            <div class="tools">
+              <el-date-picker
+                v-model="from"
+                type="date"
+                size="small"
+                value-format="YYYY-MM-DD"
+                placeholder="起（默认期初日期）"
+                class="date"
+              />
+              <span class="muted">→</span>
+              <el-date-picker
+                v-model="to"
+                type="date"
+                size="small"
+                value-format="YYYY-MM-DD"
+                placeholder="止（默认今天）"
+                class="date"
+              />
+              <el-select v-model="source" size="small" class="source" @change="reloadFlows">
+                <el-option
+                  v-for="item in SOURCE_OPTIONS"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
+              <el-button size="small" type="primary" :icon="Search" @click="reloadFlows">查询</el-button>
+              <el-button size="small" :icon="Refresh" :loading="flowLoading" @click="loadFlows">刷新</el-button>
+              <span class="muted">
+                共 {{ flowTotal }} 笔 · 区间 {{ rangeText(flowPage?.from, flowPage?.to) }} · 已收
+                {{ formatBalance(flowPage?.receivedTotal) }} / 已付 {{ formatBalance(flowPage?.paidTotal) }} /
+                费用 {{ formatBalance(flowPage?.expenseTotal) }}
+              </span>
+            </div>
 
-          <el-table
-            v-loading="flowLoading"
-            :data="flows"
-            row-key="paymentId"
-            size="small"
-            empty-text="这段区间没有流水"
-          >
-            <el-table-column label="付款时间" width="132">
-              <template #default="{ row }">{{ formatPaidAt(row.paidAt) }}</template>
-            </el-table-column>
-            <el-table-column label="付款单号" min-width="150">
-              <template #default="{ row }">
-                <span class="yc-mono strong">{{ row.paymentNo }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="供应商" min-width="140">
-              <template #default="{ row }">{{ row.supplierName || '—' }}</template>
-            </el-table-column>
-            <el-table-column label="金额" width="110" align="right">
-              <template #default="{ row }">
-                <span :class="{ 'voided-text': row.status === 1 }">{{ formatBalance(row.amount) }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="方式" width="88">
-              <template #default="{ row }">{{ row.methodLabel }}</template>
-            </el-table-column>
-            <el-table-column label="冲销" width="90">
-              <template #default="{ row }">{{ flowItemText(row.itemCount) }}</template>
-            </el-table-column>
-            <el-table-column label="状态" width="92">
-              <template #default="{ row }">
-                <el-tag size="small" effect="light" :type="flowStatusTagType(row.status)">
-                  {{ row.statusLabel }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="备注" min-width="150">
-              <template #default="{ row }">
-                <span :class="{ up: row.status === 1 }">{{ flowRemarkText(row as PaymentAccountFlow) }}</span>
-              </template>
-            </el-table-column>
-          </el-table>
+            <el-table
+              v-loading="flowLoading"
+              :data="flowRows"
+              row-key="key"
+              size="small"
+              empty-text="这段区间没有流水"
+            >
+              <el-table-column label="来源" width="96">
+                <template #default="{ row }">
+                  <el-tag size="small" effect="light" :type="row.tagType">{{ row.sourceLabel }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="时间" width="126" prop="timeText" />
+              <el-table-column label="单号 / 关联方" min-width="230">
+                <template #default="{ row }">
+                  <span class="yc-mono">{{ row.summaryText }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="分类" width="94" prop="methodText" />
+              <el-table-column label="金额" width="116" align="right">
+                <template #default="{ row }">
+                  <span :class="[`tone-${row.tone}`, { 'voided-text': row.voided }]">{{ row.amountText }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="冲销" width="82" prop="itemText" />
+              <el-table-column label="状态" width="86">
+                <template #default="{ row }">
+                  <el-tag size="small" effect="light" :type="row.statusTag">{{ row.statusLabel }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="备注 / 撤销原因" min-width="160">
+                <template #default="{ row }">
+                  <span :class="{ up: row.voided }">{{ row.remarkText }}</span>
+                </template>
+              </el-table-column>
+            </el-table>
 
-          <div class="pager">
-            <el-pagination
-              v-model:current-page="pageNo"
-              :page-size="pageSize"
-              :total="flowTotal"
-              layout="total, prev, pager, next"
-              small
-              background
-              @current-change="loadFlows"
-            />
-          </div>
-        </section>
+            <div class="pager">
+              <el-pagination
+                v-model:current-page="pageNo"
+                :page-size="pageSize"
+                :total="flowTotal"
+                layout="total, prev, pager, next"
+                small
+                background
+                @current-change="loadFlows"
+              />
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="资金日记账" name="journal">
+            <div class="tools">
+              <el-radio-group v-model="journalDays" size="small" @change="onJournalDays">
+                <el-radio-button v-for="option in JOURNAL_DAY_OPTIONS" :key="option" :value="option">
+                  {{ journalDaysLabel(option) }}
+                </el-radio-button>
+              </el-radio-group>
+              <span class="muted">区间 {{ rangeText(journalData?.from, journalData?.to) }}</span>
+              <el-button size="small" :icon="Refresh" :loading="journalLoading" @click="loadJournal">
+                刷新
+              </el-button>
+            </div>
+
+            <div v-loading="journalLoading" class="journal-sum">
+              <div class="sum-cell">
+                <span class="muted">区间期初</span><b>{{ formatBalance(journalData?.openingBalance) }}</b>
+              </div>
+              <div class="sum-cell">
+                <span class="muted">流入</span>
+                <b class="tone-in">{{ formatSignedAmount(journalData?.inflowTotal) }}</b>
+              </div>
+              <div class="sum-cell">
+                <span class="muted">流出（付款 + 费用）</span>
+                <b class="tone-out">-{{ formatBalance(journalData?.outflowTotal) }}</b>
+              </div>
+              <div class="sum-cell">
+                <span class="muted">净变动</span>
+                <b :class="`tone-${amountTone(journalData?.netChange)}`">
+                  {{ formatSignedAmount(journalData?.netChange) }}
+                </b>
+              </div>
+              <div class="sum-cell">
+                <span class="muted">区间期末</span><b>{{ formatBalance(journalData?.endBalance) }}</b>
+              </div>
+            </div>
+
+            <div v-if="journalHint" class="banner warn">{{ journalHint }}</div>
+            <div v-else-if="journalData" class="banner ok">
+              区间期末 {{ formatBalance(journalData.endBalance) }} 与账户当前余额一致 ——
+              这段区间内的每一笔进出都归到了本账户。
+            </div>
+
+            <el-table
+              :data="journalRows"
+              row-key="day"
+              size="small"
+              :row-class-name="journalRowClass"
+              empty-text="这段时间没有流水"
+              max-height="420"
+            >
+              <el-table-column label="日期" width="116">
+                <template #default="{ row }">
+                  <span class="yc-mono">{{ row.day }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="日初" width="118" align="right" prop="openingText" />
+              <el-table-column label="流入" width="112" align="right">
+                <template #default="{ row }">
+                  <span :class="{ muted: row.idle }">{{ row.inflowText }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="流出" width="112" align="right">
+                <template #default="{ row }">
+                  <span :class="{ muted: row.idle }">{{ row.outflowText }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="日末" width="118" align="right">
+                <template #default="{ row }">
+                  <span :class="`tone-${row.closingTone}`">{{ row.closingText }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="说明" min-width="180">
+                <template #default="{ row }">
+                  <span :class="{ muted: row.idle }">{{ row.flowText }}</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </el-tab-pane>
+        </el-tabs>
 
         <div class="footnote">
           <p>
-            <strong>余额现算</strong>：余额 = 期初余额 − 该账户有效付款合计，撤销的付款自动回加；
-            账上不存余额列，也不写反向流水，期初改了余额立刻跟着变。
+            <strong>余额四来源现算</strong>：余额 = 期初 + 回款净额 − 有效付款 − 有效费用。撤销付款 / 撤销费用 /
+            订单退款都会让余额自动回算；账上不存余额列，也不写反向流水。
           </p>
           <p>
-            <strong>流水含已撤销</strong>：撤销单仍在流水里（标红 + 撤销原因），金额不计入已付合计；
-            区间按付款时间左闭右开，起缺省取账户期初日期（为空取 1970-01-01），止缺省取今天。
+            <strong>流水含已撤销</strong>：撤销单仍在流水里（灰字 + 删除线 + 撤销原因），金额不计入对应合计；
+            区间左闭右开，起缺省取账户期初日期，止缺省取今天。
           </p>
           <p>
-            <strong>不拦负余额</strong>：付款是已发生的财务事实，系统不因余额不足拒绝登记，
-            只把负数标红。核对差额先看有没有付款「未指定账户」。
+            <strong>日记账不断档</strong>：区间内没发生额的日子也占一行（灰字「无发生额」），
+            逐日「日末 = 日初 + 流入 − 流出」严格累加，最后一天必须等于账户当前余额。
+            跨日退款会回溯历史日记账——日记账是「按当前状态重算」，不是冻结快照。
           </p>
         </div>
       </template>
@@ -160,13 +244,14 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
 import { Refresh, Search } from '@element-plus/icons-vue'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import {
   adminPaymentAccountDetail,
   adminPaymentAccountFlows,
+  adminPaymentAccountJournal,
   type PaymentAccountDetail,
-  type PaymentAccountFlow,
   type PaymentAccountFlowPage,
+  type PaymentAccountJournal,
 } from '../api'
 import {
   accountStatusTagType,
@@ -175,9 +260,23 @@ import {
   flowRemarkText,
   flowStatusTagType,
   formatBalance,
-  formatPaidAt,
   rangeText,
 } from '../utils/paymentAccount'
+import {
+  JOURNAL_DAY_OPTIONS,
+  amountTone,
+  channelLabelOf,
+  dayFlowText,
+  dayTone,
+  flowAmountOf,
+  flowMethodText,
+  flowSourceTagType,
+  flowSummaryText,
+  flowTimeText,
+  formatSignedAmount,
+  journalDaysLabel,
+  journalMismatchHint,
+} from '../utils/cashJournal'
 
 const props = defineProps<{
   modelValue: boolean
@@ -188,39 +287,100 @@ const emit = defineEmits<{
   'update:modelValue': [boolean]
 }>()
 
+/** 来源值 0 表示「不筛」：后端把非 1/2/3 的 source 归一成不过滤。 */
+const SOURCE_PAYMENT = 2
+const SOURCE_ALL = 0
+const SOURCE_OPTIONS = [
+  { value: SOURCE_ALL, label: '全部来源' },
+  { value: 1, label: '销售回款' },
+  { value: SOURCE_PAYMENT, label: '采购付款' },
+  { value: 3, label: '费用支出' },
+]
+
 const pageSize = 20
 const loading = ref(false)
 const flowLoading = ref(false)
+const journalLoading = ref(false)
+const tab = ref<'flows' | 'journal'>('flows')
 const detail = ref<PaymentAccountDetail | null>(null)
 const flowPage = ref<PaymentAccountFlowPage | null>(null)
-const flows = ref<PaymentAccountFlow[]>([])
 const flowTotal = ref(0)
 const pageNo = ref(1)
 const from = ref<string | null>(null)
 const to = ref<string | null>(null)
+const source = ref<number>(SOURCE_ALL)
+const journalDays = ref(30)
+const journalData = ref<PaymentAccountJournal | null>(null)
 
-const account = ref<PaymentAccountDetail['account'] | null>(null)
+const account = computed(() => detail.value?.account ?? null)
+
+/** 三来源流水拍平成表格行，把文案/色阶/线型一次性算好。 */
+const flowRows = computed(() =>
+  (flowPage.value?.rows ?? []).map((flow) => {
+    const amount = flowAmountOf(flow)
+    return {
+      key: `${flow.source}-${flow.refId ?? 'x'}`,
+      sourceLabel: flow.sourceLabel,
+      tagType: flowSourceTagType(flow.source),
+      timeText: flowTimeText(flow),
+      summaryText: flowSummaryText(flow),
+      methodText: flowMethodText(flow),
+      amountText: formatSignedAmount(amount),
+      tone: amountTone(amount),
+      voided: flow.status === 1,
+      itemText: flow.source === SOURCE_PAYMENT ? flowItemText(flow.itemCount) : '—',
+      statusLabel: flow.statusLabel,
+      statusTag: flowStatusTagType(flow.status),
+      remarkText: flowRemarkText(flow),
+    }
+  }),
+)
+
+const journalRows = computed(() =>
+  (journalData.value?.rows ?? []).map((day) => ({
+    day: day.day,
+    openingText: formatBalance(day.opening),
+    inflowText: day.inflow ? formatBalance(day.inflow) : '—',
+    outflowText: day.outflow ? formatBalance(day.outflow) : '—',
+    closingText: formatBalance(day.closing),
+    closingTone: amountTone(day.closing),
+    flowText: dayFlowText(day),
+    idle: dayTone(day) === 'idle',
+  })),
+)
+
+/** 期末与余额不一致时的提示（不变量 I1 的页面投影）。 */
+const journalHint = computed(() =>
+  journalData.value ? journalMismatchHint(journalData.value.endBalance, account.value?.balance) : '',
+)
 
 async function loadAll() {
   pageNo.value = 1
   from.value = null
   to.value = null
+  source.value = SOURCE_ALL
+  tab.value = 'flows'
+  journalDays.value = 30
+  detail.value = null
+  flowPage.value = null
+  flowTotal.value = 0
+  journalData.value = null
   await loadDetail()
   await loadFlows()
+  await loadJournal()
 }
 
 async function loadDetail() {
   if (!props.accountId) {
-    account.value = null
+    detail.value = null
     return
   }
   loading.value = true
   try {
     detail.value = await adminPaymentAccountDetail(props.accountId)
-    account.value = detail.value.account
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '账户详情加载失败')
-    account.value = null
+    detail.value = null
   } finally {
     loading.value = false
   }
@@ -233,7 +393,7 @@ function reloadFlows() {
 
 async function loadFlows() {
   if (!props.accountId) {
-    flows.value = []
+    flowPage.value = null
     flowTotal.value = 0
     return
   }
@@ -242,19 +402,59 @@ async function loadFlows() {
     const page = await adminPaymentAccountFlows(props.accountId, {
       from: from.value ?? undefined,
       to: to.value ?? undefined,
+      source: source.value === SOURCE_ALL ? undefined : source.value,
       pageNo: pageNo.value,
       pageSize,
     })
     flowPage.value = page
-    flows.value = page.rows
     flowTotal.value = page.total
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '账户流水加载失败')
-    flows.value = []
+    flowPage.value = null
     flowTotal.value = 0
   } finally {
     flowLoading.value = false
   }
+}
+
+function onJournalDays() {
+  void loadJournal()
+}
+
+async function loadJournal() {
+  if (!props.accountId) {
+    journalData.value = null
+    return
+  }
+  journalLoading.value = true
+  try {
+    journalData.value = await adminPaymentAccountJournal(props.accountId, journalRange())
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '资金日记账加载失败')
+    journalData.value = null
+  } finally {
+    journalLoading.value = false
+  }
+}
+
+/** 前端按「今天往回 N 天」给区间，后端仍会夹到账户期初日。 */
+function journalRange(): { from: string; to: string } {
+  const today = new Date()
+  const start = new Date(today.getTime())
+  start.setDate(start.getDate() - (journalDays.value - 1))
+  return { from: isoOf(start), to: isoOf(today) }
+}
+
+function isoOf(date: Date): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+/** 无发生额的日子淡色，方便一眼看出哪天空着。 */
+function journalRowClass({ row }: { row: { idle: boolean } }) {
+  return row.idle ? 'row-idle' : ''
 }
 </script>
 
@@ -293,7 +493,7 @@ async function loadFlows() {
 }
 .head-money {
   text-align: right;
-  min-width: 200px;
+  min-width: 240px;
 }
 .money-label {
   font-size: 12px;
@@ -308,7 +508,8 @@ async function loadFlows() {
 .money-sub {
   font-size: 12px;
 }
-.tone-negative {
+.tone-negative,
+.tone-out {
   color: #dc2626;
 }
 .tone-zero {
@@ -316,6 +517,9 @@ async function loadFlows() {
 }
 .tone-positive {
   color: #0f172a;
+}
+.tone-in {
+  color: #2563eb;
 }
 .banner {
   margin-top: 10px;
@@ -328,6 +532,11 @@ async function loadFlows() {
   background: #fef2f2;
   border: 1px solid #fecaca;
   color: #b91c1c;
+}
+.banner.ok {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #15803d;
 }
 .detail-grid {
   display: flex;
@@ -344,20 +553,8 @@ async function loadFlows() {
   border: 1px solid #e2e8f0;
   border-radius: 8px;
 }
-.block {
-  margin-top: 14px;
-}
-.block-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 8px;
-  font-size: 12px;
-}
-.block-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: #0f172a;
+.tabs {
+  margin-top: 12px;
 }
 .tools {
   display: flex;
@@ -369,6 +566,30 @@ async function loadFlows() {
 }
 .date {
   width: 150px;
+}
+.source {
+  width: 118px;
+}
+.journal-sum {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.sum-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 138px;
+  padding: 8px 12px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.sum-cell b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
 }
 .pager {
   display: flex;
@@ -384,6 +605,9 @@ async function loadFlows() {
 .voided-text {
   color: #94a3b8;
   text-decoration: line-through;
+}
+:deep(.row-idle) td {
+  color: #94a3b8;
 }
 .footnote {
   margin-top: 14px;
