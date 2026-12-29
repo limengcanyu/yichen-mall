@@ -3,6 +3,36 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.72.0] - 2026-12-29
+
+### Added
+
+- **资金日结快照与结账锁定（M75）** —— M73 的日记账是「当前状态重算」而不是冻结快照：跨日退款会回溯改写历史期末、账可以无限往回改、也没有「我认了这一期」的落点。本版补上资金账户的**第一条锁**与**第一份快照**。
+- **`V52__account_close.sql`**：`pms_account_close`（`close_no` = `JS + yyyyMMdd + 6 位` / `period_from` / `period_to` 两端含 / `scope` 1 指定账户 2 全部账户 / `account_count` / `status` 1 已结账 2 已重开 / `created_by` / `created_at` / `reopened_by` / `reopened_at` / `reopen_reason` / `remark`）+ `pms_account_close_item`（逐账户 `opening_balance` / `inflow` / `outflow` / `closing_balance` / `paid_amount` / `received_amount` / `expense_amount` / `transfer_in` / `transfer_out` / `day_count`），两表均**不建带 `deleted` 的唯一键**（约束对象是范围，撞号由 `countNo` 现查顺延）。
+- **结账不写第二套口径**：`PaymentAccountService.rangeSummary(row, from, to)` 复用日记账同一份聚合（五数 + 五来源分项 + `dayCount`），结账明细是它的落盘快照。
+- **锁定唯一入口 `AccountLockGuard.lockedOn / requireOpen`**：费用、采购付款、账户转账（两侧）四条写入口全部接线，命中报「账户「X」在 Y 已结账（结账单 Z），请先反结账或改记到未结账日期」。
+- **锁账不阻断交易**：支付回款归户走 `PayAccountResolver.resolve(channel, paidAt)`（新增 default 方法），命中锁定只 `warn` + skip，钱留在「未归户」，反结账后再归。
+- **快照永不回写**：结账后的跨期变动只体现为 `variance`（快照期末 − 实时期末），日记账末日行给 `snapshotClosing` / `variance`，顶部另给 `closedUntil` / `snapshotClosing` / `closingVariance`；次日日初 = 快照期末。
+- **5 端点** `/api/admin/account-closes`：`GET`（`from` / `to` / `accountId` / `status` / 分页，日期非法报「日期格式不正确」）、`POST`（≤50 个账户、区间 ≤366 天、不得结未来、逐账户重叠预检整批拒）、`GET /{id}`、`POST /{id}/reopen`（原因必填 ≤100、有更晚已结账必须先重开那一期、条件 UPDATE 幂等）、`GET /{id}/export`（15 列 CSV + BOM，不走 `R<T>`）。
+- **管理端「期末结账」独立页**（`#/account-closes`）：4 张 KPI（已结账期数 / 覆盖截止日 / 最近一期差异合计 / 最近一期账户数）+ 9 列批次台账 + 日期/账户/状态三段筛选 + 分页；600px 结账抽屉（默认上月整月 + 账户多选默认全部启用）、880px 详情抽屉（三态 banner + 五来源分项 + 差异列 + 反结账 prompt）。
+- **账户页与日记账联动**：余额列下方加「结账至 YYYY-MM-DD」小字（不增列）；日记账已结账日加锁形标记，末日行新增「快照 / 差异」列（类 `snap-zero|snap-plus|snap-minus|snap-none`），banner 支持「快照一致（绿）/ 有跨期差异（黄）」两态。
+
+### Fixed
+
+- **`rangeSummary` 末日双算**：区间末日恰好是已结账末日时，首版会用当日快照当锚点再叠加当日流水（e2e 表现为刚结完的第二期凭空多出差额 `81.00`）。改为期初段锚点日直接取快照期末并 `continue`、区间段一律实时累加不套锚点，补单测 `rangeSummaryKeepsLiveClosingWhenRangeEndsOnClosedDay`。
+- **日记账差异 banner 的「实时」取错了数**（真机验收抓到）：结账后次日日初已切到快照锚点，`endBalance` 与快照相等，文案写成「快照 44,520.00 − 实时 44,520.00」却挂着 `+200.00`。改为 `实时 = 快照 − 差异`（`utils/accountClose.ts`，不加接口），补单测断言。
+- **日记账「流出」KPI 的负零**：模板硬拼 `-` 前缀，区间内没有流出时显示 `-0.00`；改为 `outflowText` 计算属性，有发生额才带号。
+
+### Changed
+
+- **范围标签改「指定账户」**：`scope=1` 是显式选定的账户集合（可多个），原「单账户」在 3 个账户的批次上语义不通；`V52` 的列注释保持原文（改注释会变更已应用迁移的 checksum），只在 Java 侧与页面上用新文案。
+
+### 测试与验收
+
+- 后端单测 `AccountCloseServiceTest` 17 例、`AccountLockGuardTest` 5 例、`PaymentAccountRangeSummaryTest` 8 例；第 51 套 e2e `scripts/account_close_e2e.py` **159 项**（自建 3 账户 → 两期结账 → 跨期直插费用造差异 → 归户 skip → 重开链 → 导出 15 列 → 清场）。
+- 管理端四连（eslint / vitest 740 例 / vue-tsc / build）、真机截图（结账页 / 结账抽屉 / 详情差异 / 日记账已结账标记）。
+- schema 到 **V52**，详细设计见 `docs/设计_M75-资金日结快照与结账锁定.md`。
+
 ## [0.71.0] - 2026-12-29
 
 ### Added
