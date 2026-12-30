@@ -3241,7 +3241,7 @@ export function adminPurchaseInvoiceVoid(id: number, body: { reason: string }): 
   return api.post(`/admin/purchase-invoices/${id}/void`, body) as any
 }
 
-/** 台账 CSV 导出（12 列，不走 R<T>）。 */
+/** 台账 CSV 导出（15 列，含三金额，不走 R<T>）。 */
 export function exportPurchaseInvoiceCsv(params: PurchaseInvoiceQuery = {}): Promise<CsvFileResult> {
   const query: Record<string, string> = {}
   if (params.supplierId) query.supplierId = String(params.supplierId)
@@ -3281,17 +3281,56 @@ export interface OrderInvoiceRow {
   canceledAt: string | null
   remark: string | null
   createdAt: string
+  /** 订单退款合计（商品 + 运费），M81 红冲额度的上半边 */
+  refundedTotal: number
+  /** 已红冲累计 */
+  redAmount: number
+  /** 剩余可红冲 = max(min(票面, 退款合计) − 已红冲, 0) */
+  redRemain: number
+  /** 票维度红冲状态：1 无需 / 2 待红冲 / 3 已红冲（派生，不落库） */
+  redStatus: number
+  redStatusLabel: string
 }
 
-/** 管理端详情：申请 + 订单四金额 + **此刻**可开票额（与 amount 不一致说明申请后发生了退款）。 */
+/** 一条红冲登记（M81）：不可撤销、不可删除。 */
+export interface OrderInvoiceRedView {
+  id: number
+  redNo: string
+  invoiceId: number
+  orderId: number
+  orderNo: string
+  invoiceNo: string | null
+  amount: number
+  redInvoiceNo: string
+  redDate: string
+  reason: string
+  createdBy: string | null
+  createdAt: string
+}
+
+/** 登记红冲的结果：本次冲了多少、累计冲了多少、还剩多少。 */
+export interface OrderInvoiceRedResult {
+  redId: number
+  redNo: string
+  amount: number
+  redAmount: number
+  redRemain: number
+  redStatus: number
+  redStatusLabel: string
+}
+
+/** 管理端详情：申请 + 订单四金额 + **此刻**可开票额（与 amount 不一致说明申请后发生了退款）+ 红冲记录。 */
 export interface OrderInvoiceDetail {
   invoice: OrderInvoiceRow
   payAmount: number | null
   refundedAmount: number | null
   refundedFreight: number | null
+  /** 退款合计（商品 + 运费），红冲口径 */
+  refundedTotal: number
   payable: number
   orderStatus: number
   orderStatusLabel: string
+  reds: OrderInvoiceRedView[]
 }
 
 export interface OrderInvoiceSummary {
@@ -3300,6 +3339,10 @@ export interface OrderInvoiceSummary {
   issuedCount: number
   issuedAmount: number
   rejectedCount: number
+  /** 待红冲张数（全量）：已开票且「退款合计 − 已红冲」还有余额 */
+  pendingRedCount: number
+  /** 区间红冲额（按红冲日期归集） */
+  redAmount: number
 }
 
 export interface OrderInvoiceQuery {
@@ -3343,7 +3386,20 @@ export function adminOrderInvoiceReject(id: number, body: { reason: string }): P
   return api.post(`/admin/order-invoices/${id}/reject`, body) as any
 }
 
-/** 台账 CSV 导出（12 列，不走 R<T>）。 */
+/** 登记红冲（M81）：金额上限由服务端按退款与已红冲现算，超额直接拒。 */
+export function adminOrderInvoiceRed(
+  id: number,
+  body: { amount: number; redInvoiceNo: string; redDate?: string; reason: string },
+): Promise<OrderInvoiceRedResult> {
+  return api.post(`/admin/order-invoices/${id}/red`, body) as any
+}
+
+/** 某张票的红冲记录（倒序，最多 50 条）。 */
+export function adminOrderInvoiceReds(id: number): Promise<OrderInvoiceRedView[]> {
+  return api.get(`/admin/order-invoices/${id}/reds`) as any
+}
+
+/** 台账 CSV 导出（14 列：票面后紧跟已红冲 / 剩余可红冲，不走 R<T>）。 */
 export function exportOrderInvoiceCsv(params: OrderInvoiceQuery = {}): Promise<CsvFileResult> {
   const query: Record<string, string> = {}
   if (params.status !== undefined) query.status = String(params.status)

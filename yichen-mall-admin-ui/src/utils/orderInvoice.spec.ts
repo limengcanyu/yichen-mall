@@ -48,6 +48,11 @@ function row(over: Partial<OrderInvoiceRow> = {}): OrderInvoiceRow {
     canceledAt: null,
     remark: null,
     createdAt: '2026-12-30T10:00:00',
+    refundedTotal: 0,
+    redAmount: 0,
+    redRemain: 100,
+    redStatus: 1,
+    redStatusLabel: '无需红冲',
     ...over,
   }
 }

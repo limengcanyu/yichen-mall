@@ -526,6 +526,15 @@ export interface OrderInvoice {
   canceledAt?: string | null
   remark?: string | null
   createdAt?: string | null
+  /** 订单退款合计（商品 + 运费），M81 红冲口径 */
+  refundedTotal?: number | null
+  /** 已红冲累计 */
+  redAmount?: number | null
+  /** 剩余可红冲 */
+  redRemain?: number | null
+  /** 票维度红冲状态：1 无需 / 2 待红冲 / 3 已红冲 */
+  redStatus?: number | null
+  redStatusLabel?: string | null
 }
 
 export interface OrderInvoiceApplyBody {

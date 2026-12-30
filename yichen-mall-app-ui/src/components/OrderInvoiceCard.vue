@@ -11,6 +11,20 @@
       <div class="kv"><span>发票类型</span><span>{{ invoice.invoiceTypeLabel }}</span></div>
       <div class="kv"><span>金额</span><span>¥{{ price(invoice.amount) }}</span></div>
       <div class="kv"><span>接收邮箱</span><span class="ellipsis">{{ invoice.email }}</span></div>
+      <div v-if="redAmount > 0" class="kv">
+        <span>已红冲</span>
+        <span>¥{{ price(redAmount) }}</span>
+      </div>
+      <div v-if="redRemain > 0" class="kv">
+        <span>待红冲</span>
+        <span>¥{{ price(redRemain) }}</span>
+      </div>
+      <p v-if="redRemain === 0 && redAmount > 0" class="tip">
+        该发票已按订单退款全额红冲，红字发票由商家另行开具。
+      </p>
+      <p v-else-if="redRemain > 0" class="tip">
+        订单发生过退款，其中 ¥{{ price(redRemain) }} 待红冲，商家登记后会显示在这里。
+      </p>
       <p v-if="invoice.invoiceUrl" class="tip">
         电子发票已开具，可在
         <a :href="invoice.invoiceUrl" target="_blank" rel="noreferrer">这里查看</a>
@@ -170,6 +184,8 @@ const formVisible = ref(false)
 const draft = reactive(emptyDraft())
 
 const payable = computed(() => payableOf(props.payAmount, props.refundedAmount, props.refundedFreight))
+const redAmount = computed(() => invoice.value?.redAmount ?? 0)
+const redRemain = computed(() => invoice.value?.redRemain ?? 0)
 const mode = computed(() => cardModeOf(invoice.value?.status))
 const eligible = computed(() => canApplyInvoice(props.orderStatus, payable.value))
 const blocked = computed(() => (formVisible.value ? applyBlockedReason(draft) : ''))

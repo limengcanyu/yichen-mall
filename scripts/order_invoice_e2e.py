@@ -10,7 +10,7 @@
   一张有效   —— 同订单同时最多一张 0/1，重复提交被拒；撤销（3）后可重新申请
   管理端     —— 台账 / KPI / 详情 / 开票（发票号、日期不能晚于今天、类型纠正）/ 驳回、权限
   退款后开票 —— 申请后发生退款，可开票额变小，开票被拒且文案带新金额（不悄悄改金额）
-  导出       —— 12 列 CSV（UTF-8 BOM）、状态过滤、与筛选同口径
+  导出       —— 14 列 CSV（M81 在票面后插「已红冲 / 剩余可红冲」）、状态过滤、与筛选同口径
   清场       —— 只删本套订单的申请行，KPI 五项回到本套开始前的基线
 
 前置：
@@ -328,10 +328,11 @@ if not raw:
 else:
     lines = [line for line in raw.splitlines() if line.strip()]
     check("导出带 UTF-8 BOM", raw.startswith("\ufeff"), raw[:20])
-    check("导出 12 列表头",
+    check("导出 14 列表头",
           lines[0].lstrip("\ufeff") == "orderNo,statusLabel,titleTypeLabel,title,taxNo,email,"
-                                         "invoiceTypeLabel,amount,invoiceNo,issuedAt,createdAt,rejectReason",
-          lines[0][:160])
+                                         "invoiceTypeLabel,amount,redAmount,redRemain,"
+                                         "invoiceNo,issuedAt,createdAt,rejectReason",
+          lines[0][:200])
     check("导出只含筛选命中的单", len(lines) == 2 and NO_A in lines[1], str(lines)[:200])
 
 # ---------- F. 权限 ----------

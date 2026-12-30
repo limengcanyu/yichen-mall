@@ -32,9 +32,17 @@
             <div class="label">已退运费</div>
             <div class="value">{{ money(detail.refundedFreight) }}</div>
           </div>
+          <div class="amount-card">
+            <div class="label">退款合计</div>
+            <div class="value">{{ money(detail.refundedTotal) }}</div>
+          </div>
           <div class="amount-card" :class="{ warn: amountChanged(detail.invoice.amount, detail.payable) }">
             <div class="label">此刻可开票</div>
             <div class="value">{{ money(detail.payable) }}</div>
+          </div>
+          <div class="amount-card" :class="{ red: detail.invoice.redAmount > 0 }">
+            <div class="label">已红冲</div>
+            <div class="value">{{ money(detail.invoice.redAmount) }}</div>
           </div>
         </div>
 
@@ -95,9 +103,49 @@
           </div>
         </section>
 
+        <section v-if="detail.invoice.status === INVOICE_STATUS_ISSUED" class="block">
+          <div class="block-head">
+            <div class="block-title">红冲记录</div>
+            <el-tag size="small" effect="plain" :type="redTagType(detail.invoice.redStatus)">
+              {{ detail.invoice.redStatusLabel }}
+            </el-tag>
+          </div>
+          <div v-if="detail.reds.length === 0" class="empty-line">
+            <template v-if="detail.invoice.redStatus === RED_NONE">
+              订单尚未发生退款，无需红冲。
+            </template>
+            <template v-else>
+              还有 {{ money(detail.invoice.redRemain) }} 元可红冲 —— 在台账点「红冲」登记红字发票。
+            </template>
+          </div>
+          <el-table v-else :data="detail.reds" size="small" row-key="id">
+            <el-table-column label="红冲单号" min-width="140">
+              <template #default="{ row }"><span class="yc-mono">{{ row.redNo }}</span></template>
+            </el-table-column>
+            <el-table-column label="红冲金额" width="104" align="right">
+              <template #default="{ row }"><strong>{{ money(row.amount) }}</strong></template>
+            </el-table-column>
+            <el-table-column label="红字发票号" min-width="160">
+              <template #default="{ row }"><span class="yc-mono">{{ row.redInvoiceNo }}</span></template>
+            </el-table-column>
+            <el-table-column label="红冲日期" width="104">
+              <template #default="{ row }">{{ row.redDate }}</template>
+            </el-table-column>
+            <el-table-column label="原因" min-width="150" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.reason }}</template>
+            </el-table-column>
+            <el-table-column label="登记人" width="92">
+              <template #default="{ row }">{{ row.createdBy || '—' }}</template>
+            </el-table-column>
+          </el-table>
+          <div v-if="detail.reds.length > 0 && detail.invoice.redRemain > 0" class="empty-line">
+            还有 {{ money(detail.invoice.redRemain) }} 元可红冲。
+          </div>
+        </section>
+
         <div class="footnote">
           可开票额 = 实付 − 已退商品额 − 已退运费（含运费）；开票只改申请状态，不动订单、库存、积分与券。
-          已开票的申请不因后续退款回滚（红冲不在本期）。
+          开票后退款的，可红冲额 = min(票面, 退款合计) − 已红冲，红冲只登记、不改票面与票状态。
         </div>
       </template>
       <el-empty v-else description="申请不存在或已失效" />
@@ -118,6 +166,7 @@ import {
   invoiceStatusTagType,
   money,
 } from '../utils/orderInvoice'
+import { RED_NONE, redTagType } from '../utils/orderInvoiceRed'
 
 const props = defineProps<{
   modelValue: boolean
@@ -171,7 +220,7 @@ async function load() {
 }
 .amount-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 .amount-card {
@@ -183,6 +232,24 @@ async function load() {
 .amount-card.warn {
   border-color: #fde68a;
   background: #fffbeb;
+}
+.amount-card.red {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+.block-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.block-head .block-title {
+  margin-bottom: 0;
+}
+.empty-line {
+  font-size: 12px;
+  color: #94a3b8;
+  padding: 6px 2px;
 }
 .label {
   font-size: 12px;

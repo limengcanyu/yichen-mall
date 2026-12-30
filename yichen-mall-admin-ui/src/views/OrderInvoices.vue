@@ -6,7 +6,8 @@
         <p>
           买家在订单详情里提交开票申请，这里<strong>开票或驳回</strong>：金额由服务端按
           <strong>实付净额</strong>（实付 − 已退商品额 − 已退运费，含运费）重算并快照，开票时再算一遍，
-          <strong>不一致就拒</strong>——不悄悄改发票金额。开票只改申请状态，不动订单、不动库存、不碰积分。
+          <strong>不一致就拒</strong>——不悄悄改发票金额。开票只改申请状态，不动订单、不动库存、不碰积分；
+          开票后退款的，在这里<strong>登记红冲</strong>。
         </p>
       </div>
       <div class="head-actions">
@@ -36,6 +37,11 @@
           <div class="kpi-label">区间已驳回</div>
           <div class="kpi-value">{{ summary.rejectedCount }}</div>
           <div class="kpi-sub">驳回后买家可按当前净额重新申请</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">待红冲</div>
+          <div class="kpi-value">{{ summary.pendingRedCount }}</div>
+          <div class="kpi-sub">全量口径 · 区间已红冲 {{ money(summary.redAmount) }}</div>
         </div>
       </div>
 
@@ -74,7 +80,7 @@
         </div>
 
         <el-table :data="rows" row-key="id" size="small" empty-text="还没有买家申请开票">
-          <el-table-column label="订单号" min-width="176">
+          <el-table-column label="订单号" min-width="168">
             <template #default="{ row }">
               <div class="order-cell">
                 <span class="yc-mono">{{ row.orderNo }}</span>
@@ -82,7 +88,7 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="抬头" min-width="200">
+          <el-table-column label="抬头" min-width="190">
             <template #default="{ row }">
               <div class="order-cell">
                 <span class="title-line">{{ row.title }}</span>
@@ -94,20 +100,40 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="发票类型" width="120">
+          <el-table-column label="发票类型" width="104">
             <template #default="{ row }"><span class="muted">{{ row.invoiceTypeLabel }}</span></template>
           </el-table-column>
-          <el-table-column label="金额" width="110" align="right">
-            <template #default="{ row }"><strong>{{ money(row.amount) }}</strong></template>
+          <el-table-column label="金额" width="112" align="right">
+            <template #default="{ row }">
+              <div class="order-cell">
+                <strong>{{ money(row.amount) }}</strong>
+                <span v-if="redTextOf(row as OrderInvoiceRow)" class="red-text">
+                  {{ redTextOf(row as OrderInvoiceRow) }}
+                </span>
+              </div>
+            </template>
           </el-table-column>
-          <el-table-column label="状态" width="88">
+          <el-table-column label="状态" width="86">
             <template #default="{ row }">
               <el-tag size="small" effect="light" :type="invoiceStatusTagType(row.status)">
                 {{ row.statusLabel }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="发票号" min-width="168">
+          <el-table-column label="红冲" width="96">
+            <template #default="{ row }">
+              <el-tag
+                v-if="row.status === INVOICE_STATUS_ISSUED"
+                size="small"
+                effect="plain"
+                :type="redTagType(row.redStatus)"
+              >
+                {{ row.redStatusLabel }}
+              </el-tag>
+              <span v-else class="muted">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="发票号" min-width="152">
             <template #default="{ row }">
               <div v-if="row.invoiceNo" class="order-cell">
                 <span class="yc-mono">{{ row.invoiceNo }}</span>
@@ -116,9 +142,18 @@
               <span v-else class="muted">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="150" align="right">
+          <el-table-column label="操作" width="186" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openDetail(row as OrderInvoiceRow)">详情</el-button>
+              <el-button
+                link
+                type="warning"
+                :disabled="redBlockedReason(row as OrderInvoiceRow) !== ''"
+                :title="redBlockedReason(row as OrderInvoiceRow)"
+                @click="openRed(row as OrderInvoiceRow)"
+              >
+                红冲
+              </el-button>
               <el-button
                 link
                 type="primary"
@@ -164,14 +199,19 @@
           与售后额度（只算商品额）不是一个口径；申请后若发生退款，开票会被拒，让买家撤销后按新净额重提。
         </p>
         <p>
-          <strong>开票不动交易链路</strong>：不改订单状态、不回滚积分与券、不写库存流水；已开票的申请也不因后续退款回滚（红冲不在本期）。
+          <strong>开票不动交易链路</strong>：不改订单状态、不回滚积分与券、不写库存流水。
           <code>2 已驳回</code> 的原因会直接展示给买家。
+        </p>
+        <p>
+          <strong>红冲只登记、不改历史</strong>：可红冲 = min(票面, 退款合计) − 已红冲（退款合计含运费），
+          票面金额与票状态都不动，订单、资金、库存也不动；红冲单不可撤销、不可删除，记错走「再开蓝票 + 再冲」。
         </p>
       </div>
     </div>
 
     <OrderInvoiceIssueDrawer v-model="issueVisible" :invoice-id="issueId" @saved="onChanged" />
     <OrderInvoiceDetailDrawer v-model="detailVisible" :invoice-id="detailId" @changed="onChanged" />
+    <OrderInvoiceRedDrawer v-model="redVisible" :invoice="redRow" @saved="onChanged" />
   </div>
 </template>
 
@@ -190,14 +230,17 @@ import {
 } from '../api'
 import OrderInvoiceDetailDrawer from '../components/OrderInvoiceDetailDrawer.vue'
 import OrderInvoiceIssueDrawer from '../components/OrderInvoiceIssueDrawer.vue'
+import OrderInvoiceRedDrawer from '../components/OrderInvoiceRedDrawer.vue'
 import { saveBlob } from '../utils/csvExport'
 import {
+  INVOICE_STATUS_ISSUED,
   STATUS_OPTIONS,
   canIssue,
   invoiceStatusTagType,
   issueBlockedReason,
   money,
 } from '../utils/orderInvoice'
+import { redBlockedReason, redTagType, redTextOf } from '../utils/orderInvoiceRed'
 
 const pageSize = 20
 /** 「全部状态」占位：后端只认 0~3，其它值不传。 */
@@ -216,12 +259,16 @@ const summary = ref<OrderInvoiceSummary>({
   issuedCount: 0,
   issuedAmount: 0,
   rejectedCount: 0,
+  pendingRedCount: 0,
+  redAmount: 0,
 })
 
 const issueVisible = ref(false)
 const issueId = ref<number | null>(null)
 const detailVisible = ref(false)
 const detailId = ref<number | null>(null)
+const redVisible = ref(false)
+const redRow = ref<OrderInvoiceRow | null>(null)
 
 onMounted(() => {
   void load()
@@ -271,6 +318,16 @@ function openIssue(row: OrderInvoiceRow) {
 function openDetail(row: OrderInvoiceRow) {
   detailId.value = row.id
   detailVisible.value = true
+}
+
+function openRed(row: OrderInvoiceRow) {
+  const blocked = redBlockedReason(row)
+  if (blocked !== '') {
+    ElMessage.warning(blocked)
+    return
+  }
+  redRow.value = row
+  redVisible.value = true
 }
 
 async function rejectRow(row: OrderInvoiceRow) {
@@ -324,8 +381,8 @@ async function exportAll() {
 }
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
 }
 .kpi-card {
   padding: 12px 14px;
@@ -390,6 +447,11 @@ async function exportAll() {
 }
 .muted {
   color: #94a3b8;
+}
+.red-text {
+  font-size: 11px;
+  color: #b45309;
+  font-variant-numeric: tabular-nums;
 }
 .pager {
   margin-top: 10px;
