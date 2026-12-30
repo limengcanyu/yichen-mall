@@ -499,3 +499,58 @@ export interface RefundReturnTrace {
 export function refundReturnTraces(refundId: number | string): Promise<RefundReturnTrace> {
   return api.get(`/refunds/${refundId}/return-traces`) as any
 }
+
+/* ---------------- 订单开票（M78，销项发票） ---------------- */
+
+/** 申请状态：0 待开票 / 1 已开票 / 2 已驳回 / 3 已撤销。 */
+export interface OrderInvoice {
+  id: number
+  orderId: number
+  orderNo: string
+  titleType: number
+  titleTypeLabel: string
+  title: string
+  taxNo?: string | null
+  email: string
+  invoiceType: number
+  invoiceTypeLabel: string
+  amount: number
+  status: number
+  statusLabel: string
+  invoiceNo?: string | null
+  invoiceUrl?: string | null
+  issuedAt?: string | null
+  issuedBy?: string | null
+  rejectReason?: string | null
+  rejectedAt?: string | null
+  canceledAt?: string | null
+  remark?: string | null
+  createdAt?: string | null
+}
+
+export interface OrderInvoiceApplyBody {
+  titleType: number
+  title: string
+  taxNo?: string
+  email: string
+  invoiceType: number
+  remark?: string
+}
+
+/** 订单当前有效申请（待开票 / 已开票），没有则 null。 */
+export function orderInvoiceCurrent(orderId: number | string): Promise<OrderInvoice | null> {
+  return api.get(`/orders/${orderId}/invoice`) as any
+}
+
+/** 申请开票：金额由服务端按实付净额重算，前端不传金额。 */
+export function applyOrderInvoice(
+  orderId: number | string,
+  body: OrderInvoiceApplyBody,
+): Promise<OrderInvoice> {
+  return api.post(`/orders/${orderId}/invoice`, body) as any
+}
+
+/** 撤销申请：只有待开票可撤。 */
+export function cancelOrderInvoice(id: number): Promise<OrderInvoice> {
+  return api.post(`/order-invoices/${id}/cancel`) as any
+}

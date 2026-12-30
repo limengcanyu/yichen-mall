@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-75-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.75.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.75.0
+          name: v0.75.0 · 订单开票（买家要票，有落点了）
+          body_path: docs/RELEASE_NOTES_v0.75.0.md
+
   release-v0-74-0:
     runs-on: ubuntu-latest
     steps:

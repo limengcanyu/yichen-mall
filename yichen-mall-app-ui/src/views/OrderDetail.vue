@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
 import { api, orderCommentState, orderTraces, refundReturnTraces } from '../api'
+import OrderInvoiceCard from '../components/OrderInvoiceCard.vue'
 import { formatPrice } from '../utils/money'
 import { refundedFreightText } from '../utils/freight'
 import {
@@ -829,6 +830,15 @@ onMounted(async () => {
         <span>备注</span><span>{{ order.remark }}</span>
       </div>
     </div>
+
+    <OrderInvoiceCard
+      v-if="order"
+      :order-id="order.id"
+      :order-status="order.status"
+      :pay-amount="order.payAmount || 0"
+      :refunded-amount="order.refundedAmount || 0"
+      :refunded-freight="order.refundedFreight || 0"
+    />
 
     <div style="height: 70px"></div>
     <div class="action-bar">

@@ -3,6 +3,33 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.75.0] - 2026-12-30
+
+### Added
+
+- **订单开票（M78）** —— M77 只解决进项（供应商开票给我们），买家侧「我要发票」完全不存在：没有入口、没有台账、抬头每次重问。本版补销项：买家在订单详情提交开票申请，商家在管理端开票或驳回，**可开票金额 = 实付 − 已退商品额 − 已退运费**（含运费的价税合计口径），对标 SAP `VF01` / 京东「我要发票」的单据语义。
+- **`V55__order_invoice.sql`**：单表 `oms_order_invoice`（`order_id` / `order_no` / `user_id` / `title_type` 1 个人 2 企业 / `title` ≤64 / `tax_no` / `email` / `invoice_type` 1 电普 2 专票 / `amount` / `status` 0 待开票 1 已开票 2 已驳回 3 已撤销 / `invoice_no` ≤64 / `invoice_url` ≤512 / `issued_at` / `issued_by` / `reject_reason` ≤100 / `rejected_at` / `rejected_by` / `canceled_at` / `remark` ≤200），3 条索引（按订单看状态、按状态看时间、按买家看历史），**不建带 `deleted` 的唯一键**，「一张订单同时只允许一张有效申请」由 Service 现查。
+- **可开票金额唯一算式**：`payable = max(pay_amount − refunded_amount − refunded_freight, 0)`，**含运费**；与售后额度 `goodsPayable = pay_amount − freight_amount` 是两个口径、两份算式。申请时落 `amount` 快照，**开票时重算并与快照按分比对，不等即拒绝**（「该订单已发生退款，可开票金额已变为 X 元，请让买家撤销后重新申请」），不悄悄改发票金额。
+- **申请条件**：订单归属本人、`pay_time` 非空、`status ∈ {1,2,3}`、`payable > 0`、该订单无 `status ∈ {0,1}` 的申请；退款中 / 已退款直接拒绝。企业税号 15~20 位字母数字、统一转大写、必填，个人必须为空；个人只能开普票；邮箱必填并校验格式。
+- **状态机全部条件 UPDATE**（`eq(status, 0)`，0 行回查报「申请状态已变化，请刷新后重试」）：`0 → 1` 开票、`0 → 2` 驳回（原因 2~100 字）、`0 → 3` 买家撤销；2 / 3 为终态，可重新申请。
+- **不动交易链路**：不动订单状态、不动库存、不写 `pms_stock_log`、不回滚积分与券；**已开票不因后续退款回滚**（红冲不在本期）。
+- **买家 4 端点**：`POST/GET /api/orders/{orderId}/invoice`、`GET /api/order-invoices`、`POST /api/order-invoices/{id}/cancel`。
+- **管理端 6 端点** `/api/admin/order-invoices`：`GET`（状态 / 区间 / 关键词 / 分页）、`/summary`（待开票件数与金额 + 区间已开票 / 已驳回）、`/{id}`、`POST /{id}/issue`、`POST /{id}/reject`、`/export`（12 列 CSV + BOM，>5000 行拒绝）。
+- **管理端「订单开票」独立页**（`#/order-invoices`，菜单挂「数据导出」之后）：4 KPI + 状态页签 + 日期区间与关键词筛选 + 9 列台账 + 分页 + 导出 + 四段口径脚注；560px 开票抽屉（申请快照 + 申请金额 / 此刻可开金额双卡 + 金额漂移红色 banner）、760px 详情抽屉（四金额卡 + 申请 / 开票 / 驳回 / 撤销记录）。
+- **H5 发票卡**：订单详情「订单信息」后新增发票块（可开票金额 + 申请入口 / 已开票展示发票号 / 日期 / 类型 / 金额 / 邮箱 / 下载链接 / 已驳回文案 / 撤销），申请走底部弹层（个人 / 企业、税号、邮箱、普票 / 专票、备注）。
+
+### Fixed
+
+- **`/summary` 不带日期时区间计数恒为 0**：`Range` 时间下界为空时 SQL 变成 `created_at >= NULL` 恒假，真机上「区间已开票 / 区间已驳回」明明各有一张却都显示 0；改为不带日期默认「本月 1 日 ~ 今天」，并补 `summaryDefaultsToThisMonthWhenNoRange` 单测钉住分界。
+- **日期解析用 `String` + STRICT**：`LocalDate` 直接绑定非法值会被兜成 HTTP 500（M60 同坑）；`uuuu-MM-dd` + `ResolverStyle.STRICT` 才不会把 `2026-02-30` 悄悄解成 2 月 28 日。
+
+### 测试与验收
+
+- 后端 `OrderInvoiceServiceTest` **58 例**（金额口径、全量文案、状态机 0 行、导出 12 列与 5001 行拒绝、日期严格解析、KPI 默认区间）；全量 `mvn clean verify` **1972 例**，JaCoCo 行 **86.8%** / 分支 **74.5%**，checkstyle + spotless 全过。
+- 管理端四连：eslint / vitest **54 文件 795 例** / `vue-tsc --noEmit` / build；`utils/orderInvoice.ts` 22 例单测。H5：vitest **25 文件 306 例**、build 通过。
+- 第 54 套 e2e `scripts/order_invoice_e2e.py` **54 项**（真实下单 + Mock 支付 / 五类校验 / 撤销 / 重申请 / 台账与 KPI / 开票三条非法输入 / 申请后退款再开票被拒 / 驳回后重申请 / 导出 12 列带 BOM / 权限 / 清场回基线），累计 **54 套 3930 项**。
+- schema 到 **V55**，详细设计见 `docs/设计_M78-订单开票.md`。
+
 ## [0.74.0] - 2026-12-29
 
 ### Added

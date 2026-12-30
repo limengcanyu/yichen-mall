@@ -3185,3 +3185,104 @@ export function exportPurchaseInvoiceCsv(params: PurchaseInvoiceQuery = {}): Pro
   if (params.keyword) query.keyword = params.keyword
   return downloadCsvExport('/api/admin/purchase-invoices/export', query)
 }
+
+// ---------------------------------------------------------------- 订单开票（M78）
+
+/** 申请状态：0 待开票 / 1 已开票 / 2 已驳回 / 3 已撤销（后两个是终态，可重新申请）。 */
+export type OrderInvoiceStatus = 0 | 1 | 2 | 3
+
+export interface OrderInvoiceRow {
+  id: number
+  orderId: number
+  orderNo: string
+  titleType: number
+  titleTypeLabel: string
+  title: string
+  taxNo: string | null
+  email: string
+  invoiceType: number
+  invoiceTypeLabel: string
+  amount: number
+  status: OrderInvoiceStatus
+  statusLabel: string
+  invoiceNo: string | null
+  invoiceUrl: string | null
+  issuedAt: string | null
+  issuedBy: string | null
+  rejectReason: string | null
+  rejectedAt: string | null
+  rejectedBy: string | null
+  canceledAt: string | null
+  remark: string | null
+  createdAt: string
+}
+
+/** 管理端详情：申请 + 订单四金额 + **此刻**可开票额（与 amount 不一致说明申请后发生了退款）。 */
+export interface OrderInvoiceDetail {
+  invoice: OrderInvoiceRow
+  payAmount: number | null
+  refundedAmount: number | null
+  refundedFreight: number | null
+  payable: number
+  orderStatus: number
+  orderStatusLabel: string
+}
+
+export interface OrderInvoiceSummary {
+  pendingCount: number
+  pendingAmount: number
+  issuedCount: number
+  issuedAmount: number
+  rejectedCount: number
+}
+
+export interface OrderInvoiceQuery {
+  status?: number
+  keyword?: string
+  from?: string
+  to?: string
+  pageNo?: number
+  pageSize?: number
+}
+
+export interface OrderInvoicePage {
+  total: number
+  records: OrderInvoiceRow[]
+}
+
+/** 管理端台账：倒序，keyword 同时匹配订单号 / 抬头 / 发票号。 */
+export function adminOrderInvoiceList(params: OrderInvoiceQuery = {}): Promise<OrderInvoicePage> {
+  return api.get('/admin/order-invoices', { params }) as any
+}
+
+/** KPI：待开票看全量，已开票 / 已驳回只算区间内创建的申请。 */
+export function adminOrderInvoiceSummary(params: { from?: string; to?: string } = {}): Promise<OrderInvoiceSummary> {
+  return api.get('/admin/order-invoices/summary', { params }) as any
+}
+
+export function adminOrderInvoiceDetail(id: number): Promise<OrderInvoiceDetail> {
+  return api.get(`/admin/order-invoices/${id}`) as any
+}
+
+/** 开票：金额服务端重算比对，不一致直接拒绝（409 之外一律 code 1000 中文文案）。 */
+export function adminOrderInvoiceIssue(
+  id: number,
+  body: { invoiceNo: string; invoiceType?: number; issuedAt?: string; invoiceUrl?: string },
+): Promise<OrderInvoiceRow> {
+  return api.post(`/admin/order-invoices/${id}/issue`, body) as any
+}
+
+/** 驳回：原因 2~100 字，会展示给买家。 */
+export function adminOrderInvoiceReject(id: number, body: { reason: string }): Promise<OrderInvoiceRow> {
+  return api.post(`/admin/order-invoices/${id}/reject`, body) as any
+}
+
+/** 台账 CSV 导出（12 列，不走 R<T>）。 */
+export function exportOrderInvoiceCsv(params: OrderInvoiceQuery = {}): Promise<CsvFileResult> {
+  const query: Record<string, string> = {}
+  if (params.status !== undefined) query.status = String(params.status)
+  if (params.from) query.from = params.from
+  if (params.to) query.to = params.to
+  if (params.keyword) query.keyword = params.keyword
+  return downloadCsvExport('/api/admin/order-invoices/export', query)
+}

@@ -161,6 +161,11 @@ const router = createRouter({
           meta: { title: '数据导出' },
         },
         {
+          path: 'order-invoices',
+          component: () => import('./views/OrderInvoices.vue'),
+          meta: { title: '订单开票' },
+        },
+        {
           path: 'settlements',
           component: () => import('./views/Settlements.vue'),
           meta: { title: '店铺结算' },
