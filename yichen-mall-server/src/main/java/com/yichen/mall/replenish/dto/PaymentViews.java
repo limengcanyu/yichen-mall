@@ -47,6 +47,8 @@ public final class PaymentViews {
             @Schema(description = "明细行 ID", example = "15") Long id,
             @Schema(description = "到货单 ID（应付主键）", example = "31") Long receiptId,
             @Schema(description = "到货单号", example = "RR20261227000001") String receiptNo,
+            @Schema(description = "冲销的采购发票 ID（M80）；历史无票付款为 null", example = "3") Long invoiceId,
+            @Schema(description = "供应商发票号（M80）；历史无票付款为 null", example = "FP20261228001") String invoiceNo,
             @Schema(description = "本行冲销金额", example = "600.00") BigDecimal amount) {
     }
 

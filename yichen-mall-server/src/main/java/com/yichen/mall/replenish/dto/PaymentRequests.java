@@ -48,10 +48,17 @@ public final class PaymentRequests {
             @Valid List<Item> items) {
     }
 
-    /** 一行冲销：冲哪张到货单、这次付多少。 */
+    /**
+     * 一行冲销：冲哪张到货单（M80 起见票付款还要指定哪张票）、这次付多少。
+     *
+     * <p>供应商开启见票付款时 {@code invoiceId} 必填、未开启时必须为空，由服务层校验
+     * （DTO 管不了「取决于另一张表」的条件）。
+     */
     public record Item(
             @Schema(description = "到货单 ID（应付主键）", example = "31")
             @NotNull(message = "请选择到货单") Long receiptId,
+            @Schema(description = "冲销的采购发票 ID（M80）：供应商开启见票付款时必填，否则必须为空",
+                    example = "3") Long invoiceId,
             @Schema(description = "本次冲销金额（0.01 ~ 该单未付额，最多两位小数）", example = "600.00")
             @NotNull(message = "请填写本次付款金额")
             @DecimalMin(value = "0.01", message = "本次付款金额必须大于 0")

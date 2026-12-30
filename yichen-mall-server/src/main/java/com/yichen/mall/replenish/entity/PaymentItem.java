@@ -11,6 +11,9 @@ import java.time.LocalDateTime;
 /**
  * 付款冲销明细（M71）：一行 = 一笔钱冲一张到货单（一条应付）。
  *
+ * <p>M80 起多了 {@code invoiceId}：见票付款的供应商按票付钱，
+ * 一行 = 「这张票在这张到货单上的这一笔钱」；未开启见票付款的供应商恒为空（老行为不变）。
+ *
  * <p>撤销付款时本表不动——金额统计按付款单 {@code status} 过滤，明细列是「当时冲了哪几张单」的留痕。
  */
 @TableName("pms_payment_item")
@@ -26,6 +29,9 @@ public class PaymentItem {
 
     /** 到货单号快照（少一次 join） */
     private String receiptNo;
+
+    /** 冲销的采购发票 ID（M80 见票付款必填；未开启见票付款的供应商恒为 null） */
+    private Long invoiceId;
 
     private BigDecimal amount;
 
@@ -68,6 +74,14 @@ public class PaymentItem {
 
     public void setReceiptNo(String receiptNo) {
         this.receiptNo = receiptNo;
+    }
+
+    public Long getInvoiceId() {
+        return invoiceId;
+    }
+
+    public void setInvoiceId(Long invoiceId) {
+        this.invoiceId = invoiceId;
     }
 
     public BigDecimal getAmount() {

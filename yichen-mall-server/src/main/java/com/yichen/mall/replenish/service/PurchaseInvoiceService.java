@@ -12,10 +12,12 @@ import com.yichen.mall.replenish.dto.PurchaseInvoiceRequests;
 import com.yichen.mall.replenish.dto.PurchaseInvoiceViews;
 import com.yichen.mall.replenish.entity.PurchaseInvoice;
 import com.yichen.mall.replenish.entity.PurchaseInvoiceItem;
+import com.yichen.mall.replenish.mapper.InvoicePaidRow;
 import com.yichen.mall.replenish.mapper.InvoiceSummaryRow;
 import com.yichen.mall.replenish.mapper.OpenReceiptRow;
 import com.yichen.mall.replenish.mapper.OpenReceiptTotalsRow;
 import com.yichen.mall.replenish.mapper.PayableQueryMapper;
+import com.yichen.mall.replenish.mapper.PaymentPairRow;
 import com.yichen.mall.replenish.mapper.PurchaseInvoiceItemMapper;
 import com.yichen.mall.replenish.mapper.PurchaseInvoiceMapper;
 import com.yichen.mall.replenish.mapper.PurchaseInvoiceQueryMapper;
@@ -72,6 +74,8 @@ public class PurchaseInvoiceService {
     private static final int MAX_REMARK = 255;
     private static final int MAX_VOID_REASON = 100;
     private static final int MAX_OPEN_RECEIPTS = 200;
+    /** 选票清单上限（M80）：一次付款最多冲 50 行，200 条够勾。 */
+    private static final int MAX_PAYMENT_OPTIONS = 200;
     private static final long EXPORT_LIMIT = 5000;
     private static final long DEFAULT_PAGE_SIZE = 20;
 
@@ -112,9 +116,10 @@ public class PurchaseInvoiceService {
                 .orderByDesc(PurchaseInvoice::getInvoiceDate)
                 .orderByDesc(PurchaseInvoice::getId);
         Page<PurchaseInvoice> page = invoiceMapper.selectPage(new Page<>(pn, ps), wrapper);
+        Map<Long, BigDecimal> paid = paidOf(page.getRecords().stream().map(PurchaseInvoice::getId).toList());
         List<PurchaseInvoiceViews.Row> records = new ArrayList<>();
         for (PurchaseInvoice invoice : page.getRecords()) {
-            records.add(toRow(invoice));
+            records.add(toRow(invoice, paid.get(invoice.getId())));
         }
         return PageResult.of(page.getTotal(), records);
     }
@@ -155,6 +160,14 @@ public class PurchaseInvoiceService {
                 .orderByAsc(PurchaseInvoiceItem::getId));
         Map<Long, ReceiptAmountRow> amounts = receiptAmountsOf(items.stream()
                 .map(PurchaseInvoiceItem::getReceiptId).toList());
+        // 票对已付（M80）：一次取回本票在各到货单上的付款，供详情逐行展示
+        Map<Long, BigDecimal> pairPaid = new LinkedHashMap<>();
+        if (!items.isEmpty()) {
+            for (PaymentPairRow pair : queryMapper.selectPaymentPairs(List.of(id),
+                    items.stream().map(PurchaseInvoiceItem::getReceiptId).toList())) {
+                pairPaid.put(pair.receiptId(), scale(pair.pairPaidAmount()));
+            }
+        }
         List<PurchaseInvoiceViews.Line> lines = new ArrayList<>();
         for (PurchaseInvoiceItem item : items) {
             ReceiptAmountRow amount = amounts.get(item.getReceiptId());
@@ -165,10 +178,11 @@ public class PurchaseInvoiceService {
                     : scale(payable.subtract(invoiced.subtract(invoiceAmount)));
             BigDecimal diffAfter = payable == null ? null : scale(invoiced.subtract(payable));
             lines.add(new PurchaseInvoiceViews.Line(item.getId(), item.getReceiptId(), item.getReceiptNo(),
-                    invoiceAmount, payable == null ? null : scale(payable), invoiced, openBefore, diffAfter));
+                    invoiceAmount, payable == null ? null : scale(payable), invoiced, openBefore, diffAfter,
+                    pairPaid.getOrDefault(item.getReceiptId(), BigDecimal.ZERO)));
         }
-        return new PurchaseInvoiceViews.Detail(toRow(invoice), lines, invoice.getVoidedAt(),
-                invoice.getVoidReason(), invoice.getVoidedBy());
+        return new PurchaseInvoiceViews.Detail(toRow(invoice, paidOf(List.of(id)).get(id)), lines,
+                invoice.getVoidedAt(), invoice.getVoidReason(), invoice.getVoidedBy());
     }
 
     /** 可开票到货单：按到货时间升序（先到的先开），金额待补的不进清单。 */
@@ -518,13 +532,63 @@ public class PurchaseInvoiceService {
         return value == null ? null : value.setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP);
     }
 
-    private static PurchaseInvoiceViews.Row toRow(PurchaseInvoice invoice) {
+    /**
+     * 发票台账一行（M80 起带已付维度）。
+     *
+     * <p>已付只算有效付款单（{@code status = 0}）；未付与付款状态在这里现算，表里不存第二份。
+     * 作废票不参与付款，未付恒等于票额（哪怕之前付过钱——那笔钱属于「票作废前」，
+     * 仍留在付款单上，不在这里回滚）。
+     */
+    private static PurchaseInvoiceViews.Row toRow(PurchaseInvoice invoice, BigDecimal paid) {
         int status = invoice.getStatus() == null ? PurchaseInvoice.ACTIVE : invoice.getStatus();
+        BigDecimal amount = scale(invoice.getAmount());
+        BigDecimal settled = scale(paid == null ? BigDecimal.ZERO : paid);
+        int payStatus = status == 2 ? PurchaseInvoiceViews.PAY_STATUS_UNPAID
+                : PurchaseInvoiceViews.payStatusOf(amount, settled);
         return new PurchaseInvoiceViews.Row(invoice.getId(), invoice.getInvoiceNo(), invoice.getSupplierId(),
-                invoice.getSupplierName(), invoice.getInvoiceDate(), scale(invoice.getAmount()),
+                invoice.getSupplierName(), invoice.getInvoiceDate(), amount,
                 scale(invoice.getTaxRate()), scale(invoice.getTaxAmount()), scale(invoice.getTotalAmount()),
                 invoice.getItemCount() == null ? 0 : invoice.getItemCount(), status,
                 PurchaseInvoiceViews.statusLabelOf(status), invoice.getRemark(), invoice.getCreatedBy(),
-                invoice.getCreatedAt());
+                invoice.getCreatedAt(), settled, PurchaseInvoiceViews.unpaidOf(status, amount, settled),
+                payStatus, PurchaseInvoiceViews.payStatusLabelOf(payStatus));
+    }
+
+    /** 一次 IN 取回这批发票的已付合计（不给每张票多查一次）。 */
+    private Map<Long, BigDecimal> paidOf(List<Long> invoiceIds) {
+        Map<Long, BigDecimal> map = new LinkedHashMap<>();
+        if (invoiceIds == null || invoiceIds.isEmpty()) {
+            return map;
+        }
+        for (InvoicePaidRow row : queryMapper.selectInvoicePaid(invoiceIds)) {
+            map.put(row.invoiceId(), scale(row.paidAmount() == null ? BigDecimal.ZERO : row.paidAmount()));
+        }
+        return map;
+    }
+
+    /**
+     * 见票付款的选票清单（M80）：某供应商当前还能付的票对。
+     *
+     * <p>可付上限只有一份算式：票级 {@code 票额 − 本票对已付}、单级 {@code min(应付, 已开票) − 已付}，
+     * 两者取小（{@code payableNow}）。单级那一份直接复用 {@code PurchasePaymentService.invoiceCapOf}，
+     * 不在发票域再写一遍。
+     */
+    public PurchaseInvoiceViews.PaymentOptions paymentOptions(Long supplierId, String keyword, Integer limit) {
+        String kw = normalizeKeyword(keyword);
+        int size = limit == null ? 50 : Math.min(Math.max(limit, 1), MAX_PAYMENT_OPTIONS);
+        List<PurchaseInvoiceViews.PaymentOption> records = new ArrayList<>();
+        for (PaymentPairRow pair : queryMapper.selectPaymentOptions(supplierId, kw, size)) {
+            BigDecimal invoiceAmount = scale(pair.invoiceAmount());
+            BigDecimal pairPaid = scale(pair.pairPaidAmount());
+            BigDecimal invoiceOpen = invoiceAmount.subtract(pairPaid).max(BigDecimal.ZERO)
+                    .setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP);
+            BigDecimal receiptCap = PurchasePaymentService.invoiceCapOf(pair.payableAmount(),
+                    scale(pair.invoicedAmount()), scale(pair.receiptPaidAmount()));
+            BigDecimal payableNow = invoiceOpen.min(receiptCap);
+            records.add(new PurchaseInvoiceViews.PaymentOption(pair.receiptId(), pair.receiptNo(),
+                    pair.arrivedAt(), pair.supplierId(), pair.supplierName(), pair.invoiceId(), pair.invoiceNo(),
+                    pair.invoiceDate(), invoiceAmount, pairPaid, invoiceOpen, payableNow));
+        }
+        return new PurchaseInvoiceViews.PaymentOptions(records);
     }
 }

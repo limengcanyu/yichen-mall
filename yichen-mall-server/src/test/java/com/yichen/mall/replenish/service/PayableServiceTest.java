@@ -118,7 +118,7 @@ class PayableServiceTest {
     void rowCarriesStatusLabelAndOverdue() {
         PayableViews.Row row = PayableService.toRow(row(1L, 1L, new BigDecimal("1180.00"),
                 new BigDecimal("600.00"), LocalDate.of(2026, 12, 20), 0), TODAY,
-                new PayableViews.Invoice(new BigDecimal("600.00"), "FP20261226000001"));
+                new PayableViews.Invoice(new BigDecimal("600.00"), "FP20261226000001", 0));
         assertEquals(PayableViews.STATUS_PARTIAL, row.status());
         assertEquals("部分已付", row.statusLabel());
         assertEquals(new BigDecimal("580.00"), row.unpaidAmount());
@@ -310,7 +310,7 @@ class PayableServiceTest {
     void rowCarriesInvoiceColumns() {
         PayableViews.Row row = PayableService.toRow(row(1L, 1L, new BigDecimal("1180.00"),
                 new BigDecimal("600.00"), LocalDate.of(2026, 12, 20), 0), TODAY,
-                new PayableViews.Invoice(new BigDecimal("600.00"), "FP20261226000001"));
+                new PayableViews.Invoice(new BigDecimal("600.00"), "FP20261226000001", 0));
 
         assertEquals(new BigDecimal("600.00"), row.invoicedAmount());
         assertEquals(new BigDecimal("580.00"), row.openInvoiceAmount());

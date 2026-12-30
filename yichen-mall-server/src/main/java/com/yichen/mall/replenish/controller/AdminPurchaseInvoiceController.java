@@ -78,6 +78,21 @@ public class AdminPurchaseInvoiceController {
         return R.ok(invoiceService.openReceipts(supplierId, keyword, limit));
     }
 
+    @Operation(summary = "见票付款选票清单（M80）",
+            description = "某供应商当前还能按票付的「票对」：一行 = 一张有效发票 × 一张到货单。"
+                    + "payableNow = min(票级剩余 = 开票额 − 该票对该单已付, 单级剩余 = min(应付, 已开票) − 该单已付)，"
+                    + "只出 payableNow > 0 的行；按到货时间升序、同单按发票 id 升序，默认 50 行、上限 200。"
+                    + "付款登记要求 invoiceId 必填时，前端用这份清单让用户按票勾选。")
+    @GetMapping("/payment-options")
+    public R<PurchaseInvoiceViews.PaymentOptions> paymentOptions(
+            @Parameter(description = "供应商 ID；不传 = 全部供应商") @RequestParam(required = false) Long supplierId,
+            @Parameter(description = "关键词：到货单号 / 供应商名 / 发票号，最多 32 字")
+            @RequestParam(required = false) String keyword,
+            @Parameter(description = "最多返回行数，1~200", example = "50") @RequestParam(required = false)
+            Integer limit) {
+        return R.ok(invoiceService.paymentOptions(supplierId, keyword, limit));
+    }
+
     @Operation(summary = "发票详情",
             description = "头 + 逐到货单明细：本行开票额、该单入库金额、累计开票额、开票前待开票额、累计价差；"
                     + "作废信息（时间 / 人 / 原因）在详情里。")

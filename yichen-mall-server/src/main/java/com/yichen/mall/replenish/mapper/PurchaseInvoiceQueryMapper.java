@@ -43,6 +43,42 @@ public interface PurchaseInvoiceQueryMapper {
     /** 到货单骨架 + 已开票：{@code v} 到货单、{@code o} 补货单、{@code a} 应付金额、{@code p} 已付、{@code f} 已开票。 */
     String OPEN_FROM = PayableQueryMapper.RECEIPT_FROM + INVOICE_JOIN;
 
+    /**
+     * 票对（M80）：在 {@link #OPEN_FROM} 后面挂「有效发票明细 + 该票对已付」。
+     *
+     * <p>{@code pp} 只算有效付款单，键是 {@code (receipt_id, invoice_id)}——
+     * 同一张票跨多张到货单时，各票对各算各的，不互相抵消。
+     */
+    String PAIR_JOIN = """
+            JOIN pms_purchase_invoice_item ii ON ii.receipt_id = v.id AND ii.deleted = 0
+            JOIN pms_purchase_invoice inv ON inv.id = ii.invoice_id AND inv.deleted = 0 AND inv.status = 1
+            LEFT JOIN (SELECT pi.receipt_id AS receipt_id,
+                              pi.invoice_id AS invoice_id,
+                              SUM(pi.amount) AS paid
+                       FROM pms_payment_item pi
+                       JOIN pms_payment pm ON pm.id = pi.payment_id AND pm.deleted = 0 AND pm.status = 0
+                       WHERE pi.deleted = 0
+                       GROUP BY pi.receipt_id, pi.invoice_id) pp
+                   ON pp.receipt_id = v.id AND pp.invoice_id = ii.invoice_id
+            """;
+
+    /** 票对的公共列（顺序与 {@link PaymentPairRow} 严格一致）。 */
+    String PAIR_COLUMNS = """
+            SELECT v.id AS receipt_id,
+                   v.receipt_no AS receipt_no,
+                   v.arrived_at AS arrived_at,
+                   o.supplier_id AS supplier_id,
+                   o.supplier_name AS supplier_name,
+                   inv.id AS invoice_id,
+                   inv.invoice_no AS invoice_no,
+                   inv.invoice_date AS invoice_date,
+                   ii.invoice_amount AS invoice_amount,
+                   COALESCE(pp.paid, 0) AS pair_paid_amount,
+                   a.amount AS payable_amount,
+                   COALESCE(f.invoiced, 0) AS invoiced_amount,
+                   COALESCE(p.paid, 0) AS receipt_paid_amount
+            """;
+
     /** 可开票清单与合计共用的筛选（金额待补的单不进清单）。 */
     String OPEN_WHERE = """
             WHERE o.deleted = 0
@@ -123,6 +159,108 @@ public interface PurchaseInvoiceQueryMapper {
             </script>
             """)
     List<ReceiptInvoiceNoRow> selectReceiptInvoiceNos(@Param("ids") Collection<Long> ids);
+
+    /**
+     * 指定票对的原料（M80 付款登记校验用）：按发票集合 × 到货单集合取回，
+     * 两个集合都为空时返回空（Service 不调）。
+     */
+    @Select("""
+            <script>
+            """ + PAIR_COLUMNS + OPEN_FROM + PAIR_JOIN + """
+            WHERE o.deleted = 0
+              AND ii.invoice_id IN
+              <foreach collection="invoiceIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+              AND ii.receipt_id IN
+              <foreach collection="receiptIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<PaymentPairRow> selectPaymentPairs(@Param("invoiceIds") Collection<Long> invoiceIds,
+                                            @Param("receiptIds") Collection<Long> receiptIds);
+
+    /**
+     * 见票付款的选票清单（M80）：某供应商当前还能付的票对，按到货时间升序、同日按发票 id 升序。
+     *
+     * <p>只出「票还欠着、到货单也还欠着」的行；{@code payableNow} 不在 SQL 里算，
+     * 由 Service 用同一套算式现算（避免第二份口径）。
+     */
+    @Select("""
+            <script>
+            """ + PAIR_COLUMNS + OPEN_FROM + PAIR_JOIN + """
+            WHERE o.deleted = 0
+              AND a.amount IS NOT NULL AND a.amount &gt; 0
+              AND ii.invoice_amount - COALESCE(pp.paid, 0) &gt; 0
+              AND a.amount - COALESCE(p.paid, 0) &gt; 0
+              AND (inv.supplier_id IS NULL OR inv.supplier_id = o.supplier_id)
+            <if test="supplierId != null">
+                AND o.supplier_id = #{supplierId}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (v.receipt_no LIKE CONCAT('%', #{keyword}, '%')
+                     OR o.supplier_name LIKE CONCAT('%', #{keyword}, '%')
+                     OR inv.invoice_no LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            ORDER BY v.arrived_at ASC, v.id ASC, inv.id ASC
+            LIMIT #{limit}
+            </script>
+            """)
+    List<PaymentPairRow> selectPaymentOptions(@Param("supplierId") Long supplierId,
+                                              @Param("keyword") String keyword,
+                                              @Param("limit") int limit);
+
+    /** 发票号（M80 付款记录展示用）：一次 IN 取回，按 id 索引。 */
+    @Select("""
+            <script>
+            SELECT id, invoice_no
+            FROM pms_purchase_invoice
+            WHERE deleted = 0
+              AND id IN
+              <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<InvoiceNoRow> selectInvoiceNos(@Param("ids") Collection<Long> ids);
+
+    /** 发票维度的已付合计（M80）：一次 IN，只算有效付款单。 */
+    @Select("""
+            <script>
+            SELECT pi.invoice_id AS invoice_id,
+                   COALESCE(SUM(pi.amount), 0) AS paid_amount
+            FROM pms_payment_item pi
+            JOIN pms_payment pm ON pm.id = pi.payment_id AND pm.deleted = 0 AND pm.status = 0
+            WHERE pi.deleted = 0
+              AND pi.invoice_id IN
+              <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            GROUP BY pi.invoice_id
+            </script>
+            """)
+    List<InvoicePaidRow> selectInvoicePaid(@Param("ids") Collection<Long> ids);
+
+    /**
+     * 每张到货单「未付清的有效票数」（M80 台账发票列小字）：按票对判（票额 &gt; 该票对已付）。
+     *
+     * <p>一票多单时各单各判，所以这里按 {@code ii.id} 分组再按到货单计数。
+     */
+    @Select("""
+            <script>
+            SELECT t.receipt_id AS receipt_id, COUNT(*) AS unpaid_count
+            FROM (SELECT ii.receipt_id AS receipt_id,
+                         ii.invoice_amount AS amount,
+                         COALESCE(SUM(CASE WHEN pm.id IS NOT NULL THEN pi.amount ELSE 0 END), 0) AS paid
+                  FROM pms_purchase_invoice_item ii
+                  JOIN pms_purchase_invoice inv
+                    ON inv.id = ii.invoice_id AND inv.deleted = 0 AND inv.status = 1
+                  LEFT JOIN pms_payment_item pi
+                    ON pi.invoice_id = ii.invoice_id AND pi.receipt_id = ii.receipt_id AND pi.deleted = 0
+                  LEFT JOIN pms_payment pm
+                    ON pm.id = pi.payment_id AND pm.deleted = 0 AND pm.status = 0
+                  WHERE ii.deleted = 0
+                    AND ii.receipt_id IN
+                    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+                  GROUP BY ii.id, ii.receipt_id, ii.invoice_amount) t
+            WHERE t.paid &lt; t.amount
+            GROUP BY t.receipt_id
+            </script>
+            """)
+    List<ReceiptUnpaidInvoiceRow> selectUnpaidInvoiceCounts(@Param("ids") Collection<Long> ids);
 
     /**
      * 可开票到货单：按到货时间升序（先到的先开票），最多 {@code limit} 条。

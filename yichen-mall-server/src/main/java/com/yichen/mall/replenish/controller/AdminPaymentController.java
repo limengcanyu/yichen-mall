@@ -50,11 +50,13 @@ public class AdminPaymentController {
         return R.ok(paymentService.list(supplierId, keyword, pageNo, pageSize));
     }
 
-    @Operation(summary = "登记付款",
-            description = "冲销明细 1~50 行、同一到货单只能出现一次；每行金额不得超过该单未付额（超额给可付金额）；"
-                    + "到货单必须属于所选供应商，未指定供应商的到货单不能付款；"
-                    + "金额待补（有入库行缺成本价）的到货单禁止付款。付款时间不晚于当前时间。"
-                    + "不改库存、不写库存流水。")
+    @Operation(summary = "登记付款（M80 起按票冲销）",
+            description = "冲销明细 1~50 行；开启见票付款的供应商每行必须带 invoiceId（该票已开在本到货单上），"
+                    + "未开启的必须不带，混传直接拒绝。同一「票 × 到货单」只能出现一次（未开启时同一到货单只能一次）。"
+                    + "两层上限取小：票级「票额 − 该票对本单已付」与单级「min(应付, 已开票) − 已付」，"
+                    + "超额给可付金额与「票额 / 该票已付 / 本次最多可付」。到货单必须属于所选供应商，"
+                    + "未指定供应商的到货单不能付款；金额待补（有入库行缺成本价）的到货单禁止付款。"
+                    + "付款时间不晚于当前时间。不改库存、不写库存流水，已付只认 status=0 的付款单。")
     @PostMapping
     public R<PaymentViews.CreateResult> create(@Valid @RequestBody PaymentRequests.Create request) {
         return R.ok(paymentService.create(request, operator()));

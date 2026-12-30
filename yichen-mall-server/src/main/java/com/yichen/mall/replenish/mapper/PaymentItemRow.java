@@ -11,5 +11,7 @@ public record PaymentItemRow(
         Long id,
         Long receiptId,
         String receiptNo,
+        Long invoiceId,
+        String invoiceNo,
         BigDecimal amount) {
 }

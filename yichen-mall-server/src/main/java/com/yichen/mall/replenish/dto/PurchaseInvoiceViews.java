@@ -10,9 +10,12 @@ import java.util.List;
 /**
  * 采购发票的返回结构（M77）。
  *
- * <p>发票是<b>另一个维度</b>：只回答「供应商开了多少票」，不参与应付金额算式、不改付款。
+ * <p>发票是<b>另一个维度</b>：只回答「供应商开了多少票」，不参与应付金额算式。
  * 作废只置状态（{@code 1 → 2}）、明细保留，待开票额随状态过滤自动回落，
  * 与 M71「撤销只置状态」同一范式。
+ *
+ * <p>M80 起多了<b>已付维度</b>：付款可以按票冲销（{@code pms_payment_item.invoice_id}），
+ * 票的「已付 / 未付 / 付款状态」全部现算，表里不存第二份真相。
  */
 public final class PurchaseInvoiceViews {
 
@@ -35,7 +38,14 @@ public final class PurchaseInvoiceViews {
             @Schema(description = "状态文案", example = "有效") String statusLabel,
             @Schema(description = "备注") String remark,
             @Schema(description = "登记人", example = "admin") String createdBy,
-            @Schema(description = "登记时间", example = "2026-12-28T10:00:00") LocalDateTime createdAt) {
+            @Schema(description = "登记时间", example = "2026-12-28T10:00:00") LocalDateTime createdAt,
+            @Schema(description = "已付金额（M80：有效付款单按票冲销的合计，可跨多张到货单）", example = "600.00")
+            BigDecimal paidAmount,
+            @Schema(description = "未付金额 = max(票额 − 已付, 0)；作废票不参与付款，恒等于票额", example = "600.00")
+            BigDecimal unpaidAmount,
+            @Schema(description = "付款状态：1 未付 / 2 部分付 / 3 已付清",
+                    allowableValues = {"1", "2", "3"}, example = "2") int payStatus,
+            @Schema(description = "付款状态文案", example = "部分付") String payStatusLabel) {
     }
 
     /** 发票详情：头 + 逐到货单明细（带各单的开票前待开与累计价差）。 */
@@ -62,7 +72,9 @@ public final class PurchaseInvoiceViews {
             @Schema(description = "该到货单累计开票额（含本票）", example = "1200.00") BigDecimal invoicedAmount,
             @Schema(description = "开票前待开票额", example = "600.00") BigDecimal openBefore,
             @Schema(description = "累计价差 = 累计开票 − 入库金额（超开为正、欠开为负）", example = "0.00")
-            BigDecimal diffAfter) {
+            BigDecimal diffAfter,
+            @Schema(description = "本票在本到货单上的已付（M80，只算有效付款单）", example = "600.00")
+            BigDecimal paidAmount) {
     }
 
     /** 台账汇总（区间内有效发票）+ 全量待开票口径。 */
@@ -114,8 +126,67 @@ public final class PurchaseInvoiceViews {
             @Schema(description = "覆盖的到货单数", example = "2") int itemCount) {
     }
 
+    /** 见票付款的选票清单（M80）：一行 = 一个还能付的票对。 */
+    public record PaymentOptions(
+            @Schema(description = "可付票对（按到货时间升序，同一单内按发票 id 升序）") List<PaymentOption> records) {
+    }
+
+    /**
+     * 一个可付票对。
+     *
+     * <p>{@code payableNow} = min(票级剩余, 单级剩余)，两个剩余都由 Service 现算，
+     * 前端只负责预填与 max，不再自己算一遍。
+     */
+    public record PaymentOption(
+            @Schema(description = "到货单 ID", example = "31") Long receiptId,
+            @Schema(description = "到货单号", example = "RR20261228000001") String receiptNo,
+            @Schema(description = "到货时间", example = "2026-12-28T09:00:00") LocalDateTime arrivedAt,
+            @Schema(description = "供应商 ID", example = "1") Long supplierId,
+            @Schema(description = "供应商名称", example = "华东数码供应链") String supplierName,
+            @Schema(description = "发票 ID", example = "3") Long invoiceId,
+            @Schema(description = "供应商发票号", example = "FP20261228001") String invoiceNo,
+            @Schema(description = "开票日期", example = "2026-12-28") LocalDate invoiceDate,
+            @Schema(description = "本票在本到货单上的开票额（不含税）", example = "600.00") BigDecimal invoiceAmount,
+            @Schema(description = "本票对已付", example = "200.00") BigDecimal paidAmount,
+            @Schema(description = "票级剩余 = 开票额 − 本票对已付", example = "400.00") BigDecimal invoiceOpenAmount,
+            @Schema(description = "本行可付 = min(票级剩余, 单级剩余)", example = "400.00") BigDecimal payableNow) {
+    }
+
     /** 状态文案。 */
     public static String statusLabelOf(int status) {
         return status == 2 ? "已作废" : "有效";
     }
+
+    /** 付款状态：1 未付 / 2 部分付 / 3 已付清（票额 0 也按未付处理，作废票不参与付款）。 */
+    public static int payStatusOf(BigDecimal amount, BigDecimal paid) {
+        BigDecimal billed = amount == null ? BigDecimal.ZERO : amount;
+        BigDecimal settled = paid == null ? BigDecimal.ZERO : paid;
+        if (settled.signum() <= 0) {
+            return PAY_STATUS_UNPAID;
+        }
+        return settled.compareTo(billed) >= 0 ? PAY_STATUS_PAID : PAY_STATUS_PARTIAL;
+    }
+
+    /** 付款状态文案。 */
+    public static String payStatusLabelOf(int payStatus) {
+        return switch (payStatus) {
+            case PAY_STATUS_PARTIAL -> "部分付";
+            case PAY_STATUS_PAID -> "已付清";
+            default -> "未付";
+        };
+    }
+
+    /** 未付金额：作废票不参与付款，未付恒等于票额；有效票按「票额 − 已付」收敛到 0。 */
+    public static BigDecimal unpaidOf(int status, BigDecimal amount, BigDecimal paid) {
+        BigDecimal billed = amount == null ? BigDecimal.ZERO : amount;
+        if (status == 2) {
+            return billed;
+        }
+        BigDecimal rest = billed.subtract(paid == null ? BigDecimal.ZERO : paid);
+        return rest.signum() < 0 ? BigDecimal.ZERO : rest;
+    }
+
+    public static final int PAY_STATUS_UNPAID = 1;
+    public static final int PAY_STATUS_PARTIAL = 2;
+    public static final int PAY_STATUS_PAID = 3;
 }

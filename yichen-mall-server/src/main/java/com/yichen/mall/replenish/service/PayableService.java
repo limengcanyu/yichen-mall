@@ -12,6 +12,7 @@ import com.yichen.mall.replenish.mapper.PayableSupplierRow;
 import com.yichen.mall.replenish.mapper.PurchaseInvoiceQueryMapper;
 import com.yichen.mall.replenish.mapper.ReceiptAmountRow;
 import com.yichen.mall.replenish.mapper.ReceiptInvoiceNoRow;
+import com.yichen.mall.replenish.mapper.ReceiptUnpaidInvoiceRow;
 import com.yichen.mall.replenish.mapper.ReceiptPaymentRow;
 import com.yichen.mall.replenish.mapper.SupplierCodeRow;
 import org.springframework.stereotype.Service;
@@ -195,7 +196,8 @@ public class PayableService {
                 overdueDays != null, overdueDays, status, PayableViews.statusLabelOf(status),
                 nz(row.missingCostRows()), invoiced, PayableViews.openInvoiceOf(payable, invoiced),
                 invoiceStatus, PayableViews.invoiceStatusLabelOf(invoiceStatus),
-                invoice == null ? null : invoice.invoiceNo());
+                invoice == null ? null : invoice.invoiceNo(),
+                invoice == null ? 0 : invoice.unpaidInvoiceCount());
     }
 
     /** 一次 IN 取回本页每张到货单的票额与最近票号（不给每行多查一次）。 */
@@ -205,12 +207,21 @@ public class PayableService {
             return map;
         }
         for (ReceiptAmountRow row : invoiceMapper.selectReceiptAmounts(receiptIds)) {
-            map.put(row.receiptId(), new PayableViews.Invoice(row.invoicedAmount(), null));
+            map.put(row.receiptId(), new PayableViews.Invoice(row.invoicedAmount(), null, 0));
         }
         for (ReceiptInvoiceNoRow row : invoiceMapper.selectReceiptInvoiceNos(receiptIds)) {
             PayableViews.Invoice current = map.get(row.receiptId());
             if (current != null && current.invoiceNo() == null) {
-                map.put(row.receiptId(), new PayableViews.Invoice(current.invoicedAmount(), row.invoiceNo()));
+                map.put(row.receiptId(), new PayableViews.Invoice(current.invoicedAmount(), row.invoiceNo(),
+                        current.unpaidInvoiceCount()));
+            }
+        }
+        // 未付清票数（M80）：第三个 IN，同一次装配解决台账「发票」列的两个数字
+        for (ReceiptUnpaidInvoiceRow row : invoiceMapper.selectUnpaidInvoiceCounts(receiptIds)) {
+            PayableViews.Invoice current = map.get(row.receiptId());
+            if (current != null) {
+                map.put(row.receiptId(), new PayableViews.Invoice(current.invoicedAmount(), current.invoiceNo(),
+                        row.unpaidCount()));
             }
         }
         return map;

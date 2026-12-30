@@ -14,12 +14,18 @@ import java.util.List;
 @Mapper
 public interface PaymentItemMapper extends BaseMapper<PaymentItem> {
 
-    /** 某张付款单的冲销明细（{@code id asc}，与登记顺序一致）。 */
+    /**
+     * 某张付款单的冲销明细（{@code id asc}，与登记顺序一致）。
+     *
+     * <p>M80 起逐行带发票号：{@code invoice_id} 为空的是历史无票付款，左连接取不到票号即 {@code null}。
+     * 列顺序必须与 {@link PaymentItemRow} 字段一致（record 位置映射）。
+     */
     @Select("""
-            SELECT id, receipt_id, receipt_no, amount
-            FROM pms_payment_item
-            WHERE deleted = 0 AND payment_id = #{paymentId}
-            ORDER BY id ASC
+            SELECT i.id, i.receipt_id, i.receipt_no, i.invoice_id, inv.invoice_no, i.amount
+            FROM pms_payment_item i
+            LEFT JOIN pms_purchase_invoice inv ON inv.id = i.invoice_id AND inv.deleted = 0
+            WHERE i.deleted = 0 AND i.payment_id = #{paymentId}
+            ORDER BY i.id ASC
             """)
     List<PaymentItemRow> selectByPayment(@Param("paymentId") Long paymentId);
 }

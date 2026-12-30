@@ -128,11 +128,13 @@ public final class PayableViews {
             @Schema(description = "发票状态：0 未开票 / 1 部分开票 / 2 已开满 / 3 金额待补",
                     allowableValues = {"0", "1", "2", "3"}, example = "1") int invoiceStatus,
             @Schema(description = "发票状态文案", example = "部分开票") String invoiceStatusLabel,
-            @Schema(description = "最近一张有效发票号；无票为 null", example = "FP20261226000001") String invoiceNo) {
+            @Schema(description = "最近一张有效发票号；无票为 null", example = "FP20261226000001") String invoiceNo,
+            @Schema(description = "未付清的有效票数（M80：按票对判，票额 > 该票对已付）", example = "1")
+            int unpaidInvoiceCount) {
     }
 
-    /** 单张到货单的票额与最近票号（M79 内部装配用，不再单独下发）。 */
-    public record Invoice(BigDecimal invoicedAmount, String invoiceNo) {
+    /** 单张到货单的票额、最近票号与未付清票数（M79/M80 内部装配用，不再单独下发）。 */
+    public record Invoice(BigDecimal invoicedAmount, String invoiceNo, int unpaidInvoiceCount) {
     }
 
     /** 应付详情：单据头 + 到货明细行 + 付款记录。 */
