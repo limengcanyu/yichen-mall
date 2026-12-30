@@ -16,7 +16,7 @@
 #      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
 #      stocktake / stocktake-trend / stocktake-reason / stocktake-gap / inventory-turnover /
 #      member-rfm / discount-review / cash-journal / cash-transfer / account-close /
-#      bank-statement / purchase-invoice / order-invoice 五十四套回归
+#      bank-statement / purchase-invoice / order-invoice / pay-requires-invoice 五十五套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -283,6 +283,8 @@ run "采购发票" scripts/purchase_invoice_e2e.py
 # 开票（发票号·日期严格解析·不晚于今天）/驳回、申请后退款开票被拒且文案带新金额、导出 12 列带 BOM、
 # 清场删本套申请行并断言 KPI 五项回基线
 run "订单开票" scripts/order_invoice_e2e.py
+# 见票付款（M79）：开关挂供应商、付款上限 min(应付, 已开票) − 已付、票作废回落、关开关立即回老规则
+run "见票付款" scripts/pay_requires_invoice_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 

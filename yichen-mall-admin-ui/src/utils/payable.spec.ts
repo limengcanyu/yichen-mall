@@ -21,6 +21,7 @@ import {
   fillTotalOf,
   fillUnpaidOf,
   filledCountOf,
+  invoiceCapOf,
   itemErrorOf,
   lineToneOf,
   moneyText,
@@ -28,6 +29,7 @@ import {
   overdueRatioTextOf,
   overdueTextOf,
   payBlockReasonOf,
+  payCapOf,
   payErrorsOf,
   payItemsOf,
   payProgressOf,
@@ -62,6 +64,11 @@ function row(over: Partial<PayableRow> = {}): PayableRow {
     status: STATUS_PARTIAL,
     statusLabel: '部分已付',
     missingCostRows: 0,
+    invoicedAmount: 600,
+    openInvoiceAmount: 580,
+    invoiceStatus: 1,
+    invoiceStatusLabel: '部分开票',
+    invoiceNo: null,
     ...over,
   }
 }
@@ -295,6 +302,29 @@ describe('登记付款草稿', () => {
     drafts[0].amount = 100.456
     drafts[1].amount = 0
     expect(payItemsOf(drafts)).toEqual([{ receiptId: 1, amount: 100.46 }])
+  })
+
+  it('caps drafts at invoiced amount when supplier requires invoice', () => {
+    const covidRows = [
+      row({ receiptId: 11, receiptNo: 'RR11', payableAmount: 1180, paidAmount: 0, unpaidAmount: 1180, invoicedAmount: 600 }),
+      row({ receiptId: 12, receiptNo: 'RR12', payableAmount: 1180, paidAmount: 0, unpaidAmount: 1180, invoicedAmount: 0 }),
+      row({ receiptId: 13, receiptNo: 'RR13', payableAmount: 1180, paidAmount: 0, unpaidAmount: 1180, invoicedAmount: 2000 }),
+    ]
+    const drafts = payableDraftsOf(covidRows, true)
+    expect(drafts.map(d => d.payCap)).toEqual([600, 0, 1180])
+    expect(fillUnpaidOf(drafts).map(d => d.amount)).toEqual([600, 0, 1180])
+    expect(itemErrorOf({ ...drafts[0], amount: 700 })).toBe('超出可付 ¥600.00（见票付款：已开票 ¥600.00）')
+    expect(itemErrorOf({ ...drafts[0], amount: 600 })).toBe('')
+    // 关掉开关就回到「未付为上限」的老口径
+    expect(payableDraftsOf(covidRows).map(d => d.payCap)).toEqual([1180, 1180, 1180])
+  })
+
+  it('computes invoice cap as min(payable, invoiced) minus paid', () => {
+    expect(invoiceCapOf({ payableAmount: 1180, paidAmount: 0, invoicedAmount: 0 })).toBe(0)
+    expect(invoiceCapOf({ payableAmount: 1180, paidAmount: 200, invoicedAmount: 600 })).toBe(400)
+    expect(invoiceCapOf({ payableAmount: 1180, paidAmount: 0, invoicedAmount: 2000 })).toBe(1180)
+    expect(invoiceCapOf({ payableAmount: null, paidAmount: 0, invoicedAmount: 100 })).toBe(0)
+    expect(payCapOf({ ...payableDraftsOf([row({ receiptId: 21, unpaidAmount: 90 })])[0] })).toBe(90)
   })
 
   it('rounds float noise in totals', () => {

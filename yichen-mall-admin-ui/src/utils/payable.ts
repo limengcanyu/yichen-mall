@@ -301,11 +301,15 @@ export interface PayItemDraft {
   unpaidAmount: number | null
   /** 本次要付的金额（用户输入） */
   amount: number | null
+  /** 已开票金额（不含税，M79）；null 表示金额待补 */
+  invoicedAmount?: number | null
+  /** 见票付款时的可付上限 = min(应付, 已开票) − 已付；开关关闭时等于未付 */
+  payCap?: number | null
   status: number
 }
 
 /** 登记付款的可选行：金额齐全且有未付余额的到货单。 */
-export function payableDraftsOf(rows: PayableRow[] | undefined): PayItemDraft[] {
+export function payableDraftsOf(rows: PayableRow[] | undefined, requiresInvoice = false): PayItemDraft[] {
   return (rows ?? [])
     .filter(row => canPayOf(row))
     .map(row => ({
@@ -315,13 +319,43 @@ export function payableDraftsOf(rows: PayableRow[] | undefined): PayItemDraft[] 
       paidAmount: row.paidAmount,
       unpaidAmount: row.unpaidAmount,
       amount: null,
+      invoicedAmount: row.invoicedAmount,
+      payCap: requiresInvoice ? invoiceCapOf(row) : row.unpaidAmount,
       status: row.status,
     }))
 }
 
-/** 按未付全额填充（一次付清）。 */
+/**
+ * 见票付款（M79）的单行可付上限：{@code min(应付, 已开票) − 已付}，负数收敛为 0。
+ *
+ * <p>多开的票不放宽上限（与后端 {@code PurchasePaymentService.invoiceCapOf} 同口径）；
+ * 金额待补（缺价）的行返回 0 —— 这种行本来也不在可付清单里。
+ */
+export function invoiceCapOf(row: {
+  payableAmount: number | null
+  paidAmount: number | null
+  invoicedAmount?: number | null
+}): number {
+  if (row.payableAmount === null || row.payableAmount === undefined) {
+    return 0
+  }
+  const invoiced = row.invoicedAmount ?? 0
+  const paid = row.paidAmount ?? 0
+  const cap = Math.min(row.payableAmount, invoiced) - paid
+  return cap > 0 ? round2(cap) : 0
+}
+
+/** 单行实际可填上限：见票付款取 {@code payCap}，否则取未付。 */
+export function payCapOf(draft: PayItemDraft): number {
+  if (draft.payCap !== null && draft.payCap !== undefined) {
+    return draft.payCap
+  }
+  return draft.unpaidAmount ?? 0
+}
+
+/** 按可付上限填充（一次付清；见票付款时只填到已开票额）。 */
 export function fillUnpaidOf(drafts: PayItemDraft[]): PayItemDraft[] {
-  return drafts.map(draft => ({ ...draft, amount: draft.unpaidAmount }))
+  return drafts.map(draft => ({ ...draft, amount: payCapOf(draft) }))
 }
 
 /** 清空金额。 */
@@ -354,9 +388,13 @@ export function itemErrorOf(draft: PayItemDraft): string {
   if (round2(amount) !== amount) {
     return '金额最多两位小数'
   }
-  const unpaid = draft.unpaidAmount ?? 0
-  if (amount > unpaid) {
-    return `超出可付 ${moneyText(unpaid)}`
+  const cap = payCapOf(draft)
+  if (amount > cap) {
+    // 见票付款：上限低于未付时把「已开票」带上，让人知道是被票卡住了
+    if (draft.payCap !== null && draft.payCap !== undefined && cap < (draft.unpaidAmount ?? 0)) {
+      return `超出可付 ${moneyText(cap)}（见票付款：已开票 ${moneyText(draft.invoicedAmount)}）`
+    }
+    return `超出可付 ${moneyText(cap)}`
   }
   return ''
 }

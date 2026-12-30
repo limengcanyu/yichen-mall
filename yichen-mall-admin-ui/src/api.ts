@@ -620,6 +620,8 @@ export interface SupplierRow {
   remark?: string | null
   /** 账期天数（M71）：到货后多少天应付到期，0 = 现结 */
   paymentDays: number
+  /** 见票付款（M79）：开启后付款登记只能冲销已开票（不含税）的金额 */
+  payRequiresInvoice?: boolean
   /** 该供应商关联的 SKU 数 */
   skuCount: number
   updatedAt?: string | null
@@ -638,6 +640,8 @@ export interface SupplierPayload {
   address?: string | null
   /** 账期天数（M71）：0~365，0 = 现结；不传按 30 天 */
   paymentDays?: number | null
+  /** 见票付款（M79）：不传按关闭 */
+  payRequiresInvoice?: boolean | null
   remark?: string | null
 }
 
@@ -2209,7 +2213,19 @@ export interface PayableSummary {
   end: string
   totals: PayableTotals
   aging: PayableAging
+  /** 票维度（M79 见票付款）：窗口内应付被有效发票覆盖了多少 */
+  grIr: PayableGrIr
   suppliers: PayableSupplierLine[]
+}
+
+/** 票维度窗口汇总（M79）。 */
+export interface PayableGrIr {
+  payableAmount: number
+  invoicedAmount: number
+  openAmount: number
+  openCount: number
+  over30Amount: number
+  over30Count: number
 }
 
 /** 应付列表一行（一条应付 = 一张到货单）。 */
@@ -2230,6 +2246,15 @@ export interface PayableRow {
   status: number
   statusLabel: string
   missingCostRows: number
+  /** 已开票金额（不含税，只认有效票）；金额待补时为空 */
+  invoicedAmount: number | null
+  /** 未开票金额 = max(应付 − 已开票, 0)；金额待补时为空 */
+  openInvoiceAmount: number | null
+  /** 发票状态：0 未开票 / 1 部分开票 / 2 已开满 / 3 金额待补 */
+  invoiceStatus: number
+  invoiceStatusLabel: string
+  /** 最近一张有效发票号 */
+  invoiceNo: string | null
 }
 
 export interface PayablePage {

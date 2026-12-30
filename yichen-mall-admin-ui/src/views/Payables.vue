@@ -60,6 +60,16 @@
             {{ overdueRatioTextOf(totals.overdueCount, totals.receiptCount) }}
           </div>
         </div>
+        <div class="kpi-card">
+          <div class="kpi-label">未开票</div>
+          <div class="kpi-value" :class="{ warn: (grIr.openAmount ?? 0) > 0 }">
+            {{ moneyText(grIr.openAmount) }}
+          </div>
+          <div class="kpi-sub">
+            {{ grIr.openCount }} 张未开满 · 超 30 天 {{ moneyText(grIr.over30Amount) }}
+            <span v-if="grIr.over30Count > 0">（{{ grIr.over30Count }} 单）</span>
+          </div>
+        </div>
       </div>
 
       <div class="aging">
@@ -227,13 +237,13 @@
         row-key="receiptId"
         empty-text="没有符合条件的应付"
       >
-        <el-table-column label="到货单号" min-width="140">
+        <el-table-column label="到货单号" min-width="126">
           <template #default="{ row }">
             <div class="yc-mono strong">{{ row.receiptNo }}</div>
             <div class="sub-line muted yc-mono">{{ row.replenishNo }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="供应商" min-width="124">
+        <el-table-column label="供应商" min-width="100">
           <template #default="{ row }">
             <span>{{ row.supplierName }}</span>
             <el-tag
@@ -247,7 +257,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="到货 / 到期" min-width="138">
+        <el-table-column label="到货 / 到期" min-width="122">
           <template #default="{ row }">
             <div>{{ dateText(row.arrivedAt) }}</div>
             <div class="sub-line" :class="{ up: row.overdue }">
@@ -255,7 +265,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="应付" width="102" align="right">
+        <el-table-column label="应付" width="132" align="right">
           <template #default="{ row }">
             <span :class="{ muted: row.payableAmount == null }">{{
               moneyText(row.payableAmount)
@@ -263,9 +273,15 @@
             <div v-if="row.missingCostRows > 0" class="sub-line muted">
               缺 {{ row.missingCostRows }} 行价
             </div>
+            <div v-else class="sub-line muted">
+              <span style="white-space: nowrap">
+                已开 {{ shortMoneyText(row.invoicedAmount) }} · 待开
+                {{ shortMoneyText(row.openInvoiceAmount) }}
+              </span>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="已付 / 未付" width="124" align="right">
+        <el-table-column label="已付 / 未付" width="104" align="right">
           <template #default="{ row }">
             <div class="paid">{{ moneyText(row.paidAmount) }}</div>
             <div class="sub-line" :class="{ warn: (row.unpaidAmount ?? 0) > 0 }">
@@ -273,7 +289,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="进度" width="84">
+        <el-table-column label="进度" width="66">
           <template #default="{ row }">
             <el-progress
               :percentage="payProgressOf(row as PayableRow)"
@@ -284,21 +300,34 @@
             <div class="sub-line muted">{{ payProgressOf(row as PayableRow) }}%</div>
           </template>
         </el-table-column>
-        <el-table-column label="逾期" width="74" align="right">
+        <el-table-column label="逾期" width="62" align="right">
           <template #default="{ row }">
             <span :class="`tone-text tone-${agingBucketOf(row as PayableRow)}`">{{
               overdueTextOf(row as PayableRow)
             }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="94">
+        <el-table-column label="发票" width="134">
+          <template #default="{ row }">
+            <el-tag size="small" :type="invoiceTagTypeOf(row.invoiceStatus)" effect="plain">
+              {{ row.invoiceStatusLabel || invoiceTextOf(row.invoiceStatus) }}
+            </el-tag>
+            <div v-if="row.invoiceNo" class="sub-line muted yc-mono" style="white-space: nowrap">
+              {{ row.invoiceNo }}
+            </div>
+            <div v-else-if="row.invoiceStatus === INVOICE_PENDING_COST" class="sub-line muted">
+              缺成本价
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="88">
           <template #default="{ row }">
             <el-tag size="small" :type="statusTagTypeOf(row.status)" effect="light">
               {{ row.statusLabel || statusTextOf(row.status) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="104" align="right">
+        <el-table-column label="操作" width="112" align="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row as PayableRow)">详情</el-button>
             <el-tooltip
@@ -404,6 +433,7 @@ import {
   overdueTextOf,
   payBlockReasonOf,
   payProgressOf,
+  round2,
   statusParamOf,
   statusTagTypeOf,
   statusTextOf,
@@ -414,6 +444,28 @@ import PaymentCreateDrawer from '../components/PaymentCreateDrawer.vue'
 import PaymentRecordsDrawer from '../components/PaymentRecordsDrawer.vue'
 
 const DAYS_KEY = 'yichen_payable_days'
+
+/** 发票状态（M79）：与后端 PayableViews 保持一致，仅用于兜底文案与标签色。 */
+const INVOICE_PENDING_COST = 3
+
+function invoiceTextOf(status: number): string {
+  return ['未开票', '部分开票', '已开满', '金额待补'][status] ?? '未知'
+}
+
+/** 窄列里的紧凑金额：整数不带 .00，缺值为「—」。 */
+function shortMoneyText(value: number | null | undefined): string {
+  if (value === null || value === undefined) {
+    return '—'
+  }
+  return '¥' + round2(value).toFixed(2).replace(/\.0+$/, '')
+}
+
+function invoiceTagTypeOf(status: number): 'info' | 'warning' | 'success' {
+  if (status === 2) {
+    return 'success'
+  }
+  return status === 1 || status === 3 ? 'warning' : 'info'
+}
 
 const EMPTY_SUMMARY: PayableSummary = {
   days: 90,
@@ -431,6 +483,7 @@ const EMPTY_SUMMARY: PayableSummary = {
     receiptCount: 0,
   },
   aging: { notDue: 0, d0to30: 0, d31to60: 0, d61to90: 0, d90plus: 0 },
+  grIr: { payableAmount: 0, invoicedAmount: 0, openAmount: 0, openCount: 0, over30Amount: 0, over30Count: 0 },
   suppliers: [],
 }
 
@@ -454,6 +507,7 @@ const createReceiptId = ref<number | null>(null)
 const recordsVisible = ref(false)
 
 const totals = computed(() => summary.value?.totals ?? EMPTY_SUMMARY.totals)
+const grIr = computed(() => summary.value?.grIr ?? EMPTY_SUMMARY.grIr)
 const suppliers = computed<PayableSupplierLine[]>(() => summary.value?.suppliers ?? [])
 const agingSegments = computed(() => agingSegmentsOf(summary.value?.aging))
 const agingTotal = computed(() => sumAgingOf(summary.value?.aging))

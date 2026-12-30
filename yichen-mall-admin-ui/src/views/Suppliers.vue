@@ -82,6 +82,17 @@
               }}</span>
             </template>
           </el-table-column>
+          <el-table-column label="见票付款" width="92">
+            <template #default="{ row }">
+              <el-tag
+                size="small"
+                :type="row.payRequiresInvoice ? 'warning' : 'info'"
+                effect="plain"
+              >
+                {{ row.payRequiresInvoice ? '开启' : '关闭' }}
+              </el-tag>
+            </template>
+          </el-table-column>
           <el-table-column label="关联 SKU" width="86" align="right">
             <template #default="{ row }">
               <button
@@ -174,6 +185,12 @@
           />
           <span class="form-tip">天；0 = 现结。到货时快照进到货单，之后改这里不回刷历史到货单</span>
         </el-form-item>
+        <el-form-item label="见票付款" prop="payRequiresInvoice">
+          <el-switch v-model="form.payRequiresInvoice" />
+          <span class="form-tip">
+            开启后，付款登记只能冲销已开票（不含税）的金额；票没到就付不出去
+          </span>
+        </el-form-item>
         <el-form-item label="备注" prop="remark">
           <el-input
             v-model="form.remark"
@@ -230,6 +247,8 @@ const form = reactive({
   address: '',
   /** 账期天数（M71）：0 = 现结，不填按 30 天 */
   paymentDays: 30 as number | undefined,
+  /** 见票付款（M79）：开启后付款登记只能冲销已开票金额 */
+  payRequiresInvoice: false,
   remark: '',
 })
 
@@ -290,6 +309,7 @@ function openCreate() {
   form.phone = ''
   form.address = ''
   form.paymentDays = 30
+  form.payRequiresInvoice = false
   form.remark = ''
   drawerVisible.value = true
 }
@@ -302,6 +322,7 @@ function openEdit(row: SupplierRow) {
   form.phone = row.phone || ''
   form.address = row.address || ''
   form.paymentDays = row.paymentDays ?? 30
+  form.payRequiresInvoice = row.payRequiresInvoice === true
   form.remark = row.remark || ''
   drawerVisible.value = true
 }
@@ -319,6 +340,7 @@ async function submit() {
       address: form.address.trim() || undefined,
       paymentDays:
         form.paymentDays === undefined || form.paymentDays === null ? undefined : form.paymentDays,
+      payRequiresInvoice: form.payRequiresInvoice,
       remark: form.remark.trim() || undefined,
     }
     if (editing.value) {

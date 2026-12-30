@@ -83,6 +83,15 @@
           </div>
         </div>
 
+        <el-alert
+          v-if="requiresInvoice"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="invoice-alert"
+          title="该供应商已开启见票付款：每行只能冲销已开票（不含税）的金额，超出会被服务端拒绝"
+        />
+
         <div v-if="loading" class="empty muted">加载中…</div>
         <div v-else-if="drafts.length === 0" class="empty muted">
           该供应商没有可付的到货单（可能都已付清，或有入库行缺成本价）
@@ -101,13 +110,23 @@
             :class="{ 'row-focus': draft.receiptId === presetReceiptId }"
           >
             <span class="yc-mono">{{ draft.receiptNo }}</span>
-            <span class="num muted">{{ moneyText(draft.payableAmount) }}</span>
-            <span class="num">{{ moneyText(draft.unpaidAmount) }}</span>
+            <span class="num muted">
+              {{ moneyText(draft.payableAmount) }}
+              <div v-if="requiresInvoice" class="sub-line muted">
+                已开票 {{ moneyText(draft.invoicedAmount) }}
+              </div>
+            </span>
+            <span class="num">
+              {{ moneyText(requiresInvoice ? payCapOf(draft) : draft.unpaidAmount) }}
+              <div v-if="requiresInvoice && payCapOf(draft) < (draft.unpaidAmount ?? 0)" class="sub-line up">
+                被票卡住
+              </div>
+            </span>
             <span class="num">
               <el-input-number
                 v-model="drafts[index].amount"
                 :min="0"
-                :max="draft.unpaidAmount ?? 0"
+                :max="payCapOf(draft)"
                 :precision="2"
                 :controls="false"
                 size="small"
@@ -178,6 +197,7 @@ import {
   fillUnpaidOf,
   filledCountOf,
   itemErrorOf,
+  payCapOf,
   moneyText,
   nowText,
   payErrorsOf,
@@ -209,6 +229,10 @@ const saving = ref(false)
 const drafts = ref<PayItemDraft[]>([])
 
 const totalAmount = computed(() => fillTotalOf(drafts.value))
+/** 选中的供应商是否开了见票付款（M79）：决定行上限取「未付」还是「已开票」。 */
+const requiresInvoice = computed(
+  () => props.suppliers.find(item => item.id === supplierId.value)?.payRequiresInvoice === true,
+)
 const filledCount = computed(() => filledCountOf(drafts.value))
 
 watch(
@@ -261,12 +285,12 @@ async function loadDrafts() {
   loading.value = true
   try {
     const page = await adminPayableList({ supplierId: supplierId.value, pageNo: 1, pageSize: 100 })
-    drafts.value = payableDraftsOf(page.records)
+    drafts.value = payableDraftsOf(page.records, requiresInvoice.value)
     // 从详情/台账点「付款」进来时，把目标单的未付额先填好，其余留空
     if (props.presetReceiptId !== null) {
       drafts.value = drafts.value.map(draft =>
         draft.receiptId === props.presetReceiptId
-          ? { ...draft, amount: draft.unpaidAmount }
+          ? { ...draft, amount: payCapOf(draft) }
           : draft,
       )
       if (drafts.value.every(draft => draft.receiptId !== props.presetReceiptId)) {
@@ -354,6 +378,10 @@ async function submit() {
   color: #0f172a;
   font-size: 14px;
 }
+.invoice-alert {
+  margin-bottom: 10px;
+}
+
 .pay-table {
   border: 1px solid rgba(17, 24, 39, 0.06);
   border-radius: 10px;
