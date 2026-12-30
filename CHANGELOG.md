@@ -3,6 +3,35 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.79.0] - 2026-12-30
+
+### Added
+
+- **采购红字发票（M82）** —— M77 的发票只有「整票作废」一个出口：供应商把 500 开成 400 时，系统里只能作废重登，税控里真实的「红字 100 + 蓝字 400」没有落点；更麻烦的是额度不跟着降——票被冲掉 100，可付上限（M79）还挂着 100、可开票额度（M77）也不恢复、区间已开票与 GR/IR 差额全按票面算。本版补**逐行红冲**：红冲额落在蓝字明细行上（额度占用的唯一计数列，不按票头比例摊分），红冲两表只做审计。
+- **`V59__purchase_invoice_red.sql`**：`pms_purchase_invoice_item` 加 `red_amount DECIMAL(14,2) NOT NULL DEFAULT 0`（累计已红冲）；建 `pms_purchase_invoice_red`（`red_no` = `PH` + `yyyyMMdd` + 6 位当日序号 / `invoice_id` / `invoice_no` 快照 / `supplier_id` / `supplier_name` 快照 / `red_invoice_no` / `red_date` / `amount` / `tax_rate` 快照 / `tax_amount` / `item_count` / `reason` / `created_by` / `remark`，索引 `idx_red_no`、`idx_red_invoice(tenant_id, invoice_id, red_date)`）与 `pms_purchase_invoice_red_item`（`red_id` / `invoice_item_id` / `receipt_id` / `receipt_no` 快照 / `amount` / `sort_no`，索引 `idx_red_item_red`、`idx_red_item_inv_item(tenant_id, invoice_item_id)`）；两表不建带 `deleted` 的唯一键。
+- **一处改、六处生效**：`INVOICE_JOIN` 的派生表从 `SUM(invoice_amount)` 改成 `SUM(invoice_amount - red_amount)`，可开票清单 / 待开票合计 / 票对清单票额 / 付款上限用的 `selectReceiptAmounts` / GR/IR 差额 / 台账「已开 · 待开」小字同时按净额算，别处不再减第二次。
+- **净额与状态全部派生**：净不含税 = 票面 − Σ 已红冲；净税额 = 净不含税 × 原票税率（2 位 HALF_UP，复用 `taxOf`）；`redStatus` 1 未红冲 / 2 部分红冲 / 3 全额红冲；`overPaid = max(已付 − 净票额, 0)`（付款不因红冲回退，超出部分红字露出）。
+- **九类校验**：只有有效票可冲；明细 1~50 行、必须属于该票、同一行不得重复；行额 > 0、两位小数、不超行可红冲（「还可冲 X 元，本次 Y 元超出」）；头金额须等于明细合计；红字票号 2~64 且同供应商不重复；红冲日期不晚于今天、不早于原票开票日；原因 2~100。
+- **并发防双冲**：逐行 `addRedAmount` 条件 UPDATE（`red_amount + ? <= invoice_amount`），0 行直接报「额度已被占用，请刷新后重试」并整单回滚。
+- **新增 2 个端点**：`POST /api/admin/purchase-invoices/{id}/red`、`GET /api/admin/purchase-invoices/{id}/reds`。
+- **台账 / 详情 / KPI / 导出**：列表行加 `redAmount` / `netAmount` / `redStatus` / `redStatusLabel` / `overPaid`（一次 `IN` 批量装配）；详情加 `reds` 与整票 `redCap`；KPI 4 → 6 项（加「区间已红冲」「区间净票额」）；导出 12 → 14 列（`amount` 后插 `redAmount`、`netAmount`）。
+- **管理端**：台账新增「红冲」tag 列与「已冲 X」小字、「红冲」按钮（无可冲额度禁用并给原因）；详情抽屉 900 → 1040px、金额 5 → 7 格、新增「红冲记录」表；新增 `PurchaseInvoiceRedDrawer`（700px：三卡余额 + 逐行填「本次红冲额」（留空 = 不冲这行）+ 实时合计与税额）；`utils/purchaseInvoiceRed.ts` 11 个纯函数 + 12 例单测。
+
+### Fixed
+
+- **`summary` 红冲汇总为 null 会 NPE**：`selectRedSummary` 逐列 `COALESCE`，Service 再对 `red == null` 兜底（基本类型 `long` 不能判 null）。
+- **红冲抽屉 640px 塞不下 5 列**：`168 + 96×3 + 132 = 588` 加内边距后「本次红冲额」被挤出可视区，加宽到 700px。
+- **第 53 套导出断言写死 12 列**：M82 改 14 列后同步 `CSV_HEADER` 与「表头 N 列」断言（同 M61 涨列数的坑）。
+- **e2e 导出取行不能按序号**：`keyword` 是 LIKE 前缀，`FP{TAG}` 同时命中后来造的作废票 `FP{TAG}V`，改按发票号定位行。
+- **测试多余 import `eq` 被 checkstyle 拦**：定向单测不跑 checkstyle，收口全量才红，已删。
+
+### 测试与验收
+
+- 后端 `PurchaseInvoiceServiceTest` 32 → **53** 例；全量 `mvn clean verify` **2036 例**，JaCoCo 全库行 **86.8%** / 分支 **74.7%**，checkstyle + spotless 全过。
+- 管理端四连：eslint / vitest **56 文件 843 例** / `vue-tsc --noEmit` 0 错 / build 通过（index 300.86 kB / gzip 107.03）；H5 未改动。
+- 第 57 套 `scripts/purchase_invoice_red_e2e.py` **64 项**（逐行额度、十一类拒绝、两次红冲转全额、额度恢复与付款上限下降、只读三证、导出 14 列、权限、清场回基线），第 53 套同步改 14 列、第 55 套见票付款 80 项；累计 **57 套 e2e**。
+- schema 到 **V59**，详细设计见 `docs/设计_M82-采购红字发票.md`。
+
 ## [0.78.0] - 2026-12-30
 
 ### Added
