@@ -11,9 +11,12 @@ import com.yichen.mall.trade.dto.OrderInvoiceRequests;
 import com.yichen.mall.trade.dto.OrderInvoiceViews;
 import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderInvoice;
+import com.yichen.mall.trade.entity.OrderInvoiceRed;
 import com.yichen.mall.trade.enums.OrderStatus;
 import com.yichen.mall.trade.mapper.OrderInvoiceMapper;
 import com.yichen.mall.trade.mapper.OrderInvoiceQueryMapper;
+import com.yichen.mall.trade.mapper.OrderInvoiceRedMapper;
+import com.yichen.mall.trade.mapper.OrderInvoiceRedRow;
 import com.yichen.mall.trade.mapper.OrderInvoiceSummaryRow;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import org.springframework.stereotype.Service;
@@ -28,8 +31,13 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -70,13 +78,16 @@ public class OrderInvoiceService {
 
     private final OrderMapper orderMapper;
     private final OrderInvoiceMapper invoiceMapper;
+    private final OrderInvoiceRedMapper redMapper;
     private final OrderInvoiceQueryMapper queryMapper;
     private final CsvCodec csvCodec;
 
     public OrderInvoiceService(OrderMapper orderMapper, OrderInvoiceMapper invoiceMapper,
-                               OrderInvoiceQueryMapper queryMapper, CsvCodec csvCodec) {
+                               OrderInvoiceRedMapper redMapper, OrderInvoiceQueryMapper queryMapper,
+                               CsvCodec csvCodec) {
         this.orderMapper = orderMapper;
         this.invoiceMapper = invoiceMapper;
+        this.redMapper = redMapper;
         this.queryMapper = queryMapper;
         this.csvCodec = csvCodec;
     }
@@ -117,7 +128,7 @@ public class OrderInvoiceService {
         invoice.setCreatedAt(LocalDateTime.now());
         invoice.setUpdatedAt(invoice.getCreatedAt());
         invoiceMapper.insert(invoice);
-        return OrderInvoiceViews.View.of(invoice);
+        return OrderInvoiceViews.View.of(invoice, refundedTotalOf(order), ZERO);
     }
 
     /** 订单当前有效申请（0 待开票 / 1 已开票），没有返回 {@code null}。 */
@@ -131,7 +142,8 @@ public class OrderInvoiceService {
                 .in(OrderInvoice::getStatus, OrderInvoice.STATUS_PENDING, OrderInvoice.STATUS_ISSUED)
                 .orderByDesc(OrderInvoice::getId)
                 .last("LIMIT 1"));
-        return invoice == null ? null : OrderInvoiceViews.View.of(invoice);
+        return invoice == null ? null : OrderInvoiceViews.View.of(invoice, refundedTotalOf(order),
+                redTotalOf(invoice.getId()));
     }
 
     /** 我的开票记录：按 id 倒序，可按状态过滤（含已驳回 / 已撤销）。 */
@@ -143,7 +155,7 @@ public class OrderInvoiceService {
                 .orderByDesc(OrderInvoice::getId);
         Page<OrderInvoice> page = invoiceMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
-        return PageResult.of(page.getTotal(), page.getRecords().stream().map(OrderInvoiceViews.View::of).toList());
+        return PageResult.of(page.getTotal(), decorate(page.getRecords()));
     }
 
     /** 买家撤销：仅待开票可撤。 */
@@ -163,7 +175,7 @@ public class OrderInvoiceService {
         if (updated == 0) {
             throw new BizException("申请状态已变化，请刷新后重试");
         }
-        return OrderInvoiceViews.View.of(invoiceMapper.selectById(invoiceId));
+        return decorated(invoiceMapper.selectById(invoiceId));
     }
 
     // ------------------------------------------------------------------ 管理端
@@ -174,7 +186,7 @@ public class OrderInvoiceService {
         LambdaQueryWrapper<OrderInvoice> wrapper = adminWrapper(status, keyword, from, to);
         Page<OrderInvoice> page = invoiceMapper.selectPage(
                 new Page<>(PageQuery.pageNo(pageNo), PageQuery.pageSize(pageSize, DEFAULT_PAGE_SIZE)), wrapper);
-        return PageResult.of(page.getTotal(), page.getRecords().stream().map(OrderInvoiceViews.View::of).toList());
+        return PageResult.of(page.getTotal(), decorate(page.getRecords()));
     }
 
     /** KPI：待开票看全量（旧的也得处理），已开票 / 已驳回只算 {@code [from, to)}。 */
@@ -187,8 +199,12 @@ public class OrderInvoiceService {
             range = new Range(today.withDayOfMonth(1).atStartOfDay(), today.plusDays(1).atStartOfDay());
         }
         OrderInvoiceSummaryRow row = queryMapper.summary(range.fromTime(), range.toTimeExclusive());
+        // 红冲额按「红冲日期」归集（票面按申请时间），两个时钟不同源，所以单独一次查询
+        LocalDate redFrom = parseDate(from);
+        LocalDate redTo = parseDate(to);
+        BigDecimal redAmount = queryMapper.sumRedAmount(redFrom, redTo == null ? null : redTo.plusDays(1));
         return new OrderInvoiceViews.Summary(row.pendingCount(), money(row.pendingAmount()), row.issuedCount(),
-                money(row.issuedAmount()), row.rejectedCount());
+                money(row.issuedAmount()), row.rejectedCount(), queryMapper.countPendingRed(), money(redAmount));
     }
 
     /** 管理端详情：申请 + 订单摘要 + **此刻**可开票额（与快照不一致时前端要提示）。 */
@@ -199,9 +215,11 @@ public class OrderInvoiceService {
             throw new BizException("订单不存在");
         }
         OrderStatus status = OrderStatus.of(order.getStatus() == null ? 0 : order.getStatus());
-        return new OrderInvoiceViews.Detail(OrderInvoiceViews.View.of(invoice), money(order.getPayAmount()),
-                money(order.getRefundedAmount()), money(order.getRefundedFreight()), payableOf(order),
-                status.getCode(), status.getLabel());
+        BigDecimal refundedTotal = refundedTotalOf(order);
+        return new OrderInvoiceViews.Detail(
+                OrderInvoiceViews.View.of(invoice, refundedTotal, redTotalOf(invoice.getId())),
+                money(order.getPayAmount()), money(order.getRefundedAmount()), money(order.getRefundedFreight()),
+                refundedTotal, payableOf(order), status.getCode(), status.getLabel(), redsOf(invoice.getId()));
     }
 
     /** 管理端开票：重算净额并比对快照，金额变了就拒绝（不悄悄改发票金额）。 */
@@ -242,7 +260,7 @@ public class OrderInvoiceService {
         if (updated == 0) {
             throw new BizException("申请状态已变化，请刷新后重试");
         }
-        return OrderInvoiceViews.View.of(invoiceMapper.selectById(invoiceId));
+        return decorated(invoiceMapper.selectById(invoiceId));
     }
 
     /** 管理端驳回：原因 2~100 字，驳回后买家可重新申请。 */
@@ -271,7 +289,7 @@ public class OrderInvoiceService {
         if (updated == 0) {
             throw new BizException("申请状态已变化，请刷新后重试");
         }
-        return OrderInvoiceViews.View.of(invoiceMapper.selectById(invoiceId));
+        return decorated(invoiceMapper.selectById(invoiceId));
     }
 
     /** 导出：12 列 CSV（UTF-8 BOM），>5000 行直接拒绝不截断。 */
@@ -281,31 +299,227 @@ public class OrderInvoiceService {
         if (total != null && total > EXPORT_LIMIT) {
             throw new BizException("导出最多 " + EXPORT_LIMIT + " 行，请缩小筛选范围");
         }
-        List<OrderInvoice> records = invoiceMapper.selectList(wrapper);
+        List<OrderInvoiceViews.View> records = decorate(invoiceMapper.selectList(wrapper));
         List<List<String>> rows = new ArrayList<>();
+        // 12 → 14 列（M81）：票面后面紧跟「已红冲 / 剩余可红冲」，导出的合计不再是虚高的票面
         rows.add(List.of("orderNo", "statusLabel", "titleTypeLabel", "title", "taxNo", "email", "invoiceTypeLabel",
-                "amount", "invoiceNo", "issuedAt", "createdAt", "rejectReason"));
-        for (OrderInvoice invoice : records) {
+                "amount", "redAmount", "redRemain", "invoiceNo", "issuedAt", "createdAt", "rejectReason"));
+        for (OrderInvoiceViews.View invoice : records) {
             List<String> line = new ArrayList<>();
-            line.add(nullToEmpty(invoice.getOrderNo()));
-            line.add(OrderInvoiceViews.labelOf(invoice.getStatus()));
-            line.add(OrderInvoiceViews.titleTypeLabelOf(invoice.getTitleType()));
-            line.add(nullToEmpty(invoice.getTitle()));
-            line.add(nullToEmpty(invoice.getTaxNo()));
-            line.add(nullToEmpty(invoice.getEmail()));
-            line.add(OrderInvoiceViews.invoiceTypeLabelOf(invoice.getInvoiceType()));
-            line.add(invoice.getAmount() == null ? "" : moneyText(invoice.getAmount()));
-            line.add(nullToEmpty(invoice.getInvoiceNo()));
-            line.add(invoice.getIssuedAt() == null ? "" : invoice.getIssuedAt().format(DATE_FMT));
-            line.add(invoice.getCreatedAt() == null ? "" : invoice.getCreatedAt().format(DateTimeFormatter
+            line.add(nullToEmpty(invoice.orderNo()));
+            line.add(invoice.statusLabel());
+            line.add(invoice.titleTypeLabel());
+            line.add(nullToEmpty(invoice.title()));
+            line.add(nullToEmpty(invoice.taxNo()));
+            line.add(nullToEmpty(invoice.email()));
+            line.add(invoice.invoiceTypeLabel());
+            line.add(invoice.amount() == null ? "" : moneyText(invoice.amount()));
+            line.add(moneyText(invoice.redAmount()));
+            line.add(moneyText(invoice.redRemain()));
+            line.add(nullToEmpty(invoice.invoiceNo()));
+            line.add(invoice.issuedAt() == null ? "" : invoice.issuedAt().format(DATE_FMT));
+            line.add(invoice.createdAt() == null ? "" : invoice.createdAt().format(DateTimeFormatter
                     .ofPattern("yyyy-MM-dd HH:mm:ss")));
-            line.add(nullToEmpty(invoice.getRejectReason()));
+            line.add(nullToEmpty(invoice.rejectReason()));
             rows.add(line);
         }
         return (CsvCodec.BOM + csvCodec.build(rows)).getBytes(StandardCharsets.UTF_8);
     }
 
+    /**
+     * 登记红冲（M81）：把退款对应的票面冲掉，票面与票状态都不改。
+     *
+     * <p>可红冲额度 = {@code max(min(票面, 退款合计) − 已红冲, 0)}；只允许「已开票」且订单已发生退款。
+     * 锁一张票的行（{@code SELECT ... FOR UPDATE}）防止两个管理员同时按同一个余额各冲一次，
+     * 让第二次拿到的是已经扣减后的余额。
+     */
+    @Transactional
+    public OrderInvoiceViews.RedResult red(Long invoiceId, OrderInvoiceRequests.Red request, String operator) {
+        OrderInvoice invoice = invoiceMapper.selectForUpdate(invoiceId);
+        if (invoice == null) {
+            throw new BizException("申请不存在，请刷新后重试");
+        }
+        if (invoice.getStatus() == null || invoice.getStatus() != OrderInvoice.STATUS_ISSUED) {
+            throw new BizException("只有已开票的发票可以登记红冲");
+        }
+        Order order = orderMapper.selectById(invoice.getOrderId());
+        if (order == null) {
+            throw new BizException("订单不存在");
+        }
+        BigDecimal refunded = refundedTotalOf(order);
+        if (refunded.compareTo(ZERO) <= 0) {
+            throw new BizException("该订单尚未发生退款，无需红冲");
+        }
+        BigDecimal redTotal = redTotalOf(invoiceId);
+        BigDecimal cap = OrderInvoiceViews.redCapOf(invoice.getAmount(), refunded, redTotal);
+        if (cap.compareTo(ZERO) <= 0) {
+            throw new BizException("该发票已按退款金额全部红冲，无剩余可红冲额度");
+        }
+        BigDecimal amount = request.amount() == null ? ZERO : request.amount();
+        if (amount.stripTrailingZeros().scale() > AMOUNT_SCALE) {
+            throw new BizException("红冲金额最多 " + AMOUNT_SCALE + " 位小数");
+        }
+        amount = amount.setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
+        if (amount.compareTo(ZERO) <= 0) {
+            throw new BizException("红冲金额必须大于 0");
+        }
+        if (amount.compareTo(cap) > 0) {
+            throw new BizException("可红冲 " + moneyText(cap) + " 元，本次 " + moneyText(amount) + " 元");
+        }
+        String redInvoiceNo = requireRedInvoiceNo(request.redInvoiceNo());
+        LocalDate redDate = parseRedDate(request.redDate());
+        String reason = requireRedReason(request.reason());
+        OrderInvoiceRed entity = new OrderInvoiceRed();
+        entity.setRedNo(nextRedNo());
+        entity.setInvoiceId(invoice.getId());
+        entity.setOrderId(invoice.getOrderId());
+        entity.setOrderNo(invoice.getOrderNo());
+        entity.setInvoiceNo(invoice.getInvoiceNo());
+        entity.setAmount(amount);
+        entity.setRedInvoiceNo(redInvoiceNo);
+        entity.setRedDate(redDate);
+        entity.setReason(reason);
+        entity.setCreatedBy(operator);
+        entity.setCreatedAt(LocalDateTime.now());
+        entity.setUpdatedAt(entity.getCreatedAt());
+        redMapper.insert(entity);
+        BigDecimal total = redTotal.add(amount).setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
+        int status = OrderInvoiceViews.redStatusOf(invoice.getStatus(), invoice.getAmount(), refunded, total);
+        return new OrderInvoiceViews.RedResult(entity.getId(), entity.getRedNo(), amount, total,
+                OrderInvoiceViews.redCapOf(invoice.getAmount(), refunded, total), status,
+                OrderInvoiceViews.redStatusLabelOf(status));
+    }
+
+    /** 某张票的红冲记录（倒序，最多 50 条）。 */
+    public List<OrderInvoiceViews.RedView> reds(Long invoiceId) {
+        requireInvoice(invoiceId);
+        return redsOf(invoiceId);
+    }
+
     // ------------------------------------------------------------------ 内部
+
+    /** 退款合计：整单退款会同时填商品额与运费，红冲按两者之和（与开票的价税合计同口径）。 */
+    private static BigDecimal refundedTotalOf(Order order) {
+        BigDecimal refunded = order.getRefundedAmount() == null ? ZERO : order.getRefundedAmount();
+        BigDecimal freight = order.getRefundedFreight() == null ? ZERO : order.getRefundedFreight();
+        return refunded.add(freight).setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
+    }
+
+    /** 一次 {@code IN} 取当前页订单的退款合计，不给每行一次单查。 */
+    private Map<Long, BigDecimal> refundedTotalsOf(Collection<OrderInvoice> invoices) {
+        Set<Long> orderIds = new HashSet<>();
+        for (OrderInvoice invoice : invoices) {
+            if (invoice.getOrderId() != null) {
+                orderIds.add(invoice.getOrderId());
+            }
+        }
+        if (orderIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, BigDecimal> out = new HashMap<>();
+        for (Order order : orderMapper.selectBatchIds(orderIds)) {
+            out.put(order.getId(), refundedTotalOf(order));
+        }
+        return out;
+    }
+
+    /** 一次 {@code IN} 取当前页每张票的已红冲累计。 */
+    private Map<Long, BigDecimal> redTotalsOf(Collection<Long> invoiceIds) {
+        if (invoiceIds == null || invoiceIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, BigDecimal> out = new HashMap<>();
+        for (OrderInvoiceRedRow row : queryMapper.selectRedTotals(invoiceIds)) {
+            out.put(row.invoiceId(), money(row.redTotal()));
+        }
+        return out;
+    }
+
+    private BigDecimal redTotalOf(Long invoiceId) {
+        return redTotalsOf(List.of(invoiceId)).getOrDefault(invoiceId, ZERO);
+    }
+
+    /** 列表装配：退款合计与已红冲各一次 {@code IN}，行内只做纯计算。 */
+    private List<OrderInvoiceViews.View> decorate(List<OrderInvoice> invoices) {
+        if (invoices == null || invoices.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, BigDecimal> refunded = refundedTotalsOf(invoices);
+        Map<Long, BigDecimal> reds = redTotalsOf(invoices.stream().map(OrderInvoice::getId).toList());
+        List<OrderInvoiceViews.View> out = new ArrayList<>(invoices.size());
+        for (OrderInvoice invoice : invoices) {
+            out.add(OrderInvoiceViews.View.of(invoice, refunded.getOrDefault(invoice.getOrderId(), ZERO),
+                    reds.getOrDefault(invoice.getId(), ZERO)));
+        }
+        return out;
+    }
+
+    private OrderInvoiceViews.View decorated(OrderInvoice invoice) {
+        return decorate(List.of(invoice)).get(0);
+    }
+
+    private List<OrderInvoiceViews.RedView> redsOf(Long invoiceId) {
+        return redMapper.selectList(new LambdaQueryWrapper<OrderInvoiceRed>()
+                .eq(OrderInvoiceRed::getInvoiceId, invoiceId)
+                .orderByDesc(OrderInvoiceRed::getId)
+                .last("LIMIT 50")).stream().map(OrderInvoiceViews.RedView::of).toList();
+    }
+
+    /** 红冲单号：{@code RC + yyyyMMdd + 6 位当日序号}；撞号顺延（同退货单号做法）。 */
+    private String nextRedNo() {
+        String prefix = "RC" + LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        long seq = redMapper.selectCount(new LambdaQueryWrapper<OrderInvoiceRed>()
+                .likeRight(OrderInvoiceRed::getRedNo, prefix)) + 1;
+        for (int i = 0; i < 5; i++) {
+            String candidate = prefix + String.format("%06d", seq + i);
+            long used = redMapper.selectCount(new LambdaQueryWrapper<OrderInvoiceRed>()
+                    .eq(OrderInvoiceRed::getRedNo, candidate));
+            if (used == 0) {
+                return candidate;
+            }
+        }
+        throw new BizException("红冲单号生成失败，请重试");
+    }
+
+    private String requireRedInvoiceNo(String raw) {
+        String text = trimToNull(raw);
+        if (text == null) {
+            throw new BizException("请填写红字发票号");
+        }
+        if (text.length() < 2 || text.length() > MAX_INVOICE_NO) {
+            throw new BizException("红字发票号 2~" + MAX_INVOICE_NO + " 字");
+        }
+        return text;
+    }
+
+    private String requireRedReason(String raw) {
+        String text = trimToNull(raw);
+        if (text == null) {
+            throw new BizException("请填写红冲原因");
+        }
+        if (text.length() < 2 || text.length() > MAX_REJECT_REASON) {
+            throw new BizException("红冲原因 2~" + MAX_REJECT_REASON + " 字");
+        }
+        return text;
+    }
+
+    private LocalDate parseRedDate(String raw) {
+        String text = raw == null ? "" : raw.trim();
+        LocalDate date;
+        if (text.isEmpty()) {
+            date = LocalDate.now();
+        } else {
+            try {
+                date = LocalDate.parse(text, DATE_FMT);
+            } catch (DateTimeParseException e) {
+                throw new BizException("红冲日期格式不正确");
+            }
+        }
+        if (date.isAfter(LocalDate.now())) {
+            throw new BizException("红冲日期不能晚于今天");
+        }
+        return date;
+    }
 
     /**
      * 可开票金额：实付净额（含运费），下界 0。

@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /**
  * 管理端订单开票（M78，销项发票）。
  *
@@ -81,7 +83,25 @@ public class AdminOrderInvoiceController {
         return R.ok(orderInvoiceService.reject(id, request, operator()));
     }
 
-    @Operation(summary = "导出台账", description = "12 列 CSV（UTF-8 BOM），同样的筛选条件；超过 5000 行直接拒绝")
+    @Operation(summary = "登记红冲",
+            description = "只对「已开票」的票生效；可红冲 = min(票面, 订单退款合计：商品+运费) − 已红冲，"
+                    + "超额/未退款/金额三位小数/日期晚于今天一律拒绝；登记不改票面与票状态、不动订单与资金、"
+                    + "不写库存流水；红冲单不可撤销、不可删除，记错走「再开蓝票 + 再冲」")
+    @PostMapping("/{id}/red")
+    public R<OrderInvoiceViews.RedResult> red(@Parameter(description = "申请 ID") @PathVariable Long id,
+                                              @Valid @RequestBody OrderInvoiceRequests.Red request) {
+        return R.ok(orderInvoiceService.red(id, request, operator()));
+    }
+
+    @Operation(summary = "红冲记录", description = "该票的全部红冲登记，按 id 倒序，最多 50 条")
+    @GetMapping("/{id}/reds")
+    public R<List<OrderInvoiceViews.RedView>> reds(@Parameter(description = "申请 ID") @PathVariable Long id) {
+        return R.ok(orderInvoiceService.reds(id));
+    }
+
+    @Operation(summary = "导出台账",
+            description = "14 列 CSV（UTF-8 BOM，M81 在票面后加了「已红冲 / 剩余可红冲」），同样的筛选条件；"
+                    + "超过 5000 行直接拒绝")
     @GetMapping("/export")
     public ResponseEntity<byte[]> export(
             @Parameter(description = "状态：0 待开票 1 已开票 2 已驳回 3 已撤销")

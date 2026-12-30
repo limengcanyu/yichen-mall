@@ -12,6 +12,8 @@ import com.yichen.mall.trade.entity.Order;
 import com.yichen.mall.trade.entity.OrderInvoice;
 import com.yichen.mall.trade.mapper.OrderInvoiceMapper;
 import com.yichen.mall.trade.mapper.OrderInvoiceQueryMapper;
+import com.yichen.mall.trade.mapper.OrderInvoiceRedMapper;
+import com.yichen.mall.trade.mapper.OrderInvoiceRedRow;
 import com.yichen.mall.trade.mapper.OrderInvoiceSummaryRow;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -60,6 +62,9 @@ class OrderInvoiceServiceTest {
     private OrderInvoiceMapper invoiceMapper;
 
     @Mock
+    private OrderInvoiceRedMapper redMapper;
+
+    @Mock
     private OrderInvoiceQueryMapper queryMapper;
 
     private OrderInvoiceService service;
@@ -73,7 +78,7 @@ class OrderInvoiceServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new OrderInvoiceService(orderMapper, invoiceMapper, queryMapper, new CsvCodec());
+        service = new OrderInvoiceService(orderMapper, invoiceMapper, redMapper, queryMapper, new CsvCodec());
         when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "0.00", "0.00"));
         when(invoiceMapper.selectCount(any())).thenReturn(0L);
         when(invoiceMapper.insert(any(OrderInvoice.class))).thenAnswer(inv -> {
@@ -81,6 +86,17 @@ class OrderInvoiceServiceTest {
             return 1;
         });
         when(invoiceMapper.update(any(), any())).thenReturn(1);
+        when(invoiceMapper.selectForUpdate(any())).thenAnswer(inv -> invoice(OrderInvoice.STATUS_ISSUED));
+        when(orderMapper.selectBatchIds(any())).thenReturn(List.of(order(3, "100.00", "0.00", "0.00")));
+        when(queryMapper.selectRedTotals(any())).thenReturn(List.of());
+        when(queryMapper.countPendingRed()).thenReturn(0L);
+        when(queryMapper.sumRedAmount(any(), any())).thenReturn(new BigDecimal("0.00"));
+        when(redMapper.selectList(any())).thenReturn(List.of());
+        when(redMapper.selectCount(any())).thenReturn(0L);
+        when(redMapper.insert(any(com.yichen.mall.trade.entity.OrderInvoiceRed.class))).thenAnswer(inv -> {
+            inv.<com.yichen.mall.trade.entity.OrderInvoiceRed>getArgument(0).setId(41L);
+            return 1;
+        });
         when(invoiceMapper.selectPage(any(), any())).thenAnswer(inv -> {
             Page<OrderInvoice> page = inv.getArgument(0);
             page.setRecords(List.of(invoice(OrderInvoice.STATUS_ISSUED)));
@@ -512,14 +528,25 @@ class OrderInvoiceServiceTest {
     // ---------- 导出 ----------
 
     @Test
-    void exportWritesTwelveColumnsWithBom() {
+    void exportWritesFourteenColumnsWithBom() {
         when(invoiceMapper.selectList(any())).thenReturn(List.of(invoice(OrderInvoice.STATUS_ISSUED)));
         String csv = new String(service.export(null, null, null, null), StandardCharsets.UTF_8);
         assertTrue(csv.startsWith(CsvCodec.BOM));
         String header = csv.substring(CsvCodec.BOM.length()).split("\n")[0].trim();
-        assertEquals("orderNo,statusLabel,titleTypeLabel,title,taxNo,email,invoiceTypeLabel,amount,invoiceNo,"
-                + "issuedAt,createdAt,rejectReason", header);
+        assertEquals("orderNo,statusLabel,titleTypeLabel,title,taxNo,email,invoiceTypeLabel,amount,redAmount,"
+                + "redRemain,invoiceNo,issuedAt,createdAt,rejectReason", header);
         assertTrue(csv.contains("已开票"));
+    }
+
+    @Test
+    void exportFillsRedColumnsFromRefundAndReds() {
+        when(invoiceMapper.selectList(any())).thenReturn(List.of(invoice(OrderInvoice.STATUS_ISSUED)));
+        when(orderMapper.selectBatchIds(any())).thenReturn(List.of(order(3, "100.00", "40.00", "0.00")));
+        when(queryMapper.selectRedTotals(any())).thenReturn(List.of(new OrderInvoiceRedRow(31L,
+                new BigDecimal("25.00"), 1)));
+        String csv = new String(service.export(null, null, null, null), StandardCharsets.UTF_8);
+        String line = csv.substring(CsvCodec.BOM.length()).split("\n")[1].trim();
+        assertTrue(line.contains(",100.00,25.00,15.00,"));
     }
 
     @Test
@@ -528,6 +555,201 @@ class OrderInvoiceServiceTest {
         BizException e = assertThrows(BizException.class, () -> service.export(null, null, null, null));
         assertEquals("导出最多 5000 行，请缩小筛选范围", e.getMessage());
         verify(invoiceMapper, never()).selectList(any());
+    }
+
+    // ---------- 红冲额度口径（纯函数） ----------
+
+    @Test
+    void redCapTakesSmallerOfInvoiceAndRefunded() {
+        assertEquals(0, new BigDecimal("30.00").compareTo(OrderInvoiceViews.redCapOf(new BigDecimal("100.00"),
+                new BigDecimal("30.00"), BigDecimal.ZERO)));
+        assertEquals(0, new BigDecimal("100.00").compareTo(OrderInvoiceViews.redCapOf(new BigDecimal("100.00"),
+                new BigDecimal("300.00"), BigDecimal.ZERO)));
+    }
+
+    @Test
+    void redCapSubtractsAlreadyRedAndNeverNegative() {
+        assertEquals(0, new BigDecimal("10.00").compareTo(OrderInvoiceViews.redCapOf(new BigDecimal("100.00"),
+                new BigDecimal("90.00"), new BigDecimal("80.00"))));
+        assertEquals(0, BigDecimal.ZERO.compareTo(OrderInvoiceViews.redCapOf(new BigDecimal("100.00"),
+                new BigDecimal("90.00"), new BigDecimal("200.00"))));
+    }
+
+    @Test
+    void redStatusNeedsRefundAndIssuedInvoice() {
+        assertEquals(OrderInvoiceViews.RED_NONE, OrderInvoiceViews.redStatusOf(OrderInvoice.STATUS_ISSUED,
+                new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ZERO));
+        assertEquals(OrderInvoiceViews.RED_NONE, OrderInvoiceViews.redStatusOf(OrderInvoice.STATUS_PENDING,
+                new BigDecimal("100.00"), new BigDecimal("50.00"), BigDecimal.ZERO));
+    }
+
+    @Test
+    void redStatusPendingWhenBalanceLeft() {
+        assertEquals(OrderInvoiceViews.RED_PENDING, OrderInvoiceViews.redStatusOf(OrderInvoice.STATUS_ISSUED,
+                new BigDecimal("100.00"), new BigDecimal("50.00"), new BigDecimal("20.00")));
+        assertEquals("待红冲", OrderInvoiceViews.redStatusLabelOf(OrderInvoiceViews.RED_PENDING));
+    }
+
+    @Test
+    void redStatusDoneWhenFullyRed() {
+        assertEquals(OrderInvoiceViews.RED_DONE, OrderInvoiceViews.redStatusOf(OrderInvoice.STATUS_ISSUED,
+                new BigDecimal("100.00"), new BigDecimal("50.00"), new BigDecimal("50.00")));
+        assertEquals("已红冲", OrderInvoiceViews.redStatusLabelOf(OrderInvoiceViews.RED_DONE));
+        assertEquals("无需红冲", OrderInvoiceViews.redStatusLabelOf(OrderInvoiceViews.RED_NONE));
+    }
+
+    // ---------- 登记红冲 ----------
+
+    @Test
+    void redRejectsMissingInvoice() {
+        when(invoiceMapper.selectForUpdate(any())).thenReturn(null);
+        BizException e = assertThrows(BizException.class, () -> service.red(31L, red("10.00", null, null), "admin"));
+        assertEquals("申请不存在，请刷新后重试", e.getMessage());
+    }
+
+    @Test
+    void redRejectsPendingInvoice() {
+        when(invoiceMapper.selectForUpdate(any())).thenReturn(invoice(OrderInvoice.STATUS_PENDING));
+        BizException e = assertThrows(BizException.class, () -> service.red(31L, red("10.00", null, null), "admin"));
+        assertEquals("只有已开票的发票可以登记红冲", e.getMessage());
+    }
+
+    @Test
+    void redRejectsOrderWithoutRefund() {
+        BizException e = assertThrows(BizException.class, () -> service.red(31L, red("10.00", null, null), "admin"));
+        assertEquals("该订单尚未发生退款，无需红冲", e.getMessage());
+    }
+
+    @Test
+    void redRejectsWhenBalanceAlreadyZero() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "50.00", "0.00"));
+        when(queryMapper.selectRedTotals(any())).thenReturn(List.of(new OrderInvoiceRedRow(31L,
+                new BigDecimal("50.00"), 1)));
+        BizException e = assertThrows(BizException.class, () -> service.red(31L, red("10.00", null, null), "admin"));
+        assertEquals("该发票已按退款金额全部红冲，无剩余可红冲额度", e.getMessage());
+    }
+
+    @Test
+    void redRejectsAmountAboveCap() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "30.00", "0.00"));
+        BizException e = assertThrows(BizException.class, () -> service.red(31L, red("40.00", null, null), "admin"));
+        assertEquals("可红冲 30.00 元，本次 40.00 元", e.getMessage());
+        verify(redMapper, never()).insert(any(com.yichen.mall.trade.entity.OrderInvoiceRed.class));
+    }
+
+    @Test
+    void redRejectsThreeDecimalAmount() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "50.00", "0.00"));
+        BizException e = assertThrows(BizException.class, () -> service.red(31L, red("1.005", null, null), "admin"));
+        assertEquals("红冲金额最多 2 位小数", e.getMessage());
+    }
+
+    @Test
+    void redRejectsBadDate() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "50.00", "0.00"));
+        BizException e = assertThrows(BizException.class, () -> service.red(31L, red("10.00", "2026-13-01", null),
+                "admin"));
+        assertEquals("红冲日期格式不正确", e.getMessage());
+    }
+
+    @Test
+    void redRejectsFutureDate() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "50.00", "0.00"));
+        String tomorrow = LocalDate.now().plusDays(1).toString();
+        BizException e = assertThrows(BizException.class, () -> service.red(31L, red("10.00", tomorrow, null),
+                "admin"));
+        assertEquals("红冲日期不能晚于今天", e.getMessage());
+    }
+
+    @Test
+    void redRejectsShortRedInvoiceNo() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "50.00", "0.00"));
+        OrderInvoiceRequests.Red request = new OrderInvoiceRequests.Red(new BigDecimal("10.00"), "A", null,
+                "订单退款红冲");
+        BizException e = assertThrows(BizException.class, () -> service.red(31L, request, "admin"));
+        assertEquals("红字发票号 2~64 字", e.getMessage());
+    }
+
+    @Test
+    void redRejectsBlankReason() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "50.00", "0.00"));
+        BizException e = assertThrows(BizException.class, () -> service.red(31L,
+                new OrderInvoiceRequests.Red(new BigDecimal("10.00"), "24412000000987654321", null, "  "), "admin"));
+        assertEquals("请填写红冲原因", e.getMessage());
+    }
+
+    @Test
+    void redRecordsPartialAndKeepsTicketAmountAndStatus() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "50.00", "0.00"));
+        ArgumentCaptor<com.yichen.mall.trade.entity.OrderInvoiceRed> captor =
+                ArgumentCaptor.forClass(com.yichen.mall.trade.entity.OrderInvoiceRed.class);
+
+        OrderInvoiceViews.RedResult result = service.red(31L, red("20.00", null, "订单部分退款 20 元"), "admin");
+
+        verify(redMapper).insert(captor.capture());
+        com.yichen.mall.trade.entity.OrderInvoiceRed saved = captor.getValue();
+        assertEquals(new BigDecimal("20.00"), saved.getAmount());
+        assertEquals(31L, saved.getInvoiceId());
+        assertEquals(ORDER_ID, saved.getOrderId());
+        assertEquals(ORDER_NO, saved.getOrderNo());
+        assertEquals("25312000000123456789", saved.getInvoiceNo());
+        assertEquals("admin", saved.getCreatedBy());
+        assertEquals(LocalDate.now(), saved.getRedDate());
+        assertTrue(saved.getRedNo().startsWith("RC"));
+        assertEquals(16, saved.getRedNo().length());
+        assertEquals(41L, result.redId());
+        assertEquals(0, new BigDecimal("30.00").compareTo(result.redRemain()));
+        assertEquals(OrderInvoiceViews.RED_PENDING, result.redStatus());
+        // 票面与票状态都不改：红冲是登记，不是改写历史
+        verify(invoiceMapper, never()).update(any(), any());
+    }
+
+    @Test
+    void redSecondCallUsesAccumulatedTotal() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "30.00", "0.00"));
+        when(queryMapper.selectRedTotals(any())).thenReturn(List.of(new OrderInvoiceRedRow(31L,
+                new BigDecimal("20.00"), 1)));
+
+        OrderInvoiceViews.RedResult result = service.red(31L, red("10.00", null, "剩余退款"), "admin");
+
+        assertEquals(0, new BigDecimal("30.00").compareTo(result.redAmount()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(result.redRemain()));
+        assertEquals(OrderInvoiceViews.RED_DONE, result.redStatus());
+    }
+
+    @Test
+    void redCapsAtInvoiceAmountEvenIfRefundIsBigger() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "100.00", "20.00"));
+        OrderInvoiceViews.RedResult result = service.red(31L, red("100.00", null, "整单退款"), "admin");
+        assertEquals(0, new BigDecimal("100.00").compareTo(result.redAmount()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(result.redRemain()));
+    }
+
+    @Test
+    void redsReturnsRecordsForInvoice() {
+        when(invoiceMapper.selectById(31L)).thenReturn(invoice(OrderInvoice.STATUS_ISSUED));
+        when(redMapper.selectList(any())).thenReturn(List.of(redEntity("25.00")));
+        List<OrderInvoiceViews.RedView> list = service.reds(31L);
+        assertEquals(1, list.size());
+        assertEquals(0, new BigDecimal("25.00").compareTo(list.get(0).amount()));
+        assertEquals("订单部分退款", list.get(0).reason());
+    }
+
+    @Test
+    void detailCarriesRefundedTotalAndReds() {
+        when(invoiceMapper.selectById(31L)).thenReturn(invoice(OrderInvoice.STATUS_ISSUED));
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(3, "100.00", "40.00", "10.00"));
+        when(queryMapper.selectRedTotals(any())).thenReturn(List.of(new OrderInvoiceRedRow(31L,
+                new BigDecimal("25.00"), 1)));
+        when(redMapper.selectList(any())).thenReturn(List.of(redEntity("25.00")));
+
+        OrderInvoiceViews.Detail detail = service.detail(31L);
+
+        assertEquals(0, new BigDecimal("50.00").compareTo(detail.refundedTotal()));
+        assertEquals(0, new BigDecimal("25.00").compareTo(detail.invoice().redAmount()));
+        assertEquals(0, new BigDecimal("25.00").compareTo(detail.invoice().redRemain()));
+        assertEquals(OrderInvoiceViews.RED_PENDING, detail.invoice().redStatus());
+        assertEquals(1, detail.reds().size());
     }
 
     // ---------- 辅助 ----------
@@ -547,6 +769,29 @@ class OrderInvoiceServiceTest {
         BizException e = assertThrows(BizException.class, () -> service.apply(USER_ID, ORDER_ID,
                 apply(titleType, title, taxNo, email, invoiceType, remark)));
         assertEquals(expected, e.getMessage());
+    }
+
+    private static OrderInvoiceRequests.Red red(String amount, String redDate, String reason) {
+        return new OrderInvoiceRequests.Red(new BigDecimal(amount), "24412000000987654321", redDate,
+                reason == null ? "订单退款红冲" : reason);
+    }
+
+    private static com.yichen.mall.trade.entity.OrderInvoiceRed redEntity(String amount) {
+        com.yichen.mall.trade.entity.OrderInvoiceRed entity =
+                new com.yichen.mall.trade.entity.OrderInvoiceRed();
+        entity.setId(41L);
+        entity.setRedNo("RC20261230000001");
+        entity.setInvoiceId(31L);
+        entity.setOrderId(ORDER_ID);
+        entity.setOrderNo(ORDER_NO);
+        entity.setInvoiceNo("25312000000123456789");
+        entity.setAmount(new BigDecimal(amount));
+        entity.setRedInvoiceNo("24412000000987654321");
+        entity.setRedDate(LocalDate.now());
+        entity.setReason("订单部分退款");
+        entity.setCreatedBy("admin");
+        entity.setCreatedAt(LocalDateTime.now());
+        return entity;
     }
 
     private static OrderInvoiceRequests.Apply apply(int titleType, String title, String taxNo, String email,

@@ -1,10 +1,14 @@
 package com.yichen.mall.trade.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+
+import java.math.BigDecimal;
 
 /**
  * 订单开票的请求体（M78）。
@@ -55,5 +59,26 @@ public final class OrderInvoiceRequests {
             @Schema(description = "驳回原因（2~100 字，会展示给买家）", example = "抬头与税号不一致，请核对后重新申请")
             @NotBlank(message = "请填写驳回原因")
             @Size(min = 2, max = 100, message = "驳回原因 2~100 字") String reason) {
+    }
+
+    /**
+     * 管理端登记红冲（M81）：金额上限（可红冲余额）不在 DTO 上写死，由服务层按订单退款与已红冲现算。
+     *
+     * <p>{@code redDate} 收 {@code String} 自解析：用 {@code LocalDate} 绑定时非法值会被兜底成
+     * HTTP 500「系统繁忙」（M60 的踩坑），这里宁可自己解析给中文文案。
+     */
+    public record Red(
+            @Schema(description = "本次红冲金额（>0、最多 2 位小数、不超过可红冲余额）", example = "200.00")
+            @NotNull(message = "请填写红冲金额")
+            @DecimalMin(value = "0.01", message = "红冲金额必须大于 0")
+            @Digits(integer = 12, fraction = 2, message = "红冲金额最多 2 位小数") BigDecimal amount,
+            @Schema(description = "红字发票号（税控系统出具，2~64 字）", example = "24412000000987654321")
+            @NotBlank(message = "请填写红字发票号")
+            @Size(min = 2, max = 64, message = "红字发票号 2~64 字") String redInvoiceNo,
+            @Schema(description = "红冲日期（yyyy-MM-dd，不晚于今天；不传取今天）", example = "2026-12-30")
+            String redDate,
+            @Schema(description = "红冲原因（2~100 字，会留在红冲记录里）", example = "订单部分退款 200 元")
+            @NotBlank(message = "请填写红冲原因")
+            @Size(min = 2, max = 100, message = "红冲原因 2~100 字") String reason) {
     }
 }
