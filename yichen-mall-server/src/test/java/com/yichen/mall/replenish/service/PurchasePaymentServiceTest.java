@@ -13,6 +13,8 @@ import com.yichen.mall.replenish.mapper.PayableQueryMapper;
 import com.yichen.mall.replenish.mapper.PayableRow;
 import com.yichen.mall.replenish.mapper.PaymentItemMapper;
 import com.yichen.mall.replenish.mapper.PaymentMapper;
+import com.yichen.mall.replenish.mapper.PurchaseInvoiceQueryMapper;
+import com.yichen.mall.replenish.mapper.ReceiptAmountRow;
 import com.yichen.mall.replenish.mapper.SupplierBriefRow;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -66,6 +68,9 @@ class PurchasePaymentServiceTest {
     @Mock
     private AccountLockGuard lockGuard;
 
+    @Mock
+    private PurchaseInvoiceQueryMapper invoiceMapper;
+
     private PurchasePaymentService service;
 
     /** LambdaQueryWrapper / LambdaUpdateWrapper 需要实体元数据缓存；纯单测无 Spring 容器，手动初始化。 */
@@ -78,9 +83,10 @@ class PurchasePaymentServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PurchasePaymentService(paymentMapper, paymentItemMapper, payableMapper, accountService, lockGuard);
+        service = new PurchasePaymentService(paymentMapper, paymentItemMapper, payableMapper, accountService, lockGuard,
+                invoiceMapper);
         when(payableMapper.selectSupplierBrief(SUPPLIER_ID))
-                .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30));
+                .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30, 0));
         when(payableMapper.selectPayable(RECEIPT_ID)).thenReturn(receipt(RECEIPT_ID, SUPPLIER_ID,
                 "RR20261227000001", new BigDecimal("1180.00"), new BigDecimal("0.00"), 0));
         when(paymentMapper.selectCount(any())).thenReturn(0L);
@@ -310,6 +316,107 @@ class PurchasePaymentServiceTest {
         assertThrows(BizException.class, () -> service.voidPayment(8L, new PaymentRequests.Void("  ")));
     }
 
+    // ---------- 见票付款（M79） ----------
+
+    @Test
+    void createIgnoresInvoiceWhenSupplierNotRequiring() {
+        // 开关关闭：票额为 0 也能付满应付（老规则）
+        when(invoiceMapper.selectReceiptAmounts(any())).thenReturn(List.of(
+                invoiced(RECEIPT_ID, "0.00")));
+
+        PaymentViews.CreateResult result = service.create(
+                request(SUPPLIER_ID, LocalDateTime.now().minusDays(1), 1,
+                        new PaymentRequests.Item(RECEIPT_ID, new BigDecimal("1180.00"))), "admin");
+
+        assertEquals(0, new BigDecimal("1180.00").compareTo(result.amount()));
+    }
+
+    @Test
+    void createRejectsWhenRequiresInvoiceButNoInvoice() {
+        when(payableMapper.selectSupplierBrief(SUPPLIER_ID))
+                .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30, 1));
+        when(invoiceMapper.selectReceiptAmounts(any())).thenReturn(List.of(invoiced(RECEIPT_ID, "0.00")));
+
+        BizException e = assertThrows(BizException.class, () -> service.create(
+                request(SUPPLIER_ID, LocalDateTime.now().minusDays(1), 1,
+                        new PaymentRequests.Item(RECEIPT_ID, new BigDecimal("600.00"))), "admin"));
+
+        assertTrue(e.getMessage().contains("已开启见票付款"));
+        assertTrue(e.getMessage().contains("已开票 0.00 元"));
+        assertTrue(e.getMessage().contains("本次最多可付 0.00 元"));
+        verify(paymentMapper, never()).insert(any(Payment.class));
+    }
+
+    @Test
+    void createAllowsPaymentUpToInvoicedAmount() {
+        when(payableMapper.selectSupplierBrief(SUPPLIER_ID))
+                .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30, 1));
+        when(invoiceMapper.selectReceiptAmounts(any())).thenReturn(List.of(invoiced(RECEIPT_ID, "600.00")));
+
+        PaymentViews.CreateResult result = service.create(
+                request(SUPPLIER_ID, LocalDateTime.now().minusDays(1), 1,
+                        new PaymentRequests.Item(RECEIPT_ID, new BigDecimal("600.00"))), "admin");
+
+        assertEquals(0, new BigDecimal("600.00").compareTo(result.amount()));
+    }
+
+    @Test
+    void createRejectsPaymentAboveInvoicedAmount() {
+        when(payableMapper.selectSupplierBrief(SUPPLIER_ID))
+                .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30, 1));
+        when(invoiceMapper.selectReceiptAmounts(any())).thenReturn(List.of(invoiced(RECEIPT_ID, "600.00")));
+
+        BizException e = assertThrows(BizException.class, () -> service.create(
+                request(SUPPLIER_ID, LocalDateTime.now().minusDays(1), 1,
+                        new PaymentRequests.Item(RECEIPT_ID, new BigDecimal("700.00"))), "admin"));
+
+        assertTrue(e.getMessage().contains("本次最多可付 600.00 元"));
+        verify(paymentMapper, never()).insert(any(Payment.class));
+    }
+
+    @Test
+    void createCapsAtPayableWhenInvoiceOverIssued() {
+        // 多开的票不放宽上限：票 2000 > 应付 1180，仍只能付 1180
+        when(payableMapper.selectSupplierBrief(SUPPLIER_ID))
+                .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30, 1));
+        when(invoiceMapper.selectReceiptAmounts(any())).thenReturn(List.of(invoiced(RECEIPT_ID, "2000.00")));
+
+        PaymentViews.CreateResult result = service.create(
+                request(SUPPLIER_ID, LocalDateTime.now().minusDays(1), 1,
+                        new PaymentRequests.Item(RECEIPT_ID, new BigDecimal("1180.00"))), "admin");
+
+        assertEquals(0, new BigDecimal("1180.00").compareTo(result.amount()));
+    }
+
+    @Test
+    void createRechecksInvoiceOnSecondPass() {
+        // 插入后回查发现票被并发作废：已付 0 已落库，但可付上限已归零
+        when(payableMapper.selectSupplierBrief(SUPPLIER_ID))
+                .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30, 1));
+        when(invoiceMapper.selectReceiptAmounts(any())).thenReturn(
+                List.of(invoiced(RECEIPT_ID, "1180.00")), List.of(invoiced(RECEIPT_ID, "0.00")));
+        when(payableMapper.paidOf(RECEIPT_ID)).thenReturn(new BigDecimal("1180.00"));
+
+        BizException e = assertThrows(BizException.class, () -> service.create(
+                request(SUPPLIER_ID, LocalDateTime.now().minusDays(1), 1,
+                        new PaymentRequests.Item(RECEIPT_ID, new BigDecimal("1180.00"))), "admin"));
+
+        assertTrue(e.getMessage().contains("超出可付金额"));
+    }
+
+    @Test
+    void invoiceCapTakesMinOfPayableAndInvoiced() {
+        assertEquals(new BigDecimal("0.00"), PurchasePaymentService.invoiceCapOf(
+                new BigDecimal("1180.00"), new BigDecimal("0.00"), BigDecimal.ZERO));
+        assertEquals(new BigDecimal("600.00"), PurchasePaymentService.invoiceCapOf(
+                new BigDecimal("1180.00"), new BigDecimal("900.00"), new BigDecimal("300.00")));
+        assertEquals(new BigDecimal("1180.00"), PurchasePaymentService.invoiceCapOf(
+                new BigDecimal("1180.00"), new BigDecimal("2000.00"), BigDecimal.ZERO));
+        // 已付超过票额：收敛为 0，不返回负数
+        assertEquals(new BigDecimal("0.00"), PurchasePaymentService.invoiceCapOf(
+                new BigDecimal("1180.00"), new BigDecimal("600.00"), new BigDecimal("900.00")));
+    }
+
     // ---------- 造数 ----------
 
     private static PaymentRequests.Create request(Long supplierId, LocalDateTime paidAt, int method,
@@ -322,6 +429,11 @@ class PurchasePaymentServiceTest {
         return new PayableRow(receiptId, receiptNo, "CG20261225000001", supplierId,
                 supplierId == null ? null : "供应商" + supplierId,
                 LocalDateTime.of(2026, 12, 20, 10, 0), 30, LocalDate.of(2027, 1, 19), payable, paid, missing);
+    }
+
+    private static ReceiptAmountRow invoiced(Long receiptId, String invoiced) {
+        return new ReceiptAmountRow(receiptId, "RR20261227000001", SUPPLIER_ID, new BigDecimal("1180.00"),
+                new BigDecimal(invoiced), 0);
     }
 
     private static Payment payment(Long id, int status) {

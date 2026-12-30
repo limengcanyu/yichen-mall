@@ -18,6 +18,8 @@ import com.yichen.mall.replenish.mapper.PayableRow;
 import com.yichen.mall.replenish.mapper.PaymentItemMapper;
 import com.yichen.mall.replenish.mapper.PaymentItemRow;
 import com.yichen.mall.replenish.mapper.PaymentMapper;
+import com.yichen.mall.replenish.mapper.PurchaseInvoiceQueryMapper;
+import com.yichen.mall.replenish.mapper.ReceiptAmountRow;
 import com.yichen.mall.replenish.mapper.SupplierBriefRow;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,15 +66,18 @@ public class PurchasePaymentService {
     private final PaymentAccountService accountService;
     /** 结账锁定（M75）：付款日期落在已结账区间就拒；未指定账户的付款不涉及账户账，不锁。 */
     private final AccountLockGuard lockGuard;
+    /** 采购发票（M79 见票付款）：只读票额，付款登记不许自己再算一套开票口径。 */
+    private final PurchaseInvoiceQueryMapper invoiceMapper;
 
     public PurchasePaymentService(PaymentMapper paymentMapper, PaymentItemMapper paymentItemMapper,
                                   PayableQueryMapper payableMapper, PaymentAccountService accountService,
-                                  AccountLockGuard lockGuard) {
+                                  AccountLockGuard lockGuard, PurchaseInvoiceQueryMapper invoiceMapper) {
         this.paymentMapper = paymentMapper;
         this.paymentItemMapper = paymentItemMapper;
         this.payableMapper = payableMapper;
         this.accountService = accountService;
         this.lockGuard = lockGuard;
+        this.invoiceMapper = invoiceMapper;
     }
 
     /** 付款记录分页：每行带冲销明细（一次 IN 取回，同 M47 订单列表带明细的做法）。 */
@@ -124,6 +129,10 @@ public class PurchasePaymentService {
         BigDecimal total = BigDecimal.ZERO;
         Map<Long, BigDecimal> payableOf = new LinkedHashMap<>();
         List<String> receiptNos = new ArrayList<>();
+        // 见票付款（M79）：一次性取回这批到货单的有效票额，逐行比对，不给每行多查一次
+        Map<Long, BigDecimal> invoicedOf = supplier.requiresInvoice()
+                ? invoicedOfReceipts(lines.stream().map(PaymentRequests.Item::receiptId).toList())
+                : Map.of();
         for (PaymentRequests.Item line : lines) {
             PayableRow row = payableMapper.selectPayable(line.receiptId());
             if (row == null) {
@@ -149,6 +158,15 @@ public class PurchasePaymentService {
             if (amount.compareTo(unpaid) > 0) {
                 throw new BizException("「" + row.receiptNo() + "」应付 " + money(row.payableAmount())
                         + " 元，已付 " + money(paid) + " 元，本次最多可付 " + money(unpaid) + " 元");
+            }
+            if (supplier.requiresInvoice()) {
+                BigDecimal invoiced = invoicedOf.getOrDefault(row.receiptId(), BigDecimal.ZERO);
+                BigDecimal cap = invoiceCapOf(row.payableAmount(), invoiced, paid);
+                if (amount.compareTo(cap) > 0) {
+                    throw new BizException("「" + row.receiptNo() + "」已开启见票付款：应付 "
+                            + money(row.payableAmount()) + " 元、已开票 " + money(invoiced) + " 元、已付 "
+                            + money(paid) + " 元，本次最多可付 " + money(cap) + " 元");
+                }
             }
             total = total.add(amount);
             payableOf.put(row.receiptId(), row.payableAmount());
@@ -181,11 +199,22 @@ public class PurchasePaymentService {
             paymentItemMapper.insert(item);
         }
 
-        // 二次校验：并发下两笔付款同时冲同一张单，这里能看见对手已落库的金额
+        // 二次校验：并发下两笔付款同时冲同一张单，这里能看见对手已落库的金额；
+        // 见票付款还要复核票额（对手可能把票作废了，票一撤额度就没了）
+        Map<Long, BigDecimal> invoicedNow = supplier.requiresInvoice()
+                ? invoicedOfReceipts(List.copyOf(payableOf.keySet()))
+                : Map.of();
         for (Map.Entry<Long, BigDecimal> entry : payableOf.entrySet()) {
             BigDecimal paidNow = scale(payableMapper.paidOf(entry.getKey()));
             if (paidNow.compareTo(entry.getValue()) > 0) {
-                throw new BizException("付款失败：有到货单已超出可付金额（可能刚被他人付款），请刷新后重试");
+                throw new BizException("付款失败：有到货单已超出可付金额（可能刚被他人付款或发票已作废），请刷新后重试");
+            }
+            if (supplier.requiresInvoice()) {
+                BigDecimal capNow = invoiceCapOf(entry.getValue(),
+                        invoicedNow.getOrDefault(entry.getKey(), BigDecimal.ZERO), BigDecimal.ZERO);
+                if (paidNow.compareTo(capNow) > 0) {
+                    throw new BizException("付款失败：有到货单已超出可付金额（可能刚被他人付款或发票已作废），请刷新后重试");
+                }
             }
         }
 
@@ -245,6 +274,30 @@ public class PurchasePaymentService {
             }
         }
         return new ArrayList<>(unique.values());
+    }
+
+    /** 一次 IN 取回这批到货单的有效票额（不含税；M77 同一派生表，多开的票按票额记，不截断）。 */
+    private Map<Long, BigDecimal> invoicedOfReceipts(List<Long> receiptIds) {
+        Map<Long, BigDecimal> map = new LinkedHashMap<>();
+        if (receiptIds == null || receiptIds.isEmpty()) {
+            return map;
+        }
+        for (ReceiptAmountRow row : invoiceMapper.selectReceiptAmounts(receiptIds)) {
+            map.put(row.receiptId(), row.invoicedAmount() == null ? BigDecimal.ZERO : row.invoicedAmount());
+        }
+        return map;
+    }
+
+    /**
+     * 见票付款的可付上限（M79 唯一实现）：{@code min(应付, 已开票) − 已付}，负数收敛为 0。
+     *
+     * <p>多开的票（票额 &gt; 应付）不会放宽上限 —— 上限取两者较小值，付款仍然超不过应付。
+     */
+    static BigDecimal invoiceCapOf(BigDecimal payable, BigDecimal invoiced, BigDecimal paid) {
+        BigDecimal covered = payable.min(invoiced);
+        BigDecimal cap = covered.subtract(paid == null ? BigDecimal.ZERO : paid)
+                .setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP);
+        return cap.signum() < 0 ? BigDecimal.ZERO.setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP) : cap;
     }
 
     /** 一次 IN 取回本页所有付款单的冲销明细，再按付款单分组（不给每单多查一次）。 */

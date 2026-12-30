@@ -272,7 +272,7 @@ public interface PayableQueryMapper {
 
     /** 供应商简要信息（到货时快照账期、登记付款时快照名称）；供应商不存在返回 null。 */
     @Select("""
-            SELECT id, name, payment_days
+            SELECT id, name, payment_days, pay_requires_invoice
             FROM pms_supplier
             WHERE id = #{supplierId} AND deleted = 0
             """)

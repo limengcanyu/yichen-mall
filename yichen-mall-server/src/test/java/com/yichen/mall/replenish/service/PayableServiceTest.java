@@ -6,7 +6,11 @@ import com.yichen.mall.replenish.dto.PayableViews;
 import com.yichen.mall.replenish.mapper.PayableLineRow;
 import com.yichen.mall.replenish.mapper.PayableQueryMapper;
 import com.yichen.mall.replenish.mapper.PayableRow;
+import com.yichen.mall.replenish.mapper.GrIrRow;
 import com.yichen.mall.replenish.mapper.PayableSupplierRow;
+import com.yichen.mall.replenish.mapper.PurchaseInvoiceQueryMapper;
+import com.yichen.mall.replenish.mapper.ReceiptAmountRow;
+import com.yichen.mall.replenish.mapper.ReceiptInvoiceNoRow;
 import com.yichen.mall.replenish.mapper.ReceiptPaymentRow;
 import com.yichen.mall.replenish.mapper.SupplierCodeRow;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,11 +48,14 @@ class PayableServiceTest {
     @Mock
     private PayableQueryMapper payableMapper;
 
+    @Mock
+    private PurchaseInvoiceQueryMapper invoiceMapper;
+
     private PayableService service;
 
     @BeforeEach
     void setUp() {
-        service = new PayableService(payableMapper);
+        service = new PayableService(payableMapper, invoiceMapper);
         when(payableMapper.selectSupplierCodes()).thenReturn(List.of(
                 new SupplierCodeRow(1L, "SUP0001", "华东数码供应链"),
                 new SupplierCodeRow(2L, "SUP0002", "深圳优选电子")));
@@ -110,7 +117,8 @@ class PayableServiceTest {
     @Test
     void rowCarriesStatusLabelAndOverdue() {
         PayableViews.Row row = PayableService.toRow(row(1L, 1L, new BigDecimal("1180.00"),
-                new BigDecimal("600.00"), LocalDate.of(2026, 12, 20), 0), TODAY);
+                new BigDecimal("600.00"), LocalDate.of(2026, 12, 20), 0), TODAY,
+                new PayableViews.Invoice(new BigDecimal("600.00"), "FP20261226000001"));
         assertEquals(PayableViews.STATUS_PARTIAL, row.status());
         assertEquals("部分已付", row.statusLabel());
         assertEquals(new BigDecimal("580.00"), row.unpaidAmount());
@@ -121,7 +129,7 @@ class PayableServiceTest {
     @Test
     void rowForPendingCostHasNullAmounts() {
         PayableViews.Row row = PayableService.toRow(row(2L, 1L, null, BigDecimal.ZERO,
-                LocalDate.of(2026, 12, 1), 3), TODAY);
+                LocalDate.of(2026, 12, 1), 3), TODAY, null);
         assertEquals(PayableViews.STATUS_PENDING_COST, row.status());
         assertEquals("金额待补", row.statusLabel());
         assertNull(row.unpaidAmount());
@@ -266,6 +274,126 @@ class PayableServiceTest {
     void detailRejectsMissingReceipt() {
         when(payableMapper.selectPayable(99L)).thenReturn(null);
         assertThrows(BizException.class, () -> service.detail(99L));
+    }
+
+    // ---------- 票维度（M79） ----------
+
+    @Test
+    void invoiceStatusCoversFourStates() {
+        assertEquals(PayableViews.INVOICE_PENDING_COST,
+                PayableViews.invoiceStatusOf(null, new BigDecimal("100.00")));
+        assertEquals(PayableViews.INVOICE_NONE,
+                PayableViews.invoiceStatusOf(new BigDecimal("1180.00"), BigDecimal.ZERO));
+        assertEquals(PayableViews.INVOICE_PARTIAL,
+                PayableViews.invoiceStatusOf(new BigDecimal("1180.00"), new BigDecimal("600.00")));
+        assertEquals(PayableViews.INVOICE_FULL,
+                PayableViews.invoiceStatusOf(new BigDecimal("1180.00"), new BigDecimal("1180.00")));
+        // 多开也算开满
+        assertEquals(PayableViews.INVOICE_FULL,
+                PayableViews.invoiceStatusOf(new BigDecimal("1180.00"), new BigDecimal("2000.00")));
+        // 全拒收单应付 0：没票也算开满
+        assertEquals(PayableViews.INVOICE_FULL,
+                PayableViews.invoiceStatusOf(BigDecimal.ZERO, BigDecimal.ZERO));
+        assertEquals("部分开票", PayableViews.invoiceStatusLabelOf(PayableViews.INVOICE_PARTIAL));
+    }
+
+    @Test
+    void openInvoiceIsPayableMinusInvoicedAndNeverNegative() {
+        assertEquals(new BigDecimal("580.00"),
+                PayableViews.openInvoiceOf(new BigDecimal("1180.00"), new BigDecimal("600.00")));
+        assertEquals(new BigDecimal("0.00"),
+                PayableViews.openInvoiceOf(new BigDecimal("1180.00"), new BigDecimal("2000.00")));
+        assertNull(PayableViews.openInvoiceOf(null, BigDecimal.ZERO));
+    }
+
+    @Test
+    void rowCarriesInvoiceColumns() {
+        PayableViews.Row row = PayableService.toRow(row(1L, 1L, new BigDecimal("1180.00"),
+                new BigDecimal("600.00"), LocalDate.of(2026, 12, 20), 0), TODAY,
+                new PayableViews.Invoice(new BigDecimal("600.00"), "FP20261226000001"));
+
+        assertEquals(new BigDecimal("600.00"), row.invoicedAmount());
+        assertEquals(new BigDecimal("580.00"), row.openInvoiceAmount());
+        assertEquals(PayableViews.INVOICE_PARTIAL, row.invoiceStatus());
+        assertEquals("部分开票", row.invoiceStatusLabel());
+        assertEquals("FP20261226000001", row.invoiceNo());
+    }
+
+    @Test
+    void listDecoratesInvoicesInOneBatch() {
+        when(payableMapper.countPayables(any(), any(), any(), any(), any())).thenReturn(1L);
+        when(payableMapper.selectPayables(any(), any(), any(), any(), any(), any(), eq(20L), eq(0L)))
+                .thenReturn(List.of(row(1L, 1L, new BigDecimal("1180.00"), BigDecimal.ZERO,
+                        LocalDate.of(2026, 12, 31), 0)));
+        when(invoiceMapper.selectReceiptAmounts(any())).thenReturn(List.of(
+                new ReceiptAmountRow(1L, "RR20261227000001", 1L, new BigDecimal("1180.00"),
+                        new BigDecimal("0.00"), 0)));
+        when(invoiceMapper.selectReceiptInvoiceNos(any())).thenReturn(List.of());
+
+        PageResult<PayableViews.Row> page = service.list(null, null, null, 1, 20);
+
+        assertEquals(PayableViews.INVOICE_NONE, page.getRecords().get(0).invoiceStatus());
+        assertEquals(new BigDecimal("1180.00"), page.getRecords().get(0).openInvoiceAmount());
+        assertNull(page.getRecords().get(0).invoiceNo());
+    }
+
+    @Test
+    void listCarriesLatestInvoiceNoPerReceipt() {
+        when(payableMapper.countPayables(any(), any(), any(), any(), any())).thenReturn(2L);
+        when(payableMapper.selectPayables(any(), any(), any(), any(), any(), any(), eq(20L), eq(0L)))
+                .thenReturn(List.of(
+                        row(1L, 1L, new BigDecimal("1180.00"), BigDecimal.ZERO,
+                                LocalDate.of(2026, 12, 31), 0),
+                        row(2L, 2L, new BigDecimal("600.00"), BigDecimal.ZERO,
+                                LocalDate.of(2026, 12, 31), 0)));
+        when(invoiceMapper.selectReceiptAmounts(any())).thenReturn(List.of(
+                new ReceiptAmountRow(1L, "RR20261227000001", 1L, new BigDecimal("1180.00"),
+                        new BigDecimal("600.00"), 0),
+                new ReceiptAmountRow(2L, "RR20261227000002", 1L, new BigDecimal("600.00"),
+                        new BigDecimal("0.00"), 0)));
+        // 同一张到货单两张票：mapper 已按 inv.id DESC 排好，Service 取首条
+        when(invoiceMapper.selectReceiptInvoiceNos(any())).thenReturn(List.of(
+                new ReceiptInvoiceNoRow(1L, "FP20261227000002"),
+                new ReceiptInvoiceNoRow(1L, "FP20261227000001")));
+
+        PageResult<PayableViews.Row> page = service.list(null, null, null, 1, 20);
+
+        assertEquals(PayableViews.INVOICE_PARTIAL, page.getRecords().get(0).invoiceStatus());
+        assertEquals("FP20261227000002", page.getRecords().get(0).invoiceNo());
+        assertEquals(PayableViews.INVOICE_NONE, page.getRecords().get(1).invoiceStatus());
+        assertNull(page.getRecords().get(1).invoiceNo());
+    }
+
+    @Test
+    void summaryCarriesGrIr() {
+        when(payableMapper.summarize(any(), any(), any(), any(), any())).thenReturn(List.of(
+                supplierRow(1L, "华东数码供应链", "2000.00", "0.00", "2000.00", "0.00", 0, null, 2, 0,
+                        "2000.00", "0.00", "0.00", "0.00", "0.00")));
+        when(invoiceMapper.selectReceiptInvoiceTotals(any(), any(), any(), any(), any())).thenReturn(
+                new GrIrRow(new BigDecimal("600.00"), new BigDecimal("1400.00"), 1,
+                        new BigDecimal("0.00"), 0));
+
+        PayableViews.Summary summary = service.summary("30", null, null);
+
+        assertEquals(new BigDecimal("2000.00"), summary.grIr().payableAmount());
+        assertEquals(new BigDecimal("600.00"), summary.grIr().invoicedAmount());
+        assertEquals(new BigDecimal("1400.00"), summary.grIr().openAmount());
+        assertEquals(1, summary.grIr().openCount());
+        assertEquals(0, summary.grIr().over30Count());
+    }
+
+    @Test
+    void summaryGrIrFallsBackToZeroWhenAggregateMissing() {
+        when(payableMapper.summarize(any(), any(), any(), any(), any())).thenReturn(List.of(
+                supplierRow(1L, "华东数码供应链", "100.00", "0.00", "100.00", "0.00", 0, null, 1, 0,
+                        "100.00", "0.00", "0.00", "0.00", "0.00")));
+        when(invoiceMapper.selectReceiptInvoiceTotals(any(), any(), any(), any(), any())).thenReturn(null);
+
+        PayableViews.Summary summary = service.summary("30", null, null);
+
+        assertEquals(new BigDecimal("100.00"), summary.grIr().payableAmount());
+        assertEquals(new BigDecimal("0.00"), summary.grIr().invoicedAmount());
+        assertEquals(0, summary.grIr().openCount());
     }
 
     // ---------- 造数 ----------

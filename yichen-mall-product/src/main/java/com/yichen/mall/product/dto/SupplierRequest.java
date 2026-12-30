@@ -36,6 +36,8 @@ public final class SupplierRequest {
             @Schema(description = "账期天数（M71）：0 现结、1~365 天；留空按 30 天", example = "30")
             @Min(value = 0, message = "账期只能是 0~365 天")
             @Max(value = 365, message = "账期只能是 0~365 天") Integer paymentDays,
+            @Schema(description = "见票付款（M79）：true 时付款登记只能冲销已开票（不含税）的金额；留空按关闭",
+                    example = "false") Boolean payRequiresInvoice,
             @Schema(description = "备注，最多 200 字") @Size(max = 200, message = "备注最多 200 字") String remark) {
     }
 
@@ -53,6 +55,8 @@ public final class SupplierRequest {
                     example = "15")
             @Min(value = 0, message = "账期只能是 0~365 天")
             @Max(value = 365, message = "账期只能是 0~365 天") Integer paymentDays,
+            @Schema(description = "见票付款（M79）：true 时付款登记只能冲销已开票（不含税）的金额；留空按关闭",
+                    example = "false") Boolean payRequiresInvoice,
             @Schema(description = "备注，最多 200 字") @Size(max = 200, message = "备注最多 200 字") String remark) {
     }
 

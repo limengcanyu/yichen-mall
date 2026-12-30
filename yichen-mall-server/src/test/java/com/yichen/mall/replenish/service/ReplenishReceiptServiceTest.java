@@ -322,7 +322,7 @@ class ReplenishReceiptServiceTest {
                 .thenReturn(List.of(item(ITEM_ID, 10, 2)));
         // 账期 0 = 现结：快照必须原样落 0（不能当成「没设置」回落 30）
         when(payableQueryMapper.selectSupplierBrief(5L))
-                .thenReturn(new SupplierBriefRow(5L, "华东数码供应链", 0));
+                .thenReturn(new SupplierBriefRow(5L, "华东数码供应链", 0, 0));
 
         service.receive(ORDER_ID, create(2), "admin");
 

@@ -84,6 +84,7 @@ public class SupplierService {
         supplier.setAddress(trimToNull(request.address()));
         supplier.setStatus(Supplier.ENABLED);
         supplier.setPaymentDays(normalizePaymentDays(request.paymentDays()));
+        supplier.setPayRequiresInvoice(normalizePayRequiresInvoice(request.payRequiresInvoice()));
         supplier.setRemark(trimToNull(request.remark()));
         supplierMapper.insert(supplier);
         supplierNoService.ensureCode(supplier);
@@ -104,6 +105,7 @@ public class SupplierService {
                 .set(Supplier::getPhone, trimToNull(request.phone()))
                 .set(Supplier::getAddress, trimToNull(request.address()))
                 .set(Supplier::getPaymentDays, normalizePaymentDays(request.paymentDays()))
+                .set(Supplier::getPayRequiresInvoice, normalizePayRequiresInvoice(request.payRequiresInvoice()))
                 .set(Supplier::getRemark, trimToNull(request.remark())));
         return toMap(require(existing.getId()), skuCounts().getOrDefault(id, 0L));
     }
@@ -187,6 +189,11 @@ public class SupplierService {
      * <p>改账期只影响<b>之后新增</b>的到货单：到货时会把当时的天数快照进
      * {@code pms_replenish_receipt.payment_days}，历史单不回刷。
      */
+    /** 见票付款开关：null（历史/表单未传）视为关闭。 */
+    private static int normalizePayRequiresInvoice(Boolean payRequiresInvoice) {
+        return Boolean.TRUE.equals(payRequiresInvoice) ? 1 : 0;
+    }
+
     private static int normalizePaymentDays(Integer paymentDays) {
         return paymentDays == null ? DEFAULT_PAYMENT_DAYS : paymentDays;
     }
@@ -213,6 +220,7 @@ public class SupplierService {
         map.put("address", supplier.getAddress());
         map.put("status", supplier.getStatus());
         map.put("paymentDays", supplier.getPaymentDays());
+        map.put("payRequiresInvoice", supplier.getPayRequiresInvoice() != null && supplier.getPayRequiresInvoice() == 1);
         map.put("remark", supplier.getRemark());
         map.put("skuCount", skuCount);
         map.put("updatedAt", supplier.getUpdatedAt());

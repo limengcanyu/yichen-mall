@@ -86,7 +86,7 @@ class PurchaseInvoiceServiceTest {
         service = new PurchaseInvoiceService(invoiceMapper, itemMapper, queryMapper, payableMapper,
                 new CsvCodec(), new BigDecimal("0.01"));
         when(payableMapper.selectSupplierBrief(SUPPLIER_ID))
-                .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30));
+                .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30, 0));
         when(queryMapper.countActiveInvoiceNo(any(), any(), any())).thenReturn(0L);
         when(queryMapper.selectReceiptAmounts(anyList())).thenReturn(List.of(
                 new ReceiptAmountRow(RECEIPT_ID, RECEIPT_NO, SUPPLIER_ID, new BigDecimal("1200.00"),

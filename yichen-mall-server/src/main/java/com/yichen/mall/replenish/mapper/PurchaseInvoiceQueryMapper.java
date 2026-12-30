@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Select;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
@@ -58,6 +59,70 @@ public interface PurchaseInvoiceQueryMapper {
                      OR o.supplier_name LIKE CONCAT('%', #{keyword}, '%'))
             </if>
             """;
+
+    /**
+     * 票维度窗口汇总（M79 见票付款）：应付被有效发票覆盖了多少、还有多少没票、超 30 天没票的有多少。
+     *
+     * <p>筛选与 {@link PayableQueryMapper#selectPayables} 的窗口/供应商/关键词完全一致（不吃状态页签），
+     * 因此它和同一筛选下 summary 的应付合计必定同源；{@code invoicedAmount} 逐张取
+     * {@code min(应付, 已开票)}（多开的票不让它超过应付），{@code openAmount = max(应付 − 已开票, 0)}。
+     */
+    @Select("""
+            <script>
+            SELECT COALESCE(SUM(CASE WHEN a.amount IS NOT NULL
+                                      THEN LEAST(a.amount, COALESCE(f.invoiced, 0)) ELSE 0 END), 0) AS invoiced_amount,
+                   COALESCE(SUM(CASE WHEN a.amount IS NOT NULL
+                                      THEN GREATEST(a.amount - COALESCE(f.invoiced, 0), 0) ELSE 0 END), 0)
+                       AS open_amount,
+                   COALESCE(SUM(CASE WHEN a.amount IS NULL OR COALESCE(f.invoiced, 0) &lt; a.amount
+                                     THEN 1 ELSE 0 END), 0) AS open_count,
+                   COALESCE(SUM(CASE WHEN a.amount IS NOT NULL
+                                      AND COALESCE(f.invoiced, 0) &lt; a.amount
+                                      AND v.arrived_at &lt; #{thirtyAgo}
+                                     THEN a.amount - COALESCE(f.invoiced, 0) ELSE 0 END), 0) AS over30_amount,
+                   COALESCE(SUM(CASE WHEN a.amount IS NOT NULL
+                                      AND COALESCE(f.invoiced, 0) &lt; a.amount
+                                      AND v.arrived_at &lt; #{thirtyAgo} THEN 1 ELSE 0 END), 0) AS over30_count
+            """ + OPEN_FROM + """
+            WHERE o.deleted = 0
+              AND v.arrived_at &gt;= #{from} AND v.arrived_at &lt; #{to}
+              AND (a.amount IS NULL OR a.amount &lt;&gt; 0)
+            <if test="supplierId != null">
+                <choose>
+                    <when test="supplierId == 0">AND o.supplier_id IS NULL</when>
+                    <otherwise>AND o.supplier_id = #{supplierId}</otherwise>
+                </choose>
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (v.receipt_no LIKE CONCAT('%', #{keyword}, '%')
+                     OR o.supplier_name LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            </script>
+            """)
+    GrIrRow selectReceiptInvoiceTotals(@Param("from") LocalDateTime from,
+                                       @Param("to") LocalDateTime to,
+                                       @Param("supplierId") Long supplierId,
+                                       @Param("keyword") String keyword,
+                                       @Param("thirtyAgo") LocalDateTime thirtyAgo);
+
+    /**
+     * 每张到货单最近一张有效发票的票号（M79 台账「发票」列）：同一张单多张票时取 {@code inv.id} 最大的一张。
+     *
+     * <p>返回可能有多行，由 Service 按到货单取首条（不用窗口函数，保持 MySQL 5.7 兼容）。
+     */
+    @Select("""
+            <script>
+            SELECT ii.receipt_id AS receipt_id, inv.invoice_no AS invoice_no
+            FROM pms_purchase_invoice_item ii
+            JOIN pms_purchase_invoice inv
+              ON inv.id = ii.invoice_id AND inv.deleted = 0 AND inv.status = 1
+            WHERE ii.deleted = 0
+              AND ii.receipt_id IN
+              <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            ORDER BY ii.receipt_id ASC, inv.id DESC, ii.id DESC
+            </script>
+            """)
+    List<ReceiptInvoiceNoRow> selectReceiptInvoiceNos(@Param("ids") Collection<Long> ids);
 
     /**
      * 可开票到货单：按到货时间升序（先到的先开票），最多 {@code limit} 条。

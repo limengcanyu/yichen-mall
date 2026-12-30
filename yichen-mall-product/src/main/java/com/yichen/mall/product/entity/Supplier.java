@@ -43,6 +43,9 @@ public class Supplier {
     /** 账期天数（M71）：0 现结、1~365 天；只影响之后新增的到货单，历史到货单按到货时快照 */
     private Integer paymentDays;
 
+    /** 见票付款（M79）：1=付款登记只能冲销已被有效采购发票覆盖的金额；0=老规则（只校验应付 − 已付） */
+    private Integer payRequiresInvoice;
+
     private String remark;
 
     @TableLogic
@@ -122,6 +125,14 @@ public class Supplier {
 
     public void setPaymentDays(Integer paymentDays) {
         this.paymentDays = paymentDays;
+    }
+
+    public Integer getPayRequiresInvoice() {
+        return payRequiresInvoice;
+    }
+
+    public void setPayRequiresInvoice(Integer payRequiresInvoice) {
+        this.payRequiresInvoice = payRequiresInvoice;
     }
 
     public String getRemark() {

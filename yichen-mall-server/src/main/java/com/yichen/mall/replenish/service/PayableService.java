@@ -5,9 +5,13 @@ import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.replenish.dto.PayableViews;
 import com.yichen.mall.replenish.mapper.PayableLineRow;
+import com.yichen.mall.replenish.mapper.GrIrRow;
 import com.yichen.mall.replenish.mapper.PayableQueryMapper;
 import com.yichen.mall.replenish.mapper.PayableRow;
 import com.yichen.mall.replenish.mapper.PayableSupplierRow;
+import com.yichen.mall.replenish.mapper.PurchaseInvoiceQueryMapper;
+import com.yichen.mall.replenish.mapper.ReceiptAmountRow;
+import com.yichen.mall.replenish.mapper.ReceiptInvoiceNoRow;
 import com.yichen.mall.replenish.mapper.ReceiptPaymentRow;
 import com.yichen.mall.replenish.mapper.SupplierCodeRow;
 import org.springframework.stereotype.Service;
@@ -19,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -52,9 +57,11 @@ public class PayableService {
     private static final long DEFAULT_PAGE_SIZE = 20;
 
     private final PayableQueryMapper payableMapper;
+    private final PurchaseInvoiceQueryMapper invoiceMapper;
 
-    public PayableService(PayableQueryMapper payableMapper) {
+    public PayableService(PayableQueryMapper payableMapper, PurchaseInvoiceQueryMapper invoiceMapper) {
         this.payableMapper = payableMapper;
+        this.invoiceMapper = invoiceMapper;
     }
 
     /** 应付汇总：KPI + 账龄 5 桶 + 供应商排行（窗口按到货时间，左闭右开）。 */
@@ -116,7 +123,8 @@ public class PayableService {
                 receiptCount);
         PayableViews.Aging aging = new PayableViews.Aging(scale(notDue), scale(d0to30), scale(d31to60),
                 scale(d61to90), scale(d90plus));
-        return new PayableViews.Summary(days, label(days), start, end, totals, aging, lines);
+        return new PayableViews.Summary(days, label(days), start, end, totals, aging, grIrOf(start, end, supplierId, kw, payableAmount),
+                lines);
     }
 
     /**
@@ -140,9 +148,10 @@ public class PayableService {
         }
         List<PayableRow> rows = payableMapper.selectPayables(startOf(ALL_FROM_DATE), endOf(today),
                 supplierId, status, kw, today, ps, offset);
+        Map<Long, PayableViews.Invoice> invoices = invoicesOf(rows.stream().map(PayableRow::receiptId).toList());
         List<PayableViews.Row> records = new ArrayList<>();
         for (PayableRow row : rows) {
-            records.add(toRow(row, today));
+            records.add(toRow(row, today, invoices.get(row.receiptId())));
         }
         return PageResult.of(total, records);
     }
@@ -166,22 +175,59 @@ public class PayableService {
                     nz(item.status()), item.status() != null && item.status() == 1 ? "已撤销" : "有效",
                     item.remark(), item.voidedAt(), item.voidReason(), item.createdBy()));
         }
-        return new PayableViews.Detail(toRow(row, LocalDate.now()), lines, payments);
+        return new PayableViews.Detail(toRow(row, LocalDate.now(), invoicesOf(List.of(row.receiptId())).get(row.receiptId())),
+                lines, payments);
     }
 
     // ---------- 口径（static，便于单测） ----------
 
     /** 一条应付视图行 → 列表行（状态 / 未付 / 逾期在这里现算）。 */
-    static PayableViews.Row toRow(PayableRow row, LocalDate today) {
+    static PayableViews.Row toRow(PayableRow row, LocalDate today, PayableViews.Invoice invoice) {
         BigDecimal payable = row.payableAmount();
         BigDecimal paid = scale(row.paidAmount());
         BigDecimal unpaid = unpaidOf(payable, paid);
         int status = statusOf(payable, paid);
         Integer overdueDays = overdueDaysOf(row.dueDate(), unpaid, today);
+        BigDecimal invoiced = invoice == null ? null : scale(invoice.invoicedAmount());
+        int invoiceStatus = PayableViews.invoiceStatusOf(payable, invoiced);
         return new PayableViews.Row(row.receiptId(), row.receiptNo(), row.replenishNo(), row.supplierId(),
                 row.supplierName(), row.arrivedAt(), nz(row.paymentDays()), row.dueDate(), payable, paid, unpaid,
                 overdueDays != null, overdueDays, status, PayableViews.statusLabelOf(status),
-                nz(row.missingCostRows()));
+                nz(row.missingCostRows()), invoiced, PayableViews.openInvoiceOf(payable, invoiced),
+                invoiceStatus, PayableViews.invoiceStatusLabelOf(invoiceStatus),
+                invoice == null ? null : invoice.invoiceNo());
+    }
+
+    /** 一次 IN 取回本页每张到货单的票额与最近票号（不给每行多查一次）。 */
+    private Map<Long, PayableViews.Invoice> invoicesOf(List<Long> receiptIds) {
+        Map<Long, PayableViews.Invoice> map = new LinkedHashMap<>();
+        if (receiptIds == null || receiptIds.isEmpty()) {
+            return map;
+        }
+        for (ReceiptAmountRow row : invoiceMapper.selectReceiptAmounts(receiptIds)) {
+            map.put(row.receiptId(), new PayableViews.Invoice(row.invoicedAmount(), null));
+        }
+        for (ReceiptInvoiceNoRow row : invoiceMapper.selectReceiptInvoiceNos(receiptIds)) {
+            PayableViews.Invoice current = map.get(row.receiptId());
+            if (current != null && current.invoiceNo() == null) {
+                map.put(row.receiptId(), new PayableViews.Invoice(current.invoicedAmount(), row.invoiceNo()));
+            }
+        }
+        return map;
+    }
+
+    /** 票维度窗口汇总：应付合计取 totals（同一口径），其余取发票聚合。 */
+    private PayableViews.GrIr grIrOf(LocalDate start, LocalDate end, Long supplierId, String keyword,
+                                     BigDecimal payableAmount) {
+        GrIrRow row = invoiceMapper.selectReceiptInvoiceTotals(startOf(start), endOf(end), supplierId, keyword,
+                startOf(LocalDate.now().minusDays(30)));
+        if (row == null) {
+            return new PayableViews.GrIr(scale(payableAmount), BigDecimal.ZERO.setScale(PurchaseAmounts.MONEY_SCALE,
+                    RoundingMode.HALF_UP), BigDecimal.ZERO.setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP),
+                    0, BigDecimal.ZERO.setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP), 0);
+        }
+        return new PayableViews.GrIr(scale(payableAmount), scale(row.invoicedAmount()), scale(row.openAmount()),
+                nz(row.openCount()), scale(row.over30Amount()), nz(row.over30Count()));
     }
 
     /** 未付 = 应付 − 已付；金额待补（应付为空）时未付也为空。负数按 0 收敛（只可能在脏数据上出现）。 */
