@@ -61,4 +61,42 @@ public final class PurchaseInvoiceRequests {
             @NotBlank(message = "请填写作废原因")
             @Size(max = 100, message = "作废原因最多 100 字") String reason) {
     }
+
+    /**
+     * 登记红字发票（M82）。
+     *
+     * <p>{@code items} 逐行指定蓝字明细的红冲额（<b>不按比例摊分</b>，见设计 §2.1）；
+     * {@code amount} 只是头金额，服务端按 {@code items} 重算并校验相等。
+     */
+    public record Red(
+            @Schema(description = "红冲不含税金额 = Σ items.amount（服务端按行重算，不等即拒）", example = "100.00")
+            @NotNull(message = "请填写红冲金额")
+            @DecimalMin(value = "0.01", message = "红冲金额必须大于 0")
+            @Digits(integer = 12, fraction = 2, message = "红冲金额最多两位小数")
+            BigDecimal amount,
+            @Schema(description = "红字发票号（2~64 字，同供应商内不重复）", example = "HZ2026123000123")
+            @NotBlank(message = "请填写红字发票号")
+            @Size(min = 2, max = 64, message = "红字发票号 2~64 字") String redInvoiceNo,
+            @Schema(description = "红冲日期：不晚于今天、不早于原票开票日（yyyy-MM-dd），缺省取今天",
+                    example = "2026-12-30") LocalDate redDate,
+            @Schema(description = "红冲原因，2~100 字", example = "金额开错，重开")
+            @NotBlank(message = "请填写红冲原因")
+            @Size(min = 2, max = 100, message = "红冲原因 2~100 字") String reason,
+            @Schema(description = "备注，最多 255 字") @Size(max = 255, message = "备注最多 255 字") String remark,
+            @Schema(description = "红冲明细：1~50 行，同一蓝字明细行只能出现一次，每行金额 > 0 且 ≤ 该行可红冲额")
+            @NotEmpty(message = "请至少填写一行红冲明细")
+            @Size(max = 50, message = "一张红字发票最多冲 50 行")
+            List<@Valid RedItem> items) {
+    }
+
+    /** 红冲明细一行：{@code invoiceItemId} 是蓝字明细行 ID（额度锚点）。 */
+    public record RedItem(
+            @Schema(description = "蓝字发票明细行 ID（来自发票详情 items[].id）", example = "7")
+            @NotNull(message = "请选择要冲的明细行") Long invoiceItemId,
+            @Schema(description = "本行红冲额（不含税，0.01 ~ 该行可红冲额，最多两位小数）", example = "100.00")
+            @NotNull(message = "请填写本行红冲额")
+            @DecimalMin(value = "0.01", message = "本行红冲额必须大于 0")
+            @Digits(integer = 12, fraction = 2, message = "本行红冲额最多两位小数")
+            BigDecimal amount) {
+    }
 }

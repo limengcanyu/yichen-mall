@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /**
  * 管理端采购发票（M77，仅 ADMIN）。
  *
@@ -124,8 +126,29 @@ public class AdminPurchaseInvoiceController {
         return R.ok(invoiceService.voidInvoice(id, request, operator()));
     }
 
+    @Operation(summary = "登记红字发票（红冲）",
+            description = "只对「有效发票」生效：逐行指定蓝字明细（invoiceItemId）并填本行红冲额，"
+                    + "行额不得超过该行可红冲额（本行开票额 − 已红冲），明细合计必须等于头金额（服务端按行重算）。"
+                    + "红冲额累加到明细行，于是「有效票已开额」自动降为净额 —— 可开票额度恢复、见票付款上限下降。"
+                    + "不改票面、不改票状态、不动库存与资金；红冲单不可撤销。")
+    @PostMapping("/{id}/red")
+    public R<PurchaseInvoiceViews.Detail> red(
+            @Parameter(description = "发票 ID", required = true) @PathVariable Long id,
+            @Valid @RequestBody PurchaseInvoiceRequests.Red request) {
+        return R.ok(invoiceService.red(id, request, operator()));
+    }
+
+    @Operation(summary = "红字发票记录",
+            description = "该票的红冲单（红冲日期倒序），带逐到货单行的红冲明细；没有红冲返回空数组")
+    @GetMapping("/{id}/reds")
+    public R<List<PurchaseInvoiceViews.Red>> reds(
+            @Parameter(description = "发票 ID", required = true) @PathVariable Long id) {
+        return R.ok(invoiceService.reds(id));
+    }
+
     @Operation(summary = "台账 CSV 导出",
-            description = "与台账同一筛选，一行一张发票，覆盖的到货单号用「;」拼接；12 列，UTF-8 BOM。"
+            description = "与台账同一筛选，一行一张发票，覆盖的到货单号用「;」拼接；14 列"
+                    + "（M82 在 amount 后插入 redAmount、netAmount），UTF-8 BOM。"
                     + "不走 R<T>，直接落文件；超过 5000 行拒绝并提示缩小筛选范围。")
     @GetMapping("/export")
     public ResponseEntity<byte[]> export(

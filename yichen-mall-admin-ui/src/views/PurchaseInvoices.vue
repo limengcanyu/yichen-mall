@@ -37,6 +37,18 @@
           </div>
         </div>
         <div class="kpi-card">
+          <div class="kpi-label">区间已红冲</div>
+          <div class="kpi-value" :class="{ 'tone-plus': summary.redAmount > 0 }">
+            {{ formatMoney(summary.redAmount) }}
+          </div>
+          <div class="kpi-sub">{{ summary.redCount }} 笔红字发票 · 按红冲日期归集</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">区间净票额</div>
+          <div class="kpi-value">{{ formatMoney(summary.netAmount) }}</div>
+          <div class="kpi-sub">不含税合计 − 已红冲 · 与税控口径对齐</div>
+        </div>
+        <div class="kpi-card">
           <div class="kpi-label">三单价差</div>
           <div class="kpi-value" :class="`tone-${diffTone(summary.diffAmount)}`">{{ diffText(summary.diffAmount) }}</div>
           <div class="kpi-sub">{{ summary.diffReceiptCount }} 张到货单累计开票 ≠ 入库（超开为正、欠开为负）</div>
@@ -91,7 +103,7 @@
         </div>
 
         <el-table :data="rows" row-key="id" size="small" empty-text="还没有登记过发票">
-          <el-table-column label="发票号" min-width="152">
+          <el-table-column label="发票号" min-width="148">
             <template #default="{ row }">
               <div class="account-cell">
                 <span class="yc-mono">{{ row.invoiceNo }}</span>
@@ -99,47 +111,68 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="开票日期" width="100">
+          <el-table-column label="开票日期" width="96">
             <template #default="{ row }"><span class="yc-mono">{{ row.invoiceDate }}</span></template>
           </el-table-column>
-          <el-table-column label="不含税" width="100" align="right">
-            <template #default="{ row }">{{ formatMoney(row.amount) }}</template>
+          <el-table-column label="不含税" width="96" align="right">
+            <template #default="{ row }">
+              {{ formatMoney(row.amount) }}
+              <div v-if="row.redAmount > 0" class="sub-line red">已冲 {{ formatMoney(row.redAmount) }}</div>
+            </template>
           </el-table-column>
-          <el-table-column label="税额" width="100" align="right">
+          <el-table-column label="税额" width="96" align="right">
             <template #default="{ row }">
               {{ formatMoney(row.taxAmount) }}
               <div class="muted sub-line">税率 {{ row.taxRate }}%</div>
             </template>
           </el-table-column>
-          <el-table-column label="价税合计" width="106" align="right">
+          <el-table-column label="价税合计" width="100" align="right">
             <template #default="{ row }"><strong>{{ formatMoney(row.totalAmount) }}</strong></template>
           </el-table-column>
-          <el-table-column label="已付 · 未付" width="120" align="right">
+          <el-table-column label="已付 · 未付" width="116" align="right">
             <template #default="{ row }">
               <div>{{ formatMoney(row.paidAmount) }}</div>
               <div class="sub-line" :class="{ muted: row.unpaidAmount === 0 }">
                 未付 {{ formatMoney(row.unpaidAmount) }}
               </div>
+              <div v-if="row.overPaid > 0" class="sub-line red">超付 {{ formatMoney(row.overPaid) }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="到货单" width="64" align="right">
+          <el-table-column label="到货单" width="60" align="right">
             <template #default="{ row }"><span :class="{ muted: row.itemCount === 0 }">{{ row.itemCount }}</span></template>
           </el-table-column>
-          <el-table-column label="付款" width="86">
+          <el-table-column label="付款" width="80">
             <template #default="{ row }">
               <el-tag size="small" effect="light" :type="invoicePayTagType(row.payStatus)">
                 {{ row.payStatusLabel }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="78">
+          <el-table-column label="红冲" width="80">
+            <template #default="{ row }">
+              <el-tag v-if="row.redStatus !== RED_NONE" size="small" effect="light" :type="redStatusTagType(row.redStatus)">
+                {{ row.redStatusLabel }}
+              </el-tag>
+              <span v-else class="muted">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="74">
             <template #default="{ row }">
               <el-tag size="small" effect="light" :type="invoiceStatusTagType(row.status)">{{ row.statusLabel }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="108" align="right">
+          <el-table-column label="操作" width="148" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openDetail(row as PurchaseInvoiceRow)">详情</el-button>
+              <el-button
+                link
+                type="warning"
+                :disabled="redBlockedReason(row as PurchaseInvoiceRow) !== ''"
+                :title="redBlockedReason(row as PurchaseInvoiceRow)"
+                @click="openRed(row as PurchaseInvoiceRow)"
+              >
+                红冲
+              </el-button>
               <el-button
                 link
                 type="danger"
@@ -180,6 +213,11 @@
           <strong>作废只置状态</strong>：作废不改明细、不删行，待开票额随 <code>status = 1</code> 过滤自动回落，
           同号可重新登记；发票金额是快照，之后改成本价不回刷历史票。
         </p>
+        <p>
+          <strong>红冲按行冲（M82）</strong>：红字发票必须逐行指定到货单与金额，行额不超「本行开票 − 已红冲」；
+          红冲后「有效票已开额」自动降为净额 —— 可开票额度恢复、见票付款上限随之下降，
+          已付超过净票额的部分留在台账上作「超付」提示（付款不因红冲回退）。
+        </p>
       </div>
     </div>
 
@@ -188,7 +226,9 @@
       v-model="detailVisible"
       :invoice-id="detailId"
       @changed="load"
+      @red="onDetailRed"
     />
+    <PurchaseInvoiceRedDrawer v-model="redVisible" :invoice-id="redId" @saved="onSaved" />
   </div>
 </template>
 
@@ -208,6 +248,7 @@ import {
 } from '../api'
 import PurchaseInvoiceCreateDrawer from '../components/PurchaseInvoiceCreateDrawer.vue'
 import PurchaseInvoiceDetailDrawer from '../components/PurchaseInvoiceDetailDrawer.vue'
+import PurchaseInvoiceRedDrawer from '../components/PurchaseInvoiceRedDrawer.vue'
 import {
   INVOICE_STATUS_ACTIVE,
   INVOICE_STATUS_VOIDED,
@@ -217,6 +258,7 @@ import {
   invoiceStatusTagType,
   voidBlockedReason,
 } from '../utils/purchaseInvoice'
+import { RED_NONE, redBlockedReason, redStatusTagType } from '../utils/purchaseInvoiceRed'
 import { saveBlob } from '../utils/csvExport'
 import { formatMoney } from '../utils/purchaseAmount'
 
@@ -244,11 +286,16 @@ const summary = ref<PurchaseInvoiceSummary>({
   pendingCostCount: 0,
   diffReceiptCount: 0,
   diffAmount: 0,
+  redCount: 0,
+  redAmount: 0,
+  netAmount: 0,
 })
 
 const createVisible = ref(false)
 const detailVisible = ref(false)
 const detailId = ref<number | null>(null)
+const redVisible = ref(false)
+const redId = ref<number | null>(null)
 
 onMounted(async () => {
   await loadSuppliers()
@@ -304,6 +351,23 @@ function openCreate() {
 function openDetail(row: PurchaseInvoiceRow) {
   detailId.value = row.id
   detailVisible.value = true
+}
+
+function openRed(row: PurchaseInvoiceRow) {
+  const blocked = redBlockedReason(row)
+  if (blocked !== '') {
+    ElMessage.warning(blocked)
+    return
+  }
+  redId.value = row.id
+  redVisible.value = true
+}
+
+/** 详情抽屉里点了「红冲」：先收起详情再开红冲抽屉（两个抽屉不叠在一起）。 */
+function onDetailRed(invoiceId: number) {
+  detailVisible.value = false
+  redId.value = invoiceId
+  redVisible.value = true
 }
 
 async function onSaved() {
@@ -366,7 +430,7 @@ async function exportAll() {
 }
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 .kpi-card {
@@ -445,6 +509,9 @@ async function exportAll() {
 }
 .sub-line.muted {
   color: #cbd5e1;
+}
+.sub-line.red {
+  color: #b45309;
 }
 .pager {
   margin-top: 10px;

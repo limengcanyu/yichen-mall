@@ -30,9 +30,15 @@ import java.util.List;
 @Mapper
 public interface PurchaseInvoiceQueryMapper {
 
-    /** 已开票额派生表（只算有效发票）：挂在 {@code RECEIPT_FROM} 后面，别名 {@code f}。 */
+    /**
+     * 已开票额派生表（只算有效发票）：挂在 {@code RECEIPT_FROM} 后面，别名 {@code f}。
+     *
+     * <p><b>M82：已开票额 = 票面 − 已红冲</b>（{@code invoice_amount - red_amount} 逐行求和）。
+     * 改这一处，可开票清单 / 待开票合计 / 付款上限 / GR-IR 差额 / 台账小字全部同时按净额算 ——
+     * 不要在别处各自再减一次，否则又成第二套口径。
+     */
     String INVOICE_JOIN = """
-            LEFT JOIN (SELECT ii.receipt_id AS receipt_id, SUM(ii.invoice_amount) AS invoiced
+            LEFT JOIN (SELECT ii.receipt_id AS receipt_id, SUM(ii.invoice_amount - ii.red_amount) AS invoiced
                        FROM pms_purchase_invoice_item ii
                        JOIN pms_purchase_invoice inv
                          ON inv.id = ii.invoice_id AND inv.deleted = 0 AND inv.status = 1
@@ -72,7 +78,7 @@ public interface PurchaseInvoiceQueryMapper {
                    inv.id AS invoice_id,
                    inv.invoice_no AS invoice_no,
                    inv.invoice_date AS invoice_date,
-                   ii.invoice_amount AS invoice_amount,
+                   ii.invoice_amount - ii.red_amount AS invoice_amount,
                    COALESCE(pp.paid, 0) AS pair_paid_amount,
                    a.amount AS payable_amount,
                    COALESCE(f.invoiced, 0) AS invoiced_amount,
@@ -188,7 +194,7 @@ public interface PurchaseInvoiceQueryMapper {
             """ + PAIR_COLUMNS + OPEN_FROM + PAIR_JOIN + """
             WHERE o.deleted = 0
               AND a.amount IS NOT NULL AND a.amount &gt; 0
-              AND ii.invoice_amount - COALESCE(pp.paid, 0) &gt; 0
+              AND ii.invoice_amount - ii.red_amount - COALESCE(pp.paid, 0) &gt; 0
               AND a.amount - COALESCE(p.paid, 0) &gt; 0
               AND (inv.supplier_id IS NULL OR inv.supplier_id = o.supplier_id)
             <if test="supplierId != null">
@@ -243,7 +249,7 @@ public interface PurchaseInvoiceQueryMapper {
             <script>
             SELECT t.receipt_id AS receipt_id, COUNT(*) AS unpaid_count
             FROM (SELECT ii.receipt_id AS receipt_id,
-                         ii.invoice_amount AS amount,
+                         ii.invoice_amount - ii.red_amount AS amount,
                          COALESCE(SUM(CASE WHEN pm.id IS NOT NULL THEN pi.amount ELSE 0 END), 0) AS paid
                   FROM pms_purchase_invoice_item ii
                   JOIN pms_purchase_invoice inv
@@ -255,7 +261,7 @@ public interface PurchaseInvoiceQueryMapper {
                   WHERE ii.deleted = 0
                     AND ii.receipt_id IN
                     <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
-                  GROUP BY ii.id, ii.receipt_id, ii.invoice_amount) t
+                  GROUP BY ii.id, ii.receipt_id, ii.invoice_amount, ii.red_amount) t
             WHERE t.paid &lt; t.amount
             GROUP BY t.receipt_id
             </script>
@@ -344,6 +350,24 @@ public interface PurchaseInvoiceQueryMapper {
               AND invoice_date >= #{from} AND invoice_date <= #{to}
             """)
     InvoiceSummaryRow selectSummary(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /**
+     * 区间内的红冲合计（M82）：只算「被冲的蓝字票仍有效」的红冲单。
+     *
+     * <p>作废的蓝字票不进任何额度，它的红冲也不该出现在 KPI 里（否则「已开票 − 已红冲」会双扣）。
+     * 空集时 {@code SUM} 为 NULL，必须 COALESCE。
+     */
+    @Select("""
+            SELECT COUNT(*) AS red_count,
+                   COALESCE(SUM(r.amount), 0) AS red_amount,
+                   COALESCE(SUM(r.tax_amount), 0) AS red_tax_amount
+            FROM pms_purchase_invoice_red r
+            JOIN pms_purchase_invoice inv
+              ON inv.id = r.invoice_id AND inv.deleted = 0 AND inv.status = 1
+            WHERE r.deleted = 0
+              AND r.red_date >= #{from} AND r.red_date <= #{to}
+            """)
+    PurchaseRedSummaryRow selectRedSummary(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
     /** 区间内有效发票覆盖到的到货单数（去重，跨供应商合并计算）。 */
     @Select("""

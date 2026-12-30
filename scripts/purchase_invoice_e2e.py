@@ -14,7 +14,8 @@
                 详情逐行 openBefore = 入库 − 其它有效发票已开、diffAfter = 累计开票 − 入库
   作废       —— 1 → 2 条件更新，写时间/人/原因；额度自动释放、可重登同号；重复作废幂等不覆盖原因
   三单价差   —— 欠开为负、超开为正（容差 1 分），diffReceiptCount / diffAmount 同步
-  导出       —— 12 列表头 + BOM + 到货单号「;」拼接 + 已作废行状态列；超 5000 行拒绝
+  导出       —— 14 列表头（M82 在 amount 后插入 redAmount / netAmount）+ BOM + 到货单号「;」拼接 +
+                已作废行状态列；超 5000 行拒绝
   只读       —— 登记/作废不动 pms_sku.stock、不写 pms_stock_log
   权限       —— 匿名 401、会员 403
   清场       —— 删本套发票/明细/到货/补货单据与规则，成本价与库存还原，汇总深度回基线
@@ -58,8 +59,9 @@ ADMIN = ""
 _PHONE_SEQ = 0
 
 CSV_HEADER = [
-    "invoiceNo", "supplierName", "invoiceDate", "amount", "taxRate", "taxAmount",
-    "totalAmount", "itemCount", "status", "createdBy", "remark", "receiptNos",
+    "invoiceNo", "supplierName", "invoiceDate", "amount", "redAmount", "netAmount",
+    "taxRate", "taxAmount", "totalAmount", "itemCount", "status", "createdBy", "remark",
+    "receiptNos",
 ]
 
 
@@ -536,7 +538,8 @@ def main():
         check("导出 200 且是 text/csv", st == 200 and "text/csv" in headers.get("Content-Type", ""),
               f"{st} {headers.get('Content-Type')}")
         check("CSV 带 BOM", body.startswith(b"\xef\xbb\xbf"), body[:6])
-        check("CSV 表头 12 列", lines_csv and lines_csv[0].split(",") == CSV_HEADER, lines_csv[:1])
+        check("CSV 表头 14 列（M82 插入已红冲与净额）",
+              lines_csv and lines_csv[0].split(",") == CSV_HEADER, lines_csv[:1])
         check("CSV 含两张票且状态为有效", len(lines_csv) == 3 and "有效" in text, lines_csv)
         check("CSV 到货单号列拼了本单", receipt_no in text, text[:200])
         check("CSV 不含作废原因列（未作废为空）", text.count("有效") == 2, text)

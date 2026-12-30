@@ -45,7 +45,14 @@ public final class PurchaseInvoiceViews {
             BigDecimal unpaidAmount,
             @Schema(description = "付款状态：1 未付 / 2 部分付 / 3 已付清",
                     allowableValues = {"1", "2", "3"}, example = "2") int payStatus,
-            @Schema(description = "付款状态文案", example = "部分付") String payStatusLabel) {
+            @Schema(description = "付款状态文案", example = "部分付") String payStatusLabel,
+            @Schema(description = "已红冲额（M82：Σ 明细 red_amount，不含税）", example = "100.00") BigDecimal redAmount,
+            @Schema(description = "净票额 = 票面 − 已红冲", example = "1100.00") BigDecimal netAmount,
+            @Schema(description = "红冲状态：1 未红冲 / 2 部分红冲 / 3 全额红冲",
+                    allowableValues = {"1", "2", "3"}, example = "2") int redStatus,
+            @Schema(description = "红冲状态文案", example = "部分红冲") String redStatusLabel,
+            @Schema(description = "已付超过净票额的部分 = max(已付 − 净票额, 0)；红冲后才可能大于 0",
+                    example = "0.00") BigDecimal overPaid) {
     }
 
     /** 发票详情：头 + 逐到货单明细（带各单的开票前待开与累计价差）。 */
@@ -54,7 +61,35 @@ public final class PurchaseInvoiceViews {
             @Schema(description = "开票明细（按行序）") List<Line> items,
             @Schema(description = "作废时间；未作废为 null") LocalDateTime voidedAt,
             @Schema(description = "作废原因；未作废为 null") String voidReason,
-            @Schema(description = "作废人；未作废为 null") String voidedBy) {
+            @Schema(description = "作废人；未作废为 null") String voidedBy,
+            @Schema(description = "红冲记录（M82，红冲日期倒序）") List<Red> reds,
+            @Schema(description = "整票可红冲额 = 票面 − 已红冲", example = "100.00") BigDecimal redCap) {
+    }
+
+    /**
+     * 一条红冲记录（M82）。
+     *
+     * <p>{@code items} 是逐到货单行的红冲额——红冲按行登记，所以审计也能逐行看回来。
+     */
+    public record Red(
+            @Schema(description = "红冲单号", example = "PH20261230000001") String redNo,
+            @Schema(description = "被冲的蓝字发票号", example = "FP20261228001") String invoiceNo,
+            @Schema(description = "红字发票号", example = "HZ2026123000123") String redInvoiceNo,
+            @Schema(description = "红冲日期", example = "2026-12-30") LocalDate redDate,
+            @Schema(description = "红冲不含税金额", example = "100.00") BigDecimal amount,
+            @Schema(description = "红冲税额", example = "13.00") BigDecimal taxAmount,
+            @Schema(description = "覆盖的到货单行数", example = "1") int itemCount,
+            @Schema(description = "红冲原因", example = "金额开错，重开") String reason,
+            @Schema(description = "备注") String remark,
+            @Schema(description = "登记人", example = "admin") String createdBy,
+            @Schema(description = "登记时间") LocalDateTime createdAt,
+            @Schema(description = "逐到货单行的红冲明细") List<RedLine> items) {
+    }
+
+    /** 红冲明细一行（M82）：一行 = 一条蓝字明细的本次红冲额。 */
+    public record RedLine(
+            @Schema(description = "到货单号", example = "RR20261228000001") String receiptNo,
+            @Schema(description = "本行红冲额", example = "100.00") BigDecimal amount) {
     }
 
     /**
@@ -74,7 +109,9 @@ public final class PurchaseInvoiceViews {
             @Schema(description = "累计价差 = 累计开票 − 入库金额（超开为正、欠开为负）", example = "0.00")
             BigDecimal diffAfter,
             @Schema(description = "本票在本到货单上的已付（M80，只算有效付款单）", example = "600.00")
-            BigDecimal paidAmount) {
+            BigDecimal paidAmount,
+            @Schema(description = "本行已红冲额（M82）", example = "100.00") BigDecimal redAmount,
+            @Schema(description = "本行可红冲额 = 本行开票金额 − 已红冲", example = "500.00") BigDecimal redCap) {
     }
 
     /** 台账汇总（区间内有效发票）+ 全量待开票口径。 */
@@ -88,7 +125,10 @@ public final class PurchaseInvoiceViews {
             @Schema(description = "当前待开票金额合计（全量）", example = "2400.00") BigDecimal openReceiptAmount,
             @Schema(description = "金额待补的到货单张数（缺成本价，暂不能开票）", example = "1") long pendingCostCount,
             @Schema(description = "有价差的到货单数（累计开票 ≠ 入库金额）", example = "1") long diffReceiptCount,
-            @Schema(description = "价差合计（超开为正、欠开为负）", example = "-0.02") BigDecimal diffAmount) {
+            @Schema(description = "价差合计（超开为正、欠开为负）", example = "-0.02") BigDecimal diffAmount,
+            @Schema(description = "区间内红冲张数（M82，只算被冲的蓝字票仍有效的红冲单）", example = "1") long redCount,
+            @Schema(description = "区间内已红冲额合计（不含税）", example = "100.00") BigDecimal redAmount,
+            @Schema(description = "区间净开票额 = 不含税合计 − 已红冲合计", example = "5900.00") BigDecimal netAmount) {
     }
 
     /** 可开票到货单清单。 */
@@ -189,4 +229,49 @@ public final class PurchaseInvoiceViews {
     public static final int PAY_STATUS_UNPAID = 1;
     public static final int PAY_STATUS_PARTIAL = 2;
     public static final int PAY_STATUS_PAID = 3;
+
+    // ------------------------------------------------------------------ M82 红冲
+
+    public static final int RED_NONE = 1;
+    public static final int RED_PARTIAL = 2;
+    public static final int RED_FULL = 3;
+
+    /**
+     * 净票额（M82 唯一算式）：{@code 票面 − 已红冲}，负数收敛为 0。
+     *
+     * <p>红冲额逐行落在 {@code pms_purchase_invoice_item.red_amount}，这里只做减法；
+     * 不要在别处再算一次「净额」，包括 SQL（SQL 侧统一用 {@code invoice_amount - red_amount}）。
+     */
+    public static BigDecimal netAmountOf(BigDecimal amount, BigDecimal redAmount) {
+        BigDecimal billed = amount == null ? BigDecimal.ZERO : amount;
+        BigDecimal red = redAmount == null ? BigDecimal.ZERO : redAmount;
+        BigDecimal net = billed.subtract(red);
+        return net.signum() < 0 ? BigDecimal.ZERO : net;
+    }
+
+    /** 红冲状态：未冲 / 部分 / 全额（净额 0 为全额）。 */
+    public static int redStatusOf(BigDecimal amount, BigDecimal redAmount) {
+        BigDecimal red = redAmount == null ? BigDecimal.ZERO : redAmount;
+        if (red.signum() <= 0) {
+            return RED_NONE;
+        }
+        return netAmountOf(amount, red).signum() <= 0 ? RED_FULL : RED_PARTIAL;
+    }
+
+    /** 红冲状态文案。 */
+    public static String redStatusLabelOf(int redStatus) {
+        return switch (redStatus) {
+            case RED_PARTIAL -> "部分红冲";
+            case RED_FULL -> "全额红冲";
+            default -> "未红冲";
+        };
+    }
+
+    /** 已付超过净票额的部分 = {@code max(已付 − 净票额, 0)}；红冲后才可能大于 0（不回退付款）。 */
+    public static BigDecimal overPaidOf(BigDecimal paid, BigDecimal netAmount) {
+        BigDecimal settled = paid == null ? BigDecimal.ZERO : paid;
+        BigDecimal net = netAmount == null ? BigDecimal.ZERO : netAmount;
+        BigDecimal over = settled.subtract(net);
+        return over.signum() < 0 ? BigDecimal.ZERO : over;
+    }
 }

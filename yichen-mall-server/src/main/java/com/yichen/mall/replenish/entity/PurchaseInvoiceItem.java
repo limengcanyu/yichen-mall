@@ -30,6 +30,14 @@ public class PurchaseInvoiceItem {
     /** 本次开票金额（不含税，> 0） */
     private BigDecimal invoiceAmount;
 
+    /**
+     * 累计已红冲额（不含税，M82）。
+     *
+     * <p><b>额度占用的唯一计数列</b>（同 M59 的 {@code returned_qty}）：红冲单两表只做审计，
+     * 所有额度（行可红冲、有效票已开额、可开票、付款上限）都从这一列现算，只增不减。
+     */
+    private BigDecimal redAmount;
+
     /** 行序（入参顺序，1 起） */
     private Integer sortNo;
 
@@ -76,6 +84,14 @@ public class PurchaseInvoiceItem {
 
     public void setInvoiceAmount(BigDecimal invoiceAmount) {
         this.invoiceAmount = invoiceAmount;
+    }
+
+    public BigDecimal getRedAmount() {
+        return redAmount;
+    }
+
+    public void setRedAmount(BigDecimal redAmount) {
+        this.redAmount = redAmount;
     }
 
     public Integer getSortNo() {

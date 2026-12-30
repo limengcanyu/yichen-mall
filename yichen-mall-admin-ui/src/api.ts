@@ -3091,6 +3091,15 @@ export interface PurchaseInvoiceRow {
   /** 付款状态：1 未付 / 2 部分付 / 3 已付清 */
   payStatus: number
   payStatusLabel: string
+  /** 已红冲额（M82：Σ 明细 red_amount，不含税；作废票归零） */
+  redAmount: number
+  /** 净票额 = 票面 − 已红冲 */
+  netAmount: number
+  /** 红冲状态：1 未红冲 / 2 部分红冲 / 3 全额红冲 */
+  redStatus: number
+  redStatusLabel: string
+  /** 已付超过净票额的部分 = max(已付 − 净票额, 0)，红冲后才可能大于 0 */
+  overPaid: number
   remark: string | null
   createdBy: string | null
   createdAt: string | null
@@ -3110,6 +3119,10 @@ export interface PurchaseInvoiceLine {
   diffAfter: number | null
   /** 本票在这张到货单上的累计已付（M80） */
   paidAmount: number
+  /** 本行已红冲（M82） */
+  redAmount: number
+  /** 本行可再冲 = 本行开票 − 已红冲 */
+  redCap: number
 }
 
 export interface PurchaseInvoiceDetail {
@@ -3118,6 +3131,31 @@ export interface PurchaseInvoiceDetail {
   voidedAt: string | null
   voidReason: string | null
   voidedBy: string | null
+  /** 红冲记录（M82，红冲日期倒序） */
+  reds: PurchaseInvoiceRed[]
+  /** 整票可再冲 = 票面 − 已红冲（数值等于净票额，语义是「还能冲多少」） */
+  redCap: number
+}
+
+/** 一条红冲记录（M82）：逐到货单行的红冲额。 */
+export interface PurchaseInvoiceRed {
+  redNo: string
+  invoiceNo: string
+  redInvoiceNo: string
+  redDate: string
+  amount: number
+  taxAmount: number
+  itemCount: number
+  reason: string
+  remark: string | null
+  createdBy: string | null
+  createdAt: string | null
+  items: PurchaseInvoiceRedLine[]
+}
+
+export interface PurchaseInvoiceRedLine {
+  receiptNo: string
+  amount: number
 }
 
 export interface PurchaseInvoiceSummary {
@@ -3131,6 +3169,12 @@ export interface PurchaseInvoiceSummary {
   pendingCostCount: number
   diffReceiptCount: number
   diffAmount: number
+  /** 区间红冲笔数（M82） */
+  redCount: number
+  /** 区间已红冲额 */
+  redAmount: number
+  /** 区间净票额 = 不含税合计 − 已红冲 */
+  netAmount: number
 }
 
 export interface PurchaseInvoiceOpenReceipt {
@@ -3241,7 +3285,27 @@ export function adminPurchaseInvoiceVoid(id: number, body: { reason: string }): 
   return api.post(`/admin/purchase-invoices/${id}/void`, body) as any
 }
 
-/** 台账 CSV 导出（15 列，含三金额，不走 R<T>）。 */
+/** 登记红字发票（M82）：逐行指定蓝字明细与红冲额，行额不得超该行可再冲额，头金额由服务端按行核对。 */
+export function adminPurchaseInvoiceRed(
+  id: number,
+  body: {
+    amount: number
+    redInvoiceNo: string
+    redDate?: string
+    reason: string
+    remark?: string
+    items: { invoiceItemId: number; amount: number }[]
+  },
+): Promise<PurchaseInvoiceDetail> {
+  return api.post(`/admin/purchase-invoices/${id}/red`, body) as any
+}
+
+/** 红冲记录（红冲日期倒序，带逐行明细）。 */
+export function adminPurchaseInvoiceReds(id: number): Promise<PurchaseInvoiceRed[]> {
+  return api.get(`/admin/purchase-invoices/${id}/reds`) as any
+}
+
+/** 台账 CSV 导出（14 列，M82 在 amount 后插入 redAmount / netAmount，不走 R<T>）。 */
 export function exportPurchaseInvoiceCsv(params: PurchaseInvoiceQuery = {}): Promise<CsvFileResult> {
   const query: Record<string, string> = {}
   if (params.supplierId) query.supplierId = String(params.supplierId)

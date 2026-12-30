@@ -12,7 +12,10 @@ import com.yichen.mall.replenish.dto.PurchaseInvoiceRequests;
 import com.yichen.mall.replenish.dto.PurchaseInvoiceViews;
 import com.yichen.mall.replenish.entity.PurchaseInvoice;
 import com.yichen.mall.replenish.entity.PurchaseInvoiceItem;
+import com.yichen.mall.replenish.entity.PurchaseInvoiceRed;
+import com.yichen.mall.replenish.entity.PurchaseInvoiceRedItem;
 import com.yichen.mall.replenish.mapper.InvoicePaidRow;
+import com.yichen.mall.replenish.mapper.InvoiceRedRow;
 import com.yichen.mall.replenish.mapper.InvoiceSummaryRow;
 import com.yichen.mall.replenish.mapper.OpenReceiptRow;
 import com.yichen.mall.replenish.mapper.OpenReceiptTotalsRow;
@@ -21,7 +24,12 @@ import com.yichen.mall.replenish.mapper.PaymentPairRow;
 import com.yichen.mall.replenish.mapper.PurchaseInvoiceItemMapper;
 import com.yichen.mall.replenish.mapper.PurchaseInvoiceMapper;
 import com.yichen.mall.replenish.mapper.PurchaseInvoiceQueryMapper;
+import com.yichen.mall.replenish.mapper.PurchaseInvoiceRedMapper;
+import com.yichen.mall.replenish.mapper.PurchaseInvoiceRedItemMapper;
+import com.yichen.mall.replenish.mapper.PurchaseInvoiceRedRow;
+import com.yichen.mall.replenish.mapper.PurchaseRedSummaryRow;
 import com.yichen.mall.replenish.mapper.ReceiptAmountRow;
+import com.yichen.mall.replenish.mapper.RedItemRow;
 import com.yichen.mall.replenish.mapper.SupplierBriefRow;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -32,6 +40,7 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -81,6 +90,9 @@ public class PurchaseInvoiceService {
 
     private final PurchaseInvoiceMapper invoiceMapper;
     private final PurchaseInvoiceItemMapper itemMapper;
+    /** 红冲单（M82）：只做审计读写，额度锚在明细行的 {@code red_amount}。 */
+    private final PurchaseInvoiceRedMapper redMapper;
+    private final PurchaseInvoiceRedItemMapper redItemMapper;
     private final PurchaseInvoiceQueryMapper queryMapper;
     private final PayableQueryMapper payableMapper;
     private final CsvCodec csvCodec;
@@ -89,11 +101,15 @@ public class PurchaseInvoiceService {
     private final BigDecimal tolerance;
 
     public PurchaseInvoiceService(PurchaseInvoiceMapper invoiceMapper, PurchaseInvoiceItemMapper itemMapper,
+                                  PurchaseInvoiceRedMapper redMapper,
+                                  PurchaseInvoiceRedItemMapper redItemMapper,
                                   PurchaseInvoiceQueryMapper queryMapper, PayableQueryMapper payableMapper,
                                   CsvCodec csvCodec,
                                   @Value("${yichen.mall.purchase.invoice-tolerance:0.01}") BigDecimal tolerance) {
         this.invoiceMapper = invoiceMapper;
         this.itemMapper = itemMapper;
+        this.redMapper = redMapper;
+        this.redItemMapper = redItemMapper;
         this.queryMapper = queryMapper;
         this.payableMapper = payableMapper;
         this.csvCodec = csvCodec;
@@ -117,9 +133,10 @@ public class PurchaseInvoiceService {
                 .orderByDesc(PurchaseInvoice::getId);
         Page<PurchaseInvoice> page = invoiceMapper.selectPage(new Page<>(pn, ps), wrapper);
         Map<Long, BigDecimal> paid = paidOf(page.getRecords().stream().map(PurchaseInvoice::getId).toList());
+        Map<Long, BigDecimal> red = redOf(page.getRecords().stream().map(PurchaseInvoice::getId).toList());
         List<PurchaseInvoiceViews.Row> records = new ArrayList<>();
         for (PurchaseInvoice invoice : page.getRecords()) {
-            records.add(toRow(invoice, paid.get(invoice.getId())));
+            records.add(toRow(invoice, paid.get(invoice.getId()), red.get(invoice.getId())));
         }
         return PageResult.of(page.getTotal(), records);
     }
@@ -145,10 +162,17 @@ public class PurchaseInvoiceService {
         OpenReceiptTotalsRow open = queryMapper.openReceiptTotals(null, null);
         long diffReceipts = queryMapper.countDiffReceipts(null);
         BigDecimal diffAmount = queryMapper.sumDiffAmount(null);
+        PurchaseRedSummaryRow red = queryMapper.selectRedSummary(start, end);
+        // 区间内没有红冲时聚合行可能为空，按 0 兜底
+        long redCount = red == null ? 0L : red.redCount();
+        BigDecimal redAmount = red == null || red.redAmount() == null
+                ? BigDecimal.ZERO : scale(red.redAmount());
+        BigDecimal amount = scale(row.amount());
         return new PurchaseInvoiceViews.Summary(
-                row.invoiceCount(), scale(row.amount()), scale(row.taxAmount()), scale(row.totalAmount()),
+                row.invoiceCount(), amount, scale(row.taxAmount()), scale(row.totalAmount()),
                 receiptCount, open.receiptCount(), scale(open.openAmount()), open.pendingCostCount(),
-                diffReceipts, scale(diffAmount));
+                diffReceipts, scale(diffAmount), redCount, redAmount,
+                PurchaseInvoiceViews.netAmountOf(amount, redAmount));
     }
 
     /** 发票详情：头 + 明细（带各单开票前待开与累计价差）。 */
@@ -169,6 +193,7 @@ public class PurchaseInvoiceService {
             }
         }
         List<PurchaseInvoiceViews.Line> lines = new ArrayList<>();
+        BigDecimal redTotal = BigDecimal.ZERO;
         for (PurchaseInvoiceItem item : items) {
             ReceiptAmountRow amount = amounts.get(item.getReceiptId());
             BigDecimal invoiceAmount = scale(item.getInvoiceAmount());
@@ -177,12 +202,17 @@ public class PurchaseInvoiceService {
             BigDecimal openBefore = payable == null ? null
                     : scale(payable.subtract(invoiced.subtract(invoiceAmount)));
             BigDecimal diffAfter = payable == null ? null : scale(invoiced.subtract(payable));
+            BigDecimal redAmount = scale(item.getRedAmount() == null ? BigDecimal.ZERO : item.getRedAmount());
+            redTotal = redTotal.add(redAmount);
             lines.add(new PurchaseInvoiceViews.Line(item.getId(), item.getReceiptId(), item.getReceiptNo(),
                     invoiceAmount, payable == null ? null : scale(payable), invoiced, openBefore, diffAfter,
-                    pairPaid.getOrDefault(item.getReceiptId(), BigDecimal.ZERO)));
+                    pairPaid.getOrDefault(item.getReceiptId(), BigDecimal.ZERO), redAmount,
+                    PurchaseInvoiceViews.netAmountOf(invoiceAmount, redAmount)));
         }
-        return new PurchaseInvoiceViews.Detail(toRow(invoice, paidOf(List.of(id)).get(id)), lines,
-                invoice.getVoidedAt(), invoice.getVoidReason(), invoice.getVoidedBy());
+        BigDecimal red = scale(redTotal);
+        return new PurchaseInvoiceViews.Detail(toRow(invoice, paidOf(List.of(id)).get(id), red), lines,
+                invoice.getVoidedAt(), invoice.getVoidReason(), invoice.getVoidedBy(),
+                redsOf(id), PurchaseInvoiceViews.netAmountOf(invoice.getAmount(), red));
     }
 
     /** 可开票到货单：按到货时间升序（先到的先开），金额待补的不进清单。 */
@@ -342,6 +372,148 @@ public class PurchaseInvoiceService {
         return detail(id);
     }
 
+    // ---------- 红冲（M82） ----------
+
+    /**
+     * 登记红字发票（M82）：逐行冲减蓝字明细的「已开票额」。
+     *
+     * <p>四道硬约束：
+     * <ol>
+     *   <li><b>逐行红冲</b>：每行必须指定蓝字明细行 {@code invoiceItemId}，行额 ≤ 该行可红冲额（{@code 开票额 − 已红冲}），
+     *       不按比例摊分到各到货单（见设计 §2.1）；</li>
+     *   <li><b>头金额按行重算</b>：明细合计必须等于传入的 {@code amount}，否则直接拒；</li>
+     *   <li><b>只冲有效票</b>：已作废票额度已全额释放，再冲会让净额变负；</li>
+     *   <li><b>不改票面与状态</b>：只累加明细 {@code red_amount} 并写一张红冲单（审计），票面是开票事实。</li>
+     * </ol>
+     *
+     * <p>并发：逐行 {@code addRedAmount} 是条件 UPDATE（{@code red_amount + amount <= invoice_amount}），
+     * 影响行数 0 即表示额度被抢，整单回滚。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public PurchaseInvoiceViews.Detail red(Long id, PurchaseInvoiceRequests.Red request, String operator) {
+        PurchaseInvoice invoice = requireInvoice(id);
+        int status = invoice.getStatus() == null ? PurchaseInvoice.ACTIVE : invoice.getStatus();
+        if (status != PurchaseInvoice.ACTIVE) {
+            throw new BizException("只有有效发票可以登记红冲（已作废的票额度已全额释放）");
+        }
+        List<PurchaseInvoiceRequests.RedItem> lines = request.items() == null ? List.of() : request.items();
+        List<PurchaseInvoiceItem> items = itemMapper.selectByInvoice(id);
+        Map<Long, PurchaseInvoiceItem> byId = new LinkedHashMap<>();
+        for (PurchaseInvoiceItem item : items) {
+            byId.put(item.getId(), item);
+        }
+        BigDecimal total = BigDecimal.ZERO;
+        List<BigDecimal> amounts = new ArrayList<>();
+        List<PurchaseInvoiceItem> targets = new ArrayList<>();
+        List<Long> seen = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) {
+            PurchaseInvoiceRequests.RedItem line = lines.get(i);
+            String at = "第 " + (i + 1) + " 行：";
+            PurchaseInvoiceItem item = byId.get(line.invoiceItemId());
+            if (item == null) {
+                throw new BizException(at + "该明细行不属于这张发票");
+            }
+            if (seen.contains(item.getId())) {
+                throw new BizException(at + "「" + item.getReceiptNo() + "」重复出现，同一行只能冲一次");
+            }
+            seen.add(item.getId());
+            BigDecimal amount = scale(line.amount());
+            if (amount == null || amount.signum() <= 0) {
+                throw new BizException(at + "红冲额必须大于 0");
+            }
+            BigDecimal cap = PurchaseInvoiceViews.netAmountOf(item.getInvoiceAmount(), item.getRedAmount());
+            if (amount.compareTo(cap) > 0) {
+                throw new BizException(at + "「" + item.getReceiptNo() + "」还可冲 " + money(cap)
+                        + " 元，本次 " + money(amount) + " 元超出");
+            }
+            total = total.add(amount);
+            amounts.add(amount);
+            targets.add(item);
+        }
+        if (targets.isEmpty()) {
+            throw new BizException("请至少填写一行红冲明细");
+        }
+        BigDecimal headAmount = scale(request.amount());
+        if (headAmount == null || headAmount.compareTo(scale(total)) != 0) {
+            throw new BizException("红冲金额与明细合计不一致：明细合计 " + money(scale(total))
+                    + " 元，请重新核对");
+        }
+        String redInvoiceNo = request.redInvoiceNo() == null ? "" : request.redInvoiceNo().trim();
+        if (redInvoiceNo.length() < 2 || redInvoiceNo.length() > 64) {
+            throw new BizException("红字发票号 2~64 字");
+        }
+        if (redMapper.countRedInvoiceNo(invoice.getSupplierId(), redInvoiceNo, null) > 0) {
+            throw new BizException("该供应商已有同号红字发票「" + redInvoiceNo + "」");
+        }
+        LocalDate today = LocalDate.now();
+        LocalDate redDate = request.redDate() == null ? today : request.redDate();
+        if (redDate.isAfter(today)) {
+            throw new BizException("红冲日期不能晚于今天");
+        }
+        if (invoice.getInvoiceDate() != null && redDate.isBefore(invoice.getInvoiceDate())) {
+            throw new BizException("红冲日期不能早于原票开票日期 " + invoice.getInvoiceDate());
+        }
+        // 逐行占额度（条件 UPDATE 守 red_amount + amount <= invoice_amount）
+        for (int i = 0; i < targets.size(); i++) {
+            PurchaseInvoiceItem item = targets.get(i);
+            if (itemMapper.addRedAmount(item.getId(), amounts.get(i)) == 0) {
+                throw new BizException("「" + item.getReceiptNo() + "」红冲失败，该行额度已被占用，请刷新后重试");
+            }
+        }
+        BigDecimal amount = scale(total);
+        BigDecimal taxRate = scale(invoice.getTaxRate());
+        PurchaseInvoiceRed red = new PurchaseInvoiceRed();
+        red.setRedNo(nextRedNo());
+        red.setInvoiceId(invoice.getId());
+        red.setInvoiceNo(invoice.getInvoiceNo());
+        red.setSupplierId(invoice.getSupplierId());
+        red.setSupplierName(invoice.getSupplierName());
+        red.setRedInvoiceNo(redInvoiceNo);
+        red.setRedDate(redDate);
+        red.setAmount(amount);
+        red.setTaxRate(taxRate);
+        red.setTaxAmount(taxOf(amount, taxRate));
+        red.setItemCount(targets.size());
+        red.setReason(request.reason() == null ? "" : request.reason().trim());
+        red.setRemark(trimToNull(request.remark()));
+        red.setCreatedBy(operator);
+        red.setCreatedAt(LocalDateTime.now());
+        redMapper.insert(red);
+        for (int i = 0; i < targets.size(); i++) {
+            PurchaseInvoiceItem item = targets.get(i);
+            PurchaseInvoiceRedItem row = new PurchaseInvoiceRedItem();
+            row.setRedId(red.getId());
+            row.setInvoiceItemId(item.getId());
+            row.setReceiptId(item.getReceiptId());
+            row.setReceiptNo(item.getReceiptNo());
+            row.setAmount(amounts.get(i));
+            row.setSortNo(i + 1);
+            redItemMapper.insert(row);
+        }
+        return detail(id);
+    }
+
+    /** 某张票的红冲记录（红冲日期倒序，带逐行明细）。 */
+    public List<PurchaseInvoiceViews.Red> reds(Long id) {
+        requireInvoice(id);
+        return redsOf(id);
+    }
+
+    /** 红冲单号：{@code PH + yyyyMMdd + 6 位当日序号}；撞号顺延（同 M81 的红冲单号做法）。 */
+    private String nextRedNo() {
+        String prefix = "PH" + LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        long seq = redMapper.selectCount(new LambdaQueryWrapper<PurchaseInvoiceRed>()
+                .likeRight(PurchaseInvoiceRed::getRedNo, prefix)) + 1;
+        for (int i = 0; i < 5; i++) {
+            String candidate = prefix + String.format("%06d", seq + i);
+            if (redMapper.selectCount(new LambdaQueryWrapper<PurchaseInvoiceRed>()
+                    .eq(PurchaseInvoiceRed::getRedNo, candidate)) == 0) {
+                return candidate;
+            }
+        }
+        throw new BizException("红冲单号生成失败，请重试");
+    }
+
     // ---------- 导出 ----------
 
     /**
@@ -363,6 +535,7 @@ public class PurchaseInvoiceService {
             throw new BizException("导出最多 " + EXPORT_LIMIT + " 行，请缩小筛选范围");
         }
         List<PurchaseInvoice> invoices = invoiceMapper.selectList(wrapper);
+        Map<Long, BigDecimal> red = redOf(invoices.stream().map(PurchaseInvoice::getId).toList());
         Map<Long, List<String>> receiptNos = new LinkedHashMap<>();
         if (!invoices.isEmpty()) {
             List<Long> ids = invoices.stream().map(PurchaseInvoice::getId).toList();
@@ -374,14 +547,17 @@ public class PurchaseInvoiceService {
             }
         }
         List<List<String>> rows = new ArrayList<>();
-        rows.add(List.of("invoiceNo", "supplierName", "invoiceDate", "amount", "taxRate", "taxAmount",
-                "totalAmount", "itemCount", "status", "createdBy", "remark", "receiptNos"));
+        rows.add(List.of("invoiceNo", "supplierName", "invoiceDate", "amount", "redAmount", "netAmount", "taxRate",
+                "taxAmount", "totalAmount", "itemCount", "status", "createdBy", "remark", "receiptNos"));
         for (PurchaseInvoice invoice : invoices) {
             List<String> line = new ArrayList<>();
             line.add(nullToEmpty(invoice.getInvoiceNo()));
             line.add(nullToEmpty(invoice.getSupplierName()));
             line.add(invoice.getInvoiceDate() == null ? "" : invoice.getInvoiceDate().toString());
             line.add(money(invoice.getAmount()));
+            BigDecimal redAmount = red.getOrDefault(invoice.getId(), BigDecimal.ZERO);
+            line.add(money(redAmount));
+            line.add(money(PurchaseInvoiceViews.netAmountOf(invoice.getAmount(), redAmount)));
             line.add(money(invoice.getTaxRate()));
             line.add(money(invoice.getTaxAmount()));
             line.add(money(invoice.getTotalAmount()));
@@ -539,19 +715,62 @@ public class PurchaseInvoiceService {
      * 作废票不参与付款，未付恒等于票额（哪怕之前付过钱——那笔钱属于「票作废前」，
      * 仍留在付款单上，不在这里回滚）。
      */
-    private static PurchaseInvoiceViews.Row toRow(PurchaseInvoice invoice, BigDecimal paid) {
+    private static PurchaseInvoiceViews.Row toRow(PurchaseInvoice invoice, BigDecimal paid, BigDecimal redAmount) {
         int status = invoice.getStatus() == null ? PurchaseInvoice.ACTIVE : invoice.getStatus();
         BigDecimal amount = scale(invoice.getAmount());
         BigDecimal settled = scale(paid == null ? BigDecimal.ZERO : paid);
+        BigDecimal red = scale(redAmount == null ? BigDecimal.ZERO : redAmount);
+        // 作废票不参与额度计算：它的红冲（若有）也一并归零，否则「净票额」会小于 0 被收敛掉、
+        // 页面却显示「已红冲」——作废即全额释放，红冲不再是有效事实（M82 §2.5）。
+        BigDecimal effectiveRed = status == 2 ? BigDecimal.ZERO.setScale(PurchaseAmounts.MONEY_SCALE) : red;
+        BigDecimal net = PurchaseInvoiceViews.netAmountOf(amount, effectiveRed);
         int payStatus = status == 2 ? PurchaseInvoiceViews.PAY_STATUS_UNPAID
                 : PurchaseInvoiceViews.payStatusOf(amount, settled);
+        int redStatus = status == 2 ? PurchaseInvoiceViews.RED_NONE
+                : PurchaseInvoiceViews.redStatusOf(amount, effectiveRed);
         return new PurchaseInvoiceViews.Row(invoice.getId(), invoice.getInvoiceNo(), invoice.getSupplierId(),
                 invoice.getSupplierName(), invoice.getInvoiceDate(), amount,
                 scale(invoice.getTaxRate()), scale(invoice.getTaxAmount()), scale(invoice.getTotalAmount()),
                 invoice.getItemCount() == null ? 0 : invoice.getItemCount(), status,
                 PurchaseInvoiceViews.statusLabelOf(status), invoice.getRemark(), invoice.getCreatedBy(),
                 invoice.getCreatedAt(), settled, PurchaseInvoiceViews.unpaidOf(status, amount, settled),
-                payStatus, PurchaseInvoiceViews.payStatusLabelOf(payStatus));
+                payStatus, PurchaseInvoiceViews.payStatusLabelOf(payStatus), effectiveRed, net,
+                redStatus, PurchaseInvoiceViews.redStatusLabelOf(redStatus),
+                PurchaseInvoiceViews.overPaidOf(settled, net));
+    }
+
+    /** 一次 IN 取回这批发票的已红冲合计（不给每张票多查一次）。 */
+    private Map<Long, BigDecimal> redOf(List<Long> invoiceIds) {
+        Map<Long, BigDecimal> map = new LinkedHashMap<>();
+        if (invoiceIds == null || invoiceIds.isEmpty()) {
+            return map;
+        }
+        for (InvoiceRedRow row : redMapper.selectRedByInvoices(invoiceIds)) {
+            map.put(row.invoiceId(), scale(row.redAmount() == null ? BigDecimal.ZERO : row.redAmount()));
+        }
+        return map;
+    }
+
+    /** 某张票的红冲记录（倒序）连同逐行明细。 */
+    private List<PurchaseInvoiceViews.Red> redsOf(Long invoiceId) {
+        List<PurchaseInvoiceRedRow> heads = redMapper.selectByInvoice(invoiceId);
+        if (heads.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<PurchaseInvoiceViews.RedLine>> items = new LinkedHashMap<>();
+        for (RedItemRow row : redMapper.selectItems(heads.stream().map(PurchaseInvoiceRedRow::id).toList())) {
+            items.computeIfAbsent(row.redId(), key -> new ArrayList<>())
+                    .add(new PurchaseInvoiceViews.RedLine(row.receiptNo(), scale(row.amount())));
+        }
+        List<PurchaseInvoiceViews.Red> reds = new ArrayList<>();
+        for (PurchaseInvoiceRedRow head : heads) {
+            reds.add(new PurchaseInvoiceViews.Red(head.redNo(), head.invoiceNo(), head.redInvoiceNo(),
+                    head.redDate(), scale(head.amount()), scale(head.taxAmount()),
+                    head.itemCount() == null ? 0 : head.itemCount(), head.reason(), head.remark(),
+                    head.createdBy(), head.createdAt(),
+                    items.getOrDefault(head.id(), List.of())));
+        }
+        return reds;
     }
 
     /** 一次 IN 取回这批发票的已付合计（不给每张票多查一次）。 */
