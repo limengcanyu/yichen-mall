@@ -50,6 +50,9 @@
               <div class="expanded-title muted">冲销的到货单（{{ row.itemCount }}）</div>
               <div v-for="item in row.items" :key="item.id" class="expanded-item">
                 <span class="yc-mono">{{ item.receiptNo }}</span>
+                <span class="ticket-ref" :class="{ muted: !item.invoiceNo }">
+                  {{ item.invoiceNo ? `票 ${item.invoiceNo}` : '无票（历史付款）' }}
+                </span>
                 <span class="amount">{{ moneyText(item.amount) }}</span>
               </div>
             </div>
@@ -271,6 +274,11 @@ async function voidOne(row: PaymentRecord) {
   gap: 16px;
   font-size: 12px;
   padding: 2px 0;
+}
+.ticket-ref {
+  font-size: 11px;
+  color: #475569;
+  margin-left: 8px;
 }
 .amount {
   color: #0f172a;

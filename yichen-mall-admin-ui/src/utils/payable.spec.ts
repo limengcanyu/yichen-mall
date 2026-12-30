@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PayableAging, PayableRow } from '../api'
+import type { PayableAging, PayableRow, PurchaseInvoicePaymentOption } from '../api'
 import {
   ALL_STATUS,
   PAYABLE_DAY_OPTIONS,
@@ -42,6 +42,15 @@ import {
   statusTagTypeOf,
   statusTextOf,
   sumAgingOf,
+  fillTicketsOf,
+  ticketCapOf,
+  ticketDraftsOf,
+  ticketErrorOf,
+  ticketErrorsOf,
+  ticketFilledCountOf,
+  ticketGroupsOf,
+  ticketItemsOf,
+  unpaidInvoiceTextOf,
   supplierParamOf,
   supplierTipOf,
 } from './payable'
@@ -368,5 +377,90 @@ describe('供应商与明细展示', () => {
         pendingCostCount: 0,
       }),
     ).toBe('未指定供应商 · 应付 1 单')
+  })
+})
+
+describe('票级付款核销（M80）', () => {
+  const option = (
+    override: Partial<PurchaseInvoicePaymentOption> = {},
+  ): PurchaseInvoicePaymentOption => ({
+    receiptId: 31,
+    receiptNo: 'RR20261228000001',
+    arrivedAt: '2026-12-28T09:00:00',
+    supplierId: 12,
+    supplierName: '华东数码供应链',
+    invoiceId: 3,
+    invoiceNo: 'FP20261228001',
+    invoiceDate: '2026-12-28',
+    invoiceAmount: 600,
+    paidAmount: 200,
+    invoiceOpenAmount: 400,
+    payableNow: 400,
+    ...override,
+  })
+
+  it('票对起草行：键按发票+到货单、金额留空、cap 直接取后端 payableNow', () => {
+    const drafts = ticketDraftsOf([option()])
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0].key).toBe('3-31')
+    expect(drafts[0].amount).toBeNull()
+    expect(ticketCapOf(drafts[0])).toBe(400)
+    expect(
+      ticketDraftsOf([
+        option({ receiptId: 32, receiptNo: 'RR20261228000002', invoiceId: 4 }),
+        option({ receiptId: 33, receiptNo: 'RR20261228000003', payableNow: 0 }),
+      ]),
+    ).toHaveLength(1)
+    expect(ticketDraftsOf(null)).toEqual([])
+  })
+
+  it('按发票分组：组头是票额/已付/剩余合计，行上带 flat 下标', () => {
+    const drafts = ticketDraftsOf([
+      option({ receiptId: 31, invoiceAmount: 300, paidAmount: 100, invoiceOpenAmount: 200, payableNow: 200 }),
+      option({ receiptId: 32, invoiceAmount: 300, paidAmount: 100, invoiceOpenAmount: 200, payableNow: 200 }),
+      option({ receiptId: 33, invoiceId: 4, invoiceNo: 'FP20261228002', invoiceAmount: 80,
+        paidAmount: 0, invoiceOpenAmount: 80, payableNow: 80 }),
+    ])
+    const groups = ticketGroupsOf(drafts)
+    expect(groups).toHaveLength(2)
+    expect(groups[0].invoiceNo).toBe('FP20261228001')
+    expect(groups[0].invoiceAmount).toBe(600)
+    expect(groups[0].paidAmount).toBe(200)
+    expect(groups[0].openAmount).toBe(400)
+    expect(groups[0].capSum).toBe(400)
+    expect(groups[0].rows.map(row => row.index)).toEqual([0, 1])
+    expect(groups[1].capSum).toBe(80)
+  })
+
+  it('按票填充填到每行上限，清空复用同一函数', () => {
+    const drafts = ticketDraftsOf([option(), option({ receiptId: 32, payableNow: 50 })])
+    const filled = fillTicketsOf(drafts)
+    expect(filled.map(draft => draft.amount)).toEqual([400, 50])
+    expect(fillTotalOf(filled)).toBe(450)
+    expect(ticketFilledCountOf(filled)).toBe(2)
+    expect(clearAmountsOf(filled).map(draft => draft.amount)).toEqual([null, null])
+  })
+
+  it('票级行校验：超可付带上票级剩余，非两位小数与 0 都拦', () => {
+    const draft = ticketDraftsOf([option({ invoiceOpenAmount: 400, payableNow: 400 })])[0]
+    expect(ticketErrorOf({ ...draft, amount: 400 })).toBe('')
+    expect(ticketErrorOf({ ...draft, amount: 400.01 })).toBe('超出可付 ¥400.00（票级剩余 ¥400.00）')
+    expect(ticketErrorOf({ ...draft, amount: 1.005 })).toBe('金额最多两位小数')
+    expect(ticketErrorOf({ ...draft, amount: 0 })).toBe('金额必须大于 0')
+    expect(ticketErrorOf(draft)).toBe('')
+    expect(ticketErrorsOf([draft])).toEqual(['请至少填写一行付款金额'])
+    expect(ticketErrorsOf([{ ...draft, amount: 400.5 }])[0]).toContain('超出可付')
+  })
+
+  it('提交体每行都带 invoiceId，只提交填了金额的行', () => {
+    const drafts = ticketDraftsOf([option(), option({ receiptId: 32, invoiceId: 4, payableNow: 0.1 })])
+    const filled = [{ ...drafts[0], amount: 400 }, { ...drafts[1], amount: null }]
+    expect(ticketItemsOf(filled)).toEqual([{ receiptId: 31, invoiceId: 3, amount: 400 }])
+  })
+
+  it('台账未付清小字：0 张不占行', () => {
+    expect(unpaidInvoiceTextOf({ unpaidInvoiceCount: 2 })).toBe('2 张票未付清')
+    expect(unpaidInvoiceTextOf({ unpaidInvoiceCount: 0 })).toBe('')
+    expect(unpaidInvoiceTextOf(null)).toBe('')
   })
 })

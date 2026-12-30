@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
-"""M79 见票付款（付款登记与采购发票联动）回归（第 55 套，接口层）。
+"""M79 见票付款 + M80 票级付款核销回归（第 55 套，接口层）。
 
 覆盖：
   开关   —— 见票付款挂在供应商主数据上（pms_supplier.pay_requires_invoice），默认关闭；
            新建可传、编辑可改、不传视为关闭；对「之后」的付款登记生效
   台账   —— 应付行派生四个票字段：已开票 / 未开票 = max(应付 − 已开票, 0) /
-           发票状态（0 未开票 1 部分开票 2 已开满 3 金额待补）/ 最近一张有效发票号
+           发票状态（0 未开票 1 部分开票 2 已开满 3 金额待补）/ 最近一张有效发票号；
+           再加 M80 的 unpaidInvoiceCount（覆盖本单的有效票里还欠钱的张数）
   KPI    —— summary.grIr：窗口应付、已开票、未开金额、未开张数、超 30 天未开金额与张数
-  闸门   —— 开关开启时付款上限 = min(应付, 已开票) − 已付；没票付不出去，票额不足付不出去
-  作废   —— 发票作废后票额立即回落，已付超过票额的单一分钱也付不出去
+  闸门   —— 开关开启时付款必须带 invoiceId，上限 = min(票级剩余, 单级剩余 = min(应付, 已开票) − 已付)；
+           开关关闭时带票反而不许（两条文案都要逐字命中）
+  票级   —— 一票一单一行、同票同单重复拦、票级剩余付满后 0.00 卡住、票付清后从「可付票对」消失
+  可付   —— GET /purchase-invoices/payment-options：payableNow 由后端取两层上限较小值，
+           支持供应商与发票号过滤、作废票与付清单不进清单
+  发票   —— 台账/详情的 paid / unpaid / payStatus（1 未付 2 部分付 3 已付清）；作废票回「未付」且
+           未付恒等于票额（已付快照保留，但不参与付款）
+  撤销   —— 撤销付款后票级已付回落、票状态回「未付」，付款单本身仍留痕（status 1）
+  作废   —— 发票作废后票额立即回落；已作废的票不能再被冲销（PAIR 只认有效票）
   回滚   —— 关掉开关立即恢复「未付为上限」的老规则；再打开票额又卡住（已付不回滚）
   多开   —— 开票本身不许超出待开票额（M77 口径），因此不存在「多开票放宽付款上限」
   只读   —— 开票与付款都不动库存与库存流水（纯财务动作）
@@ -197,6 +205,39 @@ def invoice_void(invoice_id, reason):
 
 def invoice_detail(invoice_id):
     return call("GET", f"/api/admin/purchase-invoices/{invoice_id}", None, ADMIN)
+
+
+def invoice_row(invoice_id):
+    return (data_of(invoice_detail(invoice_id)) or {}).get("invoice") or {}
+
+
+def payment_options(supplier_id=None, keyword=None, limit=None):
+    query = {}
+    if supplier_id is not None:
+        query["supplierId"] = supplier_id
+    if keyword:
+        query["keyword"] = keyword
+    if limit is not None:
+        query["limit"] = limit
+    path = "/api/admin/purchase-invoices/payment-options"
+    if query:
+        path += "?" + urllib.parse.urlencode(query)
+    return call("GET", path, None, ADMIN)
+
+
+def option_rows(pair):
+    return (data_of(pair) or {}).get("records") or []
+
+
+def payment_list(supplier_id=None, page_size=100):
+    query = {"pageSize": page_size}
+    if supplier_id is not None:
+        query["supplierId"] = supplier_id
+    return call("GET", "/api/admin/payments?" + urllib.parse.urlencode(query), None, ADMIN)
+
+
+def payment_void(payment_id, reason):
+    return call("POST", f"/api/admin/payments/{payment_id}/void", {"reason": reason}, ADMIN)
 
 
 # ---------- 主数据 / 采购链路（造数） ----------
@@ -457,19 +498,28 @@ def main():
               money(head_a1.get("invoicedAmount")) == Decimal("0.00")
               and head_a1.get("invoiceStatus") == 0, head_a1)
 
-        # ---------- 6. 开关开启 + 没票 → 一分钱都付不出去 ----------
+        # ---------- 6. 开关开启：付款必须带票 ----------
         pay_before = db_scalar("select count(*) from pms_payment;")
         logs_before = stock_log_count()
         st, r = payment_create(sup_a, [{"receiptId": orders["a1"]["receiptId"],
                                         "amount": Decimal("500.00")}])
-        check("甲开关开启但没票：付款被拒且文案点明「已开启见票付款」",
-              code_of((st, r)) == 1000 and "已开启见票付款" in msg_of((st, r))
-              and "本次最多可付 0.00 元" in msg_of((st, r)), f"{st} {msg_of((st, r))}")
+        check("甲开关开启但没带票：被拒且文案点明「已开启见票付款，请选择要冲销的发票」",
+              code_of((st, r)) == 1000
+              and "该供应商已开启见票付款，请选择要冲销的发票" in msg_of((st, r)),
+              f"{st} {msg_of((st, r))}")
+        st, r = payment_create(sup_a, [{"receiptId": orders["a1"]["receiptId"],
+                                        "invoiceId": 999999999, "amount": Decimal("1.00")}])
+        check("带了张不存在的票：被拒「…上没有这张发票的开票明细，无法按票冲销」",
+              code_of((st, r)) == 1000 and "上没有这张发票的开票明细，无法按票冲销" in msg_of((st, r)),
+              f"{st} {msg_of((st, r))}")
         check("被拒的付款没有留下付款单（整单回滚）",
               db_scalar("select count(*) from pms_payment;") == pay_before, pay_before)
         check("开票 / 付款都没动库存流水（纯财务动作）", stock_log_count() == logs_before)
+        st, r = payment_options(sup_a)
+        check("还没开票时甲没有可付票对（records 为空）",
+              st == 200 and option_rows((st, r)) == [], f"{st} {r}")
 
-        # ---------- 7. 乙开关关闭：没票也能按未付付清 ----------
+        # ---------- 7. 乙开关关闭：没票照付，带票反而不许 ----------
         st, r = payment_create(sup_b, [{"receiptId": orders["b1"]["receiptId"],
                                         "amount": Decimal("100.00")}])
         b1 = ledger_row(sup_b, orders["b1"]["receiptId"])
@@ -477,145 +527,272 @@ def main():
               code_of((st, r)) == 0 and b1.get("status") == 2
               and money(b1.get("unpaidAmount")) == Decimal("0.00"), (r, b1))
         if code_of((st, r)) == 0:
-            payments.append((data_of((st, r)) or {}).get("id"))
+            payments.append((data_of((st, r)) or {}).get("paymentId"))
+        st, r = payment_create(sup_b, [{"receiptId": orders["b1"]["receiptId"],
+                                        "invoiceId": 999999999, "amount": Decimal("1.00")}])
+        check("乙（开关关闭）带票反而不许：「该供应商未开启见票付款，不能按票冲销」",
+              code_of((st, r)) == 1000 and "该供应商未开启见票付款，不能按票冲销" in msg_of((st, r)),
+              f"{st} {msg_of((st, r))}")
+        check("乙这笔老付款的明细 invoice_id 为空（历史无票付款不猜归属）",
+              db_scalar("select count(*) from pms_payment_item where invoice_id is not null "
+                        f"and payment_id in (select id from pms_payment where supplier_id={sup_b});")
+              == "0", sup_b)
 
-        # ---------- 8. 开 200 的票 → 上限 200 ----------
+        # ---------- 8. 开 200 的票 → 票级上限 200 ----------
+        rid_a1 = orders["a1"]["receiptId"]
         inv_no_1 = f"FP{TAG}A"
-        st, r = invoice_create(sup_a, inv_no_1,
-                               [{"receiptId": orders["a1"]["receiptId"], "amount": Decimal("200.00")}])
+        st, r = invoice_create(sup_a, inv_no_1, [{"receiptId": rid_a1, "amount": Decimal("200.00")}])
         inv_1 = (data_of((st, r)) or {}).get("invoiceId")
         if code_of((st, r)) != 0:
             sys.exit(f"开票失败：{st} {msg_of((st, r))}")
         invoices.append(inv_1)
-        a1 = ledger_row(sup_a, orders["a1"]["receiptId"])
+        a1 = ledger_row(sup_a, rid_a1)
         check("A1 部分开票 200.00：已开 200 / 未开 300 / 状态 1 部分开票 / 票号 = 本张",
               money(a1.get("invoicedAmount")) == Decimal("200.00")
               and money(a1.get("openInvoiceAmount")) == Decimal("300.00")
               and a1.get("invoiceStatus") == 1 and a1.get("invoiceStatusLabel") == "部分开票"
               and a1.get("invoiceNo") == inv_no_1, a1)
-        st, r = payment_create(sup_a, [{"receiptId": orders["a1"]["receiptId"],
-                                        "amount": Decimal("300.01")}])
-        check("票只开了 200：想付 300.01 被拒，文案给「已开票 200.00 元…本次最多可付 200.00 元」"
-              "（上限就是已开票额，不是未付额）",
-              code_of((st, r)) == 1000 and "已开票 200.00 元" in msg_of((st, r))
-              and "本次最多可付 200.00 元" in msg_of((st, r)), f"{st} {msg_of((st, r))}")
-        st, r = payment_create(sup_a, [{"receiptId": orders["a1"]["receiptId"],
+        row_1 = invoice_row(inv_1)
+        check("发票台账派生已付 0.00 / 未付 200.00 / 付款状态 1 未付",
+              money(row_1.get("paidAmount")) == Decimal("0.00")
+              and money(row_1.get("unpaidAmount")) == Decimal("200.00")
+              and row_1.get("payStatus") == 1 and row_1.get("payStatusLabel") == "未付", row_1)
+        check("台账发票列：本单有 1 张有效票还欠钱（unpaidInvoiceCount = 1）",
+              a1.get("unpaidInvoiceCount") == 1, a1)
+
+        opts = option_rows(payment_options(sup_a))
+        check("可付票对：一行 = 本票 × A1，票级剩余 200.00、本次可付 200.00",
+              len(opts) == 1 and opts[0].get("invoiceId") == inv_1
+              and opts[0].get("receiptId") == rid_a1 and opts[0].get("invoiceNo") == inv_no_1
+              and money(opts[0].get("invoiceOpenAmount")) == Decimal("200.00")
+              and money(opts[0].get("payableNow")) == Decimal("200.00"), opts)
+        check("可付票对按供应商过滤：乙此时没有票对", option_rows(payment_options(sup_b)) == [])
+        check("可付票对按发票号过滤命中 1 行",
+              len(option_rows(payment_options(keyword=inv_no_1))) == 1)
+        check("可付票对按到货单号过滤命中 1 行",
+              len(option_rows(payment_options(keyword=a1.get("receiptNo")))) == 1,
+              a1.get("receiptNo"))
+        check("可付票对 limit=1 只回 1 行", len(option_rows(payment_options(limit=1))) <= 1)
+
+        st, r = payment_create(sup_a, [{"receiptId": rid_a1, "invoiceId": inv_1,
+                                        "amount": Decimal("200.01")}])
+        check("票级上限 200：付 200.01 被拒，文案给「票额 200.00 元、该票已付 0.00 元、"
+              "本次最多可付 200.00 元」",
+              code_of((st, r)) == 1000 and f"「{inv_no_1}」（" in msg_of((st, r))
+              and "票额 200.00 元、该票已付 0.00 元，本次最多可付 200.00 元" in msg_of((st, r)),
+              f"{st} {msg_of((st, r))}")
+        st, r = payment_create(sup_a, [{"receiptId": rid_a1, "invoiceId": inv_1,
+                                        "amount": Decimal("1.00")},
+                                       {"receiptId": rid_a1, "invoiceId": inv_1,
+                                        "amount": Decimal("1.00")}])
+        check("同一张发票在同一张到货单上重复两行被拒",
+              code_of((st, r)) == 1000 and "同一张发票在同一张到货单上只能填一次" in msg_of((st, r)),
+              f"{st} {msg_of((st, r))}")
+
+        st, r = payment_create(sup_a, [{"receiptId": rid_a1, "invoiceId": inv_1,
                                         "amount": Decimal("200.00")}])
+        pay_ticket_1 = (data_of((st, r)) or {}).get("paymentId")
         if code_of((st, r)) == 0:
-            payments.append((data_of((st, r)) or {}).get("id"))
-        a1 = ledger_row(sup_a, orders["a1"]["receiptId"])
-        check("付款 200.00 成功：已付 200 / 未付 300 / 状态 1 部分已付 / 票状态仍 1",
+            payments.append(pay_ticket_1)
+        a1 = ledger_row(sup_a, rid_a1)
+        row_1 = invoice_row(inv_1)
+        check("按票付 200.00 成功：A1 已付 200 / 未付 300（单级还没付清）",
               code_of((st, r)) == 0 and money(a1.get("paidAmount")) == Decimal("200.00")
               and money(a1.get("unpaidAmount")) == Decimal("300.00")
-              and a1.get("status") == 1 and a1.get("invoiceStatus") == 1,
-              (r, a1))
-        st, r = payment_create(sup_a, [{"receiptId": orders["a1"]["receiptId"],
+              and a1.get("status") == 1, (r, a1))
+        check("本票付清：已付 200 / 未付 0 / 付款状态 3 已付清",
+              money(row_1.get("paidAmount")) == Decimal("200.00")
+              and money(row_1.get("unpaidAmount")) == Decimal("0.00")
+              and row_1.get("payStatus") == 3 and row_1.get("payStatusLabel") == "已付清", row_1)
+        check("本票付清后台账未付清张数回 0", a1.get("unpaidInvoiceCount") == 0, a1)
+        check("票付清后从可付票对里消失",
+              all(row.get("invoiceId") != inv_1 for row in option_rows(payment_options(sup_a))))
+        st, r = payment_create(sup_a, [{"receiptId": rid_a1, "invoiceId": inv_1,
                                         "amount": Decimal("0.01")}])
-        check("票额已被付款吃满（已付 200 = 已开 200）：剩余未付 300 也付不出去（上限收敛为 0）",
-              code_of((st, r)) == 1000 and "本次最多可付 0.00 元" in msg_of((st, r))
-              and "已开启见票付款" in msg_of((st, r)), f"{st} {msg_of((st, r))}")
+        check("票级剩余 0：再付 0.01 被拒「…该票已付 200.00 元，本次最多可付 0.00 元」",
+              code_of((st, r)) == 1000
+              and "票额 200.00 元、该票已付 200.00 元，本次最多可付 0.00 元" in msg_of((st, r)),
+              f"{st} {msg_of((st, r))}")
 
-        # ---------- 9. 补开 300 → 已开满 500，票号取最新一张 ----------
+        st, r = payment_list(sup_a)
+        records = (data_of((st, r)) or {}).get("records") or []
+        ticketed = [row for row in records if row.get("id") == pay_ticket_1]
+        check("付款记录明细带票 ID 与票号（能从付款回溯到票）",
+              bool(ticketed) and (ticketed[0].get("items") or [{}])[0].get("invoiceId") == inv_1
+              and (ticketed[0].get("items") or [{}])[0].get("invoiceNo") == inv_no_1, ticketed)
+        st, r = invoice_detail(inv_1)
+        lines = (data_of((st, r)) or {}).get("items") or []
+        check("发票详情逐行给出已付 200.00（剩余 0.00）",
+              bool(lines) and money(lines[0].get("paidAmount")) == Decimal("200.00"), lines)
+
+        # ---------- 9. 补开 300 → 尾款按第二张票付掉 ----------
         inv_no_2 = f"FP{TAG}B"
-        st, r = invoice_create(sup_a, inv_no_2,
-                               [{"receiptId": orders["a1"]["receiptId"], "amount": Decimal("300.00")}])
+        st, r = invoice_create(sup_a, inv_no_2, [{"receiptId": rid_a1, "amount": Decimal("300.00")}])
         inv_2 = (data_of((st, r)) or {}).get("invoiceId")
         if code_of((st, r)) != 0:
             sys.exit(f"补开票失败：{st} {msg_of((st, r))}")
         invoices.append(inv_2)
-        a1 = ledger_row(sup_a, orders["a1"]["receiptId"])
+        a1 = ledger_row(sup_a, rid_a1)
         check("A1 已开满：已开 500 / 未开 0 / 状态 2 已开满 / 票号 = 最新一张",
               money(a1.get("invoicedAmount")) == Decimal("500.00")
               and money(a1.get("openInvoiceAmount")) == Decimal("0.00")
               and a1.get("invoiceStatus") == 2 and a1.get("invoiceStatusLabel") == "已开满"
               and a1.get("invoiceNo") == inv_no_2, a1)
-        st, r = payment_create(sup_a, [{"receiptId": orders["a1"]["receiptId"],
+        opts = option_rows(payment_options(sup_a))
+        check("补开的 300 进可付票对：票级剩余 300、本次可付 300（单级剩余也是 300）",
+              len(opts) == 1 and opts[0].get("invoiceId") == inv_2
+              and money(opts[0].get("invoiceOpenAmount")) == Decimal("300.00")
+              and money(opts[0].get("payableNow")) == Decimal("300.00"), opts)
+        st, r = payment_create(sup_a, [{"receiptId": rid_a1, "invoiceId": inv_2,
                                         "amount": Decimal("300.00")}])
         if code_of((st, r)) == 0:
-            payments.append((data_of((st, r)) or {}).get("id"))
-        a1 = ledger_row(sup_a, orders["a1"]["receiptId"])
-        check("票到齐（500）后尾款 300.00 付成功 → A1 已付清（状态 2、未付 0、票状态仍 2）",
+            payments.append((data_of((st, r)) or {}).get("paymentId"))
+        a1 = ledger_row(sup_a, rid_a1)
+        row_2 = invoice_row(inv_2)
+        check("尾款 300 按第二张票付掉 → A1 已付清（已付 500 / 未付 0 / 状态 2）",
               code_of((st, r)) == 0 and a1.get("status") == 2
-              and money(a1.get("unpaidAmount")) == Decimal("0.00")
-              and a1.get("invoiceStatus") == 2, (r, a1))
-        st, r = payment_create(sup_a, [{"receiptId": orders["a1"]["receiptId"],
+              and money(a1.get("paidAmount")) == Decimal("500.00")
+              and money(a1.get("unpaidAmount")) == Decimal("0.00"), (r, a1))
+        check("两张票都已付清（payStatus 3）",
+              invoice_row(inv_1).get("payStatus") == 3 and row_2.get("payStatus") == 3, row_2)
+        st, r = payment_create(sup_a, [{"receiptId": rid_a1, "invoiceId": inv_2,
                                         "amount": Decimal("1.00")}])
-        check("已付清后再付 1.00 走老规则（应付 500 / 最多可付 0），不报见票文案",
-              code_of((st, r)) == 1000 and "本次最多可付 0.00 元" in msg_of((st, r))
-              and "已开启见票付款" not in msg_of((st, r)), f"{st} {msg_of((st, r))}")
+        check("已付清后再付 1.00：先命中单级「应付 500.00 元，已付 500.00 元」的老规则",
+              code_of((st, r)) == 1000
+              and "应付 500.00 元，已付 500.00 元，本次最多可付 0.00 元" in msg_of((st, r)),
+              f"{st} {msg_of((st, r))}")
+        check("A1 付清后已不在可付票对里（票和单都不欠了）",
+              all(row.get("receiptId") != rid_a1 for row in option_rows(payment_options(sup_a))))
 
-        # ---------- 10. 作废发票：票额回落，已付超额就再付不出去 ----------
+        # ---------- 10. 作废发票：票额回落，作废票不能再被冲销 ----------
         st, r = invoice_void(inv_2, f"e2e 作废 {TAG}")
         check("作废 300 那张票成功", code_of((st, r)) == 0, f"{st} {msg_of((st, r))}")
-        a1 = ledger_row(sup_a, orders["a1"]["receiptId"])
+        a1 = ledger_row(sup_a, rid_a1)
         check("作废后票额回落：已开 200 / 未开 300 / 状态 1 / 票号回到剩下一张",
               money(a1.get("invoicedAmount")) == Decimal("200.00")
               and money(a1.get("openInvoiceAmount")) == Decimal("300.00")
               and a1.get("invoiceStatus") == 1 and a1.get("invoiceNo") == inv_no_1, a1)
+        row_2 = invoice_row(inv_2)
+        check("作废票的付款状态回「未付」、未付恒等于票额，已付快照仍留 300.00",
+              row_2.get("payStatus") == 1 and row_2.get("payStatusLabel") == "未付"
+              and money(row_2.get("paidAmount")) == Decimal("300.00")
+              and money(row_2.get("unpaidAmount")) == Decimal("300.00"), row_2)
+        check("作废票不再计入台账未付清张数（口径只认有效票）",
+              a1.get("unpaidInvoiceCount") == 0, a1)
+        check("作废票不在可付票对里",
+              all(row.get("invoiceId") != inv_2 for row in option_rows(payment_options(sup_a))))
         st, r = invoice_void(inv_2, f"e2e 再作废 {TAG}")
-        check("重复作废幂等（code 0，不 500）", code_of((st, r)) == 0,
-              f"{st} {msg_of((st, r))}")
+        check("重复作废幂等（code 0，不 500）", code_of((st, r)) == 0, f"{st} {msg_of((st, r))}")
         st, r = invoice_void(inv_1, f"e2e 作废 {TAG}")
-        a1 = ledger_row(sup_a, orders["a1"]["receiptId"])
+        a1 = ledger_row(sup_a, rid_a1)
         check("两张票都作废：已开 0 / 未开 500 / 状态 0 未开票 / 票号清空",
               code_of((st, r)) == 0 and money(a1.get("invoicedAmount")) == Decimal("0.00")
               and money(a1.get("openInvoiceAmount")) == Decimal("500.00")
               and a1.get("invoiceStatus") == 0 and a1.get("invoiceNo") is None, a1)
-        st, r = payment_create(sup_a, [{"receiptId": orders["a1"]["receiptId"],
+        st, r = payment_create(sup_a, [{"receiptId": rid_a1, "invoiceId": inv_1,
                                         "amount": Decimal("1.00")}])
-        check("票全作废后这张单还是付不出去（已付 500 已等于应付，先命中未付为 0 的老规则）",
-              code_of((st, r)) == 1000 and "已付 500.00 元" in msg_of((st, r))
-              and "本次最多可付 0.00 元" in msg_of((st, r)), f"{st} {msg_of((st, r))}")
+        check("票全作废后这张单还是付不出去（单级未付 0 先命中）",
+              code_of((st, r)) == 1000 and "已付 500.00 元" in msg_of((st, r)), f"{st} {msg_of((st, r))}")
 
-        # ---------- 11. 关开关立即恢复老规则；再打开又被卡住（已付不回滚） ----------
-        st, r = payment_create(sup_a, [{"receiptId": orders["a2"]["receiptId"],
-                                        "amount": Decimal("100.00")}])
-        check("甲开关开启且 A2 没票：付 100.00 被拒",
-              code_of((st, r)) == 1000 and "本次最多可付 0.00 元" in msg_of((st, r)),
+        # ---------- 11. 没付清的单 + 作废票 → 票对不存在；开新票按票付 40 再撤销 ----------
+        rid_a2 = orders["a2"]["receiptId"]
+        st, r = payment_create(sup_a, [{"receiptId": rid_a2, "invoiceId": inv_1,
+                                        "amount": Decimal("1.00")}])
+        check("单级还欠 100 但票已作废：被拒「…上没有这张发票的开票明细」（PAIR 只认有效票）",
+              code_of((st, r)) == 1000 and "上没有这张发票的开票明细" in msg_of((st, r)),
               f"{st} {msg_of((st, r))}")
+        inv_no_3 = f"FP{TAG}C"
+        st, r = invoice_create(sup_a, inv_no_3, [{"receiptId": rid_a2, "amount": Decimal("100.00")}])
+        inv_3 = (data_of((st, r)) or {}).get("invoiceId")
+        if code_of((st, r)) != 0:
+            sys.exit(f"给 A2 开票失败：{st} {msg_of((st, r))}")
+        invoices.append(inv_3)
+        st, r = payment_create(sup_a, [{"receiptId": rid_a2, "invoiceId": inv_3,
+                                        "amount": Decimal("40.00")}])
+        pay_ticket_3 = (data_of((st, r)) or {}).get("paymentId")
+        if code_of((st, r)) == 0:
+            payments.append(pay_ticket_3)
+        a2 = ledger_row(sup_a, rid_a2)
+        row_3 = invoice_row(inv_3)
+        check("票级部分付 40：A2 已付 40 / 未付 60，本票 已付 40 / 未付 60 / 状态 2 部分付",
+              code_of((st, r)) == 0 and money(a2.get("paidAmount")) == Decimal("40.00")
+              and money(a2.get("unpaidAmount")) == Decimal("60.00")
+              and row_3.get("payStatus") == 2 and row_3.get("payStatusLabel") == "部分付"
+              and money(row_3.get("unpaidAmount")) == Decimal("60.00"), (r, a2, row_3))
+        opts = option_rows(payment_options(sup_a))
+        check("可付票对只剩 A2 × 本票：票级剩余 60、单级剩余 60 → payableNow 60",
+              len(opts) == 1 and opts[0].get("invoiceId") == inv_3
+              and money(opts[0].get("invoiceOpenAmount")) == Decimal("60.00")
+              and money(opts[0].get("payableNow")) == Decimal("60.00"), opts)
+        st, r = payment_void(pay_ticket_3, f"e2e 撤销 {TAG}")
+        a2 = ledger_row(sup_a, rid_a2)
+        row_3 = invoice_row(inv_3)
+        check("撤销付款：A2 已付回 0、本票回到未付 100 / 状态 1",
+              code_of((st, r)) == 0 and money(a2.get("paidAmount")) == Decimal("0.00")
+              and money(row_3.get("paidAmount")) == Decimal("0.00")
+              and row_3.get("payStatus") == 1
+              and money(row_3.get("unpaidAmount")) == Decimal("100.00"), (r, a2, row_3))
+        check("撤销后票对又回到可付清单（票级剩余 100、单级 100 → 100）",
+              any(row.get("invoiceId") == inv_3
+                  and money(row.get("payableNow")) == Decimal("100.00")
+                  for row in option_rows(payment_options(sup_a))))
+        check("撤销的付款单本身仍留痕（status 1）",
+              db_scalar(f"select status from pms_payment where id={pay_ticket_3};") == "1", pay_ticket_3)
+
+        # ---------- 12. 关开关立即恢复老规则；再打开票额又卡住（已付不回滚） ----------
         st, r = update_supplier(sup_a, f"见票e2e甲 {TAG}", 30, False)
         check("关掉甲的见票付款开关", code_of((st, r)) == 0, f"{st} {msg_of((st, r))}")
-        st, r = payment_create(sup_a, [{"receiptId": orders["a2"]["receiptId"],
-                                        "amount": Decimal("100.00")}])
+        st, r = payment_create(sup_a, [{"receiptId": rid_a2, "amount": Decimal("100.00")}])
         if code_of((st, r)) == 0:
-            payments.append((data_of((st, r)) or {}).get("id"))
-        a2 = ledger_row(sup_a, orders["a2"]["receiptId"])
+            payments.append((data_of((st, r)) or {}).get("paymentId"))
+        a2 = ledger_row(sup_a, rid_a2)
         check("关掉开关后没票也能付 100.00（老规则立即生效，A2 付清）",
               code_of((st, r)) == 0 and a2.get("status") == 2, (r, a2))
+        check("这笔老付款不带票（invoice_id 为空）",
+              db_scalar("select count(*) from pms_payment_item where invoice_id is not null "
+                        f"and payment_id in (select id from pms_payment where supplier_id={sup_a} "
+                        "and amount = 100.00);") == "0", sup_a)
         st, r = update_supplier(sup_a, f"见票e2e甲 {TAG}", 30, True)
-        a2 = ledger_row(sup_a, orders["a2"]["receiptId"])
-        check("再打开开关：已付的 100.00 不回滚，票状态仍 0 未开票",
+        a2 = ledger_row(sup_a, rid_a2)
+        row_3 = invoice_row(inv_3)
+        check("再打开开关：已付的 100.00 不回滚，本票仍 未付 100（票还欠着但单已付清）",
               code_of((st, r)) == 0 and money(a2.get("paidAmount")) == Decimal("100.00")
-              and a2.get("invoiceStatus") == 0, a2)
+              and row_3.get("payStatus") == 1
+              and money(row_3.get("unpaidAmount")) == Decimal("100.00"), (a2, row_3))
+        check("单已付清但票欠着：不进可付票对（单级上限先收敛为 0）",
+              all(row.get("receiptId") != rid_a2 for row in option_rows(payment_options(sup_a))))
 
-        # ---------- 12. 新的一张：开票不许超出待开票额 ----------
-        inv_no_3 = f"FP{TAG}C"
-        st, r = invoice_create(sup_a, inv_no_3,
+        # ---------- 13. 开票不许超出待开票额（缺价单 / 开关关闭的单） ----------
+        st, r = invoice_create(sup_a, f"FP{TAG}D",
                                [{"receiptId": orders["a3"]["receiptId"], "amount": Decimal("1.00")}])
         check("缺价单（A3）不能被开票（金额算不出来）",
               code_of((st, r)) == 1000, f"{st} {msg_of((st, r))}")
-        inv_no_4 = f"FP{TAG}D"
+        inv_no_4 = f"FP{TAG}E"
         st, r = invoice_create(sup_b, inv_no_4,
                                [{"receiptId": orders["b1"]["receiptId"], "amount": Decimal("1.00")}])
         b1 = ledger_row(sup_b, orders["b1"]["receiptId"])
         check("乙（开关关闭）也能开票，台账票字段照样派生（已开 1.00 / 状态 1 部分开票）",
               code_of((st, r)) == 0 and money(b1.get("invoicedAmount")) == Decimal("1.00")
               and b1.get("invoiceStatus") == 1, b1)
+        inv_4 = (data_of((st, r)) or {}).get("invoiceId")
         if code_of((st, r)) == 0:
-            invoices.append((data_of((st, r)) or {}).get("invoiceId"))
+            invoices.append(inv_4)
         check("乙已付清的单开票不改已付 / 不改应付",
               money(b1.get("paidAmount")) == Decimal("100.00")
               and money(b1.get("payableAmount")) == Decimal("100.00"), b1)
+        check("乙这张票 未付 1.00（开关关闭的供应商也照算票的已付）",
+              money(invoice_row(inv_4).get("unpaidAmount")) == Decimal("1.00")
+              if inv_4 else False, inv_4)
 
         # 甲：给 A3 先补成本价再开票，验证「超出待开票额」被拒（多开不放宽上限）
         set_cost(sku_a3["id"], "5.00")
-        st, r = invoice_create(sup_a, f"FP{TAG}E",
+        st, r = invoice_create(sup_a, f"FP{TAG}F",
                                [{"receiptId": orders["a3"]["receiptId"], "amount": Decimal("20.00")}])
         check("A3 事后补成本价不回刷历史到货单：开票仍报「缺成本价，金额待补，无法开票」",
               code_of((st, r)) == 1000 and "缺成本价" in msg_of((st, r)),
               f"{st} {msg_of((st, r))}")
 
-        # ---------- 13. KPI / grIr ----------
+        # ---------- 14. KPI / grIr ----------
         st, r = payable_summary(90)
         summary = data_of((st, r)) or {}
         gr_ir = gr_ir_of(summary)
@@ -632,7 +809,7 @@ def main():
               - money(base_total.get("payableAmount")) >= Decimal("0.00"),
               (summary.get("totals"), base_total))
 
-        # ---------- 14. 权限 ----------
+        # ---------- 15. 权限 ----------
         member = new_member("权限")
         st, r = payable_list(token=member)
         check("会员令牌访问应付台账 403", st == 403, f"{st} {msg_of((st, r))}")
@@ -640,7 +817,7 @@ def main():
         check("会员令牌访问应付汇总 403", st == 403, f"{st} {msg_of((st, r))}")
 
     finally:
-        # ---------- 15. 清场（只锁本套的单 / 到货 / 发票 / 付款 / 规则 / 供应商） ----------
+        # ---------- 16. 清场（只锁本套的单 / 到货 / 发票 / 付款 / 规则 / 供应商） ----------
         ids = ",".join(str(x) for x in created_orders if x) or "0"
         sup_ids = ",".join(str(x) for x in supplier_ids) or "0"
         sql_exec("delete from pms_payment_item where payment_id in "

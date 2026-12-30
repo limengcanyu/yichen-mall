@@ -10,6 +10,8 @@ import {
   diffTone,
   draftBlockedReason,
   draftTotals,
+  invoicePayTagType,
+  paidUnpaidText,
   invoiceStatusTagType,
   invoiceStatusText,
   invoiceTotals,
@@ -160,5 +162,19 @@ describe('登记草稿前置校验', () => {
   it('容差 1 分内允许', () => {
     expect(draftBlockedReason(draft({ lines: [{ receiptId: 31, amount: 1200.01, openAmount: 1200 }] })))
       .toBe('')
+  })
+})
+
+describe('票的付款状态（M80）', () => {
+  it('三态配色：未付红、部分付黄、已付清绿（未知按未付）', () => {
+    expect(invoicePayTagType(1)).toBe('danger')
+    expect(invoicePayTagType(2)).toBe('warning')
+    expect(invoicePayTagType(3)).toBe('success')
+    expect(invoicePayTagType(undefined)).toBe('danger')
+  })
+
+  it('已付 / 未付一行文案，空值按 0 写（票额 0 也成立）', () => {
+    expect(paidUnpaidText(200, 400)).toBe('已付 200.00 / 未付 400.00')
+    expect(paidUnpaidText(null, undefined)).toBe('已付 0.00 / 未付 0.00')
   })
 })

@@ -2255,6 +2255,8 @@ export interface PayableRow {
   invoiceStatusLabel: string
   /** 最近一张有效发票号 */
   invoiceNo: string | null
+  /** 覆盖本单的有效发票里还没付清的张数（M80，台账「未付清」小字） */
+  unpaidInvoiceCount?: number
 }
 
 export interface PayablePage {
@@ -2300,6 +2302,10 @@ export interface PaymentRecordLine {
   id: number
   receiptId: number
   receiptNo: string
+  /** 冲销的发票 ID（M80）；历史无票付款为 null */
+  invoiceId: number | null
+  /** 冲销的发票号；历史无票付款为 null */
+  invoiceNo: string | null
   amount: number
 }
 
@@ -2335,7 +2341,7 @@ export interface PaymentCreateBody {
   method: number
   accountId?: number | null
   remark?: string
-  items: { receiptId: number; amount: number }[]
+  items: { receiptId: number; invoiceId?: number | null; amount: number }[]
 }
 
 export interface PaymentCreateResult {
@@ -3078,6 +3084,13 @@ export interface PurchaseInvoiceRow {
   itemCount: number
   status: PurchaseInvoiceStatus
   statusLabel: string
+  /** 本票已付（只认有效付款，M80） */
+  paidAmount: number
+  /** 本票未付 = max(金额 − 已付, 0)；作废票未付恒等于金额 */
+  unpaidAmount: number
+  /** 付款状态：1 未付 / 2 部分付 / 3 已付清 */
+  payStatus: number
+  payStatusLabel: string
   remark: string | null
   createdBy: string | null
   createdAt: string | null
@@ -3095,6 +3108,8 @@ export interface PurchaseInvoiceLine {
   openBefore: number | null
   /** 累计价差 = 累计开票 − 入库金额（超开为正、欠开为负） */
   diffAfter: number | null
+  /** 本票在这张到货单上的累计已付（M80） */
+  paidAmount: number
 }
 
 export interface PurchaseInvoiceDetail {
@@ -3177,6 +3192,32 @@ export function adminPurchaseInvoiceOpenReceipts(
   params: { supplierId?: number; keyword?: string; limit?: number } = {},
 ): Promise<PurchaseInvoiceOpenReceipts> {
   return api.get('/admin/purchase-invoices/open-receipts', { params }) as any
+}
+
+/** 可付票对（M80）：一行 = 一张发票 × 一张到货单，payableNow 已由后端取两层上限的较小值。 */
+export interface PurchaseInvoicePaymentOption {
+  receiptId: number
+  receiptNo: string
+  arrivedAt: string
+  supplierId: number | null
+  supplierName: string | null
+  invoiceId: number
+  invoiceNo: string
+  invoiceDate: string
+  invoiceAmount: number
+  paidAmount: number
+  invoiceOpenAmount: number
+  payableNow: number
+}
+
+export interface PurchaseInvoicePaymentOptions {
+  records: PurchaseInvoicePaymentOption[]
+}
+
+export function adminPurchaseInvoicePaymentOptions(
+  params: { supplierId?: number; keyword?: string; limit?: number } = {},
+): Promise<PurchaseInvoicePaymentOptions> {
+  return api.get('/admin/purchase-invoices/payment-options', { params }) as any
 }
 
 export function adminPurchaseInvoiceDetail(id: number): Promise<PurchaseInvoiceDetail> {

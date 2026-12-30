@@ -315,6 +315,9 @@
             <div v-if="row.invoiceNo" class="sub-line muted yc-mono" style="white-space: nowrap">
               {{ row.invoiceNo }}
             </div>
+            <div v-if="unpaidInvoiceTextOf(row as PayableRow)" class="sub-line ticket-line">
+              {{ unpaidInvoiceTextOf(row as PayableRow) }}
+            </div>
             <div v-else-if="row.invoiceStatus === INVOICE_PENDING_COST" class="sub-line muted">
               缺成本价
             </div>
@@ -438,6 +441,7 @@ import {
   statusTagTypeOf,
   statusTextOf,
   sumAgingOf,
+  unpaidInvoiceTextOf,
 } from '../utils/payable'
 import PayableDetailDrawer from '../components/PayableDetailDrawer.vue'
 import PaymentCreateDrawer from '../components/PaymentCreateDrawer.vue'
@@ -794,6 +798,10 @@ onMounted(() => {
 .sub-line {
   font-size: 12px;
   margin-top: 2px;
+}
+.ticket-line {
+  color: #b45309;
+  white-space: nowrap;
 }
 .clickable :deep(.el-table__row) {
   cursor: pointer;

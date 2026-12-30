@@ -5,8 +5,8 @@
         <h1>采购发票</h1>
         <p>
           登记供应商开来的发票，把票面金额<strong>逐张到货单匹配</strong>：待开票额 = 入库金额 − 该单已开票额。
-          发票是<strong>另一个维度</strong>——不改应付金额（仍按入库件数 × 成本价现算）、不改付款、不碰库存，
-          只回答「供应商开了多少票、还差多少没开」。
+          发票本身<strong>不改应付金额</strong>（仍按入库件数 × 成本价现算）、不碰库存，
+          但开启「见票付款」的供应商<strong>必须按票冲销</strong>，所以台账同时给出每张票的「已付 / 未付 / 付款状态」。
         </p>
       </div>
       <div class="head-actions">
@@ -91,7 +91,7 @@
         </div>
 
         <el-table :data="rows" row-key="id" size="small" empty-text="还没有登记过发票">
-          <el-table-column label="发票号" min-width="168">
+          <el-table-column label="发票号" min-width="152">
             <template #default="{ row }">
               <div class="account-cell">
                 <span class="yc-mono">{{ row.invoiceNo }}</span>
@@ -102,27 +102,42 @@
           <el-table-column label="开票日期" width="100">
             <template #default="{ row }"><span class="yc-mono">{{ row.invoiceDate }}</span></template>
           </el-table-column>
-          <el-table-column label="不含税" width="108" align="right">
+          <el-table-column label="不含税" width="100" align="right">
             <template #default="{ row }">{{ formatMoney(row.amount) }}</template>
           </el-table-column>
-          <el-table-column label="税率" width="64" align="right">
-            <template #default="{ row }"><span class="muted">{{ row.taxRate }}%</span></template>
+          <el-table-column label="税额" width="100" align="right">
+            <template #default="{ row }">
+              {{ formatMoney(row.taxAmount) }}
+              <div class="muted sub-line">税率 {{ row.taxRate }}%</div>
+            </template>
           </el-table-column>
-          <el-table-column label="税额" width="96" align="right">
-            <template #default="{ row }">{{ formatMoney(row.taxAmount) }}</template>
-          </el-table-column>
-          <el-table-column label="价税合计" width="116" align="right">
+          <el-table-column label="价税合计" width="106" align="right">
             <template #default="{ row }"><strong>{{ formatMoney(row.totalAmount) }}</strong></template>
           </el-table-column>
-          <el-table-column label="到货单" width="76" align="right">
+          <el-table-column label="已付 · 未付" width="120" align="right">
+            <template #default="{ row }">
+              <div>{{ formatMoney(row.paidAmount) }}</div>
+              <div class="sub-line" :class="{ muted: row.unpaidAmount === 0 }">
+                未付 {{ formatMoney(row.unpaidAmount) }}
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="到货单" width="64" align="right">
             <template #default="{ row }"><span :class="{ muted: row.itemCount === 0 }">{{ row.itemCount }}</span></template>
           </el-table-column>
-          <el-table-column label="状态" width="84">
+          <el-table-column label="付款" width="86">
+            <template #default="{ row }">
+              <el-tag size="small" effect="light" :type="invoicePayTagType(row.payStatus)">
+                {{ row.payStatusLabel }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="78">
             <template #default="{ row }">
               <el-tag size="small" effect="light" :type="invoiceStatusTagType(row.status)">{{ row.statusLabel }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="120" align="right">
+          <el-table-column label="操作" width="108" align="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openDetail(row as PurchaseInvoiceRow)">详情</el-button>
               <el-button
@@ -153,8 +168,9 @@
 
       <div class="footnote">
         <p>
-          <strong>不改应付、不改付款</strong>：应付金额永远是「入库件数 × 下单快照成本价」（M61），付款仍按到货单冲销（M71）。
-          发票只记「供应商开了多少票」，两边各自成账，月末对比就能看出「已入库未开票」多少。
+          <strong>不改应付</strong>：应付金额永远是「入库件数 × 下单快照成本价」（M61）。
+          <strong>已付只认有效付款单</strong>：撤销付款会自动回落；历史无票付款不计入任何票，
+          所以可能出现「未付合计 &gt; 应付 − 已付」——这是「没按票付的钱」，看应付台账才对。
         </p>
         <p>
           <strong>一单可分多次开</strong>：待开票额 = 入库金额 − 该单其它有效发票已开，允许 1 分容差；
@@ -197,6 +213,7 @@ import {
   INVOICE_STATUS_VOIDED,
   diffText,
   diffTone,
+  invoicePayTagType,
   invoiceStatusTagType,
   voidBlockedReason,
 } from '../utils/purchaseInvoice'
@@ -420,6 +437,14 @@ async function exportAll() {
 .code {
   font-size: 11px;
   color: #94a3b8;
+}
+.sub-line {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.5;
+}
+.sub-line.muted {
+  color: #cbd5e1;
 }
 .pager {
   margin-top: 10px;

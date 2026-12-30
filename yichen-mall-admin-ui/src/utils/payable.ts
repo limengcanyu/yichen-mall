@@ -16,7 +16,7 @@
  *       后端保证 {@code notDue + d0to30 + d31to60 + d61to90 + d90plus = unpaidAmount}。</li>
  * </ol>
  */
-import type { PayableAging, PayableRow } from '../api'
+import type { PayableAging, PayableRow, PurchaseInvoicePaymentOption } from '../api'
 import { formatMoney } from './purchaseAmount'
 
 /** 区间只有三档（与后端 PayableService.DAYS 同序）。 */
@@ -358,18 +358,18 @@ export function fillUnpaidOf(drafts: PayItemDraft[]): PayItemDraft[] {
   return drafts.map(draft => ({ ...draft, amount: payCapOf(draft) }))
 }
 
-/** 清空金额。 */
-export function clearAmountsOf(drafts: PayItemDraft[]): PayItemDraft[] {
+/** 清空金额（票级行复用同一个，入参只要求有 amount）。 */
+export function clearAmountsOf<T extends { amount: number | null }>(drafts: T[]): T[] {
   return drafts.map(draft => ({ ...draft, amount: null }))
 }
 
 /** 本次付款合计：只算填了金额的行，null 视为 0（这里不是「缺价」，是「没填」）。 */
-export function fillTotalOf(drafts: PayItemDraft[]): number {
+export function fillTotalOf(drafts: { amount: number | null }[]): number {
   return round2(drafts.reduce((sum, draft) => sum + (draft.amount ?? 0), 0))
 }
 
 /** 已填行数。 */
-export function filledCountOf(drafts: PayItemDraft[]): number {
+export function filledCountOf(drafts: { amount: number | null }[]): number {
   return drafts.filter(draft => (draft.amount ?? 0) > 0).length
 }
 
@@ -436,6 +436,163 @@ export function nowText(): string {
 /** 到货明细行的底色：有拒收淡红（拒收件不计应付）。 */
 export function lineToneOf(line: { rejectedQty: number }): 'reject' | 'plain' {
   return (line.rejectedQty ?? 0) > 0 ? 'reject' : 'plain'
+}
+
+// ---------------------------------------------------------------- 票级付款核销（M80）
+
+export interface PayTicketDraft {
+  /** 票对键 {@code invoiceId-receiptId}（同一票在同一单上只有一行，天然唯一） */
+  key: string
+  receiptId: number
+  receiptNo: string
+  invoiceId: number
+  invoiceNo: string
+  invoiceDate: string
+  /** 本票在这张到货单上的开票额 */
+  invoiceAmount: number
+  /** 本票对已付 */
+  pairPaid: number
+  /** 票级剩余 = 开票额 − 本票对已付 */
+  pairOpen: number
+  /** 本行可付 = min(票级剩余, 单级剩余)，后端算好，前端只当 max */
+  payCap: number
+  /** 本次要付的金额（用户输入） */
+  amount: number | null
+}
+
+export interface TicketGroup {
+  invoiceId: number
+  invoiceNo: string
+  invoiceDate: string
+  invoiceAmount: number
+  /** 本票在这批行上的已付合计（同一票多单时是各票对之和） */
+  paidAmount: number
+  /** 本票在这批行上的剩余合计 */
+  openAmount: number
+  rows: (PayTicketDraft & { index: number })[]
+  /** 组内可付合计（= Σ payCap，把票付清一次的总额） */
+  capSum: number
+}
+
+/**
+ * 可付票对 → 起草行（M80）：只留 {@code payCap > 0} 的行，后端已过滤「票还欠、单也欠」。
+ *
+ * <p>不做任何金额预填 —— 按票付多少是人的决定，{@link fillTicketsOf} 才是「一次付清」的显式动作。
+ */
+export function ticketDraftsOf(
+  options: PurchaseInvoicePaymentOption[] | null | undefined,
+): PayTicketDraft[] {
+  return (options ?? [])
+    .filter(option => (option.payableNow ?? 0) > 0)
+    .map(option => ({
+      key: `${option.invoiceId}-${option.receiptId}`,
+      receiptId: option.receiptId,
+      receiptNo: option.receiptNo,
+      invoiceId: option.invoiceId,
+      invoiceNo: option.invoiceNo,
+      invoiceDate: option.invoiceDate,
+      invoiceAmount: option.invoiceAmount,
+      pairPaid: option.paidAmount,
+      pairOpen: option.invoiceOpenAmount,
+      payCap: option.payableNow,
+      amount: null,
+    }))
+}
+
+/** 按发票分组（保持后端给的到货时间升序，组内行序不变）；行上挂 flat 下标供输入框直接绑。 */
+export function ticketGroupsOf(drafts: PayTicketDraft[]): TicketGroup[] {
+  const groups: TicketGroup[] = []
+  const indexOf = new Map<number, TicketGroup>()
+  drafts.forEach((draft, index) => {
+    let group = indexOf.get(draft.invoiceId)
+    if (!group) {
+      group = {
+        invoiceId: draft.invoiceId,
+        invoiceNo: draft.invoiceNo,
+        invoiceDate: draft.invoiceDate,
+        invoiceAmount: 0,
+        paidAmount: 0,
+        openAmount: 0,
+        rows: [],
+        capSum: 0,
+      }
+      indexOf.set(draft.invoiceId, group)
+      groups.push(group)
+    }
+    group.rows.push({ ...draft, index })
+    group.invoiceAmount = round2(group.invoiceAmount + draft.invoiceAmount)
+    group.paidAmount = round2(group.paidAmount + draft.pairPaid)
+    group.openAmount = round2(group.openAmount + draft.pairOpen)
+    group.capSum = round2(group.capSum + draft.payCap)
+  })
+  return groups
+}
+
+/** 票级行上限：后端 {@code payableNow}（两层剩余取小），前端不再重算。 */
+export function ticketCapOf(draft: PayTicketDraft): number {
+  return draft.payCap
+}
+
+/** 「按票填充」：每行填到本行可付上限（同一步把票在单上的欠款付清一次）。 */
+export function fillTicketsOf(drafts: PayTicketDraft[]): PayTicketDraft[] {
+  return drafts.map(draft => ({ ...draft, amount: ticketCapOf(draft) }))
+}
+
+/** 票级行校验：空串 = 通过（后端仍按实时票对剩余二次校验）。 */
+export function ticketErrorOf(draft: PayTicketDraft): string {
+  const amount = draft.amount
+  if (amount === null || amount === undefined) {
+    return ''
+  }
+  if (amount <= 0) {
+    return '金额必须大于 0'
+  }
+  if (round2(amount) !== amount) {
+    return '金额最多两位小数'
+  }
+  const cap = ticketCapOf(draft)
+  if (amount > cap) {
+    return `超出可付 ${moneyText(cap)}（票级剩余 ${moneyText(draft.pairOpen)}）`
+  }
+  return ''
+}
+
+/** 票级整单校验：含「一行都没填」。 */
+export function ticketErrorsOf(drafts: PayTicketDraft[]): string[] {
+  const errors = drafts.map(ticketErrorOf).filter(text => text !== '')
+  if (errors.length > 0) {
+    return errors
+  }
+  if (ticketFilledCountOf(drafts) === 0) {
+    return ['请至少填写一行付款金额']
+  }
+  return []
+}
+
+/** 票级已填行数。 */
+export function ticketFilledCountOf(drafts: PayTicketDraft[]): number {
+  return drafts.filter(draft => (draft.amount ?? 0) > 0).length
+}
+
+/** 票级提交体：每行都带 invoiceId（见票付款的开关由后端按供应商校验）。 */
+export function ticketItemsOf(
+  drafts: PayTicketDraft[],
+): { receiptId: number; invoiceId: number; amount: number }[] {
+  return drafts
+    .filter(draft => (draft.amount ?? 0) > 0)
+    .map(draft => ({
+      receiptId: draft.receiptId,
+      invoiceId: draft.invoiceId,
+      amount: round2(draft.amount as number),
+    }))
+}
+
+/** 台账「发票」列的未付清小字：0 张返回空串（不占行高）。 */
+export function unpaidInvoiceTextOf(
+  row: { unpaidInvoiceCount?: number | null } | null | undefined,
+): string {
+  const count = row?.unpaidInvoiceCount ?? 0
+  return count > 0 ? `${count} 张票未付清` : ''
 }
 
 /** 供应商行悬停：把最长逾期天数说清楚。 */

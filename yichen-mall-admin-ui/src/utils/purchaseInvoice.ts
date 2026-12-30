@@ -24,6 +24,24 @@ export const INVOICE_TAX_RATES = [0, 6, 9, 13] as const
 /** 开票容差：与服务端 `yichen.mall.purchase.invoice-tolerance` 同口径（默认 1 分）。 */
 export const INVOICE_TOLERANCE = 0.01
 
+/** 票的付款状态（M80）：1 未付 / 2 部分付 / 3 已付清（与后端 PurchaseInvoiceViews 同值）。 */
+export const PAY_STATUS_UNPAID = 1
+export const PAY_STATUS_PARTIAL = 2
+export const PAY_STATUS_PAID = 3
+
+/** 付款状态配色：未付红、部分付黄、已付清绿（与应付台账的四态配色同族）。 */
+export function invoicePayTagType(payStatus: number | null | undefined): 'danger' | 'warning' | 'success' {
+  if (payStatus === PAY_STATUS_PAID) {
+    return 'success'
+  }
+  return payStatus === PAY_STATUS_PARTIAL ? 'warning' : 'danger'
+}
+
+/** 已付 / 未付两行小字用的分组文案：作废票未付恒等于票额（后端已算好）。 */
+export function paidUnpaidText(paid: number | null | undefined, unpaid: number | null | undefined): string {
+  return `已付 ${formatMoney(paid ?? 0)} / 未付 ${formatMoney(unpaid ?? 0)}`
+}
+
 /** 状态标签色：有效绿、已作废灰（作废不是异常，只是额度释放）。 */
 export function invoiceStatusTagType(status: number | null | undefined): 'success' | 'info' {
   return status === INVOICE_STATUS_VOIDED ? 'info' : 'success'

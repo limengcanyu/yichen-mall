@@ -14,6 +14,9 @@
             <el-tag size="small" effect="light" :type="invoiceStatusTagType(detail.invoice.status)">
               {{ detail.invoice.statusLabel }}
             </el-tag>
+            <el-tag size="small" effect="light" :type="invoicePayTagType(detail.invoice.payStatus)">
+              {{ detail.invoice.payStatusLabel }}
+            </el-tag>
             <span class="muted">{{ detail.invoice.supplierName || '—' }}</span>
           </div>
           <div class="head-actions">
@@ -55,6 +58,11 @@
             <div class="amount-label">价税合计</div>
             <div class="amount-value strong">{{ formatMoney(detail.invoice.totalAmount) }}</div>
           </div>
+          <div class="amount-card pay-card">
+            <div class="amount-label">已付（按票冲销）</div>
+            <div class="amount-value">{{ formatMoney(detail.invoice.paidAmount) }}</div>
+            <div class="amount-sub muted">未付 {{ formatMoney(detail.invoice.unpaidAmount) }}</div>
+          </div>
         </div>
 
         <el-alert
@@ -74,19 +82,25 @@
             <el-table-column label="到货单号" width="176">
               <template #default="{ row }"><span class="yc-mono">{{ row.receiptNo }}</span></template>
             </el-table-column>
-            <el-table-column label="本行开票" width="112" align="right">
+            <el-table-column label="本行开票" width="104" align="right">
               <template #default="{ row }"><strong>{{ formatMoney(row.invoiceAmount) }}</strong></template>
             </el-table-column>
-            <el-table-column label="入库金额" width="112" align="right">
+            <el-table-column label="本行已付" width="100" align="right">
+              <template #default="{ row }">
+                {{ formatMoney(row.paidAmount) }}
+                <div class="small muted">剩余 {{ formatMoney(remainingOf(row.invoiceAmount, row.paidAmount)) }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="入库金额" width="104" align="right">
               <template #default="{ row }">{{ amountText(row.payableAmount) }}</template>
             </el-table-column>
-            <el-table-column label="累计开票" width="112" align="right">
+            <el-table-column label="累计开票" width="104" align="right">
               <template #default="{ row }">{{ amountText(row.invoicedAmount) }}</template>
             </el-table-column>
-            <el-table-column label="开票前待开" width="112" align="right">
+            <el-table-column label="开票前待开" width="108" align="right">
               <template #default="{ row }"><span class="muted">{{ amountText(row.openBefore) }}</span></template>
             </el-table-column>
-            <el-table-column label="累计价差" min-width="100" align="right">
+            <el-table-column label="累计价差" min-width="96" align="right">
               <template #default="{ row }">
                 <span :class="`tone-${diffTone(row.diffAfter)}`">{{ diffText(row.diffAfter) }}</span>
               </template>
@@ -102,6 +116,10 @@
           <p>
             发票金额是<strong>登记时的快照</strong>：之后改成本价、补到货金额都不会回刷这里；
             作废不改明细，只是把整张票置为已作废、额度释放。
+          </p>
+          <p>
+            <strong>本行已付</strong>是「这张票在这张到货单上被付掉多少」（只认有效付款单），
+            剩余 = 本行开票 − 已付，正是付款抽屉里「票级剩余」的同一个数；撤销付款会自动回落。
           </p>
         </div>
       </template>
@@ -129,6 +147,7 @@ import {
   amountText,
   diffText,
   diffTone,
+  invoicePayTagType,
   invoiceStatusTagType,
   voidBlockedReason,
 } from '../utils/purchaseInvoice'
@@ -146,6 +165,12 @@ const emit = defineEmits<{
 
 const detail = ref<PurchaseInvoiceDetail | null>(null)
 const loading = ref(false)
+
+/** 票对剩余 = 本行开票 − 本行已付，负数收敛为 0（与后端 pairCapOf 同口径）。 */
+function remainingOf(invoiceAmount: number | null | undefined, paid: number | null | undefined): number {
+  const rest = (invoiceAmount ?? 0) - (paid ?? 0)
+  return rest > 0 ? Math.round(rest * 100) / 100 : 0
+}
 
 function formatTime(value: string | null | undefined): string {
   if (!value) return '—'
@@ -247,8 +272,16 @@ async function voidInvoice() {
 .amounts {
   margin-top: 12px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
+}
+.pay-card {
+  background: #f8fafc;
+}
+.amount-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 .amount-card {
   padding: 10px 12px;
