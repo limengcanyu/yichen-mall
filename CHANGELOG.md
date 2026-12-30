@@ -3,6 +3,32 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.76.0] - 2026-12-30
+
+### Added
+
+- **见票付款（M79）** —— M71 让钱能付（每张到货单一条应付、付款按单冲销），M77 让票能登（发票挂到到货单、待开票额现算），但两者互不相干：钱可以先付光、票可以永不到，台账也看不出「这张单开没开票、还压着多少票」。本版只补**一条闸门**（供应商要求见票付款时，付款上限 = 已开票额 − 已付）与**一处可见性**（台账开票进度、最近有效票号、未开票 KPI 与 GR/IR 六数），**不新增单据**。
+- **`V56__supplier_pay_requires_invoice.sql`**：只给供应商主数据加一列 `pms_supplier.pay_requires_invoice TINYINT NOT NULL DEFAULT 0`（`AFTER payment_days`）。开关放**供应商**而非全局 yml —— 见票付款是「这家能不能赊」的商务条件，每家不同、管理端要能维护、e2e 要能真切换。
+- **开关语义「不传即关闭」**：`SupplierService.normalizePayRequiresInvoice` 把 `null` 当 0 并用 `.set()` 显式写入（`updateById` 跳过 null，同 M39 的坑）；管理端表单整份提交，不受影响。
+- **付款闸门**：`PurchasePaymentService` 在「行金额 ≤ 应付 − 已付」之后追加票额校验，**上限 `min(应付, 已开票) − 已付`**，文案 `「RR…」已开启见票付款：应付 X 元、已开票 Y 元、已付 Z 元，本次最多可付 W 元`；事务内二次复核同样校验票额（「付款失败：有到货单已超出可付金额（可能刚被他人付款或发票已作废），请刷新后重试」）；算式只有 `invoiceCapOf(payable, invoiced, paid)` 一份。
+- **票额口径**：只认 `pms_purchase_invoice.status = 1` 的有效票，按 `pms_purchase_invoice_item.invoice_amount`（**不含税**，与应付同口径）汇总到 receipt；作废票不占额度，作废后上限立刻回落；票是快照，改成本价 / 补到货金额不回刷历史。
+- **票维度全部派生、不落列**：新增 `PurchaseInvoiceQueryMapper.selectReceiptInvoiceTotals`（窗口五数 + GR/IR 六数，**两列 `SUM(CASE …)` 已补 `COALESCE`**）与 `selectReceiptInvoiceNos`（每张到货单最近一张有效票号）；`PayableService` 一次 `IN` 装配，行级下发 `invoicedAmount` / `openInvoiceAmount` / `invoiceStatus` / `invoiceStatusLabel` / `invoiceNo`。
+- **发票四态**：0 未开票 / 1 部分开票 / 2 已开满（含应付 0 的全拒收单、含多开）/ 3 金额待补（有入库行缺成本价，票额算不出来）；`openInvoiceOf` / `invoiceStatusOf` / `invoiceStatusLabelOf` 是唯一实现。
+- **管理端应付台账**：第 5 张 KPI「未开票」（金额 + 「N 张未开满 · 超 30 天 X 元（M 单）」）；「发票」列（状态标签 + 最近票号 + 缺价时「缺成本价」）；「应付」列下挂一行紧凑票额 `已开 ¥X · 待开 ¥Y`（`shortMoneyText` 去尾零）；列宽整体重排到 **10 列 1046px 一次装进 1050px 表体**，不再把「操作」挤出可视区。
+- **管理端供应商页**：「见票付款」标签列（开启 warning / 关闭 info）+ 新建 / 编辑抽屉开关与说明文案，提交体带 `payRequiresInvoice`。
+- **付款登记抽屉**：供应商要求见票时顶部黄条提示；每行「未付（上限）」显示 `payCapOf`（被票卡住时红字）；`el-input-number` 的 `max`、「全部按未付额填充」都按上限走；超限文案带「（见票付款：已开票 X）」。
+
+### Fixed
+
+- **`SUM(CASE …)` 映射基本类型遇空集抛 `ReflectionException`**：`selectReceiptInvoiceTotals` 的 `openCount` / `over30Count` 声明为 `int`，窗口内没有未开票单时 MySQL 返回 NULL，`/payables/summary` 整页 500；补 `COALESCE(SUM(CASE …), 0)`（AGENTS「只读聚合映射基本类型必须 COALESCE」条目第五次被踩）。
+
+### 测试与验收
+
+- 后端 `SupplierServiceTest` 17 / `PayableServiceTest` 25 / `PurchasePaymentServiceTest` 25 / `PurchaseInvoiceServiceTest` 32 / `ReplenishReceiptServiceTest` 37；全量 `mvn clean verify` **1988 例**，JaCoCo 行 **86.8%** / 分支 **74.6%**，checkstyle + spotless 全过。
+- 管理端四连：eslint / vitest **54 文件 797 例**（`utils/payable.spec.ts` 34 例）/ `vue-tsc --noEmit` / build；供应商页与付款抽屉均为真机截图验收。
+- 第 55 套 e2e `scripts/pay_requires_invoice_e2e.py` **49 项**（开关三态语义、台账票四字段、无票付不出且整单回滚、上限=已开票−已付、补开票后放行、作废回落、付清回老规则、缺价单不可开票、事后补价不回刷、GR/IR 自洽、权限、清场回基线），累计 **55 套 3979 项**。
+- schema 到 **V56**，详细设计见 `docs/设计_M79-见票付款.md`。
+
 ## [0.75.0] - 2026-12-30
 
 ### Added
