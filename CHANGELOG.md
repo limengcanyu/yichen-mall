@@ -3,6 +3,36 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.78.0] - 2026-12-30
+
+### Added
+
+- **销项发票红冲（M81）** —— M78 把票开了出来，但代码里明确写着「已开票的申请不因后续退款回滚（红冲不在本期）」：订单退了一半钱、票面仍挂全额，台账合计虚高，也没有任何地方能记「这张票被冲掉多少」。本版补一张**红冲单表**、两个端点与一套派生状态，红冲只登记、不改票面、不改票状态、不动订单与资金。
+- **`V58__order_invoice_red.sql`**：建 `oms_order_invoice_red`（`red_no` = `RC` + `yyyyMMdd` + 6 位当日序号 / `invoice_id` / `order_id` / `order_no` / `invoice_no` 票面发票号快照 / `amount` / `red_invoice_no` / `red_date` / `reason` / `created_by` + `tenant_id` + `deleted`），两索引 `idx_invoice_red_invoice(tenant_id, invoice_id, created_at)`、`idx_invoice_red_no(tenant_id, red_no)`；按惯例**不建带 `deleted` 的唯一键**，单号由 `nextRedNo` 现查顺延。
+- **额度算式唯一实现**：`redCapOf` = `max(min(票面, 退款合计) − 已红冲, 0)`，退款合计 = `refunded_amount + refunded_freight`（与开票「价税合计含运费」同口径）。退款少于票面只能冲退掉的部分，票面小于退款时被票面封顶。
+- **红冲状态全部派生**（`redStatus` 1 无需 / 2 待红冲 / 3 已红冲）：未开票或未退款为「无需红冲」而不是「待红冲 0 元」；`redStatusOf` / `redStatusLabelOf` 是唯一实现，SQL 侧 `countPendingRed` 用 `LEAST(...)` 镜像同一口径，行内状态与 KPI 不会各算一套。
+- **前置条件**：只有 `status = 1 已开票` 且订单退款合计 > 0 可冲（`只有已开票的发票可以登记红冲` / `该订单尚未发生退款，无需红冲` / `该发票已按退款金额全部红冲，无剩余可红冲额度`）。
+- **并发防双冲**：`OrderInvoiceMapper.selectForUpdate` 在事务开头锁票行（`FOR UPDATE`），两人同时按同一余额各冲一次时后一个拿到已扣减余额。
+- **金额与单据校验**：0 / 负 / 三位小数被 DTO（`@Digits(12,2)` + `@DecimalMin 0.01`）与服务层双重拦；超额文案 `可红冲 X 元，本次 Y 元`；红字发票号 2~64 字；红冲日期严格解析（非法 `红冲日期格式不正确`）且不晚于今天；原因 2~100 字。
+- **新增 2 个端点**：`POST /api/admin/order-invoices/{id}/red`（返回本次金额 / 累计红冲 / 剩余可冲 / 状态）、`GET /api/admin/order-invoices/{id}/reds`（倒序，最多 50 条）。
+- **台账与详情**：列表行加 `refundedTotal` / `redAmount` / `redRemain` / `redStatus` / `redStatusLabel`（退款合计与已红冲各一次 `IN` 批量装配，不给每行单查）；详情加 `refundedTotal` 与 `reds`；KPI 5 → 7 项（加「待红冲」笔数与区间已红冲金额）。
+- **导出 12 → 14 列**：票面金额后紧跟「已红冲 / 剩余可红冲」。
+- **管理端**：台账金额列下挂红字小字、新增「红冲」状态列与「红冲」按钮（列宽整体压到 1050px 内）；新增 `OrderInvoiceRedDrawer`（560px，先给余额与上限、再填金额 / 红字票号 / 日期 / 原因，前置不满足时按钮禁用并给可读原因）；详情金额卡 4 → 6 格（加「退款合计」「已红冲」）与「红冲记录」小表。
+- **买家 H5**：已开票卡片加「已红冲 / 待红冲」两行，全额冲完时提示已冲抵票面。
+
+### Fixed
+
+- **`api.ts` 同名函数定义两遍**：`adminOrderInvoiceRed` / `adminOrderInvoiceReds` 误插进采购发票区段（`vue-tsc` `TS2323 Cannot redeclare exported variable`），同时把采购发票导出的注释从 15 列误改成 14 列，已删除重复定义并改回。
+- **H5 发票卡模板用了未定义的 computed**：`OrderInvoiceCard.vue` 模板读 `redAmount` / `redRemain` 但脚本没定义，补两个 computed。
+- **老 fixture 不满足新增必填字段**：`utils/orderInvoice.spec.ts` 的行工厂补 `refundedTotal` 等 5 字段（后端恒下发，不设可选）。
+
+### 测试与验收
+
+- 后端 `OrderInvoiceServiceTest` 58 → **79** 例；全量 `mvn clean verify` **2015 例**，JaCoCo 行 **87.9%** / 分支 **74.5%**，checkstyle + spotless 全过。
+- 管理端四连：eslint / vitest **55 文件 831 例**（新增 `utils/orderInvoiceRed.spec.ts`）/ `vue-tsc --noEmit` 0 错 / build 通过；H5 四连：vitest **25 文件 306 例** / 0 错 / 干净 / build 通过。
+- 第 56 套 e2e `scripts/order_invoice_red_e2e.py` **60 项**（前置三态、额度取小、金额与单据校验、部分冲与二次冲满、不改票面、台账 / 详情 / KPI / 买家侧 / 导出 14 列、权限、清场回基线），第 54 套同步把导出断言从 12 改 14 列；累计 **56 套 4070 项**。
+- schema 到 **V58**，详细设计见 `docs/设计_M81-销项发票红冲.md`。
+
 ## [0.77.0] - 2026-12-30
 
 ### Added
