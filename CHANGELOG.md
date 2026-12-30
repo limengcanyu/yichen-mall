@@ -3,6 +3,33 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.77.0] - 2026-12-30
+
+### Added
+
+- **票级付款核销（M80）** —— M79 只做到「付款上限受已开票约束」，但仍按到货单冲销：同一张到货单开两张票时说不清哪张票付清、发票台账也没有已付 / 未付。本版只加**一列**（`pms_payment_item.invoice_id`）与**一个选票接口**，把付款从「按单冲销」改成「按票冲销」，票的已付 / 未付 / 付款状态全部派生。不新增表、不新增单据。
+- **`V57__payment_item_invoice.sql`**：付款明细加 `invoice_id BIGINT NULL`（`AFTER receipt_no`）+ `idx_payment_item_invoice(tenant_id, invoice_id)`；明细行语义从「一行 = 一张到货单」变成「一行 = 一张票 × 一张到货单」，付款主表不动。
+- **`invoiceId` 必填 / 禁填**：开关仍是供应商 `pay_requires_invoice` —— 开启时每行必须带票、关闭时必须不带，混传拒绝（`该供应商已开启见票付款，请选择要冲销的发票` / `该供应商未开启见票付款，不能按票冲销`）。历史付款**不补 `invoice_id`**，不猜归属。
+- **两层上限取小**：票级 `票额 − 该票对本单已付`、单级沿用 `min(应付, 已开票) − 已付`；票级超限文案 `「FP…」（RR…）票额 X 元、该票已付 Y 元，本次最多可付 Z 元`，单级文案不变。算式只有 `pairCapOf` / `invoiceCapOf` 一份，事务内二次复核同样按两层上限。
+- **票对校验**：必须是「本供应商 × 本到货单 × 本票」的有效开票明细，否则 `「RR…」上没有这张发票的开票明细，无法按票冲销`；同一票对重复两行报 `同一张发票在同一张到货单上只能填一次：{invoiceId}`；作废票按票对不存在处理。
+- **票的付款状态全部派生**：`paidAmount` / `unpaidAmount` / `payStatus` 1 未付 / 2 部分付 / 3 已付清，作废票回未付且未付恒等于票额（`paid` 快照保留做审计）；已付只认 `pms_payment.status = 0`，撤销自动回落；`payStatusOf` / `payStatusLabelOf` / `unpaidOf` 是唯一实现。
+- **新增端点** `GET /api/admin/purchase-invoices/payment-options`：按供应商 / 发票号 / 到货单号筛「还能付的票对」，每行给 `invoiceOpenAmount`（票级剩余）与 `payableNow`（两层上限取小），上限 200 行。
+- **应付台账**：「发票」列票号下挂 `N 张票未付清`（只统计有效票且票额 > 该票对已付，作废后归 0）。
+- **管理端付款抽屉按票分组**：开启见票付款时组头给 发票号 / 开票日 / 票额 / 本票已付 / 票级剩余，行是 到货单号 + 本票开票小字 + 票级剩余 + 本行可付 + 金额（`max` = `payableNow`），「按票剩余填充」一次填满，footer 显示「N 行 · 合计 ¥X · N 张票」；`presetReceiptId` 只在该单被单张票覆盖时预填，多票不猜。开关关闭时保持逐单冲销。
+- **发票台账与详情**：台账新增「已付 · 未付」与「付款」列（列宽重排 152+96+100+106+120+64+86+78+108 ≈ 1010px）；详情头加付款状态标签、金额卡 4 → 5 格（「已付（按票冲销）」+ 未付小字）、明细表加「本行已付 / 剩余」。
+- **付款记录回溯到票**：展开行显示 `票 {invoiceNo}`，历史无票付款显示 `无票（历史付款）`。
+
+### Fixed
+
+- **record 位置映射漏列导致撤销付款 500**：`PaymentItemRow` 扩到 6 个字段（加 `invoiceId` / `invoiceNo`），`PaymentItemMapper.selectByPayment` 仍是 4 列，`Constructor auto-mapping … takes '6' arguments, but there are only '4' columns`；单测全用 `List.of()` 打桩没暴露，已改 `LEFT JOIN pms_purchase_invoice` 并显式列顺序，由第 55 套 e2e 钉住。
+
+### 测试与验收
+
+- 后端 `PurchasePaymentServiceTest` 25 → 31 / `PayableServiceTest` 25；全量 `mvn clean verify` **1994 例**，JaCoCo 行 **86.7%** / 分支 **74.5%**，checkstyle + spotless 全过。
+- 管理端四连：eslint / vitest **54 文件 805 例**（`utils/payable.spec.ts` 34 → 40、`utils/purchaseInvoice.spec.ts` 15 → 17）/ `vue-tsc --noEmit` 0 错 / build 通过。
+- 第 55 套 e2e `scripts/pay_requires_invoice_e2e.py` **49 → 80 项**（开关必带票、票对校验、两层上限取小、票级部分付与撤销回落、作废票不可冲销、多票分别付清、付款记录带票号、缺价单不可开票、GR/IR 自洽、权限、清场回基线），累计 **55 套 4010 项**。
+- schema 到 **V57**，详细设计见 `docs/设计_M80-票级付款核销.md`。
+
 ## [0.76.0] - 2026-12-30
 
 ### Added
