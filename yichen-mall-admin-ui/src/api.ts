@@ -2325,6 +2325,12 @@ export interface PaymentRecord {
   remark: string | null
   itemCount: number
   items: PaymentRecordLine[]
+  /** 冲抵的预付单 ID（M84）；不带预付为 null */
+  prepaymentId?: number | null
+  /** 本次付款里用预付余额冲抵的金额（M84） */
+  prepaidAmount?: number | null
+  /** 现金支出 = amount − prepaidAmount（M84）；账户余额只减这部分 */
+  cashAmount?: number | null
   voidedAt: string | null
   voidReason: string | null
   createdBy: string | null
@@ -2341,6 +2347,10 @@ export interface PaymentCreateBody {
   method: number
   accountId?: number | null
   remark?: string
+  /** 用哪张预付单冲抵（M84）：与 prepaidAmount 同给同不给 */
+  prepaymentId?: number | null
+  /** 本次付款里用预付余额冲抵多少（M84）：≤ 该预付可用余额且 ≤ 本次合计 */
+  prepaidAmount?: number | null
   items: { receiptId: number; invoiceId?: number | null; amount: number }[]
 }
 
@@ -2351,6 +2361,10 @@ export interface PaymentCreateResult {
   supplierName: string
   amount: number
   itemCount: number
+  /** 本次冲抵的预付额（M84），未用预付为 0 */
+  prepaidAmount: number
+  /** 现金支出 = amount − prepaidAmount（M84）：账户余额只减这个数 */
+  cashAmount: number
 }
 
 export function adminPayableSummary(params: {
@@ -2392,6 +2406,127 @@ export function adminPaymentVoid(id: number, reason: string): Promise<PaymentRec
   return api.post(`/admin/payments/${id}/void`, { reason }) as any
 }
 
+// ---------- M84 供应商预付与付款冲抵 ----------
+
+/** 预付单一行：余额 = amount − usedAmount，由后端现算。 */
+export interface PrepaymentRow {
+  id: number
+  prepayNo: string
+  supplierId: number
+  supplierName: string
+  amount: number
+  usedAmount: number
+  balance: number
+  payDate: string
+  accountId: number | null
+  accountName: string | null
+  method: number
+  methodLabel: string
+  /** 状态：1 有效 / 2 已用完 / 3 已作废 */
+  status: number
+  statusLabel: string
+  voidedAt: string | null
+  voidReason: string | null
+  remark: string | null
+  createdBy: string | null
+  createdAt: string | null
+  applyCount: number
+}
+
+/** 一条冲抵明细：被撤销的付款也列出来，paymentVoided = true。 */
+export interface PrepaymentApply {
+  id: number
+  paymentId: number
+  paymentNo: string
+  amount: number
+  appliedAt: string | null
+  paymentStatus: number | null
+  paymentVoided: boolean
+  paymentVoidedAt: string | null
+}
+
+export interface PrepaymentDetail {
+  prepayment: PrepaymentRow
+  applies: PrepaymentApply[]
+}
+
+/** 五数 KPI：有效总额 / 已冲抵 / 可用余额 / 有效单数 / 本月新增。 */
+export interface PrepaymentTotals {
+  totalAmount: number
+  usedAmount: number
+  balance: number
+  activeCount: number
+  monthAmount: number
+}
+
+export interface PrepaymentListView {
+  page: { total: number; records: PrepaymentRow[] }
+  totals: PrepaymentTotals
+}
+
+export interface PrepaymentSupplierTotal {
+  supplierId: number
+  supplierName: string
+  totalAmount: number
+  usedAmount: number
+  balance: number
+  activeCount: number
+  lastPayDate: string | null
+}
+
+export interface PrepaymentSummary {
+  suppliers: PrepaymentSupplierTotal[]
+  totals: PrepaymentTotals
+}
+
+export interface PrepaymentCreateBody {
+  supplierId: number
+  amount: number
+  payDate: string
+  accountId?: number | null
+  method: number
+  remark?: string
+}
+
+export function adminPrepaymentList(params: {
+  supplierId?: number
+  status?: number
+  from?: string
+  to?: string
+  keyword?: string
+  pageNo?: number
+  pageSize?: number
+}): Promise<PrepaymentListView> {
+  return api.get('/admin/prepayments', { params }) as any
+}
+
+export function adminPrepaymentSummary(): Promise<PrepaymentSummary> {
+  return api.get('/admin/prepayments/summary') as any
+}
+
+export function adminPrepaymentOptions(supplierId: number): Promise<PrepaymentRow[]> {
+  return api.get('/admin/prepayments/options', { params: { supplierId } }) as any
+}
+
+export function adminPrepaymentDetail(id: number): Promise<PrepaymentDetail> {
+  return api.get(`/admin/prepayments/${id}`) as any
+}
+
+export function adminPrepaymentCreate(body: PrepaymentCreateBody): Promise<PrepaymentRow> {
+  return api.post('/admin/prepayments', body) as any
+}
+
+export function adminPrepaymentVoid(id: number, reason: string): Promise<PrepaymentRow> {
+  return api.post(`/admin/prepayments/${id}/void`, { reason }) as any
+}
+
+export function adminPrepaymentExport(params: Record<string, string>): Promise<{
+  blob: Blob
+  fileName: string | null
+}> {
+  return downloadCsvExport('/api/admin/prepayments/export', params)
+}
+
 /** 资金账户一行（M72）：已付与余额由后端现算。 */
 export interface PaymentAccountRow {
   id: number
@@ -2414,6 +2549,8 @@ export interface PaymentAccountRow {
   transferInAmount: number
   /** 有效转出合计（M74）：搬出去给别人的钱 */
   transferOutAmount: number
+  /** 有效预付合计（M84）：先付后货的钱，已计入余额扣减 */
+  prepaidAmount: number
   balance: number
   paymentCount: number
   status: number
@@ -2456,7 +2593,7 @@ export interface PaymentAccountList {
 
 /** 流水一行：回款单 / 采购付款 / 费用单 / 账户调拨 四选一（M74 起）。 */
 export interface PaymentAccountFlow {
-  /** 来源：1 销售回款 / 2 采购付款 / 3 费用支出 / 4 账户调拨 */
+  /** 来源：1 销售回款 / 2 采购付款 / 3 费用支出 / 4 账户调拨 / 5 预付支出（M84） */
   source: number
   sourceLabel: string
   /** 方向：1 流入 / 2 流出 */
@@ -2504,6 +2641,8 @@ export interface PaymentAccountFlowPage {
   transferInTotal: number
   /** 转出合计（M74）：不受区间影响 */
   transferOutTotal: number
+  /** 预付支出合计（M84）：不受区间影响 */
+  prepaidTotal: number
   pageNo: number
   pageSize: number
   total: number
@@ -2806,6 +2945,8 @@ export interface AccountCloseItem {
   expenseAmount: number
   transferIn: number
   transferOut: number
+  /** 预付支出（M84）：结账快照里的第七来源 */
+  prepaidAmount: number
   dayCount: number
   /** 实时重算的区间末日期末；账户已删为 null */
   liveClosing: number | null

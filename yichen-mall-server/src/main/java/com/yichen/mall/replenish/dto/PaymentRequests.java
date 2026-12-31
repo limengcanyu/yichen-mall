@@ -42,10 +42,24 @@ public final class PaymentRequests {
                     + "不传 = 未指定账户（该笔不计入任何账户余额）", example = "1")
             Long accountId,
             @Schema(description = "备注，最多 200 字") @Size(max = 200, message = "备注最多 200 字") String remark,
+            @Schema(description = "用来冲抵的预付单 ID（M84，可选）：必须属于该供应商且仍有余额。"
+                    + "与 prepaidAmount 必须同时给或同时不给", example = "5")
+            Long prepaymentId,
+            @Schema(description = "本次用预付冲抵的金额（M84）：冲抵部分不产生新的资金流出，"
+                    + "现金支出 = 付款总额 − 冲抵额；不得超过预付余额与本次付款总额", example = "600.00")
+            @DecimalMin(value = "0.01", message = "冲抵金额必须大于 0")
+            @Digits(integer = 8, fraction = 2, message = "冲抵金额最多两位小数")
+            BigDecimal prepaidAmount,
             @Schema(description = "冲销明细：1~50 行，同一到货单只能出现一次")
             @NotEmpty(message = "请至少选择一张应付")
             @Size(max = 50, message = "一次最多冲销 50 张应付")
             @Valid List<Item> items) {
+
+        /** 兼容构造（M84 前的老签名，不带预付冲抵）：新调用请用主构造器并显式传两个 null。 */
+        public Create(Long supplierId, LocalDateTime paidAt, Integer method, Long accountId, String remark,
+                      List<Item> items) {
+            this(supplierId, paidAt, method, accountId, remark, null, null, items);
+        }
     }
 
     /**

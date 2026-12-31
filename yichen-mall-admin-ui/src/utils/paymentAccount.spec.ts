@@ -50,6 +50,7 @@ function account(over: Partial<PaymentAccountRow> = {}): PaymentAccountRow {
     expenseAmount: 0,
     transferInAmount: 0,
     transferOutAmount: 0,
+    prepaidAmount: 0,
     balance: 49700,
     paymentCount: 1,
     status: ACCOUNT_STATUS_ENABLED,

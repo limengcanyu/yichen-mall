@@ -4,9 +4,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * 账户流水行（M72 起、M73 扩为三来源、M74 扩到四来源）。
+ * 账户流水行（M72 起、M73 扩为三来源、M74 扩到四来源、M84 扩到五来源）。
  *
- * <p>四个来源共用一行结构：{@code source} 1 回款 / 2 采购付款 / 3 费用 / 4 转账；
+ * <p>五个来源共用一行结构：{@code source} 1 回款 / 2 采购付款 / 3 费用 / 4 转账 / 5 预付；
  * {@code method} 是来源内的分类码（付款方式 / 费用科目，回款与转账为 null，渠道看 {@code channel}）；
  * {@code direction} 1 流入 / 2 流出。<b>含已撤销行</b>——撤销也要在流水里，否则账面差额查不出原因。
  *
@@ -35,12 +35,14 @@ public record AccountFlowRow(
     public static final int SOURCE_PAYMENT = 2;
     public static final int SOURCE_EXPENSE = 3;
     public static final int SOURCE_TRANSFER = 4;
+    /** 预付支出（M84）：登记预付那一刻的钱出去；付款冲抵不再产生一条流水。 */
+    public static final int SOURCE_PREPAYMENT = 5;
 
     public static final int DIRECTION_IN = 1;
     public static final int DIRECTION_OUT = 2;
 
     /**
-     * 四来源合并（不含区间过滤与排序，外层套 {@code SELECT * FROM (...) t WHERE ...}）。
+     * 五来源合并（不含区间过滤与排序，外层套 {@code SELECT * FROM (...) t WHERE ...}）。
      *
      * <p>回款金额同样走 {@code GREATEST(amount − refunded_amount, 0)}，与余额口径同一算式；
      * 付款的 {@code item_count} 是冲销的到货单数，其余来源恒 0。
@@ -59,7 +61,7 @@ public record AccountFlowRow(
             WHERE r.deleted = 0 AND r.status = 1 AND r.account_id = #{accountId}
             UNION ALL
             SELECT 2 AS source, pm.id AS ref_id, pm.payment_no AS ref_no, pm.paid_at AS occurred_at,
-                   2 AS direction, pm.amount AS amount,
+                   2 AS direction, pm.amount - pm.prepaid_amount AS amount,
                    pm.supplier_id AS party_id, pm.supplier_name AS party_name, pm.method AS method,
                    NULL AS channel, pm.status AS status, pm.voided_at AS voided_at,
                    pm.void_reason AS void_reason, pm.account_name AS account_name,
@@ -95,5 +97,15 @@ public record AccountFlowRow(
             FROM pms_cash_transfer t
             WHERE t.deleted = 0
               AND (t.from_account_id = #{accountId} OR t.to_account_id = #{accountId})
+            UNION ALL
+            SELECT 5 AS source, pp.id AS ref_id, pp.prepay_no AS ref_no,
+                   CAST(pp.pay_date AS DATETIME) AS occurred_at,
+                   2 AS direction, pp.amount AS amount,
+                   pp.supplier_id AS party_id, pp.supplier_name AS party_name, pp.method AS method,
+                   NULL AS channel, pp.status AS status, pp.voided_at AS voided_at,
+                   pp.void_reason AS void_reason, pp.account_name AS account_name,
+                   pp.remark AS remark, 0 AS item_count
+            FROM pms_prepayment pp
+            WHERE pp.deleted = 0 AND pp.account_id = #{accountId}
             """;
 }

@@ -16,9 +16,13 @@ import java.util.List;
  * 付款账户（M72）、资金日记账（M73）与账户间转账（M74）。五条口径：
  *
  * <ol>
- *   <li><b>余额不落列，M74 起是六来源</b>：
- *       {@code opening_balance + Σ回款净额 − Σ有效付款 − Σ有效费用 + Σ有效转入 − Σ有效转出}，
- *       六处聚合各自 {@code COALESCE(..., 0)}（空集返 NULL 会炸基本类型，v0.69.1 的坑）；</li>
+ *   <li><b>余额不落列，M84 起是七来源</b>：
+ *       {@code opening_balance + Σ回款净额 − Σ有效付款(amount − prepaid_amount) − Σ有效费用
+ *       − Σ有效预付 + Σ有效转入 − Σ有效转出}，
+ *       七处聚合各自 {@code COALESCE(..., 0)}（空集返 NULL 会炸基本类型，v0.69.1 的坑）；</li>
+ *   <li><b>预付只扣一次</b>（M84）：登记预付时扣账户余额，付款用预付冲抵时<b>不再扣</b>
+ *       （付款派生表按 {@code amount − prepaid_amount} 算），所以 {@code prepaid_amount} 默认 0
+ *       让 M84 之前的所有付款单口径一分不差；</li>
  *   <li><b>回款净额</b>：{@code GREATEST(pay_record.amount − oms_order.refunded_amount, 0)}，只算
  *       {@code status = 1} 的成功支付单、按 {@code pay_time} 归集——<b>退款不单独生成流水行</b>，
  *       跨日退款会回溯历史日记账期末（设计 §五 的已知取舍）；</li>
@@ -36,14 +40,33 @@ import java.util.List;
 @Mapper
 public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
 
-    /** 有效付款派生表（M71）：只算 {@code status = 0}，撤销后自然回落。 */
+    /**
+     * 有效付款派生表（M71，M84 起改<b>现金口径</b>）：只算 {@code status = 0}，撤销后自然回落；
+     * 金额是 {@code amount − prepaid_amount}——用预付冲抵的部分钱早在预付时出过账，
+     * 这里再扣一次就是把同一笔钱扣两遍。
+     */
     String PAID_JOIN = """
             LEFT JOIN (
-                SELECT account_id, SUM(amount) AS paid, COUNT(*) AS cnt
+                SELECT account_id, SUM(amount - prepaid_amount) AS paid, COUNT(*) AS cnt
                 FROM pms_payment
                 WHERE status = 0 AND account_id IS NOT NULL AND deleted = 0
                 GROUP BY account_id
             ) p ON p.account_id = a.id
+            """;
+
+    /**
+     * 有效预付派生表（M84，第七来源）：{@code status IN (1, 2)} 的预付单全额都是已出账的钱，
+     * 作废（3）不计——作废等于退款回来，余额自然回升。
+     *
+     * <p>注意它减的是<b>预付总额</b>而不是余额：钱在登记那一刻就付完了，冲抵只平移挂账。
+     */
+    String PREPAID_JOIN = """
+            LEFT JOIN (
+                SELECT account_id, SUM(amount) AS prepaid, COUNT(*) AS cnt
+                FROM pms_prepayment
+                WHERE status IN (1, 2) AND account_id IS NOT NULL AND deleted = 0
+                GROUP BY account_id
+            ) pp ON pp.account_id = a.id
             """;
 
     /**
@@ -103,13 +126,16 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
             COALESCE(r.received, 0) AS received_amount, COALESCE(x.spent, 0) AS expense_amount,
             COALESCE(ti.transferred_in, 0) AS transfer_in_amount,
             COALESCE(tfo.transferred_out, 0) AS transfer_out_amount,
+            COALESCE(pp.prepaid, 0) AS prepaid_amount,
             a.opening_balance + COALESCE(r.received, 0) - COALESCE(p.paid, 0) - COALESCE(x.spent, 0)
-                + COALESCE(ti.transferred_in, 0) - COALESCE(tfo.transferred_out, 0) AS balance
+                + COALESCE(ti.transferred_in, 0) - COALESCE(tfo.transferred_out, 0)
+                - COALESCE(pp.prepaid, 0) AS balance
             """;
 
     /** 账户列表：每条带已付/已收/费用合计与四来源现算余额（一次聚合，不给每行再查一次）。 */
     @Select("<script>SELECT " + ACCOUNT_COLUMNS
-            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN + TRANSFER_IN_JOIN
+            + " FROM pms_payment_account a " + PAID_JOIN + PREPAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN
+            + TRANSFER_IN_JOIN
             + TRANSFER_OUT_JOIN
             + """
             WHERE a.deleted = 0
@@ -144,7 +170,8 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
 
     /** 单个账户（列表同款聚合），详情、日记账与「余额校验」共用。 */
     @Select("SELECT " + ACCOUNT_COLUMNS
-            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN + TRANSFER_IN_JOIN
+            + " FROM pms_payment_account a " + PAID_JOIN + PREPAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN
+            + TRANSFER_IN_JOIN
             + TRANSFER_OUT_JOIN
             + " WHERE a.deleted = 0 AND a.id = #{id}")
     PaymentAccountRow selectRow(@Param("id") long id);
@@ -159,23 +186,29 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
             + " SUM(CASE WHEN a.status = 1 THEN 1 ELSE 0 END) AS enabled_count,"
             + " COALESCE(SUM(a.opening_balance + COALESCE(r.received, 0) - COALESCE(p.paid, 0)"
             + "          - COALESCE(x.spent, 0) + COALESCE(ti.transferred_in, 0)"
-            + "          - COALESCE(tfo.transferred_out, 0)), 0) AS balance_total,"
+            + "          - COALESCE(tfo.transferred_out, 0) - COALESCE(pp.prepaid, 0)), 0) AS balance_total,"
             + " COALESCE(SUM(COALESCE(p.paid, 0)), 0) AS paid_total,"
-            + " (SELECT COALESCE(SUM(s.amount), 0) FROM pms_payment s"
+            + " (SELECT COALESCE(SUM(s.amount - s.prepaid_amount), 0) FROM pms_payment s"
             + "  WHERE s.deleted = 0 AND s.status = 0) AS shop_paid_total,"
             + " COALESCE(SUM(COALESCE(r.received, 0)), 0) AS received_total,"
             + " COALESCE(SUM(COALESCE(x.spent, 0)), 0) AS expense_total,"
             + " (SELECT COALESCE(SUM(GREATEST(pr.amount - COALESCE(od.refunded_amount, 0), 0)), 0)"
             + "  FROM oms_pay_record pr LEFT JOIN oms_order od ON od.id = pr.order_id AND od.deleted = 0"
             + "  WHERE pr.deleted = 0 AND pr.status = 1) AS shop_received_total"
-            + " FROM pms_payment_account a " + PAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN + TRANSFER_IN_JOIN
+            + " FROM pms_payment_account a " + PAID_JOIN + PREPAID_JOIN + RECEIVED_JOIN + EXPENSE_JOIN
+            + TRANSFER_IN_JOIN
             + TRANSFER_OUT_JOIN
             + " WHERE a.deleted = 0")
     PaymentAccountTotalsRow selectTotals();
 
-    /** 区间流出：窗口内有效付款合计（{@code [from, to)} 左闭右开，与 M60 窗口同口径）。 */
+    /**
+     * 区间流出：窗口内有效付款的<b>现金支出</b>合计（{@code [from, to)} 左闭右开，与 M60 窗口同口径）。
+     *
+     * <p>M84 起按 {@code amount − prepaid_amount}：用预付冲抵的部分钱在预付登记的时点已经出过账，
+     * 结账区间里不能再算一次流出（否则结账期末与账户余额对不上）。
+     */
     @Select("""
-            SELECT COALESCE(SUM(amount), 0)
+            SELECT COALESCE(SUM(amount - prepaid_amount), 0)
             FROM pms_payment
             WHERE deleted = 0 AND status = 0 AND paid_at >= #{from} AND paid_at < #{to}
             """)
@@ -214,9 +247,9 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
             """)
     BigDecimal selectWindowTransferOut(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
-    /** 某账户当前已付合计（只算有效付款单）；撤销后自然回落。 */
+    /** 某账户当前已付合计（只算有效付款单，M84 起是现金口径 {@code amount − prepaid_amount}）。 */
     @Select("""
-            SELECT COALESCE(SUM(amount), 0)
+            SELECT COALESCE(SUM(amount - prepaid_amount), 0)
             FROM pms_payment
             WHERE deleted = 0 AND status = 0 AND account_id = #{accountId}
             """)
@@ -285,9 +318,13 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
                 LEFT JOIN oms_order o ON o.id = r.order_id AND o.deleted = 0
                 WHERE r.deleted = 0 AND r.status = 1 AND r.account_id = #{accountId}
                 UNION ALL
-                SELECT DATE(pm.paid_at) AS d, 0 AS inflow, pm.amount AS outflow
+                SELECT DATE(pm.paid_at) AS d, 0 AS inflow, pm.amount - pm.prepaid_amount AS outflow
                 FROM pms_payment pm
                 WHERE pm.deleted = 0 AND pm.status = 0 AND pm.account_id = #{accountId}
+                UNION ALL
+                SELECT pp.pay_date AS d, 0 AS inflow, pp.amount AS outflow
+                FROM pms_prepayment pp
+                WHERE pp.deleted = 0 AND pp.status IN (1, 2) AND pp.account_id = #{accountId}
                 UNION ALL
                 SELECT ex.expense_date AS d, 0 AS inflow, ex.amount AS outflow
                 FROM pms_expense ex
@@ -324,7 +361,7 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
                 WHERE r.deleted = 0 AND r.status = 1 AND r.account_id = #{accountId}
                   AND r.pay_time >= #{from} AND r.pay_time < #{to}
                 UNION ALL
-                SELECT 2 AS source, pm.amount AS amount
+                SELECT 2 AS source, pm.amount - pm.prepaid_amount AS amount
                 FROM pms_payment pm
                 WHERE pm.deleted = 0 AND pm.status = 0 AND pm.account_id = #{accountId}
                   AND pm.paid_at >= #{from} AND pm.paid_at < #{to}
@@ -333,6 +370,11 @@ public interface PaymentAccountMapper extends BaseMapper<PaymentAccount> {
                 FROM pms_expense ex
                 WHERE ex.deleted = 0 AND ex.status = 0 AND ex.account_id = #{accountId}
                   AND ex.expense_date >= #{fromDate} AND ex.expense_date < #{toDate}
+                UNION ALL
+                SELECT 6 AS source, pp.amount AS amount
+                FROM pms_prepayment pp
+                WHERE pp.deleted = 0 AND pp.status IN (1, 2) AND pp.account_id = #{accountId}
+                  AND pp.pay_date >= #{fromDate} AND pp.pay_date < #{toDate}
                 UNION ALL
                 SELECT 4 AS source, tr.amount AS amount
                 FROM pms_cash_transfer tr

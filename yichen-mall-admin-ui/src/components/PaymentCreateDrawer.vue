@@ -68,6 +68,46 @@
             placeholder="选填，如 银行流水号"
           />
         </el-form-item>
+        <el-form-item v-if="supplierId !== null" label="用预付冲抵" class="span-2">
+          <div class="prepay-line">
+            <el-select
+              v-model="prepaymentId"
+              clearable
+              filterable
+              class="prepay-select"
+              :placeholder="
+                prepayments.length === 0
+                  ? '该供应商没有可用预付余额'
+                  : '不冲抵（现金全额支付）'
+              "
+              @change="onPrepaymentChange"
+            >
+              <el-option
+                v-for="item in prepayments"
+                :key="item.id"
+                :label="optionLabelOf(item)"
+                :value="item.id"
+              />
+            </el-select>
+            <el-input-number
+              v-model="prepaidAmount"
+              :min="0"
+              :max="applyCap"
+              :precision="2"
+              :controls="false"
+              class="prepay-amount"
+              placeholder="冲抵 0.00"
+            />
+            <span class="muted prepay-cap">
+              可用 {{ moneyText(selectedPrepayment?.balance) }} · 最多可抵
+              {{ moneyText(applyCap) }}
+            </span>
+          </div>
+          <div class="sub-line muted prepay-hint">
+            {{ applyHintOf(selectedPrepayment, prepaidAmount, totalAmount) }}
+          </div>
+          <div v-if="applyError" class="sub-line up">{{ applyError }}</div>
+        </el-form-item>
       </div>
 
       <div v-if="supplierId === null" class="empty muted">先选供应商，再填这次要冲哪些单据</div>
@@ -244,8 +284,10 @@ import {
   adminPaymentAccountList,
   adminPaymentCreate,
   adminPayableList,
+  adminPrepaymentOptions,
   adminPurchaseInvoicePaymentOptions,
   type PaymentAccountRow,
+  type PrepaymentRow,
   type SupplierRow,
 } from '../api'
 import {
@@ -253,6 +295,7 @@ import {
   methodOfType,
   selectableAccounts,
 } from '../utils/paymentAccount'
+import { applyCapOf, applyErrorOf, applyHintOf, optionLabelOf } from '../utils/prepayment'
 import {
   PAYMENT_METHOD_OPTIONS,
   clearAmountsOf,
@@ -301,6 +344,10 @@ const saving = ref(false)
 const drafts = ref<PayItemDraft[]>([])
 /** 见票付款开启：按票对冲销（M80） */
 const tickets = ref<PayTicketDraft[]>([])
+/** 该供应商仍有余额的预付单（M84），选中后用它冲抵本次付款 */
+const prepayments = ref<PrepaymentRow[]>([])
+const prepaymentId = ref<number | null>(null)
+const prepaidAmount = ref<number | null>(null)
 
 /** 选中的供应商是否开了见票付款：决定「按到货单」还是「按票」两种填法。 */
 const requiresInvoice = computed(
@@ -311,6 +358,15 @@ const totalAmount = computed(() => fillTotalOf(requiresInvoice.value ? tickets.v
 const filledCount = computed(() => filledCountOf(requiresInvoice.value ? tickets.value : drafts.value))
 const filledInvoiceCount = computed(
   () => new Set(tickets.value.filter(draft => (draft.amount ?? 0) > 0).map(draft => draft.invoiceId)).size,
+)
+const selectedPrepayment = computed(
+  () => prepayments.value.find(item => item.id === prepaymentId.value) ?? null,
+)
+/** 冲抵上限 = min(预付余额, 本次合计)：两层额度都不能破 */
+const applyCap = computed(() => applyCapOf(selectedPrepayment.value, totalAmount.value))
+/** 冲抵框的第一层校验与服务端同口径（服务端用条件 UPDATE 再兜一次） */
+const applyError = computed(() =>
+  applyErrorOf(selectedPrepayment.value, prepaidAmount.value, totalAmount.value),
 )
 
 watch(
@@ -325,6 +381,9 @@ watch(
     remark.value = ''
     drafts.value = []
     tickets.value = []
+    prepayments.value = []
+    prepaymentId.value = null
+    prepaidAmount.value = null
     supplierId.value = props.presetSupplierId
     void loadAccounts()
     if (supplierId.value !== null) {
@@ -355,7 +414,36 @@ function onAccountChange(value: number | null) {
 async function onSupplierChange() {
   drafts.value = []
   tickets.value = []
+  prepayments.value = []
+  prepaymentId.value = null
+  prepaidAmount.value = null
   await loadDrafts()
+  await loadPrepayments()
+}
+
+/** 预付选项：只出仍有余额的有效单，老的排在前面（先付先抵）。 */
+async function loadPrepayments() {
+  if (supplierId.value === null) {
+    prepayments.value = []
+    return
+  }
+  try {
+    prepayments.value = await adminPrepaymentOptions(supplierId.value)
+  } catch {
+    prepayments.value = []
+  }
+}
+
+/** 选中预付单就把能抵的额度填满（上限已取两层较小值），仍可手改小。 */
+function onPrepaymentChange(value: number | null) {
+  if (value === null) {
+    prepaidAmount.value = null
+    return
+  }
+  prepaidAmount.value = applyCapOf(
+    prepayments.value.find(item => item.id === value) ?? null,
+    totalAmount.value,
+  )
 }
 
 async function loadDrafts() {
@@ -420,6 +508,36 @@ async function loadTickets() {
   }
 }
 
+/** 冲抵提交前的第一层拦截：金额 > 0 但没选单、超余额、超合计。 */
+function prepayIssueOf(): string | null {
+  const error = applyError.value
+  if (error) {
+    return error
+  }
+  const amount = Math.round((prepaidAmount.value ?? 0) * 100) / 100
+  if (amount > 0 && prepaymentId.value === null) {
+    return '请先选择要冲抵的预付单'
+  }
+  return null
+}
+
+/** 提交体里的预付两字段：同给同不给（一个 0 一个 null 会被后端拒绝）。 */
+function prepayPayloadOf(): { prepaymentId: number | null; prepaidAmount: number | null } {
+  const amount = Math.round((prepaidAmount.value ?? 0) * 100) / 100
+  if (amount <= 0 || prepaymentId.value === null) {
+    return { prepaymentId: null, prepaidAmount: null }
+  }
+  return { prepaymentId: prepaymentId.value, prepaidAmount: amount }
+}
+
+/** 成功提示补一句现金支出：人最关心「账上到底少了多少」。 */
+function prepayResultTextOf(result: { prepaidAmount: number; cashAmount: number }): string {
+  if (!(result.prepaidAmount > 0)) {
+    return ''
+  }
+  return `，其中冲抵预付 ${moneyText(result.prepaidAmount)}，现金支出 ${moneyText(result.cashAmount)}`
+}
+
 function fillAll() {
   if (requiresInvoice.value) {
     tickets.value = fillTicketsOf(tickets.value)
@@ -446,6 +564,11 @@ async function submit() {
     ElMessage.warning(errors[0])
     return
   }
+  const prepayIssue = prepayIssueOf()
+  if (prepayIssue) {
+    ElMessage.warning(prepayIssue)
+    return
+  }
   saving.value = true
   try {
     const result = await adminPaymentCreate({
@@ -454,9 +577,12 @@ async function submit() {
       method: method.value,
       accountId: accountId.value,
       remark: remark.value.trim() || undefined,
+      ...prepayPayloadOf(),
       items: payItemsOf(drafts.value),
     })
-    ElMessage.success(`已登记付款 ${result.paymentNo}，冲销 ${result.itemCount} 张到货单`)
+    ElMessage.success(
+      `已登记付款 ${result.paymentNo}，冲销 ${result.itemCount} 张到货单` + prepayResultTextOf(result),
+    )
     emit('saved', { paymentNo: result.paymentNo, amount: result.amount })
     emit('update:modelValue', false)
   } catch (e) {
@@ -472,6 +598,11 @@ async function submitTickets() {
     ElMessage.warning(errors[0])
     return
   }
+  const prepayIssue = prepayIssueOf()
+  if (prepayIssue) {
+    ElMessage.warning(prepayIssue)
+    return
+  }
   saving.value = true
   try {
     const items = ticketItemsOf(tickets.value)
@@ -481,11 +612,13 @@ async function submitTickets() {
       method: method.value,
       accountId: accountId.value,
       remark: remark.value.trim() || undefined,
+      ...prepayPayloadOf(),
       items,
     })
     const invoiceCount = new Set(items.map(item => item.invoiceId)).size
     ElMessage.success(
-      `已登记付款 ${result.paymentNo}，冲销 ${result.itemCount} 个票对（${invoiceCount} 张发票）`,
+      `已登记付款 ${result.paymentNo}，冲销 ${result.itemCount} 个票对（${invoiceCount} 张发票）` +
+        prepayResultTextOf(result),
     )
     emit('saved', { paymentNo: result.paymentNo, amount: result.amount })
     emit('update:modelValue', false)
@@ -505,6 +638,27 @@ async function submitTickets() {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 16px;
+}
+.span-2 {
+  grid-column: span 2;
+}
+.prepay-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.prepay-select {
+  width: 300px;
+}
+.prepay-amount {
+  width: 130px;
+}
+.prepay-cap {
+  font-size: 12px;
+}
+.prepay-hint {
+  margin-top: 4px;
 }
 .full {
   width: 100%;

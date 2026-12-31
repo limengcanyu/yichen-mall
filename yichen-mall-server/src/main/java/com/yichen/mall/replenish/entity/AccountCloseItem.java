@@ -45,6 +45,9 @@ public class AccountCloseItem {
 
     private BigDecimal transferOut;
 
+    /** 区间内预付支出（M84）：登记预付那一刻的钱出去 */
+    private BigDecimal prepaidAmount;
+
     private Integer dayCount;
 
     private Long tenantId;
@@ -154,6 +157,14 @@ public class AccountCloseItem {
 
     public void setTransferOut(BigDecimal transferOut) {
         this.transferOut = transferOut;
+    }
+
+    public BigDecimal getPrepaidAmount() {
+        return prepaidAmount;
+    }
+
+    public void setPrepaidAmount(BigDecimal prepaidAmount) {
+        this.prepaidAmount = prepaidAmount;
     }
 
     public Integer getDayCount() {

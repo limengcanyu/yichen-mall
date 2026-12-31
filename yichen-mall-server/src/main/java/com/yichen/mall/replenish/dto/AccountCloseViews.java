@@ -90,6 +90,7 @@ public final class AccountCloseViews {
             @Schema(description = "区间内有效费用", example = "800.00") BigDecimal expenseAmount,
             @Schema(description = "区间内有效转入", example = "30000.00") BigDecimal transferIn,
             @Schema(description = "区间内有效转出", example = "27000.00") BigDecimal transferOut,
+            @Schema(description = "区间内预付支出（M84）", example = "2000.00") BigDecimal prepaidAmount,
             @Schema(description = "区间天数（含两端）", example = "31") int dayCount,
             @Schema(description = "实时重算的区间末日期末；账户已删为 null", example = "47400.00")
             BigDecimal liveClosing,

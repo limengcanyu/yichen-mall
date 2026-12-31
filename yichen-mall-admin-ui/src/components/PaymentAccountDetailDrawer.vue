@@ -37,6 +37,9 @@
             <div class="muted money-sub">
               期初 + 已收 {{ formatBalance(account.receivedAmount) }} − 已付
               {{ formatBalance(account.paidAmount) }} − 费用 {{ formatBalance(account.expenseAmount) }}
+              <template v-if="(account.prepaidAmount ?? 0) !== 0">
+                − 预付 {{ formatBalance(account.prepaidAmount) }}
+              </template>
               <template v-if="(account.transferInAmount ?? 0) !== 0 || (account.transferOutAmount ?? 0) !== 0">
                 · 转入 {{ formatBalance(account.transferInAmount) }} / 转出
                 {{ formatBalance(account.transferOutAmount) }}
@@ -92,6 +95,7 @@
                 {{ formatBalance(flowPage?.receivedTotal) }} / 已付 {{ formatBalance(flowPage?.paidTotal) }} /
                 费用 {{ formatBalance(flowPage?.expenseTotal) }} / 转入
                 {{ formatBalance(flowPage?.transferInTotal) }} / 转出 {{ formatBalance(flowPage?.transferOutTotal) }}
+                / 预付 {{ formatBalance(flowPage?.prepaidTotal) }}
               </span>
             </div>
 
@@ -243,8 +247,9 @@
 
         <div class="footnote">
           <p>
-            <strong>余额六来源现算</strong>：余额 = 期初 + 回款净额 − 有效付款 − 有效费用 + 有效转入 − 有效转出。
-            撤销付款 / 撤销费用 / 撤销转账、订单退款都会让余额自动回算；账上不存余额列，也不写反向流水。
+            <strong>余额七来源现算</strong>：余额 = 期初 + 回款净额 − 有效付款（现金部分）− 有效费用 − 有效预付
+            + 有效转入 − 有效转出。付款冲抵预付只搬挂账、不重复扣钱（那笔钱在登记预付时就出去了）；
+            撤销付款 / 撤销费用 / 撤销转账 / 作废预付、订单退款都会让余额自动回算；账上不存余额列，也不写反向流水。
           </p>
           <p>
             <strong>流水含已撤销</strong>：撤销单仍在流水里（灰字 + 删除线 + 撤销原因），金额不计入对应合计；
@@ -312,12 +317,14 @@ const emit = defineEmits<{
 const SOURCE_PAYMENT = 2
 const SOURCE_ALL = 0
 const SOURCE_TRANSFER = 4
+const SOURCE_PREPAYMENT = 5
 const SOURCE_OPTIONS = [
   { value: SOURCE_ALL, label: '全部来源' },
   { value: 1, label: '销售回款' },
   { value: SOURCE_PAYMENT, label: '采购付款' },
   { value: 3, label: '费用支出' },
   { value: SOURCE_TRANSFER, label: '账户调拨' },
+  { value: SOURCE_PREPAYMENT, label: '预付支出' },
 ]
 
 const pageSize = 20

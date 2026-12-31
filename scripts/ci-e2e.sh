@@ -128,7 +128,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 51 套端到端回归 …\n'
+printf '\n[e2e] 开始 59 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -302,6 +302,12 @@ run "采购红字发票" scripts/purchase_invoice_red_e2e.py
 # 导出 12 列带 BOM（缺价空串）、只读（前后库存与流水不变）、匿名 401 会员 403、
 # 清场删本套发票·红冲·到货·补货并断言汇总回基线
 run "GR/IR 差额溯源" scripts/gr_ir_trace_e2e.py
+# 供应商预付与付款冲抵（M84）：七来源余额（登记预付即扣钱·付款冲抵不改余额·作废未冲抵回升·
+# 撤销付款归还）、冲抵三层上限（同供应商·≤预付余额·≤本次付款总额）与两字段同给同不给、
+# 用尽自动「已用完」·撤销回「有效」、作废仅 usedAmount=0 且原因必填 ≤100、账户流水 source=5 预付支出、
+# 列表/筛选/KPI 五数、options 只出有余额、导出 11 列带 BOM、已结账期的预付被拒、结账快照 prepaid_amount、
+# 清场删本套预付·付款·到货·补货·账户·供应商并断言汇总五数回基线
+run "供应商预付" scripts/prepayment_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 

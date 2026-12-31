@@ -73,6 +73,9 @@ class PurchasePaymentServiceTest {
     @Mock
     private PurchaseInvoiceQueryMapper invoiceMapper;
 
+    @Mock
+    private PrepaymentService prepaymentService;
+
     private PurchasePaymentService service;
 
     /** LambdaQueryWrapper / LambdaUpdateWrapper 需要实体元数据缓存；纯单测无 Spring 容器，手动初始化。 */
@@ -86,7 +89,7 @@ class PurchasePaymentServiceTest {
     @BeforeEach
     void setUp() {
         service = new PurchasePaymentService(paymentMapper, paymentItemMapper, payableMapper, accountService, lockGuard,
-                invoiceMapper);
+                invoiceMapper, prepaymentService);
         when(payableMapper.selectSupplierBrief(SUPPLIER_ID))
                 .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30, 0));
         when(payableMapper.selectPayable(RECEIPT_ID)).thenReturn(receipt(RECEIPT_ID, SUPPLIER_ID,

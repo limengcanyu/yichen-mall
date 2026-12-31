@@ -93,8 +93,10 @@ public final class PaymentAccountViews {
             BigDecimal transferInAmount,
             @Schema(description = "转出合计（只算有效转账，本账户作为转出方）", example = "5000.00")
             BigDecimal transferOutAmount,
-            @Schema(description = "当前余额 = 期初 + 已收 − 已付 − 费用 + 转入 − 转出（可为负）", example = "47700.00")
-            BigDecimal balance,
+            @Schema(description = "预付支出合计（M84，只算有效预付单；冲抵不重复计）", example = "2000.00")
+            BigDecimal prepaidAmount,
+            @Schema(description = "当前余额 = 期初 + 已收 − 已付（现金口径）− 费用 + 转入 − 转出 − 预付（可为负）",
+                    example = "45700.00") BigDecimal balance,
             @Schema(description = "有效付款笔数", example = "1") long paymentCount,
             @Schema(description = "状态：1 启用 / 2 停用", allowableValues = {"1", "2"}, example = "1") int status,
             @Schema(description = "状态文案", example = "启用") String statusLabel,
@@ -116,11 +118,13 @@ public final class PaymentAccountViews {
             @Schema(description = "区间起（含）", example = "2026-01-01") LocalDate from,
             @Schema(description = "区间止（含）", example = "2026-12-28") LocalDate to,
             @Schema(description = "当前余额（不受区间影响）", example = "47700.00") BigDecimal balance,
-            @Schema(description = "已付合计（不受区间影响）", example = "300.00") BigDecimal paidTotal,
+            @Schema(description = "已付合计（不受区间影响；M84 起为现金口径，已扣预付冲抵）", example = "300.00")
+            BigDecimal paidTotal,
             @Schema(description = "已收合计（不受区间影响）", example = "1200.00") BigDecimal receivedTotal,
             @Schema(description = "费用合计（不受区间影响）", example = "3200.00") BigDecimal expenseTotal,
             @Schema(description = "转入合计（不受区间影响）", example = "35000.00") BigDecimal transferInTotal,
             @Schema(description = "转出合计（不受区间影响）", example = "5000.00") BigDecimal transferOutTotal,
+            @Schema(description = "预付支出合计（不受区间影响，M84）", example = "2000.00") BigDecimal prepaidTotal,
             @Schema(description = "页码", example = "1") long pageNo,
             @Schema(description = "每页条数", example = "20") long pageSize,
             @Schema(description = "总条数（区间内，含已撤销）", example = "1") long total,
@@ -129,8 +133,8 @@ public final class PaymentAccountViews {
 
     /** 流水一行：回款单 / 付款单 / 费用单 / 转账单四选一。 */
     public record Flow(
-            @Schema(description = "来源：1 回款 / 2 采购付款 / 3 费用 / 4 转账", allowableValues = {"1", "2", "3", "4"},
-                    example = "2") int source,
+            @Schema(description = "来源：1 回款 / 2 采购付款 / 3 费用 / 4 转账 / 5 预付",
+                    allowableValues = {"1", "2", "3", "4", "5"}, example = "2") int source,
             @Schema(description = "来源文案", example = "采购付款") String sourceLabel,
             @Schema(description = "方向：1 流入 / 2 流出", allowableValues = {"1", "2"}, example = "2")
             int direction,
@@ -222,7 +226,17 @@ public final class PaymentAccountViews {
             @Schema(description = "有效费用", example = "800.00") BigDecimal expenseAmount,
             @Schema(description = "有效转入", example = "30000.00") BigDecimal transferIn,
             @Schema(description = "有效转出", example = "27000.00") BigDecimal transferOut,
+            @Schema(description = "预付支出（M84）", example = "2000.00") BigDecimal prepaidAmount,
             @Schema(description = "区间天数（含两端）", example = "31") int dayCount) {
+
+        /** 兼容构造（M84 前的老签名）：预付支出按 0.00 计，只给单测用。 */
+        public RangeSummary(long accountId, LocalDate from, LocalDate to, BigDecimal openingBalance,
+                            BigDecimal inflow, BigDecimal outflow, BigDecimal closingBalance,
+                            BigDecimal receivedAmount, BigDecimal paidAmount, BigDecimal expenseAmount,
+                            BigDecimal transferIn, BigDecimal transferOut, int dayCount) {
+            this(accountId, from, to, openingBalance, inflow, outflow, closingBalance, receivedAmount,
+                    paidAmount, expenseAmount, transferIn, transferOut, BigDecimal.ZERO.setScale(2), dayCount);
+        }
     }
 
     public static String typeLabelOf(int type) {

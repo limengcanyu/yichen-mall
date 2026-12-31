@@ -71,16 +71,20 @@ public class PurchasePaymentService {
     private final AccountLockGuard lockGuard;
     /** 采购发票（M79 见票付款）：只读票额，付款登记不许自己再算一套开票口径。 */
     private final PurchaseInvoiceQueryMapper invoiceMapper;
+    /** 预付（M84）：只借它的余额校验/占用/归还，冲抵不改账户余额，别在这里另写一份。 */
+    private final PrepaymentService prepaymentService;
 
     public PurchasePaymentService(PaymentMapper paymentMapper, PaymentItemMapper paymentItemMapper,
                                   PayableQueryMapper payableMapper, PaymentAccountService accountService,
-                                  AccountLockGuard lockGuard, PurchaseInvoiceQueryMapper invoiceMapper) {
+                                  AccountLockGuard lockGuard, PurchaseInvoiceQueryMapper invoiceMapper,
+                                  PrepaymentService prepaymentService) {
         this.paymentMapper = paymentMapper;
         this.paymentItemMapper = paymentItemMapper;
         this.payableMapper = payableMapper;
         this.accountService = accountService;
         this.lockGuard = lockGuard;
         this.invoiceMapper = invoiceMapper;
+        this.prepaymentService = prepaymentService;
     }
 
     /** 付款记录分页：每行带冲销明细（一次 IN 取回，同 M47 订单列表带明细的做法）。 */
@@ -185,6 +189,22 @@ public class PurchasePaymentService {
             receiptNos.add(row.receiptNo());
         }
 
+        // 预付冲抵（M84）：只平移挂账，不产生新的资金流出，所以付款单的现金支出 = total - prepaid
+        BigDecimal prepaid = zero();
+        if (request.prepaymentId() != null || request.prepaidAmount() != null) {
+            if (request.prepaymentId() == null) {
+                throw new BizException("请选择要冲抵的预付单");
+            }
+            if (request.prepaidAmount() == null || request.prepaidAmount().signum() <= 0) {
+                throw new BizException("请填写冲抵金额（大于 0）");
+            }
+            prepaid = request.prepaidAmount().setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP);
+            if (prepaid.compareTo(total) > 0) {
+                throw new BizException("冲抵金额不能超过本次付款总额 " + money(total) + " 元");
+            }
+            prepaymentService.requireUsable(request.prepaymentId(), supplier.id(), prepaid);
+        }
+
         Payment payment = new Payment();
         payment.setPaymentNo(nextPaymentNo());
         payment.setSupplierId(supplier.id());
@@ -194,11 +214,18 @@ public class PurchasePaymentService {
         payment.setMethod(request.method());
         payment.setAccountId(account == null ? null : account.getId());
         payment.setAccountName(account == null ? null : account.getName());
+        payment.setPrepaymentId(request.prepaymentId());
+        payment.setPrepaidAmount(prepaid);
         payment.setRemark(remark);
         payment.setStatus(Payment.ACTIVE);
         payment.setCreatedBy(operator);
         payment.setTenantId(TenantContext.getTenantId());
         paymentMapper.insert(payment);
+
+        if (request.prepaymentId() != null && prepaid.signum() > 0) {
+            prepaymentService.applyToPayment(request.prepaymentId(), payment.getId(), payment.getPaymentNo(),
+                    prepaid, paidAt);
+        }
 
         int index = 0;
         for (PaymentRequests.Item line : lines) {
@@ -243,7 +270,9 @@ public class PurchasePaymentService {
         }
 
         return new PaymentViews.CreateResult(payment.getId(), payment.getPaymentNo(), supplier.id(),
-                supplier.name(), payment.getAmount(), lines.size());
+                supplier.name(), payment.getAmount(), lines.size(), prepaid,
+                payment.getAmount().subtract(prepaid).setScale(PurchaseAmounts.MONEY_SCALE,
+                        RoundingMode.HALF_UP));
     }
 
     /** 撤销付款：{@code 0 → 1} 条件更新；重复撤销幂等返回当前单。 */
@@ -274,6 +303,10 @@ public class PurchasePaymentService {
         if (rows == 0 && (latest == null || latest.getStatus() == null
                 || latest.getStatus() != Payment.VOIDED)) {
             throw new BizException("撤销失败，请刷新后重试");
+        }
+        // 只有真正完成 0 → 1 的那一次归还预付占用，重复撤销幂等返回时不能再减一次
+        if (rows > 0 && latest != null && latest.getPrepaymentId() != null) {
+            prepaymentService.releaseFromPayment(latest.getPrepaymentId(), latest.getPrepaidAmount());
         }
         return toView(latest, paymentItemMapper.selectByPayment(id));
     }
@@ -405,7 +438,9 @@ public class PurchasePaymentService {
                 payment.getSupplierName(), payment.getPaidAt(), payment.getAmount(),
                 payment.getMethod() == null ? Payment.METHOD_TRANSFER : payment.getMethod(),
                 PayableViews.methodLabelOf(payment.getMethod() == null ? 1 : payment.getMethod()),
-                payment.getAccountId(), payment.getAccountName(),
+                payment.getAccountId(), payment.getAccountName(), payment.getPrepaymentId(),
+                scale(payment.getPrepaidAmount()),
+                scale(payment.getAmount()).subtract(scale(payment.getPrepaidAmount())),
                 status, PaymentViews.statusLabelOf(status), payment.getRemark(), lines.size(), lines,
                 payment.getVoidedAt(), payment.getVoidReason(), payment.getCreatedBy());
     }
@@ -438,6 +473,10 @@ public class PurchasePaymentService {
             throw new BizException("关键词最多 " + MAX_KEYWORD + " 字");
         }
         return text;
+    }
+
+    private static BigDecimal zero() {
+        return BigDecimal.ZERO.setScale(PurchaseAmounts.MONEY_SCALE, RoundingMode.HALF_UP);
     }
 
     private static BigDecimal scale(BigDecimal value) {

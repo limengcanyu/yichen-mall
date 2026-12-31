@@ -50,6 +50,12 @@ public class Payment {
     /** 账户名称快照（M72，改名不回刷） */
     private String accountName;
 
+    /** 使用的预付单 ID（M84，可空） */
+    private Long prepaymentId;
+
+    /** 本次用预付冲抵的金额（M84）：现金支出 = amount - prepaidAmount */
+    private BigDecimal prepaidAmount;
+
     private String remark;
 
     /** 0 有效 1 已撤销 */
@@ -140,6 +146,22 @@ public class Payment {
 
     public void setAccountName(String accountName) {
         this.accountName = accountName;
+    }
+
+    public Long getPrepaymentId() {
+        return prepaymentId;
+    }
+
+    public void setPrepaymentId(Long prepaymentId) {
+        this.prepaymentId = prepaymentId;
+    }
+
+    public BigDecimal getPrepaidAmount() {
+        return prepaidAmount;
+    }
+
+    public void setPrepaidAmount(BigDecimal prepaidAmount) {
+        this.prepaidAmount = prepaidAmount;
     }
 
     public String getRemark() {

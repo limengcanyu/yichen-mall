@@ -49,7 +49,7 @@ import static org.mockito.Mockito.when;
 /**
  * 资金结账（M75）：区间校验（倒挂 / 未来 / 超 366 天）、逐账户重叠预检、全部账户回落、
  * 显式账户缺失与全停用、快照五数取自 rangeSummary、详情差异、反结账的原因/更晚批次/幂等、
- * 导出 15 列带 BOM。
+ * 导出 16 列带 BOM（M84 加预付支出列）。
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -320,7 +320,7 @@ class AccountCloseServiceTest {
     }
 
     @Test
-    void exportWritesBomAndFifteenColumns() {
+    void exportWritesBomAndSixteenColumns() {
         when(closeMapper.selectById(CLOSE_ID)).thenReturn(close(AccountClose.STATUS_CLOSED));
         when(itemMapper.selectItems(CLOSE_ID)).thenReturn(List.of(itemRow(ACCOUNT_A, "招商银行基本户")));
         when(accountMapper.selectRow(ACCOUNT_A)).thenReturn(accountRow(ACCOUNT_A));
@@ -329,8 +329,9 @@ class AccountCloseServiceTest {
 
         assertTrue(csv.startsWith(CsvCodec.BOM));
         String header = csv.substring(1).split("\n", 2)[0];
-        assertEquals(15, header.split(",").length);
+        assertEquals(16, header.split(",").length);
         assertTrue(header.contains("closingBalance"));
+        assertTrue(header.contains("prepaidAmount"));
         assertTrue(csv.contains("JS20261229000001"));
     }
 

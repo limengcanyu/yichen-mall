@@ -155,6 +155,7 @@ import {
   CreditCard,
   Finished,
   Document,
+  Message,
 } from '@element-plus/icons-vue'
 import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
 
@@ -193,6 +194,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/supplier-eval', title: '交付绩效', icon: Timer },
   { path: '/supplier-quality', title: '质量分级', icon: CircleCheck },
   { path: '/payables', title: '应付账期', icon: Calendar },
+  { path: '/prepayments', title: '预付账款', icon: Message },
   { path: '/payment-accounts', title: '资金账户', icon: CreditCard },
   { path: '/expenses', title: '费用支出', icon: Coin },
   { path: '/cash-transfers', title: '账户转账', icon: Switch },

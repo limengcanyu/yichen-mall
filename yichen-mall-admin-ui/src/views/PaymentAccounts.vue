@@ -33,7 +33,7 @@
           <div class="kpi-value" :class="{ up: totals.balanceTotal < 0 }">
             {{ formatBalance(totals.balanceTotal) }}
           </div>
-          <div class="kpi-sub">期初 + 已收 − 已付 − 费用 + 转入 − 转出（付超了出现负数）</div>
+          <div class="kpi-sub">期初 + 已收 − 已付 − 费用 − 预付 + 转入 − 转出（付超了出现负数）</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">账户已收合计</div>
@@ -47,7 +47,7 @@
           <div class="kpi-label">账户已付合计</div>
           <div class="kpi-value paid">{{ formatBalance(totals.paidTotal) }}</div>
           <div class="kpi-sub">
-            只算挂到账户上的有效付款
+            只算挂到账户上的有效付款（现金口径：已扣预付冲抵，登记预付的支出另计）
             <span v-if="paidGap > 0" class="up">· 未指定 {{ formatBalance(paidGap) }}</span>
           </div>
         </div>
@@ -166,6 +166,9 @@
               <div :class="`tone-${balanceTone(row.balance)}`">{{ formatBalance(row.balance) }}</div>
               <div v-if="(row.transferInAmount ?? 0) !== 0 || (row.transferOutAmount ?? 0) !== 0" class="muted transfer-sub">
                 转入 {{ formatBalance(row.transferInAmount) }} · 转出 {{ formatBalance(row.transferOutAmount) }}
+              </div>
+              <div v-if="(row.prepaidAmount ?? 0) !== 0" class="muted transfer-sub">
+                预付 {{ formatBalance(row.prepaidAmount) }}
               </div>
               <div v-if="row.closedUntil" class="muted transfer-sub close-sub">
                 {{ closedUntilText(row.closedUntil) }}
