@@ -24,7 +24,8 @@
 
 ### 测试与验收
 
-- 后端 `GrIrTraceServiceTest` **25 例**；全量 `mvn clean verify` **2061 例**，JaCoCo 行 **86.9%** / 分支 **74.8%**，checkstyle + spotless 全过。
+- **支付单号同秒撞号把支付打成 500**（M2 起就存在，v0.80.0 CI 才暴露）：`PaymentService.generatePayNo()` 末 4 位取 `Random(10000)`，同一秒内多张单按生日悖论撞号（9 张约 0.4%），`oms_pay_record.uk_pay_no` 拦下后接口回「系统繁忙，请稍后再试」——第 43 套 e2e 造 9 个会员连续下单时在 CI 撞上。改为**秒内自增序号**（单实例必不撞）+ 只对 `uk_pay_no` 的 `DuplicateKeyException` 重新取号（上限 5 次，其他唯一键冲突照常抛出），`PaymentFlowTest` 8 → 12 例（同秒 300 单无重复 / 撞号换号成功 / 达上限抛出 / 非 `uk_pay_no` 不重试）。
+- 后端 `GrIrTraceServiceTest` **25 例**；全量 `mvn clean verify` **2065 例**，JaCoCo 行 **86.9%** / 分支 **74.8%**，checkstyle + spotless 全过。
 - 管理端四连：eslint / vitest **57 文件 861 例** / `vue-tsc --noEmit` 0 错 / build 通过；H5 未改动。
 - 第 58 套 `scripts/gr_ir_trace_e2e.py` **77 项**（九张到货单覆盖五状态、账龄前移 40/70/120 天、未指定供应商、超开票、红冲后净额回落、三端点只读三证、导出 12 列、权限、清场回基线），累计 **58 套 e2e**。
 - schema 停在 **V59**（本版零 DDL），详细设计见 `docs/设计_M83-GRIR差额溯源.md`。

@@ -37,12 +37,13 @@
 4. **`supplierId` / `status` 用 truthy 判断会丢筛选**：`0` 分别表示「未指定供应商」和「未开票」，`if (q.supplierId)` 会把这两个筛选悄悄吞掉（M60 踩过同一个坑）。查询参数构造改用 `!== undefined && !== null`。
 5. **单测两处断言是我自己算错（不是实现错）**：`covered` 应为 `0 + 80 + 300 + 400 = 780`（原写 480）、`open` 应为 `100 + 120 = 220`（原写 520）；改正后「覆盖 + 未开 = 应付」「覆盖 + 超开 = 净开票」两个恒等式自动成立。
 6. **e2e 首跑 76 项就绿，但其中三条是废断言**：原写「库存 ≥ 0」「流水 > 基线」，这种断言永远为真、什么也证明不了。已改成「三端点调用前后 `stock` 与 `pms_stock_log` 计数完全相等」（只读三证）与「按行 `ageDays` 精确核算 ≤30 与 31~60 两档金额」，项数 76 → **77**。
-7. **CI 的 E2E 假红是「runner UTC / 容器 +08」的时钟差**（非本版引入，v0.80.0 收口时才撞上）：run 52866824466 的 E2E job 停在 `资金账户`（第 48 套）`流水区间只看昨天 0 行` 查到 2 笔付款。`payable_account_e2e.py` 的 `stamp()` / `today` 原取 runner 本机时钟，CI runner 是 UTC、容器 `TZ=Asia/Shanghai`，在北京时间 08:00~08:30 这段跨日窗口里 `stamp(30)` 落到容器里的「昨天」。改为 `select date_format(now() - interval N minute, …)` 与 `select curdate()` 取 DB 时钟后 `TZ=UTC` 复跑 101/101，把旧代码 stash 回去同刻 100/101（同一条断言红）反证成立。`dashboard_e2e` / `cash_journal_e2e` / `replenish_e2e` / `replenish_receipt_e2e` / `payable_e2e` 有同类隐患（只在 UTC 16:00 之后的推送触发），已记入 AGENTS 待后续逐个收口。
+7. **第一次 CI 的 E2E 红是「runner UTC / 容器 +08」的时钟差**（非本版引入，收口时才撞上）：run 52866824466 停在 `资金账户`（第 48 套）`流水区间只看昨天 0 行` 查到 2 笔付款。`payable_account_e2e.py` 的 `stamp()` / `today` 原取 runner 本机时钟，CI runner 是 UTC、容器 `TZ=Asia/Shanghai`，在北京时间 08:00~08:30 这段跨日窗口里 `stamp(30)` 落到容器里的「昨天」。改为 `select date_format(now() - interval N minute, …)` 与 `select curdate()` 取 DB 时钟后 `TZ=UTC` 复跑 101/101，把旧代码 stash 回去同刻 100/101（同一条断言红）反证成立。`dashboard_e2e` / `cash_journal_e2e` / `replenish_e2e` / `replenish_receipt_e2e` / `payable_e2e` 有同类隐患（只在 UTC 16:00 之后的推送触发），已记入 AGENTS 待后续逐个收口。
+8. **支付单号同秒撞号把支付打成 500**（M2 起就存在，是本轮第 43 套在 CI 上暴露的真缺陷）：`PaymentService.generatePayNo()` 末 4 位取 `Random(10000)`，同一秒内多张单按生日悖论撞号（9 张约 0.4%），`oms_pay_record.uk_pay_no` 拦下后接口回「系统繁忙，请稍后再试」——日志为 `Duplicate entry 'P202612310827320229' for key 'oms_pay_record.uk_pay_no'`。改为秒内自增序号（单实例必不撞）+ 只对 `uk_pay_no` 的 `DuplicateKeyException` 重新取号（上限 5 次，其他唯一键冲突照常抛出）；`PaymentFlowTest` 8 → 12 例（同秒 300 单无重复 / 撞号换号 / 达上限抛出 / 非 `uk_pay_no` 不重试）。
 
 ## 四、验收证据
 
 - **后端 `GrIrTraceServiceTest` 25 例**：五状态判定（未开 / 部分 / 开满 / 超开 / 缺价）、缺价单不进合计、账龄四档与档位之和、超 30 天、供应商小计排序与未指定恒排最后、关键词 33 字拒、`limit` 越界回落、日期倒挂与非法日期文案、导出 12 列与 BOM、`MAX_ROWS` 超限文案、`statusOf` / `ageDaysOf` / `money` 静态算式、以及两个恒等式（覆盖 + 未开 = 应付、覆盖 + 超开 = 净开票）。
-- **`mvn clean verify`** 全过：后端 **2061** 单测、JaCoCo 行 **86.9%** / 分支 **74.8%**、checkstyle + spotless 通过。
+- **`mvn clean verify`** 全过：后端 **2065** 单测、JaCoCo 行 **86.9%** / 分支 **74.8%**、checkstyle + spotless 通过。
 - **管理端四连**：vitest **57 文件 861 例**（新增 `utils/grIrTrace.spec.ts` 18 例）、`vue-tsc --noEmit` 0 错、eslint `--max-warnings 0` 干净、build 通过。
 - **第 58 套 `scripts/gr_ir_trace_e2e.py` 77 项**：造 9 张到货单（同 SKU 统一 88.50，其中 1 张用 50.00、1 张缺价）→ 清库存 / 规则免检 / 补货 / 到货，SQL 前移 `created_at` 造 40 / 70 / 120 天三档账龄、把一张补货单 `supplier_id` 置 NULL 造「未指定供应商」、改一张的成本价造超开票、最后开满再红冲 30% 验净额回落 → 三端点页数与金额、五状态逐行核对、账龄四档精确核算、供应商小计排序、导出 12 列、匿名 401 / 会员 403、只读三证（`stock` 与流水计数不变）→ 清场删本套全部单据并断言汇总六数与账龄深度回基线。
 - **累计 58 套 e2e**（`scripts/ci-e2e.sh` 已注册第 58 套，位置在「店铺生命周期」之前）。
