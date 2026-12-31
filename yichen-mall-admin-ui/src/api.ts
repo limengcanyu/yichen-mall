@@ -3316,6 +3316,131 @@ export function exportPurchaseInvoiceCsv(params: PurchaseInvoiceQuery = {}): Pro
   return downloadCsvExport('/api/admin/purchase-invoices/export', query)
 }
 
+// ---------- M83 GR/IR 差额溯源 ----------
+
+/** 未开票余额的账龄四档：四档之和 = 未开票合计，后三档之和 = over30。 */
+export interface GrIrTraceAging {
+  d0to30: number | null
+  d31to60: number | null
+  d61to90: number | null
+  d90plus: number | null
+  /** 31 天以上合计（= M79 汇总里的 over30Amount） */
+  over30: number | null
+}
+
+/** 逐供应商小计（未指定供应商恒排最后）。 */
+export interface GrIrTraceSupplierLine {
+  supplierId: number | null
+  name: string
+  payableAmount: number | null
+  invoicedAmount: number | null
+  openAmount: number | null
+  overAmount: number | null
+  receiptCount: number
+  pendingCostCount: number
+  over30Amount: number | null
+}
+
+/**
+ * 差额溯源汇总（M83）。
+ *
+ * <p>五金额恒等式：`payable = covered + open`、`invoiced = covered + over`（逐单成立，合计也成立）。
+ * 全部数字由逐到货单行累加，所以合计 = 行求和。
+ */
+export interface GrIrTraceSummary {
+  from: string | null
+  to: string | null
+  payableAmount: number | null
+  /** 净开票（票面 − 已红冲，不截断） */
+  invoicedAmount: number | null
+  /** 已被票覆盖 = Σ min(应付, 净开票)，等于 M79 汇总的已开票 */
+  coveredAmount: number | null
+  openAmount: number | null
+  overAmount: number | null
+  receiptCount: number
+  openCount: number
+  partialCount: number
+  fullCount: number
+  overCount: number
+  pendingCostCount: number
+  aging: GrIrTraceAging
+  suppliers: GrIrTraceSupplierLine[]
+}
+
+/** 逐到货单一行。 */
+export interface GrIrTraceRow {
+  receiptId: number
+  receiptNo: string
+  arrivedAt: string | null
+  supplierId: number | null
+  supplierName: string | null
+  payableAmount: number | null
+  invoicedAmount: number | null
+  coveredAmount: number | null
+  openAmount: number | null
+  overAmount: number | null
+  invoiceCount: number
+  redAmount: number | null
+  ageDays: number
+  /** 0 未开票 / 1 部分开票 / 2 已开满 / 3 超开票 / 4 金额待补 */
+  status: number
+  statusLabel: string
+}
+
+export interface GrIrTraceRows {
+  rows: GrIrTraceRow[]
+  total: number
+  truncated: boolean
+}
+
+export interface GrIrTraceQuery {
+  /** 供应商 ID；0 表示「未指定供应商」（不能当空值丢掉） */
+  supplierId?: number
+  from?: string
+  to?: string
+  keyword?: string
+}
+
+function grIrTraceParams(params: GrIrTraceQuery & { status?: number; limit?: number }): Record<string, string> {
+  const query: Record<string, string> = {}
+  if (params.supplierId !== undefined && params.supplierId !== null) {
+    query.supplierId = String(params.supplierId)
+  }
+  if (params.status !== undefined && params.status !== null) {
+    query.status = String(params.status)
+  }
+  if (params.from) {
+    query.from = params.from
+  }
+  if (params.to) {
+    query.to = params.to
+  }
+  if (params.keyword) {
+    query.keyword = params.keyword
+  }
+  if (params.limit !== undefined && params.limit !== null) {
+    query.limit = String(params.limit)
+  }
+  return query
+}
+
+/** 汇总（五金额 + 五计数 + 账龄四档 + 逐供应商小计）。 */
+export function adminGrIrTrace(params: GrIrTraceQuery = {}): Promise<GrIrTraceSummary> {
+  return api.get('/admin/purchase-invoices/gr-ir', { params: grIrTraceParams(params) }) as any
+}
+
+/** 明细（status 在服务层筛，limit 默认 500 / 上限 2000）。 */
+export function adminGrIrTraceRows(
+  params: GrIrTraceQuery & { status?: number; limit?: number } = {},
+): Promise<GrIrTraceRows> {
+  return api.get('/admin/purchase-invoices/gr-ir/rows', { params: grIrTraceParams(params) }) as any
+}
+
+/** 导出 12 列 CSV（缺价单金额为空串；不走 R<T>）。 */
+export function exportGrIrTraceCsv(params: GrIrTraceQuery & { status?: number } = {}): Promise<CsvFileResult> {
+  return downloadCsvExport('/api/admin/purchase-invoices/gr-ir/export', grIrTraceParams(params))
+}
+
 // ---------------------------------------------------------------- 订单开票（M78）
 
 /** 申请状态：0 待开票 / 1 已开票 / 2 已驳回 / 3 已撤销（后两个是终态，可重新申请）。 */

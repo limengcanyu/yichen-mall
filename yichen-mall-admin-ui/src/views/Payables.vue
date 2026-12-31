@@ -69,6 +69,9 @@
             {{ grIr.openCount }} 张未开满 · 超 30 天 {{ moneyText(grIr.over30Amount) }}
             <span v-if="grIr.over30Count > 0">（{{ grIr.over30Count }} 单）</span>
           </div>
+          <el-button link type="primary" size="small" class="kpi-link" @click="traceVisible = true">
+            差额溯源
+          </el-button>
         </div>
       </div>
 
@@ -402,6 +405,7 @@
       @saved="onPaymentSaved"
     />
     <PaymentRecordsDrawer v-model="recordsVisible" @changed="reload" />
+    <GrIrTraceDrawer v-model="traceVisible" />
   </div>
 </template>
 
@@ -446,6 +450,7 @@ import {
 import PayableDetailDrawer from '../components/PayableDetailDrawer.vue'
 import PaymentCreateDrawer from '../components/PaymentCreateDrawer.vue'
 import PaymentRecordsDrawer from '../components/PaymentRecordsDrawer.vue'
+import GrIrTraceDrawer from '../components/GrIrTraceDrawer.vue'
 
 const DAYS_KEY = 'yichen_payable_days'
 
@@ -509,6 +514,7 @@ const createVisible = ref(false)
 const createSupplierId = ref<number | null>(null)
 const createReceiptId = ref<number | null>(null)
 const recordsVisible = ref(false)
+const traceVisible = ref(false)
 
 const totals = computed(() => summary.value?.totals ?? EMPTY_SUMMARY.totals)
 const grIr = computed(() => summary.value?.grIr ?? EMPTY_SUMMARY.grIr)
@@ -690,6 +696,11 @@ onMounted(() => {
   font-size: 12px;
   color: #94a3b8;
   line-height: 1.5;
+}
+.kpi-link {
+  margin-top: 6px;
+  padding: 0;
+  font-size: 12px;
 }
 .aging {
   margin: 0 20px 18px;

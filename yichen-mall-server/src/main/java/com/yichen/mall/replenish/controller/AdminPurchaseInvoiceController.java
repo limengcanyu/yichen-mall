@@ -4,8 +4,10 @@ import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.api.R;
 import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.framework.web.CsvDownload;
+import com.yichen.mall.replenish.dto.GrIrTraceViews;
 import com.yichen.mall.replenish.dto.PurchaseInvoiceRequests;
 import com.yichen.mall.replenish.dto.PurchaseInvoiceViews;
+import com.yichen.mall.replenish.service.GrIrTraceService;
 import com.yichen.mall.replenish.service.PurchaseInvoiceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -34,9 +36,11 @@ import java.util.List;
 public class AdminPurchaseInvoiceController {
 
     private final PurchaseInvoiceService invoiceService;
+    private final GrIrTraceService traceService;
 
-    public AdminPurchaseInvoiceController(PurchaseInvoiceService invoiceService) {
+    public AdminPurchaseInvoiceController(PurchaseInvoiceService invoiceService, GrIrTraceService traceService) {
         this.invoiceService = invoiceService;
+        this.traceService = traceService;
     }
 
     @Operation(summary = "发票台账",
@@ -144,6 +148,55 @@ public class AdminPurchaseInvoiceController {
     public R<List<PurchaseInvoiceViews.Red>> reds(
             @Parameter(description = "发票 ID", required = true) @PathVariable Long id) {
         return R.ok(invoiceService.reds(id));
+    }
+
+    @Operation(summary = "GR/IR 差额溯源汇总（M83）",
+            description = "把「已入库未开票」拆开：五金额（应付 / 净开票 / 已被票覆盖 / 未开票 / 超开票）、"
+                    + "五计数（未开票 / 部分 / 已开满 / 超开 / 金额待补）、未开票余额的账龄四档、逐供应商小计。"
+                    + "全部由逐到货单行累加，所以合计恒等于行求和；已开票一律按 M82 净额（票面 − 已红冲）。"
+                    + "区间左闭右开、按到货时间；supplierId=0 只看「未指定供应商」；超过 20000 张到货单拒绝。")
+    @GetMapping("/gr-ir")
+    public R<GrIrTraceViews.Summary> grIr(
+            @Parameter(description = "供应商 ID；0 表示未指定供应商") @RequestParam(required = false) Long supplierId,
+            @Parameter(description = "到货日期起（含），格式 yyyy-MM-dd") @RequestParam(required = false) String from,
+            @Parameter(description = "到货日期止（含），格式 yyyy-MM-dd") @RequestParam(required = false) String to,
+            @Parameter(description = "关键词：到货单号或供应商名，最多 32 字") @RequestParam(required = false)
+            String keyword) {
+        return R.ok(traceService.summary(supplierId, from, to, keyword));
+    }
+
+    @Operation(summary = "GR/IR 差额溯源明细",
+            description = "与汇总同一筛选，逐到货单一行：应付、净开票、已被票覆盖、未开票、超开票、有效票张数、"
+                    + "已红冲、账龄天数、状态（0 未开票 / 1 部分 / 2 已开满 / 3 超开 / 4 金额待补）。"
+                    + "status 是派生值所以在服务层筛；按到货时间升序；limit 默认 500、上限 2000，truncated 标记是否被截。")
+    @GetMapping("/gr-ir/rows")
+    public R<GrIrTraceViews.Rows> grIrRows(
+            @Parameter(description = "供应商 ID；0 表示未指定供应商") @RequestParam(required = false) Long supplierId,
+            @Parameter(description = "状态：0 未开票 / 1 部分开票 / 2 已开满 / 3 超开票 / 4 金额待补")
+            @RequestParam(required = false) Integer status,
+            @Parameter(description = "到货日期起（含），格式 yyyy-MM-dd") @RequestParam(required = false) String from,
+            @Parameter(description = "到货日期止（含），格式 yyyy-MM-dd") @RequestParam(required = false) String to,
+            @Parameter(description = "关键词：到货单号或供应商名，最多 32 字") @RequestParam(required = false)
+            String keyword,
+            @Parameter(description = "返回条数，默认 500、上限 2000") @RequestParam(required = false) Integer limit) {
+        return R.ok(traceService.rows(supplierId, status, from, to, keyword, limit));
+    }
+
+    @Operation(summary = "GR/IR 差额溯源导出",
+            description = "与明细同一筛选，逐到货单一行、12 列（receiptNo, arrivedAt, supplierName, payableAmount, "
+                    + "invoicedAmount, openAmount, overAmount, invoiceCount, redAmount, ageDays, status, statusLabel），"
+                    + "缺价单的金额写空串；UTF-8 BOM，不走 R<T>；与明细同一 2000 行上限。")
+    @GetMapping("/gr-ir/export")
+    public ResponseEntity<byte[]> grIrExport(
+            @Parameter(description = "供应商 ID；0 表示未指定供应商") @RequestParam(required = false) Long supplierId,
+            @Parameter(description = "状态：0 未开票 / 1 部分开票 / 2 已开满 / 3 超开票 / 4 金额待补")
+            @RequestParam(required = false) Integer status,
+            @Parameter(description = "到货日期起（含），格式 yyyy-MM-dd") @RequestParam(required = false) String from,
+            @Parameter(description = "到货日期止（含），格式 yyyy-MM-dd") @RequestParam(required = false) String to,
+            @Parameter(description = "关键词：到货单号或供应商名，最多 32 字") @RequestParam(required = false)
+            String keyword) {
+        return CsvDownload.of(traceService.export(supplierId, status, from, to, keyword),
+                CsvDownload.stamped("gr-ir-trace"));
     }
 
     @Operation(summary = "台账 CSV 导出",

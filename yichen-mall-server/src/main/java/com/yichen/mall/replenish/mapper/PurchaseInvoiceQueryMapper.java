@@ -38,7 +38,10 @@ public interface PurchaseInvoiceQueryMapper {
      * 不要在别处各自再减一次，否则又成第二套口径。
      */
     String INVOICE_JOIN = """
-            LEFT JOIN (SELECT ii.receipt_id AS receipt_id, SUM(ii.invoice_amount - ii.red_amount) AS invoiced
+            LEFT JOIN (SELECT ii.receipt_id AS receipt_id,
+                              SUM(ii.invoice_amount - ii.red_amount) AS invoiced,
+                              SUM(ii.red_amount) AS red,
+                              COUNT(DISTINCT ii.invoice_id) AS inv_count
                        FROM pms_purchase_invoice_item ii
                        JOIN pms_purchase_invoice inv
                          ON inv.id = ii.invoice_id AND inv.deleted = 0 AND inv.status = 1
@@ -337,6 +340,51 @@ public interface PurchaseInvoiceQueryMapper {
             </script>
             """)
     List<ReceiptAmountRow> selectReceiptAmounts(@Param("ids") Collection<Long> ids);
+
+    /**
+     * GR/IR 差额溯源（M83）：逐到货单一行，<b>全量</b>（不分页、不聚合）。
+     *
+     * <p>只出原始数——应付、净开票、已红冲、有效票张数、缺价行数；未开票 / 超开票 / 状态 / 账龄
+     * 全在 {@code GrIrTraceService} 里派生（口径只写一遍）。合计与供应商小计也由 Java 累加，
+     * 这样「合计 = 行求和」天然成立（同 M60 纪律），不必再写第二条聚合 SQL。
+     *
+     * <p>列顺序与 {@link GrIrTraceRow} 严格一致（record 位置映射，别名不参与）。
+     * 全拒收单（应付 0）与应付页口径一致地剔除；缺价单（{@code payable_amount} 为 null）保留，
+     * 由 Service 计入「金额待补」且不参与任何金额合计。
+     */
+    @Select("""
+            <script>
+            SELECT v.id AS receipt_id,
+                   v.receipt_no AS receipt_no,
+                   v.arrived_at AS arrived_at,
+                   o.supplier_id AS supplier_id,
+                   o.supplier_name AS supplier_name,
+                   a.amount AS payable_amount,
+                   COALESCE(f.invoiced, 0) AS invoiced_amount,
+                   COALESCE(f.red, 0) AS red_amount,
+                   COALESCE(f.inv_count, 0) AS invoice_count,
+                   a.missing AS missing_cost_rows
+            """ + OPEN_FROM + """
+            WHERE o.deleted = 0
+              AND v.arrived_at &gt;= #{from} AND v.arrived_at &lt; #{to}
+              AND (a.amount IS NULL OR a.amount &lt;&gt; 0)
+            <if test="supplierId != null">
+                <choose>
+                    <when test="supplierId == 0">AND o.supplier_id IS NULL</when>
+                    <otherwise>AND o.supplier_id = #{supplierId}</otherwise>
+                </choose>
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (v.receipt_no LIKE CONCAT('%', #{keyword}, '%')
+                     OR o.supplier_name LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            ORDER BY v.arrived_at ASC, v.id ASC
+            </script>
+            """)
+    List<GrIrTraceRow> selectGrIrRows(@Param("from") LocalDateTime from,
+                                      @Param("to") LocalDateTime to,
+                                      @Param("supplierId") Long supplierId,
+                                      @Param("keyword") String keyword);
 
     /** 区间汇总：有效发票张数与三个金额（都是基本类型，逐列 COALESCE）。 */
     @Select("""
