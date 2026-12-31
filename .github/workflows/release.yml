@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-81-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.81.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.81.0
+          name: v0.81.0 · 供应商预付与付款冲抵（先打的钱有落点，冲抵不再重复扣余额）
+          body_path: docs/RELEASE_NOTES_v0.81.0.md
+
   release-v0-80-1:
     runs-on: ubuntu-latest
     steps:

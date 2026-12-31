@@ -3,6 +3,29 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.81.0] - 2026-12-31
+
+### Added
+
+- **供应商预付与付款冲抵（M84）**：付款只有「现金支出」一种形态——先打 1000 再收货、或按季度预付享折扣，这笔钱在系统里没有落点，只能等账期到了再付一次；真付了预付款又想把「本该付的」冲掉，也只能撤销付款重登。本版补**预付单这一根新腿**：`V60` 建 `pms_prepayment`（`prepay_no` = `PP` + `yyyyMMdd` + 6 位当日序号 / 供应商 id + 名称快照 / 金额 / 预付日期 / 付款账户 id + 名称快照 / 付款方式 / `used_amount` 已冲抵 / `status` 1 有效 2 已用完 3 已作废 / 作废原因与时间 / 备注 / 操作人）与 `pms_prepayment_apply`（预付 id + 付款 id + 本次冲抵额，审计用），给 `pms_payment` 加 `prepayment_id` / `prepaid_amount`，给 `pms_account_close_item` 加 `prepaid_amount`；**两表都不建带 `deleted` 的唯一键**（撞号现查顺延）。
+- **余额算式扩成七来源**：`余额 = 期初 + 回款净额 − Σ有效付款(amount − prepaid_amount) − Σ有效预付 − Σ有效费用 + Σ转入 − Σ转出`——**登记预付即扣钱**（钱真的出去了），**付款冲抵只搬挂账、不重复扣钱**（`prepaid_amount` 部分当年已在预付时扣过），所以「冲抵一笔」不会让账户余额再掉一次；`PaymentAccountMapper` 五个聚合 SQL 改现金口径并新增 `PREPAID_JOIN`，`AccountFlowRow` 新增 `source=5`（预付支出），账户详情抽屉与 KPI 副标同步加「− 预付」与「预付支出」流水筛选。
+- **冲抵三层上限**：同供应商、`≤ 该预付单余额`、`≤ 本次付款总额`；`prepaymentId` 与 `prepaidAmount` **同给同不给**（给一半报错），`prepaidAmount` 恒 `≤ amount`，付款返回体加 `prepaidAmount` / `cashAmount`；一张预付单可被多张付款分别冲抵，`used_amount` 条件累加、撤销付款按 `releaseUsed` 退回额度，用尽自动转「已用完（2）」、撤销后自动回「有效（1）」。
+- **作废只允许 `used_amount = 0`**（已冲抵过付款的先撤付款再作废，拒绝文案带指引），状态机 `1 →（用尽自动）2`、`1 →（仅未被冲抵）3`，作废原因必填 ≤100，重复作废幂等且不改首次原因。
+- 7 个管理端端点 `GET /api/admin/prepayments`（`supplierId/status/from/to/keyword/pageNo/pageSize`）、`GET /summary`（五数）、`GET /options?supplierId`（只出有余额、≤50 条）、`GET /{id}`（带 `applies[]` 与付款是否已撤销）、`POST`（登记）、`POST /{id}/void`（作废）、`GET /export`（**11 列** CSV 带 BOM，`≤20000` 行超限拒绝）。
+- **结账快照加预付**：`pms_account_close_item.prepaid_amount` 与结账明细/CSV **15 → 16 列**（`prepaidAmount` 插在 `transferOut` 之后、`dayCount` 之前），已结账期的预付被拒并给出文案。
+- 管理端新增独立页 `#/prepayments`「预付账款」（5 KPI + 状态页签 + 四段筛选 + 台账 9 列 + 导出）、720px 登记抽屉、880px 详情抽屉（预付信息 + 「冲抵了哪些付款」明细）；M71 的登记付款抽屉加整宽「用预付冲抵」区（下拉 + 冲抵额 + 「可用 / 最多可抵」双提示 + 红字校验），成功提示追加「其中冲抵预付 X，现金支出 Y」；`utils/prepayment.ts` 19 个纯函数 + 19 例单测。
+
+### Fixed
+
+- **`PrepaymentQueryMapper` 三处 SQL 拼接缺空格**：Java 文本块首行换行被丢弃，拼出 `apply_countFROM pms_prepayment` / `COUNT(*)FROM`，jsqlparser 解析失败让列表/计数/导出全部 500「系统繁忙」（首跑第 59 套 e2e 4 条红）。已在两处补 `+ " " + LIST_FROM`、计数改 `SELECT COUNT(*) " + LIST_FROM`。
+- **`GET /api/admin/prepayments/options` 缺 `supplierId` 返回 500**：原把 `supplierId` 声明为必需参数，缺参抛 `MissingServletRequestParameterException` 被兜底成 500；改为 `required = false` 后由服务报「请先选择供应商」。
+
+### 测试与验收
+
+- 后端 `mvn clean verify` **2099 例**（新增 `PrepaymentServiceTest` 34 例，`AccountCloseServiceTest` 改 16 列断言），JaCoCo 行 **88.9%** / 分支 **76.8%**，checkstyle 0 违规 + spotless 通过。
+- 新增第 59 套 `scripts/prepayment_e2e.py` **91 项**全绿（七来源余额链、三层上限、同给同不给、用尽与撤销回弹、作废限制、流水 `source=5`、KPI 五数、导出 11 列、结账快照 16 列、权限、清场回基线）；第 51 套 `scripts/account_close_e2e.py` 因结账导出加列改断言、**159/159** 通过；`scripts/ci-e2e.sh` 注册第 59 套（套数文案 51 → 59）。
+- 管理端 `npm run lint` / `vue-tsc --noEmit` / `vitest run` **880 例（58 文件）** / `npm run build` 四项全绿。
+
 ## [0.80.1] - 2026-12-31
 
 ### Fixed
