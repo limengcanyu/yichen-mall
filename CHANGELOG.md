@@ -8,12 +8,13 @@
 ### Fixed
 
 - **支付单号同秒撞号把支付打成 500**（M2 起就存在，v0.80.0 收口 CI 才暴露）：`PaymentService.generatePayNo()` 末 4 位取 `Random(10000)`，同一秒内多张单按生日悖论撞号（9 张约 0.4%），`oms_pay_record.uk_pay_no`（跨租户全局唯一）拦下后接口回「系统繁忙，请稍后再试」——第 43 套 e2e 造 9 个会员连续下单时在 CI 撞上。改为**秒内自增序号**（单实例必不撞）+ 只对 `uk_pay_no` 的 `DuplicateKeyException` 重新取号（上限 5 次，其他唯一键冲突照常抛出）；单号格式、长度与 `P` 前缀不变，对账与既有数据无需迁移。
-- **第 48 套 e2e 的时钟基准改走服务端**（CI 假红）：`payable_account_e2e.py` 的 `stamp()` / `today` 原取 runner 本机时钟，CI runner 是 UTC、容器是 `TZ=Asia/Shanghai`，在北京时间 08:00~08:30 这段跨日窗口里 `stamp(30)` 落到容器里的「昨天」，「流水区间只看昨天 0 行」查到 2 笔付款。改为 `select date_format(now() - interval N minute, …)` 与 `select curdate()` 取 DB 时钟；`TZ=UTC` 复跑 101/101、旧代码同刻 100/101 反证成立。`dashboard_e2e` / `cash_journal_e2e` / `replenish_e2e` / `replenish_receipt_e2e` / `payable_e2e` 有同类隐患（只在 UTC 16:00 之后的推送触发），已记入 AGENTS 待后续逐个收口。
+- **第 48 套 e2e 的时钟基准改走服务端**（CI 假红）：`payable_account_e2e.py` 的 `stamp()` / `today` 原取 runner 本机时钟，CI runner 是 UTC、容器是 `TZ=Asia/Shanghai`，在北京时间 08:00~08:30 这段跨日窗口里 `stamp(30)` 落到容器里的「昨天」，「流水区间只看昨天 0 行」查到 2 笔付款。改为 `select date_format(now() - interval N minute, …)` 与 `select curdate()` 取 DB 时钟；`TZ=UTC` 复跑 101/101、旧代码同刻 100/101 反证成立。**同类隐患 17 套一次收口**：`dashboard_e2e`（`range.endDate`/趋势末日）、`cash_journal_e2e`（费用单号日期段）、`cash_transfer_e2e`/`account_close_e2e`/`bank_statement_e2e`（`today()`）、`recon_e2e`（对账默认日）、`gr_ir_trace_e2e`/`purchase_invoice_e2e`/`purchase_invoice_red_e2e`/`pay_requires_invoice_e2e`（`invoiceDate` 默认值）、`purchase_amount_e2e`/`supplier_reconcile_e2e`/`supplier_quality_e2e`/`supplier_eval_e2e`（账期与窗口日期）、`replenish_e2e`/`replenish_receipt_e2e`（`RP`/`RR` 单号日期）、`payable_e2e` 与 `pay_requires_invoice_e2e` 的 `stamp()`，统一改用 `server_today()`（`select curdate()`）与 `date_format(now() - interval N minute, …)`；这些断言原本只在 UTC 16:00 之后（北京次日 00:00~08:00）推送才会假红。
 
 ### 测试与验收
 
 - 后端 `mvn clean verify` **2065 例**（`PaymentFlowTest` 8 → 12 例），JaCoCo 行 **86.9%** / 分支 **74.8%**，checkstyle + spotless 通过。
 - 本地全量 58 套 e2e `EXIT=0`、`[e2e] 全部回归通过 ✅`；CI run 52872623605 三 job 全绿。
+- 时钟口径定向回归：`TZ=Etc/GMT+12`（本机比容器早一天，等价跨日窗口）跑 17 套全绿；把脚本改动 `git stash` 回去同 TZ 下 `dashboard_e2e` 红 4 条、`cash_journal_e2e` 红 5 条（反证成立）。
 - 功能面与 v0.80.0 一致，schema 仍停在 **V59**（零 DDL）。
 
 ## [0.80.0] - 2026-12-31
