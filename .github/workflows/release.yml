@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-80-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.80.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.80.0
+          name: v0.80.0 · GR/IR 差额溯源（欠票的总数能下钻到每一张到货单）
+          body_path: docs/RELEASE_NOTES_v0.80.0.md
+
   release-v0-79-0:
     runs-on: ubuntu-latest
     steps:

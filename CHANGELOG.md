@@ -3,6 +3,31 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.80.0] - 2026-12-31
+
+### Added
+
+- **GR/IR 差额溯源（M83）** —— M77 有「已入库未开票」一个总数（GR/IR），M82 之后净额也对得上，但数字一旦看着不对就**查不下去**：是哪个供应商欠票、哪张到货单没开、开了多少、超没超、压了多久，全靠人工翻台账。本版只补**可下钻**：纯读、**零 DDL**（schema 停在 V59）、不动任何写路径，五个金额 + 账龄四档 + 按供应商小计 + 逐到货单明细，一行行对得回台账。
+- **口径沿用既有、不另起一套**：应付取 `PayableQueryMapper.RECEIPT_FROM` 的 `a.amount`（`Σ(合格+让步) × 成本价快照`、拒收不计、全拒收单剔除），净开票取 M82 改过的 `INVOICE_JOIN`（`SUM(invoice_amount − red_amount)`、只认 `status=1` 有效票）并同时给出 `Σ red_amount` 与有效票数；**净开票一律不截断到应付**，所以「票开多了」会以**超开票**单列露出，而不是被静默压回。
+- **五个派生状态**（`GrIrTraceViews.statusOf`）：未开票 / 部分开票 / 已开满 / 超开票 / 金额待补；缺价单**金额不进任何合计**（`Σ` 里剔除、页面上写「—」），与 M61「空 ≠ 0」一致。
+- **账龄按到货日分桶**（≤30 / 31~60 / 61~90 / 90+，四档之和恒等于未开票合计，另给「超 30 天」）；按供应商小计固定排序 `未开票 desc → 超开 desc → id asc`，**未指定供应商恒排最后**（`supplierId=0` 是过滤器约定值，与 M60 同口径，不读历史脏名字）。
+- **新增 3 个端点**：`GET /api/admin/purchase-invoices/gr-ir`（汇总）、`/gr-ir/rows`（逐单明细）、`/gr-ir/export`（12 列 CSV，带 BOM）。
+- **管理端**：应付台账「未开票」KPI 卡挂「差额溯源」入口，抽屉 1180px（筛选条 + 五金额卡 + 账龄条与图例 + 按供应商 6 列 + 逐到货单 10 列 + 对账式脚注），状态列 tag 后跟账龄天数（悬停看档位）；`utils/grIrTrace.ts` 14 个纯函数 + 18 例单测。
+
+### Fixed
+
+- **「未指定供应商」被历史脏名字带跑**：`SupplierAcc` 原先取组内首行名字，现改为 `supplierId == null || name 空/blank → 强制「未指定供应商」`，单测因此从 23 绿变 25 绿（造数断言值也按 `covered 780 / open 220` 改正）。
+- **抽屉明细表 10 列撑出横向滚动**：到货单号 / 到货日 / 六个金额 / 票数 / 已红冲 / 状态合计 1192px，超过 1140px 可用宽，压列宽到 1110 并把状态与账龄由「上下两行」改为「同一行 + tooltip」，7 行一屏放得下、不再遮末列。
+- **`el-table` slot 的行类型**：`supplierTextOf` 形参原用 `Pick<GrIrTraceRow, ...>`，slot 给的是 `DefaultRow`，`vue-tsc` 报 TS2345，改成宽松可选属性类型。
+- **`supplierId` / `status` 用 truthy 会丢筛选**：`0` 表示「未指定供应商」/「未开票」，查询参数构造改用 `!== undefined && !== null`（M60 的同款坑）。
+
+### 测试与验收
+
+- 后端 `GrIrTraceServiceTest` **25 例**；全量 `mvn clean verify` **2061 例**，JaCoCo 行 **86.9%** / 分支 **74.8%**，checkstyle + spotless 全过。
+- 管理端四连：eslint / vitest **57 文件 861 例** / `vue-tsc --noEmit` 0 错 / build 通过；H5 未改动。
+- 第 58 套 `scripts/gr_ir_trace_e2e.py` **77 项**（九张到货单覆盖五状态、账龄前移 40/70/120 天、未指定供应商、超开票、红冲后净额回落、三端点只读三证、导出 12 列、权限、清场回基线），累计 **58 套 e2e**。
+- schema 停在 **V59**（本版零 DDL），详细设计见 `docs/设计_M83-GRIR差额溯源.md`。
+
 ## [0.79.0] - 2026-12-30
 
 ### Added
