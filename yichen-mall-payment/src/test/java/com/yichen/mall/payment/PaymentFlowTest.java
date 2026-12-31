@@ -151,6 +151,75 @@ class PaymentFlowTest {
         assertEquals("支付单不存在", ex.getMessage());
     }
 
+    @Test
+    void payNoStaysUniqueWhenManyCreatedInSameSecond() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.UNPAID.getCode(), OWNER_ID));
+        when(payRecordMapper.selectOne(any())).thenReturn(null);
+        ArgumentCaptor<PayRecord> captor = ArgumentCaptor.forClass(PayRecord.class);
+
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < 300; i++) {
+            service.createPayment(OWNER_ID, ORDER_ID, "mock");
+        }
+
+        verify(payRecordMapper, org.mockito.Mockito.times(300)).insert(captor.capture());
+        for (PayRecord saved : captor.getAllValues()) {
+            assertEquals(19, saved.getPayNo().length());
+            assertTrue(seen.add(saved.getPayNo()), "同一秒内生成重复支付单号：" + saved.getPayNo());
+        }
+    }
+
+    @Test
+    void duplicatePayNoIsRetriedWithFreshNumber() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.UNPAID.getCode(), OWNER_ID));
+        when(payRecordMapper.selectOne(any())).thenReturn(null);
+        // 单号是在同一个 PayRecord 实例上被改写的，所以按调用时刻快照取值，不能只存引用
+        java.util.List<String> attempted = new java.util.ArrayList<>();
+        when(payRecordMapper.insert(any(PayRecord.class))).thenAnswer(inv -> {
+            attempted.add(((PayRecord) inv.getArgument(0)).getPayNo());
+            if (attempted.size() == 1) {
+                throw new org.springframework.dao.DuplicateKeyException(
+                        "Duplicate entry 'P202612121200000001' for key 'oms_pay_record.uk_pay_no'");
+            }
+            return 1;
+        });
+
+        Map<String, Object> result = service.createPayment(OWNER_ID, ORDER_ID, "mock");
+
+        assertEquals(2, attempted.size(), "撞号应重试一次就成功：" + attempted);
+        assertTrue(!attempted.get(0).equals(attempted.get(1)),
+                "撞号重试必须换号，实际两次都是 " + attempted.get(0));
+        assertEquals(attempted.get(1), result.get("payNo"));
+    }
+
+    @Test
+    void duplicatePayNoRetryGivesUpAfterLimit() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.UNPAID.getCode(), OWNER_ID));
+        when(payRecordMapper.selectOne(any())).thenReturn(null);
+        when(payRecordMapper.insert(any(PayRecord.class)))
+                .thenThrow(new org.springframework.dao.DuplicateKeyException(
+                        "Duplicate entry 'P202612121200000001' for key 'oms_pay_record.uk_pay_no'"));
+
+        org.springframework.dao.DuplicateKeyException ex = assertThrows(
+                org.springframework.dao.DuplicateKeyException.class,
+                () -> service.createPayment(OWNER_ID, ORDER_ID, "mock"));
+        assertTrue(ex.getMessage().contains("uk_pay_no"));
+        verify(payRecordMapper, org.mockito.Mockito.times(5)).insert(any(PayRecord.class));
+    }
+
+    @Test
+    void otherDuplicateKeyIsNotRetried() {
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.UNPAID.getCode(), OWNER_ID));
+        when(payRecordMapper.selectOne(any())).thenReturn(null);
+        when(payRecordMapper.insert(any(PayRecord.class)))
+                .thenThrow(new org.springframework.dao.DuplicateKeyException(
+                        "Duplicate entry 'x' for key 'oms_pay_record.uk_other'"));
+
+        assertThrows(org.springframework.dao.DuplicateKeyException.class,
+                () -> service.createPayment(OWNER_ID, ORDER_ID, "mock"));
+        verify(payRecordMapper, org.mockito.Mockito.times(1)).insert(any(PayRecord.class));
+    }
+
     private Order order(int status, Long userId) {
         Order order = new Order();
         order.setId(ORDER_ID);

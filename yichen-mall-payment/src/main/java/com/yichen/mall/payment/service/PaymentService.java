@@ -23,6 +23,7 @@ import com.yichen.mall.trade.service.PointService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,7 +33,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -47,7 +48,11 @@ public class PaymentService {
 
     private static final Logger LOG = LoggerFactory.getLogger(PaymentService.class);
     private static final DateTimeFormatter PAY_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
-    private static final Random PAY_NO_RANDOM = new Random();
+    /** 单号末 4 位：秒内自增（不用随机数——4 位随机在同一秒多单时按生日悖论撞号，见 generatePayNo 注释） */
+    private static final int PAY_NO_SEQ_MOD = 10000;
+    /** pay_no 撞号（跨租户也唯一）时重新取号的上限，超出按原异常抛出 */
+    private static final int PAY_NO_MAX_RETRY = 5;
+    private final AtomicInteger payNoSeq = new AtomicInteger();
 
     private final PayRecordMapper payRecordMapper;
     private final OrderMapper orderMapper;
@@ -103,7 +108,7 @@ public class PaymentService {
             record.setAmount(order.getPayAmount());
             record.setStatus(PayRecordStatus.PENDING.getCode());
             record.setTenantId(TenantContext.getTenantId());
-            payRecordMapper.insert(record);
+            insertPayRecord(record);
         }
         return wrapPayResult(record, channels.get(channelType.getCode()).prepay(record));
     }
@@ -334,6 +339,35 @@ public class PaymentService {
 
     private String generatePayNo() {
         return "P" + LocalDateTime.now().format(PAY_NO_FMT)
-                + String.format("%04d", PAY_NO_RANDOM.nextInt(10000));
+                + String.format("%04d", Math.floorMod(payNoSeq.incrementAndGet(), PAY_NO_SEQ_MOD));
+    }
+
+    /**
+     * 落库支付单：`oms_pay_record.uk_pay_no` 是跨租户的全局唯一键。
+     *
+     * <p>末 4 位原用 `Random(10000)`：同一秒内 N 张单的撞号概率约 `1 - e^(-N²/2/10000)`
+     * （9 张就有 0.4%），第 43 套 e2e 造 9 个会员连续下单时在 CI 上撞过
+     * `Duplicate entry 'P2026…' for key 'uk_pay_no'` → 接口 500「系统繁忙」。
+     * 现在改为秒内自增（单实例必不撞），并保留「撞号重新取号」兜底
+     * （多实例/重启后旧进程同秒可能撞），只对 uk_pay_no 重试，其他唯一键冲突照常抛出。
+     */
+    private void insertPayRecord(PayRecord record) {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                payRecordMapper.insert(record);
+                return;
+            } catch (DuplicateKeyException e) {
+                if (attempt + 1 >= PAY_NO_MAX_RETRY || !isPayNoDup(e)) {
+                    throw e;
+                }
+                LOG.warn("支付单号 {} 已被占用，重新取号（第 {} 次）", record.getPayNo(), attempt + 1);
+                record.setPayNo(generatePayNo());
+            }
+        }
+    }
+
+    private static boolean isPayNoDup(DuplicateKeyException e) {
+        String message = e.getMessage();
+        return message != null && message.contains("uk_pay_no");
     }
 }
