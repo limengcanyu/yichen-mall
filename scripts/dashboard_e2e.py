@@ -192,7 +192,10 @@ check("管理员登录成功", code_of((st, r)) == 0 and bool(ADMIN), r)
 base = overview(token=ADMIN)
 check("默认区间 7 天", base.get("range", {}).get("days") == 7
       and base["range"].get("label") == "近 7 天", base.get("range"))
-today = date.today()
+# 区间右端必须取服务端（MySQL 容器 TZ=Asia/Shanghai）的「今天」：CI runner 是 UTC，
+# 用本机 date.today() 会在 UTC 16:00 后（北京次日 00:00~08:00）与容器差一天。
+db_today = db_query("SELECT curdate();") if DB else None
+today = date.fromisoformat(db_today) if db_today else date.today()
 check("区间右端为今天、左端为 7 天前",
       base["range"].get("endDate") == today.isoformat()
       and base["range"].get("startDate") == (today - timedelta(days=6)).isoformat(), base.get("range"))

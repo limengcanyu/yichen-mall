@@ -137,6 +137,18 @@ def db_scalar(sql):
     return rows[0][0]
 
 
+def server_today():
+    """服务端（MySQL 容器，TZ=Asia/Shanghai）的「今天」。
+
+    CI runner 是 UTC、容器是 +08，UTC 16:00 之后（北京次日 00:00~08:00）两边差一天；
+    用本机 date.today() 造业务日期再跟接口回显比对会假红（v0.80.0 第 48 套即如此）。
+    """
+    raw = db_scalar("select curdate();")
+    return datetime.date.fromisoformat(raw) if raw else datetime.date.today()
+
+
+
+
 def sql_exec(sql):
     return subprocess.run(
         ["docker", "exec", MYSQL_CONTAINER, "mysql", "-uroot", "-B",
@@ -170,7 +182,7 @@ def money(value):
 
 
 def today():
-    return datetime.date.today()
+    return server_today()
 
 
 def add_days(base, delta):

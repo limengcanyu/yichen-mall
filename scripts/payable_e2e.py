@@ -320,7 +320,19 @@ def shift_receipt_days_ago(order_id, days):
 
 
 def stamp(minutes_ago):
-    return (datetime.datetime.now() - datetime.timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%S")
+    """付款时间以服务端（MySQL 容器，TZ=Asia/Shanghai）时钟为基准。
+
+    CI runner 是 UTC、容器是 +08，用本机 datetime.now() 造的时间在 UTC 00:00~00:30
+    （北京 08:00~08:30）与 UTC 16:00 之后（北京次日 00:00~08:00）会与容器差一天，
+    付款时间窗口判定随之偏移。统一走 DB 时钟消除 runner 时区差异。
+    """
+    return db_scalar(f"select date_format(now() - interval {minutes_ago} minute, '%Y-%m-%dT%H:%i:%s');")
+
+
+def server_today():
+    """服务端「今天」：账期 date 断言一律以容器时钟为准（同 stamp 的理由）。"""
+    raw = db_scalar("select curdate();")
+    return datetime.date.fromisoformat(raw) if raw else datetime.date.today()
 
 
 def make_order(sku_id, remark):
@@ -343,7 +355,7 @@ def make_order(sku_id, remark):
 def main():
     global ADMIN
     ADMIN = login()
-    today = datetime.date.today()
+    today = server_today()
 
     # ---------- 0. 六个可挂供应商在售 SKU + 一个未指定 SKU ----------
     with_supplier = db_rows(
@@ -697,8 +709,8 @@ def main():
         check("金额待补的到货单禁止付款并说明缺价行数",
               code_of((st, r)) == 1000 and "1 行缺成本价，金额待补" in msg_of((st, r)),
               f"{st} {msg_of((st, r))}")
-        st, r = payment_create(sup_a, (datetime.datetime.now() + datetime.timedelta(days=1))
-                               .strftime("%Y-%m-%dT%H:%M:%S"), 1,
+        st, r = payment_create(sup_a, db_scalar(
+            "select date_format(now() + interval 1 day, '%Y-%m-%dT%H:%i:%s');"), 1,
                                [{"receiptId": a1_id, "amount": 10}])
         check("付款时间晚于当前时间被拒",
               code_of((st, r)) == 1000 and "付款时间不能晚于当前时间" in msg_of((st, r)),

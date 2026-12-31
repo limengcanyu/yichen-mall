@@ -179,7 +179,9 @@ def create_order(sku_ids, sales_days=30, remark=None):
 def main():
     global ADMIN
     ADMIN = login()
-    today = date.today().isoformat()
+    # 服务端时钟：CI runner 是 UTC、容器 +08，UTC 16:00 后两边跨日差一天。
+    server_today = db_scalar("select curdate();")
+    today = server_today or date.today().isoformat()
 
     # ---------- 0. 造场景：拿几个演示 SKU，记下原库存与状态 ----------
     rows = db_rows(
@@ -366,7 +368,7 @@ def main():
     created_orders.append(order_id)
     check("缺货 SKU 生成补货单成功", bool(order_id), result)
     check("单号格式 RP + yyyyMMdd + 6 位",
-          (result.get("replenishNo") or "")[:10] == "RP" + date.today().strftime("%Y%m%d")
+          (result.get("replenishNo") or "")[:10] == "RP" + today.replace("-", "")
           and len(result.get("replenishNo") or "") == 16, result.get("replenishNo"))
     check("created = 2（base 与 second 缺货）", result.get("created") == 2, result)
     db_sum = db_scalar(f"select coalesce(sum(suggest_qty),0) from yichen_mall.pms_replenish_order_item "

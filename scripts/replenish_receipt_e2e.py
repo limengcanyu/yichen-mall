@@ -212,7 +212,9 @@ def new_order(sku_ids, expect_items=None):
 def main():
     global ADMIN
     ADMIN = login()
-    today = date.today().strftime("%Y%m%d")
+    # 服务端时钟：CI runner 是 UTC、容器 +08，UTC 16:00 后两边跨日差一天。
+    server_today = db_scalar("select date_format(curdate(), '%Y%m%d');")
+    today = server_today or date.today().strftime("%Y%m%d")
 
     # ---------- 0. 造场景：6 个演示 SKU，记原库存 ----------
     rows = db_rows(

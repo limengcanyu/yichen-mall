@@ -207,7 +207,8 @@ def main():
     ADMIN = login()
 
     # ---------- 选账期：优先库里支付单最多的最近一天 ----------
-    today = date.today()
+    _today_rows = db_rows("SELECT curdate();")   # 服务端时钟，CI runner UTC 与本机不同源
+    today = date.fromisoformat(_today_rows[0][0]) if _today_rows else date.today()
     channel = "mock"
     recon_date = today.isoformat()
     local_rows = []
