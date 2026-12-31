@@ -304,7 +304,13 @@ def receipt_id_of(order_id):
 
 
 def stamp(minutes_ago):
-    return (datetime.datetime.now() - datetime.timedelta(minutes=minutes_ago)).strftime("%Y-%m-%dT%H:%M:%S")
+    """付款时间以服务端（MySQL 容器，TZ=Asia/Shanghai）时钟为基准。
+
+    CI runner 是 UTC、容器是 +08，两边各自取「现在」会在 UTC 00:00~00:30（北京 08:00~08:30）
+    这段跨日窗口里差一天：脚本 stamp(30) 落到容器里的「昨天」，本套「流水区间只看昨天 0 行」
+    就会查到 2 笔付款（run 52866824466 即如此红）。统一走 DB 时钟彻底消除 runner 时区差异。
+    """
+    return db_scalar(f"select date_format(now() - interval {minutes_ago} minute, '%Y-%m-%dT%H:%i:%s');")
 
 
 def make_order(sku_id, remark):
@@ -347,7 +353,7 @@ def save_body(name, type_, code=None, bank=None, account_no=None, opening=None,
 def main():
     global ADMIN
     ADMIN = login()
-    today = datetime.date.today()
+    today = datetime.date.fromisoformat(db_scalar("select curdate();"))
     opening_date = str(today - datetime.timedelta(days=30))
 
     # ---------- 0. 两个可挂供应商的在售 SKU + 基线 KPI ----------

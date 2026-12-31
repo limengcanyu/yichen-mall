@@ -37,6 +37,7 @@
 4. **`supplierId` / `status` 用 truthy 判断会丢筛选**：`0` 分别表示「未指定供应商」和「未开票」，`if (q.supplierId)` 会把这两个筛选悄悄吞掉（M60 踩过同一个坑）。查询参数构造改用 `!== undefined && !== null`。
 5. **单测两处断言是我自己算错（不是实现错）**：`covered` 应为 `0 + 80 + 300 + 400 = 780`（原写 480）、`open` 应为 `100 + 120 = 220`（原写 520）；改正后「覆盖 + 未开 = 应付」「覆盖 + 超开 = 净开票」两个恒等式自动成立。
 6. **e2e 首跑 76 项就绿，但其中三条是废断言**：原写「库存 ≥ 0」「流水 > 基线」，这种断言永远为真、什么也证明不了。已改成「三端点调用前后 `stock` 与 `pms_stock_log` 计数完全相等」（只读三证）与「按行 `ageDays` 精确核算 ≤30 与 31~60 两档金额」，项数 76 → **77**。
+7. **CI 的 E2E 假红是「runner UTC / 容器 +08」的时钟差**（非本版引入，v0.80.0 收口时才撞上）：run 52866824466 的 E2E job 停在 `资金账户`（第 48 套）`流水区间只看昨天 0 行` 查到 2 笔付款。`payable_account_e2e.py` 的 `stamp()` / `today` 原取 runner 本机时钟，CI runner 是 UTC、容器 `TZ=Asia/Shanghai`，在北京时间 08:00~08:30 这段跨日窗口里 `stamp(30)` 落到容器里的「昨天」。改为 `select date_format(now() - interval N minute, …)` 与 `select curdate()` 取 DB 时钟后 `TZ=UTC` 复跑 101/101，把旧代码 stash 回去同刻 100/101（同一条断言红）反证成立。`dashboard_e2e` / `cash_journal_e2e` / `replenish_e2e` / `replenish_receipt_e2e` / `payable_e2e` 有同类隐患（只在 UTC 16:00 之后的推送触发），已记入 AGENTS 待后续逐个收口。
 
 ## 四、验收证据
 

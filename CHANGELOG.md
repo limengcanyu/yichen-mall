@@ -20,6 +20,7 @@
 - **抽屉明细表 10 列撑出横向滚动**：到货单号 / 到货日 / 六个金额 / 票数 / 已红冲 / 状态合计 1192px，超过 1140px 可用宽，压列宽到 1110 并把状态与账龄由「上下两行」改为「同一行 + tooltip」，7 行一屏放得下、不再遮末列。
 - **`el-table` slot 的行类型**：`supplierTextOf` 形参原用 `Pick<GrIrTraceRow, ...>`，slot 给的是 `DefaultRow`，`vue-tsc` 报 TS2345，改成宽松可选属性类型。
 - **`supplierId` / `status` 用 truthy 会丢筛选**：`0` 表示「未指定供应商」/「未开票」，查询参数构造改用 `!== undefined && !== null`（M60 的同款坑）。
+- **第 48 套 e2e 的时钟基准改走服务端**（CI 假红，非本版引入）：`payable_account_e2e.py` 的 `stamp()` / `today` 原用 runner 本机时钟，CI runner 是 UTC、容器是 `TZ=Asia/Shanghai`，在北京时间 08:00~08:30 这段跨日窗口里 `stamp(30)` 落到容器里的「昨天」，`流水区间只看昨天 0 行` 查到 2 笔付款而失败；改为 `select date_format(now() - interval N minute, …)` 与 `select curdate()` 取 DB 时钟，`TZ=UTC` 复跑 101/101、旧代码同刻 100/101 反证成立。`dashboard_e2e` / `cash_journal_e2e` / `replenish_e2e` / `replenish_receipt_e2e` / `payable_e2e` 有同类隐患（只在 UTC 16:00 之后的推送触发），已记入 AGENTS 待后续逐个收口。
 
 ### 测试与验收
 
