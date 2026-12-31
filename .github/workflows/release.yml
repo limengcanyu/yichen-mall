@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-80-1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.80.1 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.80.1
+          name: v0.80.1 · 支付单号同秒撞号修复（收口补丁）
+          body_path: docs/RELEASE_NOTES_v0.80.1.md
+
   release-v0-80-0:
     runs-on: ubuntu-latest
     steps:
