@@ -1,5 +1,8 @@
 package com.yichen.mall.framework.tenant;
 
+import com.yichen.mall.common.api.ResultCode;
+import com.yichen.mall.common.exception.BizException;
+
 import java.util.function.Supplier;
 
 /**
@@ -54,6 +57,19 @@ public final class TenantContext {
             action.run();
         } finally {
             restore(previous);
+        }
+    }
+
+    /**
+     * 平台超管闸门：当前不是平台自营租户（`tid != 0`）即抛 403。
+     *
+     * <p>判定只有这一份——店铺管理、跨店看板、新租户初始化、全局定时任务的手动触发
+     * 全部走这里，调用方只定制提示语。**业务代码不得自己写 {@code getTenantId() != DEFAULT_TENANT_ID}**
+     * （契约 R1）：比较放在 {@code TenantContext} 里，规则 2 的扫描范围才不会蔓延到每个调用点。
+     */
+    public static void requirePlatformAdmin(String message) {
+        if (getTenantId() != DEFAULT_TENANT_ID) {
+            throw new BizException(ResultCode.FORBIDDEN.getCode(), message);
         }
     }
 

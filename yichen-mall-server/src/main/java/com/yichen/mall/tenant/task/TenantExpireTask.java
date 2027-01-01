@@ -2,12 +2,14 @@ package com.yichen.mall.tenant.task;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.yichen.mall.framework.job.JobCodes;
+import com.yichen.mall.framework.job.JobDefinition;
+import com.yichen.mall.framework.job.JobRunner;
+import com.yichen.mall.framework.job.JobScope;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.framework.tenant.TenantDirectory;
 import com.yichen.mall.system.entity.SysTenant;
 import com.yichen.mall.system.mapper.SysTenantMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -23,24 +25,44 @@ import java.util.List;
  * 让管理端列表、跨店看板与日志看到的是同一份状态，不需要人再手动点停用。
  *
  * <p>条件更新 {@code status = 1 → 0} 幂等：多实例同时跑、人在任务前后手点停用，都只有一次生效。
+ *
+ * <p>M88 起是 {@link JobScope#GLOBAL} 任务：不区分店铺（扫的是 {@code sys_tenant} 全表），
+ * 手动触发只允许平台超管（由 {@link JobRunner#runManual} 把关）。
  */
 @Component
-public class TenantExpireTask {
+public class TenantExpireTask implements JobDefinition {
 
-    private static final Logger log = LoggerFactory.getLogger(TenantExpireTask.class);
     private static final int STATUS_ENABLED = 1;
     private static final int STATUS_DISABLED = 0;
 
     private final SysTenantMapper tenantMapper;
     private final TenantDirectory tenantDirectory;
+    private final JobRunner jobRunner;
 
-    public TenantExpireTask(SysTenantMapper tenantMapper, TenantDirectory tenantDirectory) {
+    public TenantExpireTask(SysTenantMapper tenantMapper, TenantDirectory tenantDirectory,
+                            JobRunner jobRunner) {
         this.tenantMapper = tenantMapper;
         this.tenantDirectory = tenantDirectory;
+        this.jobRunner = jobRunner;
     }
 
     @Scheduled(fixedDelayString = "${yichen.mall.tenant.expire-check-ms:600000}")
     public void disableExpiredTenants() {
+        jobRunner.runScheduled(this);
+    }
+
+    @Override
+    public String code() {
+        return JobCodes.TENANT_EXPIRE;
+    }
+
+    @Override
+    public JobScope scope() {
+        return JobScope.GLOBAL;
+    }
+
+    @Override
+    public int runOnce() {
         LocalDateTime now = LocalDateTime.now();
         List<SysTenant> expired = tenantMapper.selectList(new LambdaQueryWrapper<SysTenant>()
                 .select(SysTenant::getId, SysTenant::getCode, SysTenant::getExpireAt)
@@ -60,7 +82,12 @@ public class TenantExpireTask {
         }
         if (!disabled.isEmpty()) {
             tenantDirectory.invalidate();
-            log.info("已停用 {} 家到期店铺：{}", disabled.size(), disabled);
         }
+        return disabled.size();
+    }
+
+    @Override
+    public String detailOf(int affectedCount) {
+        return "已停用到期店铺 " + affectedCount + " 家";
     }
 }

@@ -1,45 +1,56 @@
 package com.yichen.mall.trade.task;
 
-import com.yichen.mall.framework.tenant.TenantContext;
-import com.yichen.mall.framework.tenant.TenantDirectory;
+import com.yichen.mall.framework.job.JobCodes;
+import com.yichen.mall.framework.job.JobDefinition;
+import com.yichen.mall.framework.job.JobRunner;
+import com.yichen.mall.framework.job.JobScope;
 import com.yichen.mall.trade.service.OrderService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 超时订单定时关闭任务。MVP 用轮询兜底，后期可换 Redis 过期键/延迟队列。
+ * 超时订单定时关闭任务：待支付订单超过阈值转「已取消」，并回补库存、退券、退积分。
  *
- * <p>多租户：逐启用租户切换上下文执行，一次轮询覆盖所有店铺；单店部署就是 0 号店一轮。
+ * <p>M88 起只保留「一个店铺跑一次」的业务逻辑，计时、逐店铺遍历与台账落库都在
+ * {@link JobRunner} 里——{@code @Scheduled} 方法体退化成一行。
  */
 @Component
-public class OrderTimeoutTask {
-
-    private static final Logger log = LoggerFactory.getLogger(OrderTimeoutTask.class);
+public class OrderTimeoutTask implements JobDefinition {
 
     private final OrderService orderService;
-    private final TenantDirectory tenantDirectory;
+    private final JobRunner jobRunner;
     private final int timeoutMinutes;
 
-    public OrderTimeoutTask(OrderService orderService, TenantDirectory tenantDirectory,
+    public OrderTimeoutTask(OrderService orderService, JobRunner jobRunner,
                             @Value("${yichen.mall.order.timeout-minutes:30}") int timeoutMinutes) {
         this.orderService = orderService;
-        this.tenantDirectory = tenantDirectory;
+        this.jobRunner = jobRunner;
         this.timeoutMinutes = timeoutMinutes;
     }
 
     @Scheduled(fixedDelayString = "${yichen.mall.order.check-interval-ms:60000}")
     public void cancelTimeoutOrders() {
-        int count = 0;
-        int tenants = 0;
-        for (Long tenantId : tenantDirectory.enabledTenantIds()) {
-            count += TenantContext.call(tenantId, () -> orderService.cancelTimeoutOrders(timeoutMinutes));
-            tenants++;
-        }
-        if (count > 0) {
-            log.info("已自动关闭超时订单 {} 笔（超时阈值 {} 分钟，{} 个店铺）", count, timeoutMinutes, tenants);
-        }
+        jobRunner.runScheduled(this);
+    }
+
+    @Override
+    public String code() {
+        return JobCodes.ORDER_TIMEOUT;
+    }
+
+    @Override
+    public JobScope scope() {
+        return JobScope.TENANT;
+    }
+
+    @Override
+    public int runOnce() {
+        return orderService.cancelTimeoutOrders(timeoutMinutes);
+    }
+
+    @Override
+    public String detailOf(int affectedCount) {
+        return "已关闭超时订单 " + affectedCount + " 笔（超时 " + timeoutMinutes + " 分钟）";
     }
 }

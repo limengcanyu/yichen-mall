@@ -3,6 +3,7 @@ package com.yichen.mall.tenant.task;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.yichen.mall.framework.job.JobRunner;
 import com.yichen.mall.framework.tenant.TenantDirectory;
 import com.yichen.mall.system.entity.SysTenant;
 import com.yichen.mall.system.mapper.SysTenantMapper;
@@ -39,6 +40,8 @@ class TenantExpireTaskTest {
     private SysTenantMapper tenantMapper;
     @Mock
     private TenantDirectory tenantDirectory;
+    @Mock
+    private JobRunner jobRunner;
 
     private TenantExpireTask task;
 
@@ -50,7 +53,7 @@ class TenantExpireTaskTest {
 
     @BeforeEach
     void setUp() {
-        task = new TenantExpireTask(tenantMapper, tenantDirectory);
+        task = new TenantExpireTask(tenantMapper, tenantDirectory, jobRunner);
     }
 
     @Test
@@ -60,7 +63,7 @@ class TenantExpireTaskTest {
                 shop(2L, "shop03")));
         when(tenantMapper.update(isNull(), any())).thenReturn(1, 0);
 
-        task.disableExpiredTenants();
+        task.runOnce();
 
         ArgumentCaptor<LambdaUpdateWrapper<SysTenant>> captor =
                 ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
@@ -78,7 +81,7 @@ class TenantExpireTaskTest {
         when(tenantMapper.selectList(any())).thenReturn(List.of(shop(1L, "shop02")));
         when(tenantMapper.update(isNull(), any())).thenReturn(0);
 
-        task.disableExpiredTenants();
+        task.runOnce();
 
         verify(tenantDirectory, never()).invalidate();
     }
@@ -88,10 +91,18 @@ class TenantExpireTaskTest {
     void skipsCacheWorkWhenNoShopExpired() {
         when(tenantMapper.selectList(any())).thenReturn(List.of());
 
-        task.disableExpiredTenants();
+        task.runOnce();
 
         verify(tenantMapper, never()).update(isNull(), any());
         verify(tenantDirectory, never()).invalidate();
+    }
+
+    @Test
+    void scheduledEntryOnlyDelegatesToRunner() {
+        task.disableExpiredTenants();
+
+        verify(jobRunner).runScheduled(task);
+        verify(tenantMapper, never()).selectList(any());
     }
 
     private static SysTenant shop(Long id, String code) {

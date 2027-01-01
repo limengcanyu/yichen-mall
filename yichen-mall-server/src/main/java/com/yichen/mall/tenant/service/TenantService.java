@@ -73,11 +73,9 @@ public class TenantService {
         requirePlatformAdmin("仅平台超管可管理店铺");
     }
 
-    /** 平台超管闸门（指定文案）：判定只有这一份，调用方只定制提示语。 */
+    /** 平台超管闸门（指定文案）：判定在 {@link TenantContext#requirePlatformAdmin(String)} 一处，这里只转发。 */
     public static void requirePlatformAdmin(String message) {
-        if (TenantContext.getTenantId() != TenantContext.DEFAULT_TENANT_ID) {
-            throw new BizException(ResultCode.FORBIDDEN.getCode(), message);
-        }
+        TenantContext.requirePlatformAdmin(message);
     }
 
     /** 兼容旧调用（跨店看板等只需要全量）：等价于不按临期筛选。 */
