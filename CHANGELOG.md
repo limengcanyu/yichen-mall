@@ -3,6 +3,24 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.86.0] - 2027-01-01
+
+### Added
+
+- **管理端操作审计留痕（M89）**：管理端此前的写操作只有业务日志——「谁把成本价改了、谁把库存调到 595、谁同意了那张售后」查不到人，出了事故只能翻容器 stdout（滚动即失）、出了争议也拿不出证据。本版补一层**动作级旁路审计**：`V65` 建 `sys_oper_log`（18 列 + 4 个索引全以 `tenant_id` 打头，不为「同人去重」建带 `deleted` 的唯一键），12 个高风险动作统一留痕。**成功也记、失败也记**，明细里的密码类字段一律 `***`。
+- **注解 + AOP，但摘要不靠 SpEL**：`@AuditAction(module, action, name, targetType, summary)` 标在 Service 方法上，`OperLogAspect` 的 `@Around` 负责计时、取请求上下文与操作人；具体摘要（「把「SP000141-1023」库存从 600 调成 595（DELTA -5）」）由业务在**校验通过之后**自己写进 `AuditContext.summary/target/detail`——业务才知道算出来的前后值，SpEL 只能拼参数。切面合并两边再落库。
+- **独立事务 `REQUIRES_NEW` + 内部 try/catch 只 warn**：审计写失败绝不能让业务回滚；也**不用 `@Async`**——异步线程拿不到 ThreadLocal 里的租户与登录人。`action_name` / `operator_name` / `role` 是**快照**（改名不回刷历史），`status` 兜底 1、`cost_ms` 用 `nanoTime` 差值。
+- **四个端点** `GET /api/admin/oper-logs`（module/action/operator/targetType/targetNo/keyword/status/days/pageNo/pageSize）、`GET /api/admin/oper-logs/summary`（五数 + 模块分布 + 操作人排行）、`GET /api/admin/oper-logs/actions`（动作清单，同时是前端筛选下拉的数据源，**默认 days=30**）、`GET /api/admin/oper-logs/export`（12 列 CSV，UTF-8 + BOM，超 20000 行拒绝）。`days` 只认 1/7/30/90 其余回落 7；聚合在 Java 里做，避免「只读 SQL 空集 `SUM` 返回 NULL 塞进基本类型」的反射异常（M68 踩过）。
+- **管理端新页** `#/oper-logs`「操作留痕」（放在「定时任务」后）：页头 + 「导出 CSV」+「刷新」；5 数汇总条（区间 / 留痕条数 / 其中失败 / 操作人数 / 今日新增 + 口径小字）；按模块分布（可点选筛选，失败段红色）与操作人排行（前 5）双卡；筛选条（1/7/30/90 区间、模块、动作**随模块联动**、结果、关键词）；8 列表格（时间 / 模块 / 动作 / 操作人+角色 / 对象 / 摘要（失败行带红字原因）/ 结果 / 耗时）；720px 详情抽屉（时间、操作人、请求方法与 URI、耗时、对象三件套、摘要、明细按 `;` 拆行、失败原因）；`utils/operLog.ts` 16 个纯函数 + 14 例单测。
+
+### Changed
+
+- **12 处打点，覆盖 7 个模块**：`SkuCostService.change`（成本价，含改前值，「未维护」代替 null）、`SkuStockService.adjust`（SET/DELTA + 前后库存）、`SkuStockImportService.execute`（**循环外层 `beginAggregate/endAggregate`**，整批只 1 条而不是每行一条）、`StocktakeService.confirm`（盘点入账含两个幂等分支）、`RefundService.approve/reject/receive`、`CashTransferService.create`、`AccountCloseService.create`、`CouponService.updateStatus`、`TenantService.updateStatus`、`JobRunner.runManual`。
+- **两个已知边界如实记录**：① 失败行的摘要会**退化成注解上的动作名**（异常在业务写 summary 之前抛出，切面只剩注解可用——第 63 套 e2e 直接断言「摘要 == 调库存」把这条固定下来）；② 商品编辑接口里的 `skus[].costPrice` 不走 `SkuCostService.change`，所以改成本价**只有在「成本价」入口改才留痕**，走商品编辑批量改价不留。
+- **只本店可见，不做跨店视图**：`sys_oper_log` 走租户插件自动追加条件，平台超管看到的是平台自营店的留痕，子店只看自己的（守 R1）。`OperLogService` 用 `TenantContext.getTenantId()` 传参、不手写租户条件，`TenantIsolationRulesTest` 4 条规则全过。
+- **前端类型放宽**：`targetText` / `summaryText` / `errorText` 的入参从 `Pick<OperLogRow, ...>` 改成三个「宽松结构」接口——el-table 插槽的 `row` 是 `DefaultRow`（类型空），必需字段的 `Pick` 在 `vue-tsc` 下直接 `TS2345`。
+- **第 63 套 e2e `scripts/oper_log_e2e.py`（129 项）**：覆盖 7 个动作码的留痕内容、失败留痕与摘要退化、批量调库存只 1 条、列表 6 类筛选与分页越界、概览五数与 SQL 逐项对账、动作清单固定序、子店与平台双向不可见、导出 12 列与 status 中文化；清场按**基线 id** 删净 `type=4` 人工调整流水（那些没有 `order_no`，只按单号删会漏——首跑就是这么红的），并把库存与成本价写回基线。
+
 ## [0.85.0] - 2027-01-01
 
 ### Added

@@ -18,7 +18,7 @@
 #      member-rfm / discount-review / cash-journal / cash-transfer / account-close /
 #      bank-statement / purchase-invoice / order-invoice / pay-requires-invoice / order-invoice-red /
 #      purchase-invoice-red / gr-ir-trace / prepayment / after-sale-timeout /
-#      tenant-expire / job-run 六十二套回归
+#      tenant-expire / job-run / oper-log 六十三套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -333,5 +333,12 @@ run "店铺生命周期" scripts/tenant_expire_e2e.py
 # 清场删本套订单与流水并把库存/流水条数断回基线。
 # 它会真的手动执行四个任务（关单、确认收货、关售后、店铺到期），所以放在最后一套
 run "定时任务台账" scripts/job_run_e2e.py
+
+# 操作审计留痕（M89）：12 个打点里覆盖 7 个动作（改成本价 / 调库存含失败 / 批量调库存整批 1 条 /
+# 优惠券启停 / 手动跑任务 / 店铺启停 / 售后拒绝），列表筛选与分页、概览与 SQL 逐项对账、
+# 动作清单固定序、子店留痕与平台互不可见、导出 12 列表头与 status 中文化；
+# 清场按基线 id 删净 type=4 人工调整流水（那些没有 order_no，只按单号删会漏）。
+# 它会停用/启用子店、拒绝一张真实售后单，所以排在定时任务之后
+run "操作审计留痕" scripts/oper_log_e2e.py
 
 printf '\n[e2e] 全部回归通过 ✅\n'

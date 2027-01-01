@@ -13,6 +13,25 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-86-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.86.0 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TITLE: v0.86.0 · 管理端操作审计（谁把成本价改了、谁把库存调了）
+        run: |
+          set -euo pipefail
+          if gh release view v0.86.0 >/dev/null 2>&1; then
+            echo "release v0.86.0 已存在，按当前正文更新（幂等）"
+            gh release edit v0.86.0 --title "$TITLE" --notes-file docs/RELEASE_NOTES_v0.86.0.md
+          else
+            echo "release v0.86.0 不存在，创建"
+            gh release create v0.86.0 --title "$TITLE" --notes-file docs/RELEASE_NOTES_v0.86.0.md --latest
+          fi
+
   release-v0-85-0:
     runs-on: ubuntu-latest
     steps:
