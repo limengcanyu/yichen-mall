@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { api, isMember, usableCoupons } from '../api'
+import { api, idemScope, isMember, postIdempotent, usableCoupons } from '../api'
 import { hasDiscount } from '../utils/flashSale'
 import { formatPrice } from '../utils/money'
 import { addToCart, cartLines, loadCart, selectedLines, updateQuantity } from '../stores/cart'
@@ -261,7 +261,7 @@ async function submit() {
       showToast(`${first.name} ${shortText(first)}`)
       return
     }
-    const order: any = await api.post('/orders', {
+    const order: any = await postIdempotent('/orders', {
       skuIds: lines.value.map(l => l.skuId),
       remark: remark.value || undefined,
       receiverName: selected.value?.receiverName,
@@ -269,7 +269,7 @@ async function submit() {
       receiverAddress: addressText.value || undefined,
       userCouponId: couponId.value || undefined,
       pointsUsed: usePoints.value ? normalizePoints(pointsUsed.value, pointsRate.value) : undefined,
-    })
+    }, idemScope.checkout)
     showToast('下单成功，请支付')
     router.replace(`/pay/${order.orderId}`)
   } finally {

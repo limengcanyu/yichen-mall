@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
-import { api, orderCommentState, orderTraces, refundReturnTraces } from '../api'
+import { api, idemScope, orderCommentState, orderTraces, postIdempotent, refundReturnTraces } from '../api'
 import OrderInvoiceCard from '../components/OrderInvoiceCard.vue'
 import { formatPrice } from '../utils/money'
 import { refundedFreightText } from '../utils/freight'
@@ -376,12 +376,12 @@ async function submitRefund() {
       showToast(reasonRequiredNotice(refundType.value))
       return
     }
-    await api.post(`/orders/${route.params.id}/refunds`, {
+    await postIdempotent(`/orders/${route.params.id}/refunds`, {
       type: refundType.value,
       items: toRefundPayload(selection.value, targets),
       ...reasonField,
       description: refundDesc.value || undefined,
-    })
+    }, idemScope.refund(String(route.params.id)))
     refundVisible.value = false
     const doneText =
       refundType.value === REFUND_TYPE_EXCHANGE

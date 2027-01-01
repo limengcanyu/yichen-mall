@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { api } from '../api'
+import { api, idemScope, postIdempotent } from '../api'
 import { formatPrice } from '../utils/money'
 import { loadCart } from '../stores/cart'
 
@@ -33,10 +33,11 @@ async function pay() {
   }
   paying.value = true
   try {
-    const pay: any = await api.post('/payments', {
-      orderId: Number(route.params.orderId),
+    const orderId = Number(route.params.orderId)
+    const pay: any = await postIdempotent('/payments', {
+      orderId,
       channel: channel.value,
-    })
+    }, idemScope.pay(orderId))
     await api.post(`/payments/${pay.payNo}/confirm`)
     showToast('支付成功')
     await loadCart()

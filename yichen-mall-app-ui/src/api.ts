@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { showToast } from 'vant'
+import { idempotencyKey, idempotencyHeaders, releaseIdempotencyKey } from './utils/idempotency'
 import { jwtExp } from './utils/jwt'
 import {
   type ShopOption,
@@ -42,6 +43,49 @@ api.interceptors.request.use(cfg => {
   if (tenantCode) cfg.headers['X-Tenant-Code'] = tenantCode
   return cfg
 })
+
+/**
+ * 带幂等键的写请求（M90）。
+ *
+ * <p>同一 scope 复用同一个键：连点、超时重试都算一次操作，后端只会执行一次；成功后调用
+ * {@link releaseIdempotencyKey} 作废，下一次点击才是新操作。四个必带键的端点：
+ * 下单、发起支付、申请售后、领取优惠券。
+ */
+export async function postIdempotent<T = any>(url: string, body: any, scope: string): Promise<T> {
+  try {
+    const data: T = await (api.post(url, body, { headers: idempotencyHeaders(scope) }) as any)
+    releaseIdempotencyKey(scope)
+    return data
+  } catch (e: any) {
+    // 业务失败（数字 code，非 409）：后端已释放占位，这次意图结束，下次点击换新键
+    // 409：同键正在处理中被别的请求体占用 —— 键必须留着，用户重试仍是同一次操作
+    // 网络错误（字符串 code）：结果未知，键留着，重试走幂等
+    if (typeof e?.code === 'number' && e.code !== 409) releaseIdempotencyKey(scope)
+    throw e
+  }
+}
+
+/** 领取优惠券后作废该券的键，用户「再点一次」是新意图（后端仍会按一券一张拒掉） */
+export function releaseClaimKey(couponId: number | string): void {
+  releaseIdempotencyKey(scopeOfClaim(couponId))
+}
+
+function scopeOfClaim(couponId: number | string): string {
+  return `coupon:claim:${couponId}`
+}
+
+/** 幂等键 scope 的唯一拼法，页面与 api 层共用，避免两处各写一份字符串 */
+export const idemScope = {
+  checkout: 'order:checkout',
+  pay: (orderId: number | string) => `pay:${orderId}`,
+  refund: (orderId: number | string) => `refund:${orderId}`,
+  claim: scopeOfClaim,
+}
+
+/** 当前 scope 的键（调试与单测用） */
+export function idemKeyOf(scope: string): string {
+  return idempotencyKey(scope)
+}
 
 /** 店铺被停用/删除时的兜底回调（由 App 注册：清本地选择并重弹选店） */
 let shopUnavailableHandler: (() => void) | null = null
@@ -379,7 +423,7 @@ export function mallCoupons(): Promise<any[]> {
 
 /** 领取优惠券，返回用户券（含 userCouponId、expireAt）。 */
 export function claimCoupon(couponId: number | string): Promise<any> {
-  return api.post(`/coupons/${couponId}/claim`) as any
+  return postIdempotent(`/coupons/${couponId}/claim`, undefined, idemScope.claim(couponId))
 }
 
 /** 我的优惠券；status 0 未使用 / 1 已使用 / 2 已过期，留空返回全部。 */
