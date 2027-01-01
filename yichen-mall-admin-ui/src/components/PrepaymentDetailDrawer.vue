@@ -30,6 +30,7 @@
             <div class="money-value">{{ balanceTextOf(row) }}</div>
             <div class="muted money-sub">
               总额 {{ moneyText(row.amount) }} − 已冲抵 {{ moneyText(row.usedAmount) }}
+              − 已退回 {{ moneyText(row.refundedAmount) }}
             </div>
           </div>
         </div>
@@ -42,10 +43,16 @@
             <span class="muted">已冲抵</span><b class="used">{{ moneyText(row.usedAmount) }}</b>
           </div>
           <div class="money-cell">
-            <span class="muted">可用余额</span><b class="balance">{{ balanceTextOf(row) }}</b>
+            <span class="muted">已退回</span><b class="refunded">{{ moneyText(row.refundedAmount) }}</b>
+          </div>
+          <div class="money-cell">
+            <span class="muted">可退余额</span><b class="balance">{{ moneyText(refundableOf(row)) }}</b>
           </div>
           <div class="money-cell">
             <span class="muted">冲抵笔数</span><b>{{ row.applyCount }} 笔</b>
+          </div>
+          <div class="money-cell">
+            <span class="muted">退回笔数</span><b>{{ row.refundCount }} 笔</b>
           </div>
         </div>
 
@@ -55,6 +62,10 @@
           :stroke-width="8"
           class="progress"
         />
+
+        <div v-if="row.status === STATUS_REFUNDED" class="banner ok">
+          已全部退回：这条预付挂在供应商那儿的钱已经收回账户，余额归零，不能再冲抵也不能再退回。
+        </div>
 
         <div v-if="row.status === STATUS_VOIDED" class="banner warn">
           已作废（{{ dateTimeText(row.voidedAt) }}）：{{ row.voidReason || '未填原因' }}。
@@ -97,6 +108,66 @@
             </el-table-column>
             <el-table-column label="撤销时间" width="140">
               <template #default="{ row: apply }">{{ dateTimeText(apply.paymentVoidedAt) }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
+
+        <div class="block">
+          <div class="block-head">
+            <span class="block-title">退回记录（{{ detail?.refunds.length ?? 0 }} 笔）</span>
+            <span class="muted">撤销的退回也列出来，但不计入已退回、也不进账户余额</span>
+          </div>
+          <el-table
+            :data="detail?.refunds ?? []"
+            row-key="id"
+            size="small"
+            empty-text="还没有登记过退回"
+          >
+            <el-table-column label="退回单号" min-width="150">
+              <template #default="{ row: refund }">
+                <span class="yc-mono">{{ refund.refundNo }}</span>
+                <div v-if="refund.status === REFUND_STATUS_VOIDED" class="sub-line up">已撤销</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="退回金额" width="120" align="right">
+              <template #default="{ row: refund }">
+                <span :class="{ 'voided-text': refund.status === REFUND_STATUS_VOIDED }">
+                  {{ moneyText(refund.amount) }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="退回日期" width="104">
+              <template #default="{ row: refund }">{{ dateText(refund.refundDate) }}</template>
+            </el-table-column>
+            <el-table-column label="账户" min-width="120">
+              <template #default="{ row: refund }">{{ refund.accountName || '未归户' }}</template>
+            </el-table-column>
+            <el-table-column label="方式" width="90" prop="methodLabel" />
+            <el-table-column label="状态" width="86">
+              <template #default="{ row: refund }">
+                <el-tag size="small" :type="refundStatusTagTypeOf(refund.status)" effect="light">
+                  {{ refundStatusLabelOf(refund.status) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="76" align="right">
+              <template #default="{ row: refund }">
+                <el-tooltip
+                  v-if="refund.status === REFUND_STATUS_VOIDED"
+                  content="已撤销的退回不能重复撤销"
+                  placement="top"
+                >
+                  <span class="disabled-link">撤销</span>
+                </el-tooltip>
+                <el-button
+                  v-else
+                  link
+                  type="danger"
+                  @click.stop="voidRefund(refund as PrepaymentRefund)"
+                >
+                  撤销
+                </el-button>
+              </template>
             </el-table-column>
           </el-table>
         </div>
@@ -146,25 +217,54 @@
     <template #footer>
       <div class="footer">
         <span class="muted">单号生成后不可修改</span>
-        <el-button @click="emit('update:modelValue', false)">关闭</el-button>
+        <div class="footer-actions">
+          <el-tooltip
+            v-if="row && !canRefundOf(row)"
+            :content="refundBlockReasonOf(row) || '不可退回'"
+            placement="top"
+          >
+            <span class="disabled-btn">登记退回</span>
+          </el-tooltip>
+          <el-button v-else type="primary" plain :disabled="!row" @click="refunding = true">
+            登记退回
+          </el-button>
+          <el-button @click="emit('update:modelValue', false)">关闭</el-button>
+        </div>
       </div>
     </template>
+
   </el-drawer>
+
+  <PrepaymentRefundDrawer v-model="refunding" :prepayment="row" @saved="onRefundSaved" />
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { adminPrepaymentDetail, adminPrepaymentVoid, type PrepaymentDetail } from '../api'
-import { dateTimeText, moneyText } from '../utils/payable'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  adminPrepaymentDetail,
+  adminPrepaymentRefundVoid,
+  adminPrepaymentVoid,
+  type PrepaymentDetail,
+  type PrepaymentRefund,
+} from '../api'
+import { dateText, dateTimeText, moneyText } from '../utils/payable'
+import {
+  REFUND_STATUS_VOIDED,
+  STATUS_REFUNDED,
   STATUS_USED_UP,
   STATUS_VOIDED,
   balanceTextOf,
+  canRefundOf,
   canVoidOf,
+  refundBlockReasonOf,
+  refundStatusLabelOf,
+  refundStatusTagTypeOf,
+  refundableOf,
   usedPercentOf,
   statusTagTypeOf,
 } from '../utils/prepayment'
+import PrepaymentRefundDrawer from './PrepaymentRefundDrawer.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -181,6 +281,7 @@ const detail = ref<PrepaymentDetail | null>(null)
 const voiding = ref(false)
 const voidReason = ref('')
 const voidSaving = ref(false)
+const refunding = ref(false)
 
 const row = ref<PrepaymentDetail['prepayment'] | null>(null)
 
@@ -191,6 +292,7 @@ async function load() {
   loading.value = true
   voiding.value = false
   voidReason.value = ''
+  refunding.value = false
   try {
     const data = await adminPrepaymentDetail(props.prepaymentId)
     detail.value = data
@@ -226,6 +328,52 @@ async function doVoid() {
   } finally {
     voidSaving.value = false
   }
+}
+
+/** 弹窗收撤销原因：取消返回 null（调用方直接退出，不提示）。 */
+async function askVoidReason(refund: PrepaymentRefund): Promise<string | null> {
+  try {
+    const result = await ElMessageBox.prompt(
+      `撤销 ${refund.refundNo}（${moneyText(refund.amount)}）后，这笔钱会重新挂回这张预付单上。`,
+      '撤销退回',
+      {
+        confirmButtonText: '确认撤销',
+        cancelButtonText: '取消',
+        inputPlaceholder: '请填写撤销原因（≤100 字）',
+        inputValidator: (value: string) => {
+          const text = (value ?? '').trim()
+          if (!text) {
+            return '请填写撤销原因'
+          }
+          return text.length <= 100 ? true : '撤销原因最多 100 字'
+        },
+      },
+    )
+    return (result.value ?? '').trim()
+  } catch {
+    return null
+  }
+}
+
+/** 撤销退回：必须填原因，撤销后余额与状态由后端回算，前端只重拉详情。 */
+async function voidRefund(refund: PrepaymentRefund) {
+  const reason = await askVoidReason(refund)
+  if (reason === null) {
+    return
+  }
+  try {
+    await adminPrepaymentRefundVoid(refund.id, reason)
+    ElMessage.success(`已撤销退回 ${refund.refundNo}`)
+    emit('changed')
+    await load()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '撤销退回失败')
+  }
+}
+
+function onRefundSaved() {
+  emit('changed')
+  void load()
 }
 
 defineExpose({ load })
@@ -277,7 +425,7 @@ defineExpose({ load })
 }
 .money-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin: 14px 0 10px;
 }
@@ -302,6 +450,9 @@ defineExpose({ load })
 .money-cell b.balance {
   color: #059669;
 }
+.money-cell b.refunded {
+  color: #2563eb;
+}
 .progress {
   margin: 4px 0 14px;
 }
@@ -315,6 +466,11 @@ defineExpose({ load })
   background: #fffbeb;
   color: #b45309;
   border: 1px solid #fde68a;
+}
+.banner.ok {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
 }
 .block {
   margin-top: 14px;
@@ -390,5 +546,21 @@ defineExpose({ load })
   justify-content: space-between;
   gap: 12px;
   font-size: 12px;
+}
+.footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.disabled-btn {
+  padding: 0 12px;
+  color: #cbd5e1;
+  font-size: 12px;
+  cursor: not-allowed;
+}
+.disabled-link {
+  color: #cbd5e1;
+  font-size: 12px;
+  cursor: not-allowed;
 }
 </style>

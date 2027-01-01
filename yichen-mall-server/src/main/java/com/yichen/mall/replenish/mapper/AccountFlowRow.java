@@ -4,13 +4,13 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * 账户流水行（M72 起、M73 扩为三来源、M74 扩到四来源、M84 扩到五来源）。
+ * 账户流水行（M72 起、M73 扩为三来源、M74 扩到四来源、M84 扩到五来源、M85 扩到六来源）。
  *
- * <p>五个来源共用一行结构：{@code source} 1 回款 / 2 采购付款 / 3 费用 / 4 转账 / 5 预付；
+ * <p>六个来源共用一行结构：{@code source} 1 回款 / 2 采购付款 / 3 费用 / 4 转账 / 5 预付 / 7 预付退回；
  * {@code method} 是来源内的分类码（付款方式 / 费用科目，回款与转账为 null，渠道看 {@code channel}）；
  * {@code direction} 1 流入 / 2 流出。<b>含已撤销行</b>——撤销也要在流水里，否则账面差额查不出原因。
  *
- * <p>{@link #UNION_SQL} 是列表与计数共用的唯一一份四支合并语句（改口径只改这里），
+ * <p>{@link #UNION_SQL} 是列表与计数共用的唯一一份六支合并语句（改口径只改这里），
  * 外层再套区间 / 来源过滤与分页。列顺序必须与 {@code selectFlows} 的映射一致。
  */
 public record AccountFlowRow(
@@ -37,6 +37,13 @@ public record AccountFlowRow(
     public static final int SOURCE_TRANSFER = 4;
     /** 预付支出（M84）：登记预付那一刻的钱出去；付款冲抵不再产生一条流水。 */
     public static final int SOURCE_PREPAYMENT = 5;
+    /**
+     * 预付退回（M85）：供应商把钱退回来，<b>流入</b>。
+     *
+     * <p>编号取 7 而不是 6：6 在 {@code selectRangeBreakdown}（结账快照）里已经是「预付支出」，
+     * 两处编号必须能对上，否则结账期末与日记账期末会算错来源。
+     */
+    public static final int SOURCE_PREPAYMENT_REFUND = 7;
 
     public static final int DIRECTION_IN = 1;
     public static final int DIRECTION_OUT = 2;
@@ -47,6 +54,7 @@ public record AccountFlowRow(
      * <p>回款金额同样走 {@code GREATEST(amount − refunded_amount, 0)}，与余额口径同一算式；
      * 付款的 {@code item_count} 是冲销的到货单数，其余来源恒 0。
      * 转账一行按「本账户是转出还是转入」定 direction，{@code party_id/party_name} 落<b>对方账户</b>。
+     * 预付退回一行恒为流入（{@code direction = 1}），{@code status} 是退回单自己的 0 有效 / 1 已撤销。
      */
     public static final String UNION_SQL = """
             SELECT 1 AS source, r.id AS ref_id, r.pay_no AS ref_no, r.pay_time AS occurred_at,
@@ -107,5 +115,15 @@ public record AccountFlowRow(
                    pp.remark AS remark, 0 AS item_count
             FROM pms_prepayment pp
             WHERE pp.deleted = 0 AND pp.account_id = #{accountId}
+            UNION ALL
+            SELECT 7 AS source, rf.id AS ref_id, rf.refund_no AS ref_no,
+                   CAST(rf.refund_date AS DATETIME) AS occurred_at,
+                   1 AS direction, rf.amount AS amount,
+                   rf.supplier_id AS party_id, rf.supplier_name AS party_name, rf.method AS method,
+                   NULL AS channel, rf.status AS status, rf.voided_at AS voided_at,
+                   rf.void_reason AS void_reason, rf.account_name AS account_name,
+                   CONCAT('预付退回 ', rf.prepay_no) AS remark, 0 AS item_count
+            FROM pms_prepayment_refund rf
+            WHERE rf.deleted = 0 AND rf.account_id = #{accountId}
             """;
 }

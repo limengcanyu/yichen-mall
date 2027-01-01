@@ -4,20 +4,29 @@ import {
   ALL_STATUS,
   PREPAYMENT_STATUS_TABS,
   PREPAY_METHOD_OPTIONS,
+  REFUND_STATUS_VOIDED,
   STATUS_ACTIVE,
+  STATUS_REFUNDED,
   STATUS_USED_UP,
   STATUS_VOIDED,
   applyCapOf,
   applyErrorOf,
   applyHintOf,
   balanceTextOf,
+  canRefundOf,
   canVoidOf,
   cashAmountOf,
   kpiCardsOf,
   optionLabelOf,
+  refundBlockReasonOf,
+  refundMathTextOf,
+  refundStatusLabelOf,
+  refundStatusTagTypeOf,
+  refundableOf,
   statusParamOf,
   statusTagTypeOf,
   usedPercentOf,
+  validateRefundOf,
   voidBlockReasonOf,
 } from './prepayment'
 
@@ -29,7 +38,9 @@ function row(over: Partial<PrepaymentRow> = {}): PrepaymentRow {
     supplierName: '华东数码供应链',
     amount: 2000,
     usedAmount: 0,
+    refundedAmount: 0,
     balance: 2000,
+    refundable: 2000,
     payDate: '2026-12-31',
     accountId: 3,
     accountName: '招商银行基本户',
@@ -43,14 +54,21 @@ function row(over: Partial<PrepaymentRow> = {}): PrepaymentRow {
     createdBy: 'admin',
     createdAt: '2026-12-31T10:00:00',
     applyCount: 0,
+    refundCount: 0,
     ...over,
   }
 }
 
 describe('预付：页签与来源', () => {
-  it('状态页签四个、顺序固定', () => {
-    expect(PREPAYMENT_STATUS_TABS.map(x => x.value)).toEqual([ALL_STATUS, 1, 2, 3])
-    expect(PREPAYMENT_STATUS_TABS.map(x => x.label)).toEqual(['全部', '有效', '已用完', '已作废'])
+  it('状态页签五个、顺序固定：已退回排在已作废前', () => {
+    expect(PREPAYMENT_STATUS_TABS.map(x => x.value)).toEqual([ALL_STATUS, 1, 2, 4, 3])
+    expect(PREPAYMENT_STATUS_TABS.map(x => x.label)).toEqual([
+      '全部',
+      '有效',
+      '已用完',
+      '已退回',
+      '已作废',
+    ])
   })
 
   it('全部不往接口传状态', () => {
@@ -156,24 +174,103 @@ describe('预付：付款冲抵的两层上限', () => {
   })
 })
 
-describe('预付：KPI 五数', () => {
+describe('预付：退回口径（M85）', () => {
+  it('状态标签色：已退回用蓝，与「有效」区分', () => {
+    expect(statusTagTypeOf(STATUS_ACTIVE)).toBe('success')
+    expect(statusTagTypeOf(STATUS_USED_UP)).toBe('info')
+    expect(statusTagTypeOf(STATUS_REFUNDED)).toBe('primary')
+    expect(statusTagTypeOf(STATUS_VOIDED)).toBe('warning')
+  })
+
+  it('退回单状态文案与色：0 有效绿、1 已撤销灰', () => {
+    expect(refundStatusLabelOf(0)).toBe('有效')
+    expect(refundStatusLabelOf(REFUND_STATUS_VOIDED)).toBe('已撤销')
+    expect(refundStatusTagTypeOf(0)).toBe('success')
+    expect(refundStatusTagTypeOf(REFUND_STATUS_VOIDED)).toBe('info')
+  })
+
+  it('可退余额作废为 0，其余吃后端 refundable', () => {
+    expect(refundableOf(row({ usedAmount: 500, refundable: 1500 }))).toBe(1500)
+    expect(refundableOf(row({ status: STATUS_VOIDED, refundable: 2000 }))).toBe(0)
+    expect(refundableOf(null)).toBe(0)
+  })
+
+  it('可以退回：有效且还有钱', () => {
+    expect(canRefundOf(row({ usedAmount: 500, refundable: 1500 }))).toBe(true)
+    expect(canRefundOf(row({ usedAmount: 2000, refundable: 0 }))).toBe(false)
+  })
+
+  it('已全部退回与已作废都不能再退回，文案与后端一致', () => {
+    expect(canRefundOf(row({ status: STATUS_REFUNDED, refundable: 0 }))).toBe(false)
+    expect(refundBlockReasonOf(row({ status: STATUS_REFUNDED, refundable: 0 })))
+      .toBe('这张预付单已经全部退回，没有可退余额')
+    expect(refundBlockReasonOf(row({ status: STATUS_VOIDED }))).toBe('这张预付单已作废，不能退回')
+    expect(refundBlockReasonOf(row({ usedAmount: 2000, refundable: 0 })))
+      .toBe('这张预付单已全部冲抵，没有可退余额')
+    expect(refundBlockReasonOf(row({ usedAmount: 500, refundable: 1500 }))).toBeNull()
+  })
+
+  it('有退回记录的单不能作废（作废收紧）', () => {
+    expect(canVoidOf(row({ refundedAmount: 300, refundable: 1700 }))).toBe(false)
+    expect(voidBlockReasonOf(row({ refundedAmount: 300, refundable: 1700 })))
+      .toBe('这张预付单已经登记过退回，不能作废（请先撤销退回）')
+  })
+
+  it('退回金额校验：0、超可退、未来日期、早于预付日、正常', () => {
+    const target = row({ usedAmount: 500, refundable: 1500 })
+    expect(validateRefundOf(target, 0, '2026-12-31', '2027-01-01')).toBe('退回金额必须大于 0')
+    expect(validateRefundOf(target, 1600, '2026-12-31', '2027-01-01')).toBe(
+      '退回金额超过可退余额：「PP20261231000001」可退 ¥1,500.00，本次退回 ¥1,600.00',
+    )
+    expect(validateRefundOf(target, 200, '', '2027-01-01')).toBe('请选择退回日期')
+    expect(validateRefundOf(target, 200, '2027-01-02', '2027-01-01')).toBe('退回日期不能晚于今天')
+    expect(validateRefundOf(target, 200, '2026-12-30', '2027-01-01'))
+      .toBe('退回日期不能早于预付日期 2026-12-31')
+    expect(validateRefundOf(target, 200, '2026-12-31', '2027-01-01')).toBeNull()
+    expect(validateRefundOf(target, 1500, '2026-12-31', '2027-01-01')).toBeNull()
+  })
+
+  it('四格算式文案：总额 − 已冲抵 − 已退回 = 可退', () => {
+    expect(refundMathTextOf(row({ usedAmount: 500, refundedAmount: 300, refundable: 1200 })))
+      .toBe('总额 ¥2,000.00 − 已冲抵 ¥500.00 − 已退回 ¥300.00 = 可退 ¥1,200.00')
+    expect(refundMathTextOf(null)).toBe('—')
+  })
+})
+
+describe('预付：KPI 六数', () => {
   const totals: PrepaymentTotals = {
     totalAmount: 3000,
     usedAmount: 1500,
-    balance: 1500,
+    refundedAmount: 500,
+    balance: 1000,
     activeCount: 2,
     monthAmount: 2000,
   }
 
-  it('五张卡顺序与文案固定', () => {
+  it('六张卡顺序与文案固定（已退回插在可用余额前）', () => {
     const cards = kpiCardsOf(totals)
-    expect(cards.map(x => x.label)).toEqual(['有效预付总额', '已冲抵', '可用余额', '有效预付单', '本月新增'])
-    expect(cards.map(x => x.value)).toEqual(['¥3,000.00', '¥1,500.00', '¥1,500.00', '2 张', '¥2,000.00'])
+    expect(cards.map(x => x.label)).toEqual([
+      '有效预付总额',
+      '已冲抵',
+      '已退回',
+      '可用余额',
+      '有效预付单',
+      '本月新增',
+    ])
+    expect(cards.map(x => x.value)).toEqual([
+      '¥3,000.00',
+      '¥1,500.00',
+      '¥500.00',
+      '¥1,000.00',
+      '2 张',
+      '¥2,000.00',
+    ])
   })
 
-  it('五数缺失时给 0 而不是塌掉', () => {
+  it('六数缺失时给 0 而不是塌掉', () => {
     const cards = kpiCardsOf(null)
     expect(cards[0].value).toBe('—')
-    expect(cards[3].value).toBe('0 张')
+    expect(cards[2].value).toBe('—')
+    expect(cards[4].value).toBe('0 张')
   })
 })

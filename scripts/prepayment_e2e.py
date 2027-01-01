@@ -1,29 +1,36 @@
 #!/usr/bin/env python3
-"""M84 供应商预付与付款冲抵回归（第 59 套，接口层）。
+"""M84 供应商预付与付款冲抵 + M85 预付款退回回归（第 59 套，接口层）。
 
 覆盖：
   登记   —— 单号 PP+yyyyMMdd+6 位、供应商/账户名称快照、金额 > 0 且两位小数、
             日期不晚于今天、备注 ≤200、方式 1/2/3、供应商不存在、账户不存在/停用
-  余额   —— 七来源现算：登记预付让账户余额减少（资金一次出去）、付款冲抵不改余额、
-            作废未冲抵的预付让余额回升、撤销付款让预付余额归还
-  冲抵   —— 同供应商、≤ 预付余额、≤ 本次付款总额、两字段同给同不给、
-            用尽自动转「已用完」、撤销付款后回「有效」、已作废不可用
-  作废   —— 仅 usedAmount = 0 可作废（已冲抵报「这张预付单已经冲抵过付款」）、原因必填 ≤100、
+  余额   —— 八来源现算：登记预付让账户余额减少（资金一次出去）、付款冲抵不改余额、
+            作废未冲抵的预付让余额回升、撤销付款让预付余额归还、退回让余额流入
+  冲抵   —— 同供应商、≤ amount − refunded（退过的钱不能再冲）、≤ 本次付款总额、
+            两字段同给同不给、用尽自动转「已用完」、撤销付款后回「有效」、已作废不可用
+  作废   —— 仅 usedAmount = 0 且 refundedAmount = 0 可作废、原因必填 ≤100、
             重复作废幂等、作废后不在 options
+  退回   —— M85：单号 PR+yyyyMMdd+6 位、金额 > 0 两位小数、≤ 可退余额（文案带单号与两数）、
+            日期不晚于今天且不早于预付日期、账户快照、可退 = amount − used − refunded 现算、
+            全退追平转「已退回」、撤销退回额度回落且状态回「有效」、撤销原因必填 ≤100、
+            重复撤销幂等、已作废不能退回、已退回不能再退也不能作废
   列表   —— keyword 匹配单号与供应商名、供应商/状态/日期筛选、非法日期「日期格式不正确」、
-            KPI 五数不受筛选影响、供应商级 summary 与合计
-  流水   —— 账户流水新增 source=5「预付支出」（direction=2 流出）、source 过滤、区间 prepaidTotal
-  结账   —— 已结账期的预付被拒、结账快照 prepaid_amount 列（导出 16 列由第 51 套守）
-  导出   —— 11 列 CSV + BOM、表头固定、金额两位小数、关键词过滤
-  清场   —— 预付/冲抵/付款/到货/补货/规则/账户/供应商全删，SKU 供应商与成本价与库存还原，
-            汇总五数与基线深度相等
+            KPI 六数不受筛选影响、供应商级 summary 与合计
+  流水   —— 账户流水 source=5「预付支出」（流出）与 source=7「预付退回」（流入）、
+            source 过滤、区间 prepaidTotal / refundedTotal
+  结账   —— 已结账期的预付与退回被拒、结账快照 prepaid_amount 与 prepaid_refund_amount 列
+            （导出 17 列由第 51 套守）
+  导出   —— 14 列 CSV + BOM、表头固定、金额两位小数、关键词过滤
+  清场   —— 预付/退回单/冲抵/付款/到货/补货/规则/账户/供应商全删，
+            SKU 供应商与成本价与库存还原，汇总六数与基线深度相等
 
 口径：
-  本套自建 1 家供应商、1 个账户与 4 张预付单，再借 1 家演示供应商建 1 张跨店预付单，
-  金额全部由本套控制，所以账户余额、KPI、流水合计一律「与本套基线做差」断言。
+  本套自建 1 家供应商、1 个账户与 6 张预付单（P6 专用于退回），
+  再借 1 家演示供应商建 1 张跨店预付单，金额全部由本套控制，
+  所以账户余额、KPI、流水合计一律「与本套基线做差」断言。
 
 前置：
-    ./scripts/dev.sh start && bash scripts/dev.sh rebuild app   # 需含 V60 与 /api/admin/prepayments
+    ./scripts/dev.sh start && bash scripts/dev.sh rebuild app   # 需含 V61 与退回端点
     bash scripts/dev.sh demo && bash scripts/demo-seed.sh
     export YICHEN_ADMIN_PASSWORD=...                # 初始管理员密码（不写入仓库）
 可选：
@@ -54,7 +61,7 @@ TAG = f"{int(time.time()) % 100000:05d}{random.randint(10, 99)}"
 ADMIN = ""
 _PHONE_SEQ = 0
 
-KPI_MONEY_KEYS = ["totalAmount", "usedAmount", "balance", "monthAmount"]
+KPI_MONEY_KEYS = ["totalAmount", "usedAmount", "refundedAmount", "balance", "monthAmount"]
 KPI_INT_KEYS = ["activeCount"]
 
 
@@ -242,6 +249,30 @@ def prepay_export(supplier_id=None, status=None, date_from=None, date_to=None, k
     return get_bytes(path, token=ADMIN)
 
 
+def prepay_refund(prepay_id, body, token=None):
+    return call("POST", f"/api/admin/prepayments/{prepay_id}/refunds", body,
+                token if token is not None else ADMIN)
+
+
+def prepay_refunds(prepay_id, token=None):
+    return call("GET", f"/api/admin/prepayments/{prepay_id}/refunds", None,
+                token if token is not None else ADMIN)
+
+
+def refund_void(refund_id, reason, token=None):
+    return call("POST", f"/api/admin/prepayment-refunds/{refund_id}/void", {"reason": reason},
+                token if token is not None else ADMIN)
+
+
+def refund_body(amount, refund_date, account_id=None, method=1, remark=None):
+    body = {"amount": amount, "refundDate": refund_date, "method": method}
+    if account_id is not None:
+        body["accountId"] = account_id
+    if remark is not None:
+        body["remark"] = remark
+    return body
+
+
 def body_of(supplier_id, amount, pay_date, method=1, account_id=None, remark=None):
     body = {"supplierId": supplier_id, "amount": amount, "payDate": pay_date, "method": method}
     if account_id is not None:
@@ -404,7 +435,7 @@ def main():
     st, r = prepay_summary()
     base = data_of((st, r)) or {}
     base_totals = kpi_of(base)
-    check("基线：预付汇总可读且五数齐全",
+    check("基线：预付汇总可读且六数齐全",
           st == 200 and all(key in (base.get("totals") or {}) for key in KPI_MONEY_KEYS + KPI_INT_KEYS),
           base.get("totals"))
     check("基线：合计 = 各供应商行累加",
@@ -785,6 +816,172 @@ def main():
         st, r = prepay_void(p3["id"], f"仍然作废 {TAG}")
         check("作废的预付再次作废仍幂等", code_of((st, r)) == 0, f"{st} {r}")
 
+        # ---------- 12.5 退回（M85） ----------
+        st, r = prepay_create(prepay_body(sup, "1000.00", str(today), account_id=acc_id,
+                                         remark=f"预付戊 退回用 {TAG}"))
+        p6 = data_of((st, r)) or {}
+        check("登记 P6 1000.00（退回用）成功", code_of((st, r)) == 0 and p6.get("id"),
+              f"{code_of((st, r))} {msg_of((st, r))}")
+        if p6.get("id"):
+            prepay_ids.append(p6["id"])
+        else:
+            sys.exit("P6 登记失败，退回用例无法继续")
+
+        def acc_balance():
+            pair = account_detail(acc_id)
+            return money(((data_of(pair) or {}).get("account") or {}).get("balance"))
+
+        check("登记 P6 后账户余额 4200 − 1000 = 3200",
+              acc_balance() == Decimal("3200.00"), acc_balance())
+
+        st, r = prepay_refund(p6["id"], refund_body("100.00", str(today)), token=member)
+        check("会员登记退回 403", st == 403, st)
+        st, r = prepay_refund(999999999, refund_body("100.00", str(today)))
+        check("退回不存在的预付单报「预付单不存在或已删除」",
+              code_of((st, r)) == 1000 and "预付单不存在或已删除" in msg_of((st, r)), f"{st} {r}")
+        st, r = prepay_refund(p3["id"], refund_body("100.00", str(today)))
+        check("已作废的预付不能退回（「这张预付单已作废，不能退回」）",
+              code_of((st, r)) == 1000 and "这张预付单已作废，不能退回" in msg_of((st, r)),
+              f"{st} {r}")
+        st, r = prepay_refund(p6["id"], refund_body("0", str(today)))
+        check("退回金额 0 被拒（「退回金额必须大于 0」）",
+              code_of((st, r)) == 400 and "退回金额必须大于 0" in msg_of((st, r)), f"{st} {r}")
+        st, r = prepay_refund(p6["id"], refund_body("1.005", str(today)))
+        check("退回三位小数被拒且不四舍五入（「退回金额最多两位小数」）",
+              code_of((st, r)) == 400 and "退回金额最多两位小数" in msg_of((st, r)), f"{st} {r}")
+        st, r = prepay_refund(p6["id"], refund_body("1000.01", str(today)))
+        check("退回金额超可退余额报「可退 1000.00，本次退回 1000.01」",
+              code_of((st, r)) == 1000 and "退回金额超过可退余额" in msg_of((st, r))
+              and "可退 1000.00" in msg_of((st, r)) and "本次退回 1000.01" in msg_of((st, r)),
+              f"{st} {r}")
+        st, r = prepay_refund(p6["id"], refund_body("100.00", add_days(today, 1)))
+        check("退回日期晚于今天被拒（「退回日期不能晚于今天」）",
+              code_of((st, r)) == 1000 and "退回日期不能晚于今天" in msg_of((st, r)), f"{st} {r}")
+        st, r = prepay_refund(p6["id"], refund_body("100.00", add_days(today, -1)))
+        check("退回日期早于预付日期被拒",
+              code_of((st, r)) == 1000 and f"退回日期不能早于预付日期 {today}" in msg_of((st, r)),
+              f"{st} {r}")
+        st, r = prepay_refund(p6["id"], refund_body("100.00", str(today), remark="备" * 201))
+        check("退回备注 201 字被拒（「备注最多 200 字」）",
+              code_of((st, r)) == 400 and "备注最多 200 字" in msg_of((st, r)), f"{st} {r}")
+        st, r = prepay_refund(p6["id"], refund_body("100.00", str(today), account_id=999999999))
+        check("收款账户不存在被拒",
+              code_of((st, r)) == 1000 and "不存在" in msg_of((st, r)), f"{st} {r}")
+
+        st, r = prepay_refund(p6["id"], refund_body("400.00", str(today), account_id=acc_id,
+                                                    remark=f"部分退回 {TAG}"))
+        rf1 = data_of((st, r)) or {}
+        check("退回 P6 400.00 成功、单号形如 PR+yyyyMMdd+6 位",
+              code_of((st, r)) == 0 and len(str(rf1.get("refundNo") or "")) == 16
+              and str(rf1.get("refundNo") or "").startswith("PR" + str(today).replace("-", "")),
+              (code_of((st, r)), rf1.get("refundNo"), msg_of((st, r))))
+        check("退回单落账户名快照、状态「有效」",
+              rf1.get("accountName") == f"预付e2e账户 {TAG}" and rf1.get("status") == 0
+              and rf1.get("prepayNo") == p6.get("prepayNo"),
+              (rf1.get("accountName"), rf1.get("status"), rf1.get("prepayNo")))
+        st, r = prepay_detail(p6["id"])
+        h6 = (data_of((st, r)) or {}).get("prepayment") or {}
+        check("P6 部分退回：已退回 400、可退 600、余额 600、仍「有效」",
+              money(h6.get("refundedAmount")) == Decimal("400.00")
+              and money(h6.get("refundable")) == Decimal("600.00")
+              and money(h6.get("balance")) == Decimal("600.00")
+              and h6.get("status") == 1 and int(h6.get("refundCount") or 0) == 1, h6)
+        st, r = account_detail(acc_id)
+        acc_now = (data_of((st, r)) or {}).get("account") or {}
+        check("退回让账户余额回升（3200 + 400 = 3600）",
+              money(acc_now.get("balance")) == Decimal("3600.00"), acc_now.get("balance"))
+        check("账户「已退回」列 = 400、预付 6800（P1 5000 + P4 800 + P6 1000）",
+              money(acc_now.get("refundedAmount")) == Decimal("400.00")
+              and money(acc_now.get("prepaidAmount")) == Decimal("6800.00"),
+              (acc_now.get("refundedAmount"), acc_now.get("prepaidAmount")))
+        st, r = account_flows(acc_id, source=7)
+        flows7 = data_of((st, r)) or {}
+        rows7 = flows7.get("rows") or []
+        check("账户流水 source=7 回 1 笔「预付退回」",
+              len(rows7) == 1 and rows7[0].get("sourceLabel") == "预付退回"
+              and money(rows7[0].get("amount")) == Decimal("400.00"), rows7)
+        check("退回流水方向流入（direction=1）、refundedTotal = 400",
+              (rows7 or [{}])[0].get("direction") == 1
+              and money(flows7.get("refundedTotal")) == Decimal("400.00"),
+              (flows7.get("refundedTotal"), (rows7 or [{}])[0].get("direction")))
+        st, r = account_flows(acc_id, date_from=opening_date, date_to=str(today))
+        page7 = data_of((st, r)) or {}
+        check("区间合计 refundedTotal = 400、prepaidTotal = 6800",
+              money(page7.get("refundedTotal")) == Decimal("400.00")
+              and money(page7.get("prepaidTotal")) == Decimal("6800.00"),
+              (page7.get("refundedTotal"), page7.get("prepaidTotal")))
+
+        st, r = payment_create(sup, stamp(5), 1, [{"receiptId": receipts["B"]["receiptId"],
+                                                   "amount": Decimal("700.00")}],
+                               account_id=acc_id, prepayment_id=p6["id"], prepaid_amount="700.00")
+        check("退过的钱不能再冲抵（「可用 600.00，本次冲抵 700.00」）",
+              code_of((st, r)) == 1000 and "冲抵金额超过预付余额" in msg_of((st, r))
+              and "可用 600.00" in msg_of((st, r)) and "本次冲抵 700.00" in msg_of((st, r)),
+              f"{st} {r}")
+
+        st, r = prepay_refund(p6["id"], refund_body("600.00", str(today), account_id=acc_id,
+                                                    remark=f"退完 {TAG}"))
+        rf2 = data_of((st, r)) or {}
+        check("退回剩余 600.00 成功", code_of((st, r)) == 0, f"{st} {msg_of((st, r))}")
+        st, r = prepay_detail(p6["id"])
+        h6b = (data_of((st, r)) or {}).get("prepayment") or {}
+        check("P6 全退：已退回 1000、可退 0、状态「已退回」",
+              money(h6b.get("refundedAmount")) == Decimal("1000.00")
+              and money(h6b.get("refundable")) == Decimal("0.00")
+              and h6b.get("status") == 4 and h6b.get("statusLabel") == "已退回", h6b)
+        check("详情退回记录 2 条、按退回日期倒序",
+              len((data_of((st, r)) or {}).get("refunds") or []) == 2,
+              (data_of((st, r)) or {}).get("refunds"))
+        check("全退后账户余额 3600 + 600 = 4200", acc_balance() == Decimal("4200.00"),
+              acc_balance())
+        st, r = prepay_void(p6["id"], f"试图作废退回单 {TAG}")
+        check("登记过退回的预付不能作废（「请先撤销退回」）",
+              code_of((st, r)) == 1000 and "不能作废" in msg_of((st, r))
+              and "请先撤销退回" in msg_of((st, r)), f"{st} {r}")
+        st, r = prepay_refund(p6["id"], refund_body("1.00", str(today)))
+        check("已退回的单再退报「没有可退余额」",
+              code_of((st, r)) == 1000 and "没有可退余额" in msg_of((st, r)), f"{st} {r}")
+        st, r = prepay_options(sup)
+        check("已退回的预付不在 options（可退为 0 不出）",
+              p6["id"] not in [x.get("id") for x in (data_of((st, r)) or [])],
+              [x.get("id") for x in (data_of((st, r)) or [])])
+
+        st, r = refund_void(rf2["id"], "")
+        check("撤销原因为空被拒（「请填写撤销原因」）",
+              code_of((st, r)) == 400 and "请填写撤销原因" in msg_of((st, r)), f"{st} {r}")
+        st, r = refund_void(rf2["id"], "原" * 101)
+        check("撤销原因 101 字被拒（「撤销原因最多 100 字」）",
+              code_of((st, r)) == 400 and "撤销原因最多 100 字" in msg_of((st, r)), f"{st} {r}")
+        st, r = refund_void(999999999, f"撤销 {TAG}")
+        check("撤销不存在的退回单报「退回单不存在或已删除」",
+              code_of((st, r)) == 1000 and "退回单不存在或已删除" in msg_of((st, r)), f"{st} {r}")
+        st, r = refund_void(rf2["id"], f"金额登记错了 {TAG}")
+        rf2v = data_of((st, r)) or {}
+        check("撤销 600 的退回成功：状态「已撤销」、落原因",
+              code_of((st, r)) == 0 and rf2v.get("status") == 1
+              and rf2v.get("voidReason") == f"金额登记错了 {TAG}", (rf2v, msg_of((st, r))))
+        st, r = prepay_detail(p6["id"])
+        h6c = (data_of((st, r)) or {}).get("prepayment") or {}
+        check("撤销后退回额回 400、状态回「有效」",
+              money(h6c.get("refundedAmount")) == Decimal("400.00")
+              and money(h6c.get("refundable")) == Decimal("600.00")
+              and h6c.get("status") == 1, h6c)
+        check("撤销退回让账户余额回落（4200 − 600 = 3600）", acc_balance() == Decimal("3600.00"),
+              acc_balance())
+        st, r = refund_void(rf2["id"], f"再撤销一次 {TAG}")
+        check("重复撤销幂等返回当前单（仍 200 且已撤销）",
+              code_of((st, r)) == 0 and (data_of((st, r)) or {}).get("status") == 1, f"{st} {r}")
+        st, r = prepay_refund(p6["id"], refund_body("600.00", str(today), account_id=acc_id,
+                                                    remark=f"撤销后重录 {TAG}"))
+        check("撤销后可重新登记退回 600", code_of((st, r)) == 0, f"{st} {msg_of((st, r))}")
+        check("P6 回到「已退回」、余额回升到 4200",
+              acc_balance() == Decimal("4200.00"), acc_balance())
+        st, r = prepay_summary()
+        kpi6 = kpi_of(data_of((st, r)))
+        check("KPI 已退回 = 基线 + 1000（P6 两张有效退回）",
+              kpi6["refundedAmount"] == base_totals["refundedAmount"] + Decimal("1000.00"),
+              kpi6["refundedAmount"])
+
         # ---------- 13. 导出 ----------
         st, body, headers = prepay_export(keyword=str(p1.get("prepayNo")))
         check("导出返回 200", st == 200, st)
@@ -795,14 +992,16 @@ def main():
         lines = [x for x in text.lstrip("\ufeff").splitlines() if x.strip()]
         check("关键词导出 1 行数据（表头 + 1）", len(lines) == 2, [x[:40] for x in lines])
         header = lines[0].split(",")
-        check("表头 11 列", len(header) == 11, header)
+        check("表头 14 列（M85 加已退回 / 可退 / 退回笔数）", len(header) == 14, header)
         check("表头列名与顺序固定",
-              header == ["prepayNo", "payDate", "supplierName", "amount", "usedAmount", "balance",
-                         "accountName", "methodLabel", "statusLabel", "remark", "applyCount"],
+              header == ["prepayNo", "payDate", "supplierName", "amount", "usedAmount",
+                         "refundedAmount", "refundable", "balance", "accountName", "methodLabel",
+                         "statusLabel", "remark", "applyCount", "refundCount"],
               header)
         cols = lines[1].split(",")
-        check("导出行含单号与两次金额（11 列）",
-              cols[0] == p1.get("prepayNo") and cols[3] == "5000.00" and len(cols) == 11, cols)
+        check("导出行含单号与三笔金额（14 列）",
+              cols[0] == p1.get("prepayNo") and cols[3] == "5000.00" and cols[5] == "0.00"
+              and len(cols) == 14, cols)
         st, body, headers = prepay_export(date_from="2026-13-01")
         check("导出非法日期报「日期格式不正确」",
               "日期格式不正确" in body.decode("utf-8", "replace"), st)
@@ -820,8 +1019,16 @@ def main():
         st, r = call("GET", f"/api/admin/account-closes/{c1.get('id')}", None, ADMIN)
         items = (data_of((st, r)) or {}).get("items") or []
         item = next((x for x in items if x.get("accountId") == acc_id), {})
-        check("结账快照落预付支出列（P1 5000 + P4 800 = 5800，P3 已作废不计）",
-              money(item.get("prepaidAmount")) == Decimal("5800.00"), item.get("prepaidAmount"))
+        check("结账快照落预付支出列（P1 5000 + P4 800 + P6 1000 = 6800；P6 虽已退回，钱确实出去过）",
+              money(item.get("prepaidAmount")) == Decimal("6800.00"), item.get("prepaidAmount"))
+        check("结账快照落预付退回列（P6 两张有效退回 400 + 600 = 1000）",
+              money(item.get("prepaidRefundAmount")) == Decimal("1000.00"),
+              item.get("prepaidRefundAmount"))
+        check("快照流入含预付退回（inflow = 回款 0 + 转入 0 + 退回 1000）",
+              money(item.get("inflow")) == Decimal("1000.00"), item.get("inflow"))
+        st, r = prepay_refund(p2["id"], refund_body("100.00", str(today), account_id=acc_id))
+        check("已结账期的退回被拒",
+              code_of((st, r)) == 1000 and "已结账" in msg_of((st, r)), f"{st} {r}")
         st, r = close_reopen(c1["id"], f"预付收口反结账 {TAG}")
         check("反结账成功", code_of((st, r)) == 0, f"{st} {r}")
 
@@ -833,7 +1040,8 @@ def main():
         if close_ids:
             for cid in close_ids:
                 close_reopen(cid, "清场反结账")
-        # 先删冲抵明细与关联记录，再删主表
+        # 先删退回单与冲抵明细，再删主表
+        sql_exec(f"delete from pms_prepayment_refund where prepayment_id in ({prepay_in});")
         sql_exec(f"delete from pms_payment_apply where prepayment_id in ({prepay_in}) "
                  f"or payment_id in (select id from pms_payment where supplier_id in ({sup_ids}));")
         sql_exec(f"delete from pms_payment_item where payment_id in "
@@ -869,6 +1077,8 @@ def main():
         if prepay_ids:
             checks.append(all(db_scalar(f"select count(*) from pms_prepayment where id={pid};") == "0"
                               for pid in prepay_ids))
+            checks.append(all(db_scalar(f"select count(*) from pms_prepayment_refund "
+                                        f"where prepayment_id={pid};") == "0" for pid in prepay_ids))
         if supplier_ids:
             checks.append(all(db_scalar(f"select count(*) from pms_supplier where id={sid};") == "0"
                               for sid in supplier_ids))
@@ -879,7 +1089,7 @@ def main():
             checks.append(all(db_scalar(f"select count(*) from pms_replenish_receipt where order_id={oid};")
                               == "0" for oid in created_orders))
         if checks:
-            check("清场：预付 / 供应商 / 账户 / 到货单全删", all(checks), checks)
+            check("清场：预付 / 退回单 / 供应商 / 账户 / 到货单全删", all(checks), checks)
         if skus:
             check("清场：SKU 供应商与库存还原",
                   all(db_scalar(f"select supplier_id from pms_sku where id={sku['id']};")
@@ -887,7 +1097,7 @@ def main():
                       for sku in skus), [sku["old_supplier"] for sku in skus])
         st, r = prepay_summary()
         after = kpi_of(data_of((st, r)))
-        check("清场：汇总五数与基线深度相等", after == base_totals, (after, base_totals))
+        check("清场：汇总六数与基线深度相等", after == base_totals, (after, base_totals))
 
     passed = sum(1 for x in RESULTS if x)
     total = len(RESULTS)

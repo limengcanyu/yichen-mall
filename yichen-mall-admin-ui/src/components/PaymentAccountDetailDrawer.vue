@@ -40,6 +40,9 @@
               <template v-if="(account.prepaidAmount ?? 0) !== 0">
                 − 预付 {{ formatBalance(account.prepaidAmount) }}
               </template>
+              <template v-if="(account.refundedAmount ?? 0) !== 0">
+                + 退回 {{ formatBalance(account.refundedAmount) }}
+              </template>
               <template v-if="(account.transferInAmount ?? 0) !== 0 || (account.transferOutAmount ?? 0) !== 0">
                 · 转入 {{ formatBalance(account.transferInAmount) }} / 转出
                 {{ formatBalance(account.transferOutAmount) }}
@@ -95,7 +98,8 @@
                 {{ formatBalance(flowPage?.receivedTotal) }} / 已付 {{ formatBalance(flowPage?.paidTotal) }} /
                 费用 {{ formatBalance(flowPage?.expenseTotal) }} / 转入
                 {{ formatBalance(flowPage?.transferInTotal) }} / 转出 {{ formatBalance(flowPage?.transferOutTotal) }}
-                / 预付 {{ formatBalance(flowPage?.prepaidTotal) }}
+                / 预付 {{ formatBalance(flowPage?.prepaidTotal) }} / 退回
+                {{ formatBalance(flowPage?.refundedTotal) }}
               </span>
             </div>
 
@@ -247,9 +251,10 @@
 
         <div class="footnote">
           <p>
-            <strong>余额七来源现算</strong>：余额 = 期初 + 回款净额 − 有效付款（现金部分）− 有效费用 − 有效预付
-            + 有效转入 − 有效转出。付款冲抵预付只搬挂账、不重复扣钱（那笔钱在登记预付时就出去了）；
-            撤销付款 / 撤销费用 / 撤销转账 / 作废预付、订单退款都会让余额自动回算；账上不存余额列，也不写反向流水。
+            <strong>余额八来源现算</strong>：余额 = 期初 + 回款净额 − 有效付款（现金部分）− 有效费用 − 有效预付
+            + 有效预付退回 + 有效转入 − 有效转出。付款冲抵预付只搬挂账、不重复扣钱（那笔钱在登记预付时就出去了），
+            退回是钱真回来了所以加项；撤销付款 / 撤销费用 / 撤销转账 / 作废预付 / 撤销退回、订单退款
+            都会让余额自动回算；账上不存余额列，也不写反向流水。
           </p>
           <p>
             <strong>流水含已撤销</strong>：撤销单仍在流水里（灰字 + 删除线 + 撤销原因），金额不计入对应合计；
@@ -313,11 +318,12 @@ const emit = defineEmits<{
   'update:modelValue': [boolean]
 }>()
 
-/** 来源值 0 表示「不筛」：后端把非 1/2/3/4 的 source 归一成不过滤。 */
+/** 来源值 0 表示「不筛」：后端只认 1/2/3/4/5/7，其余（含 0 与内部编号 6）一律归一成不过滤。 */
 const SOURCE_PAYMENT = 2
 const SOURCE_ALL = 0
 const SOURCE_TRANSFER = 4
 const SOURCE_PREPAYMENT = 5
+const SOURCE_PREPAYMENT_REFUND = 7
 const SOURCE_OPTIONS = [
   { value: SOURCE_ALL, label: '全部来源' },
   { value: 1, label: '销售回款' },
@@ -325,6 +331,7 @@ const SOURCE_OPTIONS = [
   { value: 3, label: '费用支出' },
   { value: SOURCE_TRANSFER, label: '账户调拨' },
   { value: SOURCE_PREPAYMENT, label: '预付支出' },
+  { value: SOURCE_PREPAYMENT_REFUND, label: '预付退回' },
 ]
 
 const pageSize = 20

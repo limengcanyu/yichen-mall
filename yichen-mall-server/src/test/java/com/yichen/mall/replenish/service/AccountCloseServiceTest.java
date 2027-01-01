@@ -329,9 +329,10 @@ class AccountCloseServiceTest {
 
         assertTrue(csv.startsWith(CsvCodec.BOM));
         String header = csv.substring(1).split("\n", 2)[0];
-        assertEquals(16, header.split(",").length);
+        assertEquals(17, header.split(",").length);
         assertTrue(header.contains("closingBalance"));
         assertTrue(header.contains("prepaidAmount"));
+        assertTrue(header.contains("prepaidRefundAmount"));
         assertTrue(csv.contains("JS20261229000001"));
     }
 

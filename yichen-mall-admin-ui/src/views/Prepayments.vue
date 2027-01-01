@@ -6,7 +6,8 @@
         <p>
           先付钱、后到货的那笔钱挂在这里。登记预付时<strong>账户余额立刻减一次</strong>；之后到货变成应付，
           登记付款时勾这张预付单冲抵，<strong>账户余额不再减冲抵部分</strong>（只减剩下的现金支出）——
-          同一笔钱只出一次账，不会扣两次。被冲抵过的单不能作废，撤销付款会把额度还回来
+          同一笔钱只出一次账，不会扣两次。供应商把没用掉的钱退回来时登记<strong>退回</strong>，
+          账户余额加回、冲抵额度同步变小；退回登记错了就撤销，不要用作废代替
         </p>
       </div>
       <div class="head-actions">
@@ -90,47 +91,54 @@
         class="clickable"
         @row-click="onRowClick"
       >
-        <el-table-column label="预付单号" min-width="150">
+        <el-table-column label="预付单号" min-width="140">
           <template #default="{ row }">
             <span class="yc-mono strong">{{ row.prepayNo }}</span>
             <div class="sub-line muted">{{ row.methodLabel }} · {{ row.applyCount }} 次冲抵</div>
           </template>
         </el-table-column>
-        <el-table-column label="供应商" min-width="120" prop="supplierName" />
-        <el-table-column label="付款日期" width="104">
+        <el-table-column label="供应商" min-width="96" prop="supplierName" show-overflow-tooltip />
+        <el-table-column label="付款日期" width="100">
           <template #default="{ row }">{{ dateText(row.payDate) }}</template>
         </el-table-column>
         <el-table-column label="预付总额" width="120" align="right">
           <template #default="{ row }">{{ moneyText(row.amount) }}</template>
         </el-table-column>
-        <el-table-column label="已冲抵" width="110" align="right">
+        <el-table-column label="冲抵 / 退回" width="124" align="right">
           <template #default="{ row }">
-            <span class="used">{{ moneyText(row.usedAmount) }}</span>
+            <div class="sub-amount used">冲抵 {{ moneyText(row.usedAmount) }}</div>
+            <div
+              class="sub-amount"
+              :class="row.refundedAmount === 0 ? 'muted' : 'refunded'"
+            >
+              退回 {{ moneyText(row.refundedAmount) }}
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="可用余额" width="120" align="right">
+        <el-table-column label="可用余额" width="116" align="right">
           <template #default="{ row }">
             <span :class="row.status === STATUS_VOIDED ? 'muted' : 'balance'">
               {{ balanceTextOf(row as PrepaymentRow) }}
             </span>
-            <div class="sub-line muted">{{ usedPercentOf(row as PrepaymentRow) }}% 已冲抵</div>
+            <div class="sub-line muted">可退 {{ moneyText(refundableOf(row as PrepaymentRow)) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="账户" min-width="120">
+        <el-table-column label="账户" min-width="96" show-overflow-tooltip>
           <template #default="{ row }">
             <span>{{ row.accountName || '未归户' }}</span>
-            <div v-if="!row.accountName" class="sub-line muted">该笔不进账户余额</div>
+            <div v-if="!row.accountName" class="sub-line muted">不进账户余额</div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="96">
+        <el-table-column label="状态" width="92">
           <template #default="{ row }">
             <el-tag size="small" :type="statusTagTypeOf(row.status)" effect="light">
               {{ row.statusLabel }}
             </el-tag>
             <div v-if="row.status === STATUS_VOIDED" class="sub-line muted">余额已回升</div>
+            <div v-if="row.status === STATUS_REFUNDED" class="sub-line muted">余额已收回</div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="104" align="right">
+        <el-table-column label="操作" width="96" align="right">
           <template #default="{ row }">
             <el-button link type="primary" @click.stop="openDetail(row as PrepaymentRow)">详情</el-button>
             <el-tooltip
@@ -158,12 +166,18 @@
 
     <div class="footnote">
       <p>
-        <strong>钱只出一次</strong>：账户余额七来源 = 期初 + 回款净额 − 现金付款（付款额 − 预付冲抵额）
-        − 有效预付 − 有效费用 + 转入 − 转出。登记预付减一次、冲抵不再减、作废回升，三处口径同源。
+        <strong>钱只出一次</strong>：账户余额八来源 = 期初 + 回款净额 − 现金付款（付款额 − 预付冲抵额）
+        − 有效预付 + 有效预付退回 − 有效费用 + 转入 − 转出。登记预付减一次、冲抵不再减、
+        退回加回、作废回升，四处口径同源。
       </p>
       <p>
-        <strong>作废有条件</strong>：只要被任何一笔有效付款冲抵过（哪怕 1 分钱）就不能作废，先撤销那些付款；
-        撤销付款会把额度还回这张单，状态从「已用完」回到「有效」。
+        <strong>退回不是作废</strong>：退回是「供应商把钱退回来了」，钱真的进账户，被冲抵过的单也能退回剩下的部分；
+        作废是「假装没付过」，要求一分没冲抵、也没退回。两者互不替代，登记错了就撤销退回，别去作废。
+      </p>
+      <p>
+        <strong>作废有条件</strong>：只要被任何一笔有效付款冲抵过（哪怕 1 分钱），或登记过退回，
+        就不能作废，先撤销那些付款或退回；撤销付款会把额度还回这张单，状态从「已用完」回到「有效」，
+        撤销退回会把钱重新挂回来，状态从「已退回」回到「有效」。
       </p>
       <p>
         <strong>单号与快照</strong>：单号 <code>PP + 付款日期 + 6 位</code>，创建后不可改；供应商名与账户名是登记时的快照，
@@ -204,13 +218,14 @@ import { dateText, moneyText } from '../utils/payable'
 import {
   ALL_STATUS,
   PREPAYMENT_STATUS_TABS,
+  STATUS_REFUNDED,
   STATUS_VOIDED,
   balanceTextOf,
   canVoidOf,
   kpiCardsOf,
+  refundableOf,
   statusParamOf,
   statusTagTypeOf,
-  usedPercentOf,
   voidBlockReasonOf,
 } from '../utils/prepayment'
 
@@ -354,7 +369,7 @@ onMounted(() => {
 }
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 14px;
   padding: 18px 20px 6px;
 }
@@ -421,6 +436,14 @@ onMounted(() => {
 }
 .used {
   color: #b45309;
+}
+.refunded {
+  color: #2563eb;
+}
+.sub-amount {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
 }
 .balance {
   color: #059669;

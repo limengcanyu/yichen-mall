@@ -177,7 +177,8 @@ public class PaymentAccountService {
         }
         return new PaymentAccountViews.FlowList(row.id(), from, to, nz(row.balance()), nz(row.paidAmount()),
                 nz(row.receivedAmount()), nz(row.expenseAmount()), nz(row.transferInAmount()),
-                nz(row.transferOutAmount()), nz(row.prepaidAmount()), pn, ps, total, flows);
+                nz(row.transferOutAmount()), nz(row.prepaidAmount()), nz(row.refundedAmount()),
+                pn, ps, total, flows);
     }
 
     /**
@@ -299,6 +300,7 @@ public class PaymentAccountService {
         BigDecimal transferIn = zero();
         BigDecimal transferOut = zero();
         BigDecimal prepaid = zero();
+        BigDecimal refunded = zero();
         for (RangeBreakdownRow cell : accountMapper.selectRangeBreakdown(row.id(),
                 start.atStartOfDay(), to.plusDays(1).atStartOfDay(), start, to.plusDays(1))) {
             if (cell.source() == null) {
@@ -312,13 +314,14 @@ public class PaymentAccountService {
                 case 4 -> transferIn = amount;
                 case 5 -> transferOut = amount;
                 case 6 -> prepaid = amount;
+                case 7 -> refunded = amount;
                 default -> {
                 }
             }
         }
         int dayCount = (int) ChronoUnit.DAYS.between(start, to) + 1;
         return new PaymentAccountViews.RangeSummary(row.id(), start, to, opening, inflow, outflow, balance,
-                received, paid, expense, transferIn, transferOut, prepaid, dayCount);
+                received, paid, expense, transferIn, transferOut, prepaid, refunded, dayCount);
     }
 
     /** 某账户已结账覆盖的最远日期；从未结账返回 null（列表/详情/日记账共用）。 */
@@ -657,7 +660,9 @@ public class PaymentAccountService {
         }
         try {
             int value = Integer.parseInt(text);
-            return value >= AccountFlowRow.SOURCE_RECEIPT && value <= AccountFlowRow.SOURCE_PREPAYMENT
+            // 6 是结账快照内部用的「预付支出」编号（selectRangeBreakdown 专用），流水层不出现
+            return value >= AccountFlowRow.SOURCE_RECEIPT
+                    && value <= AccountFlowRow.SOURCE_PREPAYMENT_REFUND && value != 6
                     ? value : null;
         } catch (NumberFormatException ex) {
             return null;
@@ -697,7 +702,8 @@ public class PaymentAccountService {
                 PaymentAccountViews.channelLabelOf(row.channelCode()),
                 nz(row.openingBalance()), row.openingDate(), nz(row.paidAmount()), nz(row.receivedAmount()),
                 nz(row.expenseAmount()), nz(row.transferInAmount()), nz(row.transferOutAmount()),
-                nz(row.prepaidAmount()), nz(row.balance()), nzLong(row.paymentCount()),
+                nz(row.prepaidAmount()), nz(row.refundedAmount()), nz(row.balance()),
+                nzLong(row.paymentCount()),
                 status, PaymentAccountViews.statusLabelOf(status), row.sortNo(), row.remark(), closedUntil);
     }
 
@@ -732,6 +738,7 @@ public class PaymentAccountService {
             case AccountFlowRow.SOURCE_EXPENSE -> "费用支出";
             case AccountFlowRow.SOURCE_TRANSFER -> "账户调拨";
             case AccountFlowRow.SOURCE_PREPAYMENT -> "预付支出";
+            case AccountFlowRow.SOURCE_PREPAYMENT_REFUND -> "预付退回";
             default -> "采购付款";
         };
     }

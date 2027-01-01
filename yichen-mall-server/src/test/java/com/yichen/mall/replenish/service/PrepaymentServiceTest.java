@@ -6,11 +6,14 @@ import com.yichen.mall.replenish.dto.PrepaymentViews;
 import com.yichen.mall.replenish.entity.PaymentAccount;
 import com.yichen.mall.replenish.entity.Prepayment;
 import com.yichen.mall.replenish.entity.PrepaymentApply;
+import com.yichen.mall.replenish.entity.PrepaymentRefund;
 import com.yichen.mall.replenish.mapper.PayableQueryMapper;
 import com.yichen.mall.replenish.mapper.PrepaymentApplyMapper;
 import com.yichen.mall.replenish.mapper.PrepaymentApplyRow;
 import com.yichen.mall.replenish.mapper.PrepaymentMapper;
 import com.yichen.mall.replenish.mapper.PrepaymentQueryMapper;
+import com.yichen.mall.replenish.mapper.PrepaymentRefundMapper;
+import com.yichen.mall.replenish.mapper.PrepaymentRefundRow;
 import com.yichen.mall.replenish.mapper.PrepaymentRow;
 import com.yichen.mall.replenish.mapper.PrepaymentSummaryRow;
 import com.yichen.mall.replenish.mapper.PrepaymentTotalsRow;
@@ -55,12 +58,16 @@ class PrepaymentServiceTest {
     private static final long OTHER_SUPPLIER_ID = 2L;
     private static final long PREPAY_ID = 5L;
     private static final long ACCOUNT_ID = 3L;
+    private static final long REFUND_ID = 9L;
 
     @Mock
     private PrepaymentMapper prepaymentMapper;
 
     @Mock
     private PrepaymentApplyMapper applyMapper;
+
+    @Mock
+    private PrepaymentRefundMapper refundMapper;
 
     @Mock
     private PrepaymentQueryMapper queryMapper;
@@ -78,8 +85,8 @@ class PrepaymentServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PrepaymentService(prepaymentMapper, applyMapper, queryMapper, payableMapper,
-                accountService, lockGuard);
+        service = new PrepaymentService(prepaymentMapper, applyMapper, refundMapper, queryMapper,
+                payableMapper, accountService, lockGuard);
         when(payableMapper.selectSupplierBrief(SUPPLIER_ID))
                 .thenReturn(new SupplierBriefRow(SUPPLIER_ID, "华东数码供应链", 30, 0));
         when(accountService.requireEnabled(ACCOUNT_ID)).thenReturn(account(ACCOUNT_ID, "招商银行基本户"));
@@ -91,6 +98,18 @@ class PrepaymentServiceTest {
         when(prepaymentMapper.applyUsed(anyLong(), any())).thenReturn(1);
         when(prepaymentMapper.releaseUsed(anyLong(), any())).thenReturn(1);
         when(prepaymentMapper.voidOne(anyLong(), any(), any())).thenReturn(1);
+        when(prepaymentMapper.addRefunded(anyLong(), any())).thenReturn(1);
+        when(prepaymentMapper.releaseRefunded(anyLong(), any())).thenReturn(1);
+        when(prepaymentMapper.markRefunded(anyLong())).thenReturn(1);
+        when(prepaymentMapper.reopenRefunded(anyLong())).thenReturn(1);
+        when(refundMapper.maxSeqOfPrefix(any())).thenReturn(3);
+        when(refundMapper.voidOne(anyLong(), any(), any())).thenReturn(1);
+        when(refundMapper.insert(any(PrepaymentRefund.class))).thenAnswer(inv -> {
+            inv.<PrepaymentRefund>getArgument(0).setId(REFUND_ID);
+            return 1;
+        });
+        when(queryMapper.selectRefund(REFUND_ID)).thenReturn(refundRow(new BigDecimal("700.00"),
+                PrepaymentRefund.ACTIVE));
         when(applyMapper.insert(any(PrepaymentApply.class))).thenReturn(1);
         when(queryMapper.selectTotals()).thenReturn(new PrepaymentTotalsRow(new BigDecimal("2000.00"),
                 new BigDecimal("500.00"), new BigDecimal("1500.00"), 1L));
@@ -403,21 +422,22 @@ class PrepaymentServiceTest {
     }
 
     @Test
-    void exportWritesBomHeaderAndElevenColumns() {
+    void exportWritesBomHeaderAndFourteenColumns() {
         when(queryMapper.selectForExport(any(), any(), any(), any(), any(), anyLong())).thenReturn(List.of(
                 new PrepaymentRow(PREPAY_ID, "PP20261231000001", SUPPLIER_ID, "华东数码,供应链",
-                        new BigDecimal("2000.00"), new BigDecimal("500.00"), LocalDate.of(2026, 12, 31),
-                        ACCOUNT_ID, "招商银行基本户", 1, Prepayment.ACTIVE, null, null, "首批",
-                        "admin", LocalDateTime.now(), 1L)));
+                        new BigDecimal("2000.00"), new BigDecimal("500.00"), new BigDecimal("300.00"),
+                        LocalDate.of(2026, 12, 31), ACCOUNT_ID, "招商银行基本户", 1, Prepayment.ACTIVE,
+                        null, null, "首批", "admin", LocalDateTime.now(), 1L, 2L)));
         byte[] body = service.export(null, null, null, null, null);
         String text = new String(body, StandardCharsets.UTF_8);
         assertTrue(text.startsWith("\uFEFF"));
         String header = text.substring(1).split("\n")[0];
-        assertEquals("prepayNo,payDate,supplierName,amount,usedAmount,balance,accountName,methodLabel,"
-                + "statusLabel,remark,applyCount", header);
+        assertEquals("prepayNo,payDate,supplierName,amount,usedAmount,refundedAmount,refundable,balance,"
+                + "accountName,methodLabel,statusLabel,remark,applyCount,refundCount", header);
         assertTrue(text.contains("\"华东数码,供应链\""));
-        assertTrue(text.contains("1500.00"));
+        assertTrue(text.contains(",300.00,1200.00,1200.00,"));
         assertTrue(text.contains("银行转账"));
+        assertTrue(text.contains(",1,2"));
     }
 
     @Test
@@ -432,6 +452,186 @@ class PrepaymentServiceTest {
         assertEquals("导出行数超过 20000 行，请缩小筛选范围", ex.getMessage());
     }
 
+    // ---------- 退回（M85） ----------
+
+    @Test
+    void refundWritesOrderAccumulatesQuotaAndReturnsView() {
+        when(queryMapper.selectOne(PREPAY_ID)).thenReturn(row(new BigDecimal("2000.00"),
+                new BigDecimal("500.00"), Prepayment.ACTIVE));
+        PrepaymentViews.Refund view = service.refund(PREPAY_ID,
+                refundRequest(new BigDecimal("700.00"), LocalDate.now(), ACCOUNT_ID), "admin");
+
+        ArgumentCaptor<PrepaymentRefund> captor = ArgumentCaptor.forClass(PrepaymentRefund.class);
+        verify(refundMapper).insert(captor.capture());
+        PrepaymentRefund entity = captor.getValue();
+        assertEquals("PR" + LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                + "000004", entity.getRefundNo());
+        assertEquals(PREPAY_ID, entity.getPrepaymentId());
+        assertEquals("PP20261231000008", entity.getPrepayNo());
+        assertEquals(SUPPLIER_ID, entity.getSupplierId());
+        assertEquals(new BigDecimal("700.00"), entity.getAmount());
+        assertEquals("招商银行基本户", entity.getAccountName());
+        assertEquals(PrepaymentRefund.ACTIVE, entity.getStatus());
+        verify(prepaymentMapper).addRefunded(PREPAY_ID, new BigDecimal("700.00"));
+        verify(prepaymentMapper).markRefunded(PREPAY_ID);
+        // 返回视图走 requireRefundRow -> selectRefund（这条断言里的单号来自 setUp 的 stub 行）
+        assertEquals("PR20270101000009", view.refundNo());
+        assertEquals("有效", view.statusLabel());
+    }
+
+    @Test
+    void refundRejectsVoidedPrepayment() {
+        when(queryMapper.selectOne(PREPAY_ID)).thenReturn(row(new BigDecimal("2000.00"),
+                BigDecimal.ZERO, Prepayment.VOIDED));
+        BizException ex = assertThrows(BizException.class, () -> service.refund(PREPAY_ID,
+                refundRequest(new BigDecimal("100.00"), LocalDate.now(), ACCOUNT_ID), "admin"));
+        assertEquals("这张预付单已作废，不能退回", ex.getMessage());
+    }
+
+    @Test
+    void refundRejectsWhenNothingRefundable() {
+        when(queryMapper.selectOne(PREPAY_ID)).thenReturn(row(new BigDecimal("2000.00"),
+                new BigDecimal("2000.00"), Prepayment.USED_UP));
+        BizException ex = assertThrows(BizException.class, () -> service.refund(PREPAY_ID,
+                refundRequest(new BigDecimal("100.00"), LocalDate.now(), ACCOUNT_ID), "admin"));
+        assertEquals("这张预付单已全部冲抵，没有可退余额", ex.getMessage());
+    }
+
+    @Test
+    void refundRejectsAmountOverRefundable() {
+        when(queryMapper.selectOne(PREPAY_ID)).thenReturn(row(new BigDecimal("2000.00"),
+                new BigDecimal("1500.00"), Prepayment.ACTIVE));
+        BizException ex = assertThrows(BizException.class, () -> service.refund(PREPAY_ID,
+                refundRequest(new BigDecimal("600.00"), LocalDate.now(), ACCOUNT_ID), "admin"));
+        assertEquals("退回金额超过可退余额：「PP20261231000008」可退 500.00，本次退回 600.00",
+                ex.getMessage());
+    }
+
+    @Test
+    void refundRejectsFutureDate() {
+        when(queryMapper.selectOne(PREPAY_ID)).thenReturn(row(new BigDecimal("2000.00"),
+                BigDecimal.ZERO, Prepayment.ACTIVE));
+        BizException ex = assertThrows(BizException.class, () -> service.refund(PREPAY_ID,
+                refundRequest(new BigDecimal("100.00"), LocalDate.now().plusDays(1), ACCOUNT_ID), "admin"));
+        assertEquals("退回日期不能晚于今天", ex.getMessage());
+    }
+
+    @Test
+    void refundRejectsDateBeforePayDate() {
+        when(queryMapper.selectOne(PREPAY_ID)).thenReturn(new PrepaymentRow(PREPAY_ID,
+                "PP20261231000008", SUPPLIER_ID, "华东数码供应链", new BigDecimal("2000.00"),
+                BigDecimal.ZERO, BigDecimal.ZERO, LocalDate.now().minusDays(10), ACCOUNT_ID,
+                "招商银行基本户", 1, Prepayment.ACTIVE, null, null, null, "admin",
+                LocalDateTime.now(), 0L, 0L));
+        BizException ex = assertThrows(BizException.class, () -> service.refund(PREPAY_ID,
+                refundRequest(new BigDecimal("100.00"), LocalDate.now().minusDays(11), ACCOUNT_ID),
+                "admin"));
+        assertEquals("退回日期不能早于预付日期 " + LocalDate.now().minusDays(10), ex.getMessage());
+    }
+
+    @Test
+    void refundRejectsClosedPeriodAccount() {
+        when(queryMapper.selectOne(PREPAY_ID)).thenReturn(row(new BigDecimal("2000.00"),
+                BigDecimal.ZERO, Prepayment.ACTIVE));
+        org.mockito.Mockito.doThrow(new BizException("账户「招商银行基本户」在 2026-12-31 已结账"
+                + "（结账单 AC20261231000001），请先反结账或改记到未结账日期"))
+                .when(lockGuard).requireOpen(ACCOUNT_ID, "招商银行基本户", LocalDate.now());
+        BizException ex = assertThrows(BizException.class, () -> service.refund(PREPAY_ID,
+                refundRequest(new BigDecimal("100.00"), LocalDate.now(), ACCOUNT_ID), "admin"));
+        assertTrue(ex.getMessage().contains("已结账"));
+        verify(prepaymentMapper, never()).addRefunded(anyLong(), any());
+    }
+
+    @Test
+    void refundReportsConcurrentRace() {
+        when(queryMapper.selectOne(PREPAY_ID)).thenReturn(row(new BigDecimal("2000.00"),
+                BigDecimal.ZERO, Prepayment.ACTIVE));
+        when(prepaymentMapper.addRefunded(anyLong(), any())).thenReturn(0);
+        BizException ex = assertThrows(BizException.class, () -> service.refund(PREPAY_ID,
+                refundRequest(new BigDecimal("100.00"), LocalDate.now(), ACCOUNT_ID), "admin"));
+        assertEquals("退回失败，请刷新后重试", ex.getMessage());
+        verify(refundMapper, never()).insert(any(PrepaymentRefund.class));
+    }
+
+    @Test
+    void voidRefundReleasesQuotaAndReopens() {
+        when(queryMapper.selectRefund(REFUND_ID)).thenReturn(refundRow(new BigDecimal("700.00"),
+                PrepaymentRefund.ACTIVE));
+        PrepaymentViews.Refund view = service.voidRefund(REFUND_ID,
+                new PrepaymentRequests.RefundVoid("金额登记错了"));
+        verify(refundMapper).voidOne(eq(REFUND_ID), any(), eq("金额登记错了"));
+        verify(prepaymentMapper).releaseRefunded(PREPAY_ID, new BigDecimal("700.00"));
+        verify(prepaymentMapper).reopenRefunded(PREPAY_ID);
+        assertEquals(REFUND_ID, view.id());
+    }
+
+    @Test
+    void voidRefundIsIdempotentWhenAlreadyVoided() {
+        when(queryMapper.selectRefund(REFUND_ID)).thenReturn(refundRow(new BigDecimal("700.00"),
+                PrepaymentRefund.VOIDED));
+        PrepaymentViews.Refund view = service.voidRefund(REFUND_ID,
+                new PrepaymentRequests.RefundVoid("重复撤销"));
+        verify(refundMapper, never()).voidOne(anyLong(), any(), any());
+        verify(prepaymentMapper, never()).releaseRefunded(anyLong(), any());
+        assertEquals("已撤销", view.statusLabel());
+    }
+
+    @Test
+    void voidRefundRejectsMissingOrder() {
+        when(queryMapper.selectRefund(REFUND_ID)).thenReturn(null);
+        BizException ex = assertThrows(BizException.class, () -> service.voidRefund(REFUND_ID,
+                new PrepaymentRequests.RefundVoid("撤销")));
+        assertEquals("退回单不存在或已删除", ex.getMessage());
+    }
+
+    @Test
+    void voidRefundRequiresReason() {
+        when(queryMapper.selectRefund(REFUND_ID)).thenReturn(refundRow(new BigDecimal("700.00"),
+                PrepaymentRefund.ACTIVE));
+        BizException blank = assertThrows(BizException.class, () -> service.voidRefund(REFUND_ID,
+                new PrepaymentRequests.RefundVoid("  ")));
+        assertEquals("请填写撤销原因", blank.getMessage());
+    }
+
+    @Test
+    void voidPrepaymentRejectsRefundedOrder() {
+        when(queryMapper.selectOne(PREPAY_ID)).thenReturn(new PrepaymentRow(PREPAY_ID,
+                "PP20261231000008", SUPPLIER_ID, "华东数码供应链", new BigDecimal("2000.00"),
+                BigDecimal.ZERO, new BigDecimal("500.00"), LocalDate.now(), ACCOUNT_ID,
+                "招商银行基本户", 1, Prepayment.ACTIVE, null, null, null, "admin",
+                LocalDateTime.now(), 0L, 1L));
+        BizException ex = assertThrows(BizException.class,
+                () -> service.voidOne(PREPAY_ID, new PrepaymentRequests.Void("想作废")));
+        assertEquals("这张预付单已经登记过退回，不能作废（请先撤销退回）", ex.getMessage());
+        verify(prepaymentMapper, never()).voidOne(anyLong(), any(), any());
+    }
+
+    @Test
+    void detailCarriesRefundRecords() {
+        when(queryMapper.selectOne(PREPAY_ID)).thenReturn(row(new BigDecimal("2000.00"),
+                BigDecimal.ZERO, Prepayment.ACTIVE));
+        when(queryMapper.selectApplies(PREPAY_ID)).thenReturn(List.of());
+        when(queryMapper.selectRefunds(PREPAY_ID)).thenReturn(List.of(
+                refundRow(new BigDecimal("700.00"), PrepaymentRefund.ACTIVE),
+                refundRow(new BigDecimal("300.00"), PrepaymentRefund.VOIDED)));
+        PrepaymentViews.Detail detail = service.detail(PREPAY_ID);
+        assertEquals(2, detail.refunds().size());
+        assertEquals("有效", detail.refunds().get(0).statusLabel());
+        assertEquals("已撤销", detail.refunds().get(1).statusLabel());
+    }
+
+    @Test
+    void summaryAccumulatesRefundedAmount() {
+        when(queryMapper.selectSummary()).thenReturn(List.of(
+                new PrepaymentSummaryRow(SUPPLIER_ID, "华东数码供应链", new BigDecimal("2000.00"),
+                        new BigDecimal("500.00"), new BigDecimal("300.00"), new BigDecimal("1200.00"),
+                        1L, LocalDate.now())));
+        PrepaymentViews.Summary summary = service.summary();
+        assertEquals(new BigDecimal("300.00"), summary.totals().refundedAmount());
+        assertEquals(new BigDecimal("300.00"), summary.suppliers().get(0).refundedAmount());
+        assertEquals(new BigDecimal("1200.00"), summary.suppliers().get(0).balance());
+    }
+
     // ---------- 文案 ----------
 
     @Test
@@ -442,7 +642,11 @@ class PrepaymentServiceTest {
         assertEquals("有效", PrepaymentService.statusLabel(1));
         assertEquals("已用完", PrepaymentService.statusLabel(2));
         assertEquals("已作废", PrepaymentService.statusLabel(3));
+        assertEquals("已退回", PrepaymentService.statusLabel(4));
         assertFalse(PrepaymentService.statusLabel(null).isEmpty());
+        assertEquals("有效", PrepaymentService.refundStatusLabel(0));
+        assertEquals("已撤销", PrepaymentService.refundStatusLabel(1));
+        assertEquals("有效", PrepaymentService.refundStatusLabel(null));
     }
 
     // ---------- 辅助 ----------
@@ -457,6 +661,17 @@ class PrepaymentServiceTest {
         account.setName(name);
         account.setStatus(PaymentAccount.STATUS_ENABLED);
         return account;
+    }
+
+    private static PrepaymentRequests.Refund refundRequest(BigDecimal amount, LocalDate refundDate,
+                                                           Long accountId) {
+        return new PrepaymentRequests.Refund(amount, refundDate, accountId, 1, "供应商退回");
+    }
+
+    private static PrepaymentRefundRow refundRow(BigDecimal amount, int status) {
+        return new PrepaymentRefundRow(REFUND_ID, "PR20270101000009", PREPAY_ID,
+                "PP20261231000008", SUPPLIER_ID, "华东数码供应链", amount, LocalDate.now(), ACCOUNT_ID,
+                "招商银行基本户", 1, status, null, null, "供应商退回", "admin", LocalDateTime.now());
     }
 
     private static PrepaymentRow row(BigDecimal amount, BigDecimal used, int status) {

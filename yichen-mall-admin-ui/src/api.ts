@@ -2408,7 +2408,7 @@ export function adminPaymentVoid(id: number, reason: string): Promise<PaymentRec
 
 // ---------- M84 供应商预付与付款冲抵 ----------
 
-/** 预付单一行：余额 = amount − usedAmount，由后端现算。 */
+/** 预付单一行：余额 = amount − usedAmount − refundedAmount，由后端现算。 */
 export interface PrepaymentRow {
   id: number
   prepayNo: string
@@ -2416,13 +2416,18 @@ export interface PrepaymentRow {
   supplierName: string
   amount: number
   usedAmount: number
+  /** 已退回合计（M85）：供应商把钱退回来的累计额 */
+  refundedAmount: number
   balance: number
+  /** 可退余额（M85）：与 balance 同值，语义为「还能退回多少」 */
+  refundable: number
   payDate: string
   accountId: number | null
   accountName: string | null
   method: number
   methodLabel: string
   /** 状态：1 有效 / 2 已用完 / 3 已作废 */
+  /** 状态：1 有效 / 2 已用完 / 3 已作废 / 4 已退回（M85） */
   status: number
   statusLabel: string
   voidedAt: string | null
@@ -2431,6 +2436,8 @@ export interface PrepaymentRow {
   createdBy: string | null
   createdAt: string | null
   applyCount: number
+  /** 退回记录条数（M85，含已撤销的退回单） */
+  refundCount: number
 }
 
 /** 一条冲抵明细：被撤销的付款也列出来，paymentVoided = true。 */
@@ -2445,15 +2452,41 @@ export interface PrepaymentApply {
   paymentVoidedAt: string | null
 }
 
+/** 一条预付退回记录（M85）：状态 0 有效 / 1 已撤销。 */
+export interface PrepaymentRefund {
+  id: number
+  refundNo: string
+  prepaymentId: number
+  prepayNo: string
+  supplierId: number
+  supplierName: string
+  amount: number
+  refundDate: string
+  accountId: number | null
+  accountName: string | null
+  method: number
+  methodLabel: string
+  status: number
+  statusLabel: string
+  voidedAt: string | null
+  voidReason: string | null
+  remark: string | null
+  createdBy: string | null
+  createdAt: string | null
+}
+
 export interface PrepaymentDetail {
   prepayment: PrepaymentRow
   applies: PrepaymentApply[]
+  /** 退回记录（M85），按退回日期倒序 */
+  refunds: PrepaymentRefund[]
 }
 
-/** 五数 KPI：有效总额 / 已冲抵 / 可用余额 / 有效单数 / 本月新增。 */
+/** 六数 KPI（M85 加已退回）：有效总额 / 已冲抵 / 已退回 / 可用余额 / 有效单数 / 本月新增。 */
 export interface PrepaymentTotals {
   totalAmount: number
   usedAmount: number
+  refundedAmount: number
   balance: number
   activeCount: number
   monthAmount: number
@@ -2469,6 +2502,7 @@ export interface PrepaymentSupplierTotal {
   supplierName: string
   totalAmount: number
   usedAmount: number
+  refundedAmount: number
   balance: number
   activeCount: number
   lastPayDate: string | null
@@ -2520,6 +2554,30 @@ export function adminPrepaymentVoid(id: number, reason: string): Promise<Prepaym
   return api.post(`/admin/prepayments/${id}/void`, { reason }) as any
 }
 
+/** 登记退回（M85）：金额、日期、账户、方式、备注，金额不得超可退余额。 */
+export interface PrepaymentRefundBody {
+  amount: number
+  refundDate: string
+  accountId?: number | null
+  method: number
+  remark?: string
+}
+
+export function adminPrepaymentRefund(
+  id: number,
+  body: PrepaymentRefundBody,
+): Promise<PrepaymentRefund> {
+  return api.post(`/admin/prepayments/${id}/refunds`, body) as any
+}
+
+export function adminPrepaymentRefunds(id: number): Promise<PrepaymentRefund[]> {
+  return api.get(`/admin/prepayments/${id}/refunds`) as any
+}
+
+export function adminPrepaymentRefundVoid(id: number, reason: string): Promise<PrepaymentRefund> {
+  return api.post(`/admin/prepayment-refunds/${id}/void`, { reason }) as any
+}
+
 export function adminPrepaymentExport(params: Record<string, string>): Promise<{
   blob: Blob
   fileName: string | null
@@ -2551,6 +2609,8 @@ export interface PaymentAccountRow {
   transferOutAmount: number
   /** 有效预付合计（M84）：先付后货的钱，已计入余额扣减 */
   prepaidAmount: number
+  /** 有效预付退回合计（M85）：供应商退回来的钱，计入余额加项 */
+  refundedAmount: number
   balance: number
   paymentCount: number
   status: number
@@ -2643,6 +2703,8 @@ export interface PaymentAccountFlowPage {
   transferOutTotal: number
   /** 预付支出合计（M84）：不受区间影响 */
   prepaidTotal: number
+  /** 预付退回合计（M85）：不受区间影响，流入方向 */
+  refundedTotal: number
   pageNo: number
   pageSize: number
   total: number

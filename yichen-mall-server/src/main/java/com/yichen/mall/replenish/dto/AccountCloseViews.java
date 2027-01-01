@@ -74,14 +74,16 @@ public final class AccountCloseViews {
             @Schema(description = "逐账户快照行") List<Item> items) {
     }
 
-    /** 快照一行：区间五数 + 五来源分项 + 实时期末与差异。 */
+    /** 快照一行：区间六数 + 八来源分项 + 实时期末与差异。 */
     public record Item(
             @Schema(description = "账户 ID", example = "1") Long accountId,
             @Schema(description = "账户编码（账户已删为 null）", example = "AC0001") String accountCode,
             @Schema(description = "账户名称快照（改名不回刷）", example = "招商银行基本户") String accountName,
             @Schema(description = "区间首日日初", example = "50000.00") BigDecimal openingBalance,
-            @Schema(description = "区间内流入（回款净额 + 转入）", example = "1200.00") BigDecimal inflow,
-            @Schema(description = "区间内流出（付款 + 费用 + 转出）", example = "3800.00") BigDecimal outflow,
+            @Schema(description = "区间内流入（回款净额 + 转入 + 预付退回）", example = "1200.00")
+            BigDecimal inflow,
+            @Schema(description = "区间内流出（付款 + 费用 + 转出 + 预付）", example = "3800.00")
+            BigDecimal outflow,
             @Schema(description = "区间末日日末（快照，永不回写）", example = "47400.00")
             BigDecimal closingBalance,
             @Schema(description = "区间内有效付款", example = "300.00") BigDecimal paidAmount,
@@ -91,6 +93,8 @@ public final class AccountCloseViews {
             @Schema(description = "区间内有效转入", example = "30000.00") BigDecimal transferIn,
             @Schema(description = "区间内有效转出", example = "27000.00") BigDecimal transferOut,
             @Schema(description = "区间内预付支出（M84）", example = "2000.00") BigDecimal prepaidAmount,
+            @Schema(description = "区间内预付退回（M85，计入流入）", example = "700.00")
+            BigDecimal prepaidRefundAmount,
             @Schema(description = "区间天数（含两端）", example = "31") int dayCount,
             @Schema(description = "实时重算的区间末日期末；账户已删为 null", example = "47400.00")
             BigDecimal liveClosing,

@@ -356,7 +356,8 @@ class RfmServiceTest {
         assertEquals(new BigDecimal("150.00"), profile.thresholds().mAmount());
         assertEquals(6, profile.months().size());
         assertEquals(new BigDecimal("240.00"), profile.months().get(5).netAmount());
-        assertEquals("12月", profile.months().get(5).label());
+        // 末月是当月，跨月/跨年时不能写死月份标签（2027-01-01 收口时曾红）
+        assertEquals(today.getMonthValue() + "月", profile.months().get(5).label());
         assertEquals(2, profile.recentOrders().size());
         assertEquals("已完成", profile.recentOrders().get(0).statusLabel());
         assertEquals(new BigDecimal("300.00"), profile.recentOrders().get(0).payAmount());

@@ -24,9 +24,21 @@ public record AccountCloseItemRow(
         BigDecimal transferIn,
         BigDecimal transferOut,
         BigDecimal prepaidAmount,
+        BigDecimal prepaidRefundAmount,
         Integer dayCount) {
 
-    /** 兼容构造（M84 前的老签名）：预付支出按 0.00 计，只给单测用。 */
+    /** 兼容构造（M84 期间的老签名，只有预付）：预付退回按 0.00 计，只给单测用。 */
+    public AccountCloseItemRow(Long id, Long accountId, String accountCode, String accountName,
+                               BigDecimal openingBalance, BigDecimal inflow, BigDecimal outflow,
+                               BigDecimal closingBalance, BigDecimal paidAmount, BigDecimal receivedAmount,
+                               BigDecimal expenseAmount, BigDecimal transferIn, BigDecimal transferOut,
+                               BigDecimal prepaidAmount, Integer dayCount) {
+        this(id, accountId, accountCode, accountName, openingBalance, inflow, outflow, closingBalance,
+                paidAmount, receivedAmount, expenseAmount, transferIn, transferOut, prepaidAmount,
+                BigDecimal.ZERO.setScale(2), dayCount);
+    }
+
+    /** 兼容构造（M84 前的老签名）：预付与退回都按 0.00 计，只给单测用。 */
     public AccountCloseItemRow(Long id, Long accountId, String accountCode, String accountName,
                                BigDecimal openingBalance, BigDecimal inflow, BigDecimal outflow,
                                BigDecimal closingBalance, BigDecimal paidAmount, BigDecimal receivedAmount,
@@ -34,6 +46,6 @@ public record AccountCloseItemRow(
                                Integer dayCount) {
         this(id, accountId, accountCode, accountName, openingBalance, inflow, outflow, closingBalance,
                 paidAmount, receivedAmount, expenseAmount, transferIn, transferOut,
-                BigDecimal.ZERO.setScale(2), dayCount);
+                BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2), dayCount);
     }
 }

@@ -15,7 +15,7 @@ import java.util.List;
  *
  * <ol>
  *   <li><b>余额现算</b>：{@code amount − used_amount}，不落列（落了就会出现「改金额忘改余额」）；</li>
- *   <li><b>有效 = status IN (1, 2)</b>：已用完的单金额贡献仍是 {@code amount}（它本来就没余额了），
+ *   <li><b>有效 = status IN (1, 2, 4)（M85 把「已退回」也算进金额口径）</b>：已用完的单金额贡献仍是 {@code amount}（它本来就没余额了），
  *       只有作废（3）不计；</li>
  *   <li><b>今天不进 SQL</b>：到期/区间一律由调用方传 {@code from}/{@code to}（左闭右开），
  *       与 M71 应付台账同一做法，口径不受数据库时区影响、可单测；</li>
@@ -50,10 +50,12 @@ public interface PrepaymentQueryMapper {
 
     /** 列表：业务日期倒序，同日按 ID 倒序（翻页稳定）。 */
     @Select("<script>SELECT p.id, p.prepay_no, p.supplier_id, p.supplier_name, p.amount, p.used_amount,"
-            + " p.pay_date, p.account_id, p.account_name, p.method, p.status, p.voided_at, p.void_reason,"
-            + " p.remark, p.created_by, p.created_at,"
+            + " p.refunded_amount, p.pay_date, p.account_id, p.account_name, p.method, p.status,"
+            + " p.voided_at, p.void_reason, p.remark, p.created_by, p.created_at,"
             + " (SELECT COUNT(*) FROM pms_prepayment_apply ap"
-            + "   WHERE ap.prepayment_id = p.id AND ap.deleted = 0) AS apply_count"
+            + "   WHERE ap.prepayment_id = p.id AND ap.deleted = 0) AS apply_count,"
+            + " (SELECT COUNT(*) FROM pms_prepayment_refund rf"
+            + "   WHERE rf.prepayment_id = p.id AND rf.deleted = 0) AS refund_count"
             + " " + LIST_FROM
             + " ORDER BY p.pay_date DESC, p.id DESC LIMIT #{offset}, #{limit}</script>")
     List<PrepaymentRow> selectList(@Param("supplierId") Long supplierId,
@@ -73,10 +75,12 @@ public interface PrepaymentQueryMapper {
 
     /** 导出用：同列表口径但不分页（服务层限 20000 行）。 */
     @Select("<script>SELECT p.id, p.prepay_no, p.supplier_id, p.supplier_name, p.amount, p.used_amount,"
-            + " p.pay_date, p.account_id, p.account_name, p.method, p.status, p.voided_at, p.void_reason,"
-            + " p.remark, p.created_by, p.created_at,"
+            + " p.refunded_amount, p.pay_date, p.account_id, p.account_name, p.method, p.status,"
+            + " p.voided_at, p.void_reason, p.remark, p.created_by, p.created_at,"
             + " (SELECT COUNT(*) FROM pms_prepayment_apply ap"
-            + "   WHERE ap.prepayment_id = p.id AND ap.deleted = 0) AS apply_count"
+            + "   WHERE ap.prepayment_id = p.id AND ap.deleted = 0) AS apply_count,"
+            + " (SELECT COUNT(*) FROM pms_prepayment_refund rf"
+            + "   WHERE rf.prepayment_id = p.id AND rf.deleted = 0) AS refund_count"
             + " " + LIST_FROM
             + " ORDER BY p.pay_date DESC, p.id DESC LIMIT #{limit}</script>")
     List<PrepaymentRow> selectForExport(@Param("supplierId") Long supplierId,
@@ -88,11 +92,13 @@ public interface PrepaymentQueryMapper {
 
     /** 单头（详情 / 作废后回显）。 */
     @Select("""
-            SELECT p.id, p.prepay_no, p.supplier_id, p.supplier_name, p.amount, p.used_amount, p.pay_date,
-                   p.account_id, p.account_name, p.method, p.status, p.voided_at, p.void_reason,
-                   p.remark, p.created_by, p.created_at,
+            SELECT p.id, p.prepay_no, p.supplier_id, p.supplier_name, p.amount, p.used_amount,
+                   p.refunded_amount, p.pay_date, p.account_id, p.account_name, p.method, p.status,
+                   p.voided_at, p.void_reason, p.remark, p.created_by, p.created_at,
                    (SELECT COUNT(*) FROM pms_prepayment_apply ap
-                     WHERE ap.prepayment_id = p.id AND ap.deleted = 0) AS apply_count
+                     WHERE ap.prepayment_id = p.id AND ap.deleted = 0) AS apply_count,
+                   (SELECT COUNT(*) FROM pms_prepayment_refund rf
+                     WHERE rf.prepayment_id = p.id AND rf.deleted = 0) AS refund_count
             FROM pms_prepayment p
             WHERE p.deleted = 0 AND p.id = #{id}
             """)
@@ -107,10 +113,11 @@ public interface PrepaymentQueryMapper {
     @Select("""
             SELECT p.supplier_id AS supplier_id, MAX(p.supplier_name) AS supplier_name,
                    SUM(p.amount) AS total_amount, SUM(p.used_amount) AS used_amount,
-                   SUM(p.amount - p.used_amount) AS balance,
+                   SUM(p.refunded_amount) AS refunded_amount,
+                   SUM(p.amount - p.used_amount - p.refunded_amount) AS balance,
                    COUNT(*) AS active_count, MAX(p.pay_date) AS last_pay_date
             FROM pms_prepayment p
-            WHERE p.deleted = 0 AND p.status IN (1, 2)
+            WHERE p.deleted = 0 AND p.status IN (1, 2, 4)
             GROUP BY p.supplier_id
             ORDER BY balance DESC, p.supplier_id ASC
             """)
@@ -120,10 +127,11 @@ public interface PrepaymentQueryMapper {
     @Select("""
             SELECT COALESCE(SUM(amount), 0) AS total_amount,
                    COALESCE(SUM(used_amount), 0) AS used_amount,
-                   COALESCE(SUM(amount - used_amount), 0) AS balance,
+                   COALESCE(SUM(refunded_amount), 0) AS refunded_amount,
+                   COALESCE(SUM(amount - used_amount - refunded_amount), 0) AS balance,
                    COUNT(*) AS active_count
             FROM pms_prepayment
-            WHERE deleted = 0 AND status IN (1, 2)
+            WHERE deleted = 0 AND status IN (1, 2, 4)
             """)
     PrepaymentTotalsRow selectTotals();
 
@@ -131,17 +139,19 @@ public interface PrepaymentQueryMapper {
     @Select("""
             SELECT COALESCE(SUM(amount), 0)
             FROM pms_prepayment
-            WHERE deleted = 0 AND status IN (1, 2) AND pay_date >= #{from} AND pay_date < #{to}
+            WHERE deleted = 0 AND status IN (1, 2, 4) AND pay_date >= #{from} AND pay_date < #{to}
             """)
     BigDecimal selectAmountBetween(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
     /** 某供应商下仍有余额的预付单（付款抽屉选项），老的先用。 */
     @Select("""
-            SELECT p.id, p.prepay_no, p.supplier_id, p.supplier_name, p.amount, p.used_amount, p.pay_date,
-                   p.account_id, p.account_name, p.method, p.status, p.voided_at, p.void_reason,
-                   p.remark, p.created_by, p.created_at, 0 AS apply_count
+            SELECT p.id, p.prepay_no, p.supplier_id, p.supplier_name, p.amount, p.used_amount,
+                   p.refunded_amount, p.pay_date, p.account_id, p.account_name, p.method, p.status,
+                   p.voided_at, p.void_reason, p.remark, p.created_by, p.created_at,
+                   0 AS apply_count, 0 AS refund_count
             FROM pms_prepayment p
-            WHERE p.deleted = 0 AND p.status IN (1, 2) AND p.used_amount < p.amount
+            WHERE p.deleted = 0 AND p.status IN (1, 2, 4)
+              AND p.used_amount + p.refunded_amount < p.amount
               AND p.supplier_id = #{supplierId}
             ORDER BY p.pay_date ASC, p.id ASC
             LIMIT #{limit}
@@ -158,4 +168,31 @@ public interface PrepaymentQueryMapper {
             ORDER BY ap.applied_at DESC, ap.id DESC
             """)
     List<PrepaymentApplyRow> selectApplies(@Param("prepaymentId") long prepaymentId);
+
+    /**
+     * 退回记录（M85，详情用）：撤销的也列出来并带原因（{@code status = 1}）。
+     *
+     * <p>按业务日期倒序、同日按 id 倒序——与预付列表同一翻页口径。
+     */
+    @Select("""
+            SELECT rf.id, rf.refund_no, rf.prepayment_id, rf.prepay_no, rf.supplier_id,
+                   rf.supplier_name, rf.amount, rf.refund_date, rf.account_id, rf.account_name,
+                   rf.method, rf.status, rf.voided_at, rf.void_reason, rf.remark,
+                   rf.created_by, rf.created_at
+            FROM pms_prepayment_refund rf
+            WHERE rf.deleted = 0 AND rf.prepayment_id = #{prepaymentId}
+            ORDER BY rf.refund_date DESC, rf.id DESC
+            """)
+    List<PrepaymentRefundRow> selectRefunds(@Param("prepaymentId") long prepaymentId);
+
+    /** 单条退回记录（撤销后回显、登记退回后返回）。 */
+    @Select("""
+            SELECT rf.id, rf.refund_no, rf.prepayment_id, rf.prepay_no, rf.supplier_id,
+                   rf.supplier_name, rf.amount, rf.refund_date, rf.account_id, rf.account_name,
+                   rf.method, rf.status, rf.voided_at, rf.void_reason, rf.remark,
+                   rf.created_by, rf.created_at
+            FROM pms_prepayment_refund rf
+            WHERE rf.deleted = 0 AND rf.id = #{id}
+            """)
+    PrepaymentRefundRow selectRefund(@Param("id") long id);
 }

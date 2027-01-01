@@ -8,11 +8,14 @@ import com.yichen.mall.replenish.dto.PrepaymentViews;
 import com.yichen.mall.replenish.entity.PaymentAccount;
 import com.yichen.mall.replenish.entity.Prepayment;
 import com.yichen.mall.replenish.entity.PrepaymentApply;
+import com.yichen.mall.replenish.entity.PrepaymentRefund;
 import com.yichen.mall.replenish.mapper.PayableQueryMapper;
 import com.yichen.mall.replenish.mapper.PrepaymentApplyMapper;
 import com.yichen.mall.replenish.mapper.PrepaymentApplyRow;
 import com.yichen.mall.replenish.mapper.PrepaymentMapper;
 import com.yichen.mall.replenish.mapper.PrepaymentQueryMapper;
+import com.yichen.mall.replenish.mapper.PrepaymentRefundMapper;
+import com.yichen.mall.replenish.mapper.PrepaymentRefundRow;
 import com.yichen.mall.replenish.mapper.PrepaymentRow;
 import com.yichen.mall.replenish.mapper.PrepaymentSummaryRow;
 import com.yichen.mall.replenish.mapper.PrepaymentTotalsRow;
@@ -30,17 +33,22 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 供应商预付与付款冲抵（M84）。
+ * 供应商预付与付款冲抵、预付款退回（M84 / M85）。
  *
- * <p>五条不变量（改这里之前先读设计 {@code docs/设计_M84-供应商预付与付款冲抵.md}）：
+ * <p>六条不变量（改这里之前先读 {@code docs/设计_M84-供应商预付与付款冲抵.md}
+ * 与 {@code docs/设计_M85-预付款退回.md}）：
  *
  * <ol>
  *   <li><b>资金流只发生一次</b>：登记预付时钱出账（账户余额第七来源），付款冲抵时<b>不再动账户余额</b>，
- *       付款的现金支出是 {@code amount − prepaidAmount}；</li>
- *   <li><b>余额现算不落列</b>：{@code balance = amount − usedAmount}，只在 usedAmount 上做条件 UPDATE；</li>
- *   <li><b>冲抵额度只用条件 UPDATE 守</b>：{@link PrepaymentMapper#applyUsed} 返回 0 就报错，不重试、不重算；</li>
- *   <li><b>作废只接受未冲抵</b>：{@code usedAmount > 0} 一律拒绝；作废后账户余额自然回升（第七来源只算 1/2）；</li>
- *   <li><b>撤销付款归还余额</b>：明细行保留，{@code usedAmount} 减回去、{@code 2 → 1}。</li>
+ *       付款的现金支出是 {@code amount − prepaidAmount}；退回是<b>资金流入</b>（账户余额第八来源）；</li>
+ *   <li><b>余额现算不落列</b>：{@code balance = refundable = amount − used − refunded}，
+ *       只在 usedAmount / refundedAmount 上做条件 UPDATE；</li>
+ *   <li><b>两个额度各自条件 UPDATE 守</b>：{@link PrepaymentMapper#applyUsed}（上限 {@code amount − refunded}）
+ *       与 {@link PrepaymentMapper#addRefunded}（上限 {@code amount − used}）返回 0 就报错，不重试、不重算；</li>
+ *   <li><b>作废只接受完全未动过</b>：{@code used = refunded = 0} 才允许；两者任一大于 0 一律拒绝；</li>
+ *   <li><b>撤销只置状态、不删行</b>：撤销付款归还 used、撤销退回归还 refunded，明细与退回记录都保留；</li>
+ *   <li><b>状态与余额必须自洽</b>：全退到 {@code 4 已退回}，冲抵到 {@code 2 已用完}，都要靠
+ *       条件 UPDATE 抢（{@code markRefunded} / {@code markUsedUp}），不能靠「顺手 updateById」。</li>
  * </ol>
  */
 @Service
@@ -61,16 +69,19 @@ public class PrepaymentService {
 
     private final PrepaymentMapper prepaymentMapper;
     private final PrepaymentApplyMapper applyMapper;
+    private final PrepaymentRefundMapper refundMapper;
     private final PrepaymentQueryMapper queryMapper;
     private final PayableQueryMapper payableMapper;
     private final PaymentAccountService accountService;
     private final AccountLockGuard lockGuard;
 
     public PrepaymentService(PrepaymentMapper prepaymentMapper, PrepaymentApplyMapper applyMapper,
-                             PrepaymentQueryMapper queryMapper, PayableQueryMapper payableMapper,
-                             PaymentAccountService accountService, AccountLockGuard lockGuard) {
+                             PrepaymentRefundMapper refundMapper, PrepaymentQueryMapper queryMapper,
+                             PayableQueryMapper payableMapper, PaymentAccountService accountService,
+                             AccountLockGuard lockGuard) {
         this.prepaymentMapper = prepaymentMapper;
         this.applyMapper = applyMapper;
+        this.refundMapper = refundMapper;
         this.queryMapper = queryMapper;
         this.payableMapper = payableMapper;
         this.accountService = accountService;
@@ -98,19 +109,22 @@ public class PrepaymentService {
         List<PrepaymentViews.SupplierTotal> suppliers = new ArrayList<>(rows.size());
         BigDecimal totalAmount = zero();
         BigDecimal used = zero();
+        BigDecimal refunded = zero();
         BigDecimal balance = zero();
         long count = 0;
         for (PrepaymentSummaryRow row : rows) {
             totalAmount = totalAmount.add(scale(row.totalAmount()));
             used = used.add(scale(row.usedAmount()));
+            refunded = refunded.add(scale(row.refundedAmount()));
             balance = balance.add(scale(row.balance()));
             count += row.activeCount() == null ? 0 : row.activeCount();
             suppliers.add(new PrepaymentViews.SupplierTotal(row.supplierId(), row.supplierName(),
-                    scale(row.totalAmount()), scale(row.usedAmount()), scale(row.balance()),
-                    row.activeCount() == null ? 0 : row.activeCount(), row.lastPayDate()));
+                    scale(row.totalAmount()), scale(row.usedAmount()), scale(row.refundedAmount()),
+                    scale(row.balance()), row.activeCount() == null ? 0 : row.activeCount(),
+                    row.lastPayDate()));
         }
-        PrepaymentViews.Totals all = new PrepaymentViews.Totals(totalAmount, used, balance, count,
-                monthAmount());
+        PrepaymentViews.Totals all = new PrepaymentViews.Totals(totalAmount, used, refunded, balance,
+                count, monthAmount());
         return new PrepaymentViews.Summary(suppliers, all);
     }
 
@@ -123,12 +137,19 @@ public class PrepaymentService {
                 .map(PrepaymentService::toView).toList();
     }
 
-    /** 详情：单头 + 冲抵明细（含被撤销的付款，标注 paymentVoided）。 */
+    /** 详情：单头 + 冲抵明细（含被撤销的付款）+ 退回记录（含已撤销的退回）。 */
     public PrepaymentViews.Detail detail(Long id) {
         PrepaymentRow row = requireRow(id);
         List<PrepaymentViews.Apply> applies = queryMapper.selectApplies(id).stream()
                 .map(PrepaymentService::toApply).toList();
-        return new PrepaymentViews.Detail(toView(row), applies);
+        return new PrepaymentViews.Detail(toView(row), applies, refunds(id));
+    }
+
+    /** 退回记录：撤销的也列出来（靠 {@code statusLabel} / {@code voidReason} 区分）。 */
+    public List<PrepaymentViews.Refund> refunds(Long prepaymentId) {
+        requireRow(prepaymentId);
+        return queryMapper.selectRefunds(prepaymentId).stream()
+                .map(PrepaymentService::toRefund).toList();
     }
 
     /** 登记预付：钱在这一刻出账，落账户名称快照、业务日期不得晚于今天、不得落在已结账期。 */
@@ -165,6 +186,7 @@ public class PrepaymentService {
         entity.setSupplierName(supplier.name());
         entity.setAmount(amount);
         entity.setUsedAmount(zero());
+        entity.setRefundedAmount(zero());
         entity.setPayDate(request.payDate());
         entity.setAccountId(account == null ? null : account.getId());
         entity.setAccountName(account == null ? null : account.getName());
@@ -187,6 +209,9 @@ public class PrepaymentService {
         if (scale(row.usedAmount()).signum() > 0) {
             throw new BizException("这张预付单已经冲抵过付款，不能作废（请先撤销相关付款）");
         }
+        if (scale(row.refundedAmount()).signum() > 0) {
+            throw new BizException("这张预付单已经登记过退回，不能作废（请先撤销退回）");
+        }
         String reason = trimToNull(request.reason());
         if (reason == null) {
             throw new BizException("请填写作废原因");
@@ -203,6 +228,108 @@ public class PrepaymentService {
             throw new BizException("作废失败，请刷新后重试");
         }
         return toView(requireRow(id));
+    }
+
+    /**
+     * 登记退回（M85）：供应商把还没冲抵掉的预付退回来，钱在这一刻<b>入账</b>（账户余额第八来源）。
+     *
+     * <p>额度在 {@link PrepaymentMapper#addRefunded} 的条件 UPDATE 里守：先读一次可退余额给出可读文案，
+     * 真正的闸门是那条 UPDATE——0 行就是并发被抢（或单子刚被作废），统一报「退回失败，请刷新后重试」。
+     * 退回后若 {@code used + refunded} 追平总额，由 {@code markRefunded} 翻 {@code 4 已退回}。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public PrepaymentViews.Refund refund(Long prepaymentId, PrepaymentRequests.Refund request,
+                                        String operator) {
+        PrepaymentRow row = requireRow(prepaymentId);
+        LocalDate today = LocalDate.now();
+        if (row.status() != null && row.status() == Prepayment.VOIDED) {
+            throw new BizException("这张预付单已作废，不能退回");
+        }
+        BigDecimal delta = scale(request.amount());
+        if (delta.signum() <= 0) {
+            throw new BizException("退回金额必须大于 0");
+        }
+        if (delta.compareTo(MAX_AMOUNT) > 0) {
+            throw new BizException("退回金额不能超过 " + MAX_AMOUNT.toPlainString());
+        }
+        if (request.refundDate().isAfter(today)) {
+            throw new BizException("退回日期不能晚于今天");
+        }
+        if (row.payDate() != null && request.refundDate().isBefore(row.payDate())) {
+            throw new BizException("退回日期不能早于预付日期 " + row.payDate());
+        }
+        BigDecimal refundable = row.refundable();
+        if (refundable.signum() <= 0) {
+            throw new BizException("这张预付单已全部冲抵，没有可退余额");
+        }
+        if (delta.compareTo(refundable) > 0) {
+            throw new BizException("退回金额超过可退余额：「" + row.prepayNo() + "」可退 "
+                    + money(refundable) + "，本次退回 " + money(delta));
+        }
+        PaymentAccount account = request.accountId() == null ? null
+                : accountService.requireEnabled(request.accountId());
+        if (account != null) {
+            lockGuard.requireOpen(account.getId(), account.getName(), request.refundDate());
+        }
+        String remark = trimToNull(request.remark());
+        if (remark != null && remark.length() > MAX_REMARK) {
+            throw new BizException("备注最多 " + MAX_REMARK + " 字");
+        }
+
+        int changed = prepaymentMapper.addRefunded(prepaymentId, delta);
+        if (changed == 0) {
+            throw new BizException("退回失败，请刷新后重试");
+        }
+
+        PrepaymentRefund entity = new PrepaymentRefund();
+        entity.setRefundNo(nextRefundNo());
+        entity.setPrepaymentId(prepaymentId);
+        entity.setPrepayNo(row.prepayNo());
+        entity.setSupplierId(row.supplierId());
+        entity.setSupplierName(row.supplierName());
+        entity.setAmount(delta);
+        entity.setRefundDate(request.refundDate());
+        entity.setAccountId(account == null ? null : account.getId());
+        entity.setAccountName(account == null ? null : account.getName());
+        entity.setMethod(request.method());
+        entity.setStatus(PrepaymentRefund.ACTIVE);
+        entity.setRemark(remark);
+        entity.setCreatedBy(operator);
+        entity.setTenantId(TenantContext.getTenantId());
+        refundMapper.insert(entity);
+
+        prepaymentMapper.markRefunded(prepaymentId);
+        return toRefund(requireRefundRow(entity.getId()));
+    }
+
+    /**
+     * 撤销退回：退回单置 {@code 1 已撤销}、额度回到预付单（{@code refunded_amount} 减回去），
+     * {@code 4 已退回 → 1 有效}。已撤销的幂等返回当前单，不报错。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public PrepaymentViews.Refund voidRefund(Long refundId, PrepaymentRequests.RefundVoid request) {
+        PrepaymentRefundRow row = requireRefundRow(refundId);
+        if (row.status() != null && row.status() == PrepaymentRefund.VOIDED) {
+            return toRefund(row);
+        }
+        String reason = trimToNull(request.reason());
+        if (reason == null) {
+            throw new BizException("请填写撤销原因");
+        }
+        if (reason.length() > MAX_VOID_REASON) {
+            throw new BizException("撤销原因最多 " + MAX_VOID_REASON + " 字");
+        }
+        int changed = refundMapper.voidOne(refundId, LocalDateTime.now(), reason);
+        if (changed == 0) {
+            PrepaymentRefundRow now = queryMapper.selectRefund(refundId);
+            if (now != null && now.status() != null && now.status() == PrepaymentRefund.VOIDED) {
+                return toRefund(now);
+            }
+            throw new BizException("撤销失败，请刷新后重试");
+        }
+        prepaymentMapper.releaseRefunded(row.prepaymentId(), scale(row.amount()));
+        prepaymentMapper.reopenRefunded(row.prepaymentId());
+        return toRefund(requireRefundRow(refundId));
     }
 
     /**
@@ -267,7 +394,7 @@ public class PrepaymentService {
         prepaymentMapper.reopen(prepaymentId);
     }
 
-    /** 导出 CSV 11 列（带 BOM），与列表同一口径、不分页。 */
+    /** 导出 CSV 14 列（带 BOM），与列表同一口径、不分页。 */
     public byte[] export(Long supplierId, Integer status, String from, String to, String keyword) {
         LocalDate fromDate = parseDate(from);
         LocalDate toDate = exclusiveEnd(to);
@@ -278,20 +405,23 @@ public class PrepaymentService {
             throw new BizException("导出行数超过 " + MAX_EXPORT_ROWS + " 行，请缩小筛选范围");
         }
         StringBuilder sb = new StringBuilder("\uFEFF");
-        sb.append("prepayNo,payDate,supplierName,amount,usedAmount,balance,accountName,methodLabel,"
-                + "statusLabel,remark,applyCount\n");
+        sb.append("prepayNo,payDate,supplierName,amount,usedAmount,refundedAmount,refundable,balance,"
+                + "accountName,methodLabel,statusLabel,remark,applyCount,refundCount\n");
         for (PrepaymentRow row : rows) {
             sb.append(csv(row.prepayNo())).append(',')
                     .append(row.payDate() == null ? "" : row.payDate()).append(',')
                     .append(csv(row.supplierName())).append(',')
                     .append(money(row.amount())).append(',')
                     .append(money(row.usedAmount())).append(',')
+                    .append(money(row.refundedAmount())).append(',')
+                    .append(money(row.refundable())).append(',')
                     .append(money(row.balance())).append(',')
                     .append(csv(row.accountName())).append(',')
                     .append(csv(methodLabel(row.method()))).append(',')
                     .append(csv(statusLabel(row.status()))).append(',')
                     .append(csv(row.remark())).append(',')
-                    .append(row.applyCount() == null ? 0 : row.applyCount()).append('\n');
+                    .append(row.applyCount() == null ? 0 : row.applyCount()).append(',')
+                    .append(row.refundCount() == null ? 0 : row.refundCount()).append('\n');
         }
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
@@ -301,6 +431,21 @@ public class PrepaymentService {
         String prefix = "PP" + LocalDate.now().format(BASIC_ISO_DATE);
         int seq = prepaymentMapper.maxSeqOfPrefix(prefix) + 1;
         return prefix + String.format("%06d", seq);
+    }
+
+    /** 退回单号：{@code PR+yyyyMMdd+6 位}，日期段是登记当天（退回日期允许回填过去，不参与单号）。 */
+    private String nextRefundNo() {
+        String prefix = "PR" + LocalDate.now().format(BASIC_ISO_DATE);
+        int seq = refundMapper.maxSeqOfPrefix(prefix) + 1;
+        return prefix + String.format("%06d", seq);
+    }
+
+    private PrepaymentRefundRow requireRefundRow(Long id) {
+        PrepaymentRefundRow row = id == null ? null : queryMapper.selectRefund(id);
+        if (row == null) {
+            throw new BizException("退回单不存在或已删除");
+        }
+        return row;
     }
 
     private PrepaymentRow requireRow(Long id) {
@@ -315,9 +460,10 @@ public class PrepaymentService {
         PrepaymentTotalsRow row = queryMapper.selectTotals();
         BigDecimal totalAmount = row == null ? zero() : scale(row.totalAmount());
         BigDecimal used = row == null ? zero() : scale(row.usedAmount());
+        BigDecimal refunded = row == null ? zero() : scale(row.refundedAmount());
         BigDecimal balance = row == null ? zero() : scale(row.balance());
         long count = row == null || row.activeCount() == null ? 0 : row.activeCount();
-        return new PrepaymentViews.Totals(totalAmount, used, balance, count, monthAmount());
+        return new PrepaymentViews.Totals(totalAmount, used, refunded, balance, count, monthAmount());
     }
 
     private BigDecimal monthAmount() {
@@ -327,10 +473,20 @@ public class PrepaymentService {
 
     private static PrepaymentViews.View toView(PrepaymentRow row) {
         return new PrepaymentViews.View(row.id(), row.prepayNo(), row.supplierId(), row.supplierName(),
-                scale(row.amount()), scale(row.usedAmount()), row.balance(), row.payDate(),
+                scale(row.amount()), scale(row.usedAmount()), scale(row.refundedAmount()), row.balance(),
+                row.refundable(), row.payDate(), row.accountId(), row.accountName(), row.method(),
+                methodLabel(row.method()), row.status(), statusLabel(row.status()), row.voidedAt(),
+                row.voidReason(), row.remark(), row.createdBy(), row.createdAt(),
+                row.applyCount() == null ? 0L : row.applyCount(),
+                row.refundCount() == null ? 0L : row.refundCount());
+    }
+
+    private static PrepaymentViews.Refund toRefund(PrepaymentRefundRow row) {
+        return new PrepaymentViews.Refund(row.id(), row.refundNo(), row.prepaymentId(), row.prepayNo(),
+                row.supplierId(), row.supplierName(), scale(row.amount()), row.refundDate(),
                 row.accountId(), row.accountName(), row.method(), methodLabel(row.method()),
-                row.status(), statusLabel(row.status()), row.voidedAt(), row.voidReason(), row.remark(),
-                row.createdBy(), row.createdAt(), row.applyCount() == null ? 0L : row.applyCount());
+                row.status(), refundStatusLabel(row.status()), row.voidedAt(), row.voidReason(),
+                row.remark(), row.createdBy(), row.createdAt());
     }
 
     private static PrepaymentViews.Apply toApply(PrepaymentApplyRow row) {
@@ -355,8 +511,14 @@ public class PrepaymentService {
             case Prepayment.ACTIVE -> "有效";
             case Prepayment.USED_UP -> "已用完";
             case Prepayment.VOIDED -> "已作废";
+            case Prepayment.REFUNDED -> "已退回";
             default -> "未知";
         };
+    }
+
+    static String refundStatusLabel(Integer status) {
+        int s = status == null ? PrepaymentRefund.ACTIVE : status;
+        return s == PrepaymentRefund.VOIDED ? "已撤销" : "有效";
     }
 
     private static String normalizeKeyword(String keyword) {

@@ -16,7 +16,7 @@
   重开   —— 原因必填 ≤100、只剥最后一期（有更晚批次先拦）、幂等不覆盖原因、
            重开后可再记（费用与转账恢复可写）
   归户   —— 锁不阻断交易：已结账日的回款只 skip 留在「未归户」，不写 account_id
-  导出   —— 16 列 CSV + BOM，一账户一行
+  导出   —— 17 列 CSV + BOM（M85 加 prepaidRefundAmount），一账户一行
   清场   —— 删本套单据/费用/转账/账户、回款归户置空，KPI 深度回基线
 
 口径：
@@ -730,12 +730,12 @@ def main():
     lines = [x for x in text.lstrip("\ufeff").splitlines() if x.strip()]
     check("导出共 3 行（表头 + 2 账户）", len(lines) == 3, [x[:40] for x in lines])
     header = lines[0].split(",")
-    check("表头 16 列", len(header) == 16, header)
-    check("表头列名与顺序固定（M84 在 transferOut 后加 prepaidAmount）",
+    check("表头 17 列", len(header) == 17, header)
+    check("表头列名与顺序固定（M85 在 prepaidAmount 后加 prepaidRefundAmount）",
           header == ["closeNo", "periodFrom", "periodTo", "accountCode", "accountName",
                      "openingBalance", "inflow", "outflow", "closingBalance",
                      "paidAmount", "receivedAmount", "expenseAmount", "transferIn",
-                     "transferOut", "prepaidAmount", "dayCount"], header)
+                     "transferOut", "prepaidAmount", "prepaidRefundAmount", "dayCount"], header)
     row_a = next((x for x in lines[1:] if name_a in x), "")
     cols = row_a.split(",")
     check("导出 A 行含单号与区间", cols[:3] == [c1.get("closeNo"), str(opening), str(last_day)], cols[:3])

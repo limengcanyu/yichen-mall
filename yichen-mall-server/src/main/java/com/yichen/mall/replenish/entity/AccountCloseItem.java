@@ -48,6 +48,9 @@ public class AccountCloseItem {
     /** 区间内预付支出（M84）：登记预付那一刻的钱出去 */
     private BigDecimal prepaidAmount;
 
+    /** 区间内预付退回（M85，流入方向；不落快照汇总数，只做来源审计）。 */
+    private BigDecimal prepaidRefundAmount;
+
     private Integer dayCount;
 
     private Long tenantId;
@@ -165,6 +168,14 @@ public class AccountCloseItem {
 
     public void setPrepaidAmount(BigDecimal prepaidAmount) {
         this.prepaidAmount = prepaidAmount;
+    }
+
+    public BigDecimal getPrepaidRefundAmount() {
+        return prepaidRefundAmount;
+    }
+
+    public void setPrepaidRefundAmount(BigDecimal prepaidRefundAmount) {
+        this.prepaidRefundAmount = prepaidRefundAmount;
     }
 
     public Integer getDayCount() {

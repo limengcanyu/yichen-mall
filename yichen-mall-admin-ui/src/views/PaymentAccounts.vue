@@ -5,7 +5,8 @@
         <h1>资金账户</h1>
         <p>
           应付台账回答「欠了多久」，这一页回答<strong>钱在哪个账户里进出</strong>。账户是主数据，
-          余额<strong>不落库、现算</strong>（期初 + 回款净额 − 有效付款 − 有效费用 + 有效转入 − 有效转出），
+          余额<strong>不落库、现算</strong>（期初 + 回款净额 − 有效付款 − 有效费用 − 有效预付 + 有效预付退回
+          + 有效转入 − 有效转出），
           撤销付款/费用/转账、订单退款自动回加；收款渠道绑到账户后，<strong>支付成功的回款自动归户</strong>，
           没绑渠道的散在「未归户回款」里；余额下面的「已结账至」来自<strong>期末结账</strong>，
           已结账日期不能再记付款 / 费用 / 转账
@@ -33,7 +34,7 @@
           <div class="kpi-value" :class="{ up: totals.balanceTotal < 0 }">
             {{ formatBalance(totals.balanceTotal) }}
           </div>
-          <div class="kpi-sub">期初 + 已收 − 已付 − 费用 − 预付 + 转入 − 转出（付超了出现负数）</div>
+          <div class="kpi-sub">期初 + 已收 − 已付 − 费用 − 预付 + 退回 + 转入 − 转出（付超了出现负数）</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">账户已收合计</div>
@@ -170,6 +171,9 @@
               <div v-if="(row.prepaidAmount ?? 0) !== 0" class="muted transfer-sub">
                 预付 {{ formatBalance(row.prepaidAmount) }}
               </div>
+              <div v-if="(row.refundedAmount ?? 0) !== 0" class="muted transfer-sub">
+                退回 {{ formatBalance(row.refundedAmount) }}
+              </div>
               <div v-if="row.closedUntil" class="muted transfer-sub close-sub">
                 {{ closedUntilText(row.closedUntil) }}
               </div>
@@ -220,6 +224,7 @@
       <div class="footnote">
         <p>
           <strong>余额现算不落库</strong>：余额 = 期初余额 + 回款净额 − 该账户有效付款合计 − 有效费用合计
+          − 有效预付合计 + 有效预付退回合计
           + 有效转入 − 有效转出。
           撤销一笔付款或费用、订单退款，余额立刻根据条件自动回算；改期初余额，余额跟着变。
           账上不存余额列，也不写反向流水——避免「流水与余额两张账对不上」。

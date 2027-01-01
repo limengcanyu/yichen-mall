@@ -193,6 +193,7 @@ public class AccountCloseService {
             item.setTransferIn(summary.transferIn());
             item.setTransferOut(summary.transferOut());
             item.setPrepaidAmount(summary.prepaidAmount());
+            item.setPrepaidRefundAmount(summary.prepaidRefundAmount());
             item.setDayCount(summary.dayCount());
             item.setTenantId(TenantContext.getTenantId());
             itemMapper.insert(item);
@@ -235,7 +236,7 @@ public class AccountCloseService {
         return detail(id);
     }
 
-    /** 导出：批次逐账户 16 列 CSV（BOM + UTF-8，不走 R&lt;T&gt;；M84 加预付支出列）。 */
+    /** 导出：批次逐账户 17 列 CSV（BOM + UTF-8，不走 R&lt;T&gt;；M85 加预付退回列）。 */
     public byte[] export(Long id) {
         AccountCloseViews.Detail detail = detail(id);
         AccountCloseViews.Row close = detail.close();
@@ -243,14 +244,15 @@ public class AccountCloseService {
         lines.add(List.of("closeNo", "periodFrom", "periodTo", "accountCode", "accountName",
                 "openingBalance", "inflow", "outflow", "closingBalance",
                 "paidAmount", "receivedAmount", "expenseAmount", "transferIn", "transferOut",
-                "prepaidAmount", "dayCount"));
+                "prepaidAmount", "prepaidRefundAmount", "dayCount"));
         for (AccountCloseViews.Item item : detail.items()) {
             lines.add(List.of(close.closeNo(), close.periodFrom().toString(), close.periodTo().toString(),
                     nullToEmpty(item.accountCode()), nullToEmpty(item.accountName()),
                     money(item.openingBalance()), money(item.inflow()), money(item.outflow()),
                     money(item.closingBalance()), money(item.paidAmount()), money(item.receivedAmount()),
                     money(item.expenseAmount()), money(item.transferIn()), money(item.transferOut()),
-                    money(item.prepaidAmount()), String.valueOf(item.dayCount())));
+                    money(item.prepaidAmount()), money(item.prepaidRefundAmount()),
+                    String.valueOf(item.dayCount())));
         }
         return (CsvCodec.BOM + csvCodec.build(lines)).getBytes(StandardCharsets.UTF_8);
     }
@@ -316,7 +318,8 @@ public class AccountCloseService {
                     nz(cell.openingBalance()), nz(cell.inflow()), nz(cell.outflow()),
                     nz(cell.closingBalance()), nz(cell.paidAmount()), nz(cell.receivedAmount()),
                     nz(cell.expenseAmount()), nz(cell.transferIn()), nz(cell.transferOut()),
-                    nz(cell.prepaidAmount()), (int) nzLong(cell.dayCount()), live, variance));
+                    nz(cell.prepaidAmount()), nz(cell.prepaidRefundAmount()),
+                    (int) nzLong(cell.dayCount()), live, variance));
         }
         return items;
     }

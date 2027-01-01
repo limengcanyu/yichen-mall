@@ -174,9 +174,12 @@ export function journalIssues(journal: PaymentAccountJournal | null | undefined)
   return issues
 }
 
-/** 流水来源标签色：回款绿、付款橙、费用灰。 */
-export function flowSourceTagType(source: number | null | undefined): 'success' | 'warning' | 'info' {
+/** 流水来源标签色：回款绿、退回蓝、付款橙、费用与撤销灰。 */
+export function flowSourceTagType(
+  source: number | null | undefined,
+): 'success' | 'warning' | 'info' | 'primary' {
   if (source === 1) return 'success'
+  if (source === 7) return 'primary'
   if (source === 3) return 'info'
   return 'warning'
 }

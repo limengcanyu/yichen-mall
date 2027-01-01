@@ -91,7 +91,8 @@ public class AdminPaymentAccountController {
     }
 
     @Operation(summary = "账户流水",
-            description = "三来源合并（1 销售回款 / 2 采购付款 / 3 费用支出），含已撤销行（撤销只在状态列标注）。"
+            description = "六来源合并（1 销售回款 / 2 采购付款 / 3 费用支出 / 4 账户调拨 / 5 预付支出 / 7 预付退回），"
+                    + "含已撤销行（撤销只在状态列标注）。"
                     + "区间 [from, to+1) 左闭右开；from 缺省取账户期初日期（为空取 1970-01-01），to 缺省取今天；"
                     + "source 可选过滤，未知值当作不过滤；to 早于 from 报「结束日期不能早于开始日期」。")
     @GetMapping("/{id}/flows")
@@ -101,7 +102,8 @@ public class AdminPaymentAccountController {
             @RequestParam(required = false) String from,
             @Parameter(description = "区间止（含），yyyy-MM-dd", example = "2026-12-29")
             @RequestParam(required = false) String to,
-            @Parameter(description = "来源：1 回款 / 2 付款 / 3 费用，缺省全部", example = "2")
+            @Parameter(description = "来源：1 回款 / 2 付款 / 3 费用 / 4 转账 / 5 预付 / 7 预付退回，缺省全部",
+                    example = "2")
             @RequestParam(required = false) String source,
             @Parameter(description = "页码，最小 1", example = "1") @RequestParam(defaultValue = "1") long pageNo,
             @Parameter(description = "每页条数，1~50", example = "20") @RequestParam(defaultValue = "20")

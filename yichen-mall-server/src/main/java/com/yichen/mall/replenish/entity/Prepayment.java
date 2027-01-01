@@ -27,8 +27,11 @@ public class Prepayment {
     /** 已用完：used_amount 追平 amount。 */
     public static final int USED_UP = 2;
 
-    /** 已作废：仅从未被冲抵过的预付单可以作废（等于把钱退回来）。 */
+    /** 已作废：仅从未被冲抵过、也从未退回过的预付单可以作废（等于把这笔预付抹掉）。 */
     public static final int VOIDED = 3;
+
+    /** 已退回：{@code refunded_amount} 追平 {@code amount}（钱全回来了，M85）。 */
+    public static final int REFUNDED = 4;
 
     public static final int METHOD_TRANSFER = 1;
     public static final int METHOD_CASH = 2;
@@ -51,6 +54,9 @@ public class Prepayment {
     /** 已被冲抵的合计 */
     private BigDecimal usedAmount;
 
+    /** 已退回合计（M85，条件 UPDATE 自增；与 usedAmount 一起守 {@code used + refunded <= amount}） */
+    private BigDecimal refundedAmount;
+
     /** 付款业务日期（不晚于登记当天） */
     private LocalDate payDate;
 
@@ -63,7 +69,7 @@ public class Prepayment {
     /** 1 银行转账 2 现金 3 其它 */
     private Integer method;
 
-    /** 1 有效 2 已用完 3 已作废 */
+    /** 1 有效 2 已用完 3 已作废 4 已退回 */
     private Integer status;
 
     private LocalDateTime voidedAt;
@@ -129,6 +135,14 @@ public class Prepayment {
 
     public void setUsedAmount(BigDecimal usedAmount) {
         this.usedAmount = usedAmount;
+    }
+
+    public BigDecimal getRefundedAmount() {
+        return refundedAmount;
+    }
+
+    public void setRefundedAmount(BigDecimal refundedAmount) {
+        this.refundedAmount = refundedAmount;
     }
 
     public LocalDate getPayDate() {

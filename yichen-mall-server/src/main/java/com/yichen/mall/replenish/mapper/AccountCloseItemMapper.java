@@ -28,7 +28,8 @@ public interface AccountCloseItemMapper extends BaseMapper<AccountCloseItem> {
             SELECT i.id, i.account_id, a.code AS account_code, i.account_name,
                    i.opening_balance, i.inflow, i.outflow, i.closing_balance,
                    i.paid_amount, i.received_amount, i.expense_amount,
-                   i.transfer_in, i.transfer_out, i.prepaid_amount, i.day_count
+                   i.transfer_in, i.transfer_out, i.prepaid_amount, i.prepaid_refund_amount,
+                   i.day_count
             FROM pms_account_close_item i
             LEFT JOIN pms_payment_account a ON a.id = i.account_id AND a.deleted = 0
             WHERE i.close_id = #{closeId} AND i.deleted = 0
