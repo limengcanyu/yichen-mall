@@ -3,6 +3,17 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.86.1] - 2027-01-01
+
+### Fixed
+
+- **第 63 套 e2e 的两条断言偷了「干净库」这个前提，全量回归必红（v0.86.0 的 CI 就是这么红的）**：v0.86.0 的 CI run `53108961072` 里 build / frontend 三个 matrix 全绿，红的只有 `E2E regression` 的 `Run e2e regression suite`（7m6s 就退，远短于 63 套正常的 20 分钟）。本机 `bash scripts/ci-e2e.sh` 全量复跑定位到第 63 套 `scripts/oper_log_e2e.py` **127/129**：① `列表返回条数 = total` —— 单套跑时库里只有本套那几十行，`pageSize=100` 自然等于 total；全量跑时前 62 套已经往 `sys_oper_log` 留了 360 行，于是「返回 100 ≠ total 360」直接判红。改成 `返回条数 = min(pageSize, total)`。② `targetNo 精确筛选只有 sku.adjust 两条` —— 同一个骨架上「别的套件也调过同一个 SKU」，`targetNo=SP000100-1000` 精确筛选返回 78 条。改成「结果**全命中**该编码」+「本套**成功那条**的 id 在结果里」，不再断言总条数。
+- **顺带把「失败行 `target_no` 为空」这条已知边界也钉住**：异常在业务写 `AuditContext` 之前就抛了，所以失败留痕只有注解兜底的 `action_name`，`target_no`/`detail` 都是空的——与「摘要退化为注解名」同源，第 63 套新增一条断言直接反证。项数 **129 → 131**。
+
+### 说明
+
+- 这套脚本本身在 v0.86.0 单跑一直全绿（连跑三次 129/129），**红只发生在「库里有别人的数据」时**：e2e 不能假设自己独占数据库，这一条此前写在「TAG 定长」「`server_today()`」旁边，这次补上「条数类断言一律按基线或 min(页大小, total)」。
+
 ## [0.86.0] - 2027-01-01
 
 ### Added
