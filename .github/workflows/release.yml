@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-82-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.82.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.82.0
+          name: v0.82.0 · 预付款退回（供应商把预付款退回来，余额与额度都能回）
+          body_path: docs/RELEASE_NOTES_v0.82.0.md
+
   release-v0-81-0:
     runs-on: ubuntu-latest
     steps:

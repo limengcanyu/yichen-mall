@@ -3,6 +3,30 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.82.0] - 2027-01-01
+
+### Added
+
+- **预付款退回（M85）**：M84 的预付单只有「冲抵」与「作废」两个出口——供应商把多打的钱退回来时系统里没有落点；作废又要求 `used_amount = 0`，「冲抵掉 300、退回剩余 700」两头都走不通；而且两者语义不同：作废是「记录写错了」，退回是「钱真的回来了」。本版补退回：`V61` 建 `pms_prepayment_refund`（`refund_no` = `PR` + `yyyyMMdd` + 6 位**登记当天**序号 / 预付 id 与 `prepay_no` / 供应商 id + 名称快照 / 金额 / **退回日期**（可回填过去，但不得早于预付日期、不得晚于今天）/ 收款账户 id + 名称快照 / 方式 1 银行转账 2 现金 3 其他 / `status` 0 有效 1 已撤销 + 撤销原因与时间 / 备注 ≤200 / 操作人）；给 `pms_prepayment` 加 `refunded_amount`、给 `pms_account_close_item` 加 `prepaid_refund_amount`（**流入方向**）；**表不建带 `deleted` 的唯一键**（撞号现查顺延）。
+- **余额算式扩成八来源**：`余额 = 期初 + 回款净额 − Σ有效付款(amount − prepaid_amount) + Σ有效预付退回 − Σ有效预付 − Σ有效费用 + Σ转入 − Σ转出`——退回是**流入**、与预付流出方向相反，落在 `PaymentAccountMapper` 六个聚合 SQL（列表 / 汇总 / 详情 / 区间合计 / 流水 / 结账窗口），流水侧新增 `source=7`「预付退回」，账户列表 `Row` 与流水 `FlowList` 各加 `refundedAmount` / `refundedTotal`。
+- **可退额度现算、冲抵上限同步收紧**：`refundable = amount − used − refunded` **不落列**；`addRefunded` 条件 UPDATE `used + refunded + delta <= amount`；**冲抵上限从 `amount` 收紧到 `amount − refunded`**（退回去的钱不能再拿来冲抵）。
+- **状态机新增 4 已退回**：`markRefunded`（`status IN (1,2) AND refunded_amount >= amount`）、`markUsedUp` 与 `reopen` 改按 `used + refunded` 判、新增 `reopenRefunded`（4 → 1，撤销退回后回「有效」）；**作废收紧为 `status IN (1,2) AND used_amount = 0 AND refunded_amount = 0`**，两条拒绝文案分别给路径。
+- **3 个管理端端点**：`POST /api/admin/prepayments/{id}/refunds`（登记退回）、`GET /api/admin/prepayments/{id}/refunds`（列退回）、`POST /api/admin/prepayment-refunds/{id}/void`（撤销退回，幂等）；详情加 `refundedAmount/refundable/refundCount/refunds[]`，`summary`/`totals` 五数 → **六数**（加 `refundedAmount`），`options` 只出 `amount − used − refunded > 0`，导出 **11 → 14 列**。
+- **结账快照加预付退回**：结账明细与 CSV **16 → 17 列**（`prepaidRefundAmount` 插在 `prepaidAmount` 之后、`dayCount` 之前），`inflow = 回款 + 转入 + 预付退回`；已结账期间的退回被拒。
+- 管理端：预付台账 KPI **5 → 6 张**、状态页签 **四 → 五档**（「已退回」蓝色 tag）、「已冲抵」「已退回」**合并为一列**「冲抵 / 退回」并压到横滚归零；详情抽屉金额格 **4 → 6 格** + 「已全部退回」横幅 + **退回记录表** + footer「登记退回」；新建 560px「登记退回」抽屉（三格 summary + 实时校验）；资金账户页与详情抽屉口径改八来源、流水筛选加「预付退回（7）」、区间合计加「/ 退回 X」；`utils/prepayment.ts` 新增 `STATUS_REFUNDED` / `refundableOf` / `canRefundOf` / `refundBlockReasonOf` / `validateRefundOf` / `refundMathTextOf` 等纯函数与 9 例单测。
+
+### Fixed
+
+- **「已退回」状态下账户余额虚增一份**：`PaymentAccountMapper.PREPAID_JOIN` 只算 `status IN (1, 2)`，预付单全退变「已退回(4)」后预付扣减消失而退回加项还在，净多一份（第 59 套实测 5200，应为 4200）。三处（含 `selectWindowPrepaid`）统一改 `status IN (1, 2, 4)` 并在 SQL 旁注明原因。
+- **预付域 KPI 与汇总金额漏「已退回」**：`PrepaymentQueryMapper` 四处 `status IN (1, 2)`（供应商级 summary / totals / monthAmount / options）统一改 `(1, 2, 4)`，否则「已退回」不进 KPI、`balance = 总额 − 已冲抵 − 已退回` 不成立（实测 KPI 已退回 0.00，应为 1000.00）。
+- **`RfmServiceTest` 写死「12月」**：末月是当月，跨月/跨年即红（2027-01-01 收口全量 verify 首跑红），改为按当天月份推导。
+
+### 测试与验收
+
+- 后端 `mvn clean verify` **2114 例**（`PrepaymentServiceTest` 34 → 49，`AccountCloseServiceTest` 改 17 列断言），JaCoCo 行 **88.5%** / 分支 **76.5%**，checkstyle 0 违规 + spotless 通过。
+- 第 59 套 `scripts/prepayment_e2e.py` **91 → 132 项**全绿（新增 §12.5 退回段、4 个 helper、`KPI_MONEY_KEYS` 加 `refundedAmount`、导出 14 列、结账 3 项、清场删退回单）；第 51 套 `scripts/account_close_e2e.py` 改 17 列后 **159/159**；定向回归第 48 套 **113/113**、第 50 套 **127/127**、第 52 套 **90/90**。
+- 管理端 `npm run lint` / `vue-tsc --noEmit` / `vitest run` **888 例（58 文件）** / `npm run build` 四项全绿；真机截图 4 张存 `docs/screenshots/`（`admin-prepayments-refund.png` / `admin-prepayment-refund-detail.png` / `admin-prepayment-refund-drawer.png` / `admin-account-flow-refund.png`）。
+
 ## [0.81.0] - 2026-12-31
 
 ### Added
