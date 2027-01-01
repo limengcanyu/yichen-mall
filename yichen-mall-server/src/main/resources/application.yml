@@ -94,6 +94,13 @@ yichen:
         # MOCK 渠道回调验签：防止任意人伪造 notify 确认他人支付单
         verify-sign: ${MOCK_PAY_VERIFY_SIGN:true}
         sign-secret: ${MOCK_PAY_SIGN_SECRET:yichen-dev-mock-secret}
+    idempotency:
+      # 写接口幂等键（M90）：请求头 Idempotency-Key 存在时生效；关掉完全回到 M89 行为
+      enabled: ${IDEMPOTENCY_ENABLED:true}
+      # 幂等记录存活小时数；过期后同键可重新占用
+      ttl-hours: ${IDEMPOTENCY_TTL_HOURS:24}
+      # 响应体缓存上限（字节）；超过只存 truncated 标记
+      max-body-bytes: 32768
 
 logging:
   level:

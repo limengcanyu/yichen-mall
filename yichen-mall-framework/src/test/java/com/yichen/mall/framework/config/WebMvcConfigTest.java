@@ -1,5 +1,8 @@
 package com.yichen.mall.framework.config;
 
+import com.yichen.mall.framework.idempotency.IdempotencyInterceptor;
+import com.yichen.mall.framework.idempotency.IdempotencyProperties;
+import com.yichen.mall.framework.idempotency.IdempotencyService;
 import com.yichen.mall.framework.security.AuthInterceptor;
 import com.yichen.mall.framework.security.JwtProperties;
 import com.yichen.mall.framework.security.JwtUtil;
@@ -19,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 /**
- * MVC 装配：两个拦截器的顺序、受保护路径范围，以及「可选鉴权拦截器的入场路径
+ * MVC 装配：三个拦截器的顺序、受保护路径范围，以及「可选鉴权拦截器的入场路径
  * 必须与主拦截器的放行路径完全一致」这一契约（否则会出现公开接口反而要令牌）。
  *
  * <p>{@link InterceptorRegistry} 的读取方法在 Spring 6.2 是 protected，这里用反射读取
@@ -33,20 +36,25 @@ class WebMvcConfigTest {
         InterceptorRegistry registry = new InterceptorRegistry();
         JwtProperties properties = new JwtProperties();
         properties.setSecret("yichen-test-secret-0123456789abcdefghijklmn");
-        new WebMvcConfig(new JwtUtil(properties), mock(TenantDirectory.class)).addInterceptors(registry);
+        new WebMvcConfig(new JwtUtil(properties), mock(TenantDirectory.class), new IdempotencyProperties(),
+                mock(IdempotencyService.class), new com.fasterxml.jackson.databind.ObjectMapper())
+                .addInterceptors(registry);
         registrations = registrationsOf(registry);
     }
 
     @Test
-    void registersAuthThenOptionalAuth() {
-        assertEquals(2, registrations.size());
+    void registersAuthThenOptionalAuthThenIdempotency() {
+        assertEquals(3, registrations.size());
         assertInstanceOf(AuthInterceptor.class, interceptorOf(registrations.get(0)));
         assertInstanceOf(OptionalAuthInterceptor.class, interceptorOf(registrations.get(1)));
+        // M90：幂等拦截器必须在最后（后注册后执行，才能拿到 TenantContext / LoginContext）
+        assertInstanceOf(IdempotencyInterceptor.class, interceptorOf(registrations.get(2)));
     }
 
     @Test
     void authInterceptorCoversAllApiPaths() {
         assertEquals(List.of("/api/**"), patternsOf(registrations.get(0), "includePatterns"));
+        assertEquals(List.of("/api/**"), patternsOf(registrations.get(2), "includePatterns"));
     }
 
     @Test

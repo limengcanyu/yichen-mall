@@ -1,9 +1,14 @@
 package com.yichen.mall.framework.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.yichen.mall.framework.idempotency.IdempotencyInterceptor;
+import com.yichen.mall.framework.idempotency.IdempotencyProperties;
+import com.yichen.mall.framework.idempotency.IdempotencyService;
 import com.yichen.mall.framework.security.AuthInterceptor;
 import com.yichen.mall.framework.security.JwtUtil;
 import com.yichen.mall.framework.security.OptionalAuthInterceptor;
 import com.yichen.mall.framework.tenant.TenantDirectory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -13,8 +18,12 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  *
  * <p>公开接口额外挂 {@link OptionalAuthInterceptor}：带令牌就解析出身份（领券中心据此返回
  * 「是否已领」），不带令牌照常放行。两者路径集合互斥，公开接口不会因此获得受保护能力。
+ *
+ * <p>M90 的 {@link IdempotencyInterceptor} 必须**后注册**（后注册后执行），这样 preHandle 时
+ * {@code TenantContext} 与 {@code LoginContext} 已由 {@code AuthInterceptor} 写入。
  */
 @Configuration
+@EnableConfigurationProperties(IdempotencyProperties.class)
 public class WebMvcConfig implements WebMvcConfigurer {
 
     /** 公开接口：游客可访问，未登录也返回数据。 */
@@ -56,10 +65,18 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     private final JwtUtil jwtUtil;
     private final TenantDirectory tenantDirectory;
+    private final IdempotencyProperties idempotencyProperties;
+    private final IdempotencyService idempotencyService;
+    private final ObjectMapper objectMapper;
 
-    public WebMvcConfig(JwtUtil jwtUtil, TenantDirectory tenantDirectory) {
+    public WebMvcConfig(JwtUtil jwtUtil, TenantDirectory tenantDirectory,
+            IdempotencyProperties idempotencyProperties, IdempotencyService idempotencyService,
+            ObjectMapper objectMapper) {
         this.jwtUtil = jwtUtil;
         this.tenantDirectory = tenantDirectory;
+        this.idempotencyProperties = idempotencyProperties;
+        this.idempotencyService = idempotencyService;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -69,5 +86,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .excludePathPatterns(PUBLIC_PATHS);
         registry.addInterceptor(new OptionalAuthInterceptor(jwtUtil, tenantDirectory))
                 .addPathPatterns(PUBLIC_PATHS);
+        // M90：写接口幂等键，必须在 AuthInterceptor 之后（依赖 TenantContext / LoginContext）
+        registry.addInterceptor(
+                        new IdempotencyInterceptor(idempotencyProperties, idempotencyService, objectMapper))
+                .addPathPatterns("/api/**");
     }
 }
