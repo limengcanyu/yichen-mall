@@ -166,6 +166,11 @@ const router = createRouter({
           meta: { title: '采购发票' },
         },
         {
+          path: 'job-runs',
+          component: () => import('./views/JobRuns.vue'),
+          meta: { title: '定时任务' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

@@ -3933,3 +3933,119 @@ export function exportRefundAnalysisCsv(
   if (reasonCode) query.reasonCode = reasonCode
   return downloadCsvExport('/api/admin/refund-analysis/export', query)
 }
+
+// ---------------------------------------------------------------------------
+// M88 定时任务运行台账
+// ---------------------------------------------------------------------------
+
+/** 任务卡：最近一次执行快照 + 累计计数（hasRun=false 时其余字段为 null / 0）。 */
+export interface JobRunCard {
+  taskCode: string
+  taskName: string
+  /** 1 逐店铺 / 2 全局 */
+  scope: number
+  hasRun: boolean
+  lastTriggerType: number | null
+  lastStatus: number | null
+  lastStartedAt: string | null
+  lastFinishedAt: string | null
+  lastDurationMs: number | null
+  lastTenantCount: number | null
+  lastAffectedCount: number | null
+  lastDetail: string | null
+  lastError: string | null
+  totalRuns: number
+  failedRuns: number
+  consecutiveFailures: number
+  /** 成功率百分比；零次运行为 null */
+  successRate: number | null
+}
+
+/** 近 N 天的流水统计：只含「手动 / 失败 / 有影响」的记录，不是执行次数。 */
+export interface JobRunStats {
+  days: number
+  runs: number
+  failures: number
+  affected: number
+}
+
+export interface JobRunSummary {
+  cards: JobRunCard[]
+  stats: JobRunStats
+  generatedAt: string
+}
+
+/** 一行流水。 */
+export interface JobRunRow {
+  id: number
+  taskCode: string
+  taskName: string
+  triggerType: number
+  status: number
+  startedAt: string
+  finishedAt: string | null
+  durationMs: number
+  tenantCount: number
+  affectedCount: number
+  detail: string | null
+  error: string | null
+  operator: string
+}
+
+/** 一次手动执行的结果（失败也是 200，status=3 且带 error）。 */
+export interface JobRunResult {
+  taskCode: string
+  taskName: string
+  triggerType: number
+  status: number
+  startedAt: string
+  finishedAt: string
+  durationMs: number
+  tenantCount: number
+  affectedCount: number
+  detail: string | null
+  error: string | null
+}
+
+export interface JobRunQuery {
+  taskCode?: string
+  status?: number | null
+  triggerType?: number | null
+  days: number
+  pageNo: number
+  pageSize: number
+}
+
+export interface JobRunPage {
+  total: number
+  records: JobRunRow[]
+}
+
+/** 概览：四张卡固定顺序，未跑过的任务也给空卡。 */
+export function adminJobRunsSummary(days: number): Promise<JobRunSummary> {
+  return api.get('/admin/job-runs/summary', { params: { days } }) as any
+}
+
+/** 流水分页：只含有事记录；taskCode 未知由后端报「未知的任务编码」。 */
+export function adminJobRuns(params: JobRunQuery): Promise<JobRunPage> {
+  return api.get('/admin/job-runs', { params }) as any
+}
+
+/**
+ * 手动执行一次：逐店铺任务只跑当前店铺；店铺到期停用是全局任务，仅平台超管可触发（403）。
+ * 任务正在执行中会报「任务正在执行中，请稍后重试」。
+ */
+export function runJobOnce(taskCode: string): Promise<JobRunResult> {
+  return api.post(`/admin/job-runs/${encodeURIComponent(taskCode)}/run`) as any
+}
+
+/** 流水 CSV（10 列，UTF-8 BOM）；走裸 axios 二进制通道。 */
+export function exportJobRunsCsv(params: JobRunQuery): Promise<CsvFileResult> {
+  const query: Record<string, string> = {
+    days: String(params.days),
+  }
+  if (params.taskCode) query.taskCode = params.taskCode
+  if (params.status) query.status = String(params.status)
+  if (params.triggerType) query.triggerType = String(params.triggerType)
+  return downloadCsvExport('/api/admin/job-runs/export', query)
+}

@@ -157,6 +157,7 @@ import {
   Document,
   Message,
   PieChart,
+  Clock,
 } from '@element-plus/icons-vue'
 import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
 
@@ -203,6 +204,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/account-closes', title: '期末结账', icon: Finished },
   { path: '/bank-statements', title: '银行对账', icon: Money },
   { path: '/purchase-invoices', title: '采购发票', icon: Tickets },
+  { path: '/job-runs', title: '定时任务', icon: Clock },
   { path: '/exports', title: '数据导出', icon: Download },
   { path: '/order-invoices', title: '订单开票', icon: Document },
   { path: '/recon', title: '支付对账', icon: Wallet },
