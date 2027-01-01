@@ -156,6 +156,7 @@ import {
   Finished,
   Document,
   Message,
+  PieChart,
 } from '@element-plus/icons-vue'
 import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
 
@@ -179,6 +180,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/orders', title: '订单管理', icon: List },
   { path: '/refunds', title: '售后与退款', icon: RefreshLeft },
   { path: '/refund-reasons', title: '售后原因', icon: Tickets },
+  { path: '/refund-analysis', title: '售后归因', icon: PieChart },
   { path: '/coupons', title: '优惠券', icon: Ticket },
   { path: '/point-exchanges', title: '积分兑券', icon: Coin },
   { path: '/promotions', title: '满减活动', icon: Discount },

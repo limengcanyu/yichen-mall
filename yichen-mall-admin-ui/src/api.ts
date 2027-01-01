@@ -3838,3 +3838,98 @@ export function exportOrderInvoiceCsv(params: OrderInvoiceQuery = {}): Promise<C
   if (params.keyword) query.keyword = params.keyword
   return downloadCsvExport('/api/admin/order-invoices/export', query)
 }
+
+// ---------- 售后归因（M87） ----------
+
+/** 原因分布行：未分类为 code='' + name='未分类'，恒排最后。 */
+export interface RefundAnalysisReason {
+  code: string
+  name: string
+  qty: number
+  amount: number
+  count: number
+  skuCount: number
+  ratio: number | null
+}
+
+/** 归因概览：refundAmount 是单头实退金额（换货 0），skuAmount 是明细商品金额。 */
+export interface RefundAnalysisSummary {
+  from: string
+  to: string
+  refundCount: number
+  refundQty: number
+  refundAmount: number
+  skuAmount: number
+  amountGap: number
+  skuCount: number
+  exchangeQty: number
+  unclassifiedCount: number
+  reasons: RefundAnalysisReason[]
+}
+
+/** SKU 排行行：amount 是商品金额口径（换货 0），topReason 取件数最多的原因。 */
+export interface RefundAnalysisSkuRow {
+  skuId: number
+  skuNo: string
+  skuName: string
+  spuName: string
+  supplierId: number
+  supplierName: string
+  qty: number
+  amount: number
+  count: number
+  lastApplyTime: string
+  topReason: string
+  topReasonName: string
+}
+
+export interface RefundAnalysisSkuPage {
+  rows: RefundAnalysisSkuRow[]
+  total: number
+  truncated: boolean
+  amountTotal: number
+}
+
+/** 归因接口公共查询：区间 + 类型 + 原因（`reasonCode` 传 `UNCLASSIFIED` 只看未分类）。 */
+export interface RefundAnalysisQuery {
+  from: string
+  to: string
+  type?: number | string
+  reasonCode?: string
+}
+
+/** SKU 排行查询：在公共查询之上加关键字与条数。 */
+export interface RefundAnalysisSkuQuery extends RefundAnalysisQuery {
+  keyword?: string
+  limit?: number | string
+}
+
+/**
+ * 售后归因概览：时间锚点是**申请时间**（apply_time，空则 created_at），与看板按退款到账时间的口径
+ * 不可直接对比；只计入 0/1/4/5/6/7/8，已拒绝 / 已撤销 / 已超时关闭不计。
+ */
+export function adminRefundAnalysisSummary(
+  params: RefundAnalysisQuery,
+): Promise<RefundAnalysisSummary> {
+  return api.get('/admin/refund-analysis/summary', { params }) as any
+}
+
+/** SKU 售后排行：件数 desc → 金额 desc → skuId asc；amountTotal 不受 keyword/limit 影响。 */
+export function adminRefundAnalysisSkus(
+  params: RefundAnalysisSkuQuery,
+): Promise<RefundAnalysisSkuPage> {
+  return api.get('/admin/refund-analysis/skus', { params }) as any
+}
+
+/** 原因 × SKU 明细 CSV（9 列，UTF-8 BOM）；走裸 axios 二进制通道。 */
+export function exportRefundAnalysisCsv(
+  params: RefundAnalysisQuery,
+): Promise<CsvFileResult> {
+  // 导出端点只收 from / to / type / reasonCode，且一律字符串拼接进查询串
+  const query: Record<string, string> = { from: params.from, to: params.to }
+  const type = params.type === null || params.type === undefined ? '' : String(params.type).trim()
+  if (type) query.type = type
+  const reasonCode = (params.reasonCode || '').trim()
+  if (reasonCode) query.reasonCode = reasonCode
+  return downloadCsvExport('/api/admin/refund-analysis/export', query)
+}

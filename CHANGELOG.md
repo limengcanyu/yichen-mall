@@ -3,6 +3,22 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.84.0] - 2027-01-01
+
+### Added
+
+- **售后退款归因（M87，纯读零建表）**：`oms_refund.reason_code` 自 M22 落库以来 Java 侧从未被读取，看板只有整体 `refundRate`，答不出「为什么退 / 哪个 SKU 退得凶 / 哪个供应商的货退得多」。本版补一页归因视图：`V63` 只加一条索引 `idx_refund_item_sku (tenant_id, sku_id)`，其余全部基于既有列。
+- **三个只读端点** `GET /api/admin/refund-analysis/{summary,skus,export}`（`RefundAnalysisQueryMapper` 9 条 `@Select`）：`summary` 回 `refundCount / refundQty / refundAmount / skuAmount / amountGap / skuCount / exchangeQty / unclassifiedCount` + `reasons[]`（`code/name/qty/amount/count/skuCount/ratio`）；`skus` 回 `rows[]`（`skuNo/skuName/spuName/supplierName/qty/amount/count/topReason/topReasonName/lastApplyTime`）+ `total / truncated / amountTotal / limit`；`export` 是 9 列 CSV（`text/csv;charset=UTF-8` + BOM + `attachment`，粒度「原因 × SKU」聚合行，超 20000 行拒绝）。
+- **计入状态唯一一份** `RefundAnalysisService.STATUSES = 0/1/4/5/6/7/8`：2 已拒绝、3 已撤销、9 已超时关闭一律不计（售后没有成立），SQL 里由 `<foreach>` 参数化，**不在 SQL 再手写一遍**。时间锚点 `COALESCE(apply_time, created_at)`（按「问题何时提出」归集，与看板按 `refund_time` 归集不可直接对比）。
+- **管理端新页** `#/refund-analysis`（售后归因）：7/30/90 天与自定义区间 + 类型/原因/关键字筛选、5 张 KPI（售后笔数 / 实退金额 / 售后件数含换货 / 涉及 SKU / 未分类笔数 warn 态）、商品金额与差额行、原因分布表（占比条）、SKU 排行表（8 列，最近申请显示 `MM-DD HH:mm`）、四段口径页脚；`utils/refundAnalysis.ts` 14 个纯函数 + 12 例单测。
+
+### Changed
+
+- **两套金额互不折算**：`refundAmount = Σ oms_refund.amount`（单头实退，换货恒 0）用于概览与原因分布，`skuAmount = Σ CASE WHEN refund_type = 3 THEN 0 ELSE item.amount END` 用于 SKU 排行与导出，`amountGap = skuAmount − refundAmount` **如实下发**。实测 86 张售后单里 27 张两者不等（换货 22 张单头 0.00 / 明细 39.00，5 张走优惠或积分被 `goodsPayable` 收敛），任何互折都会产生第二套假账。
+- **未分类在 SQL 层归一**：原因码为空**或字典已不存在**（现网留有 `E2E_RENAME_72762` / `E2E_RENAME_75028` 两个悬空码）一律 `CASE WHEN rr.name IS NULL THEN NULL ELSE r.reason_code END` 归成「未分类」，恒排最后并计入合计；只在 Java 兜底会让悬空码与空码分成两行。
+- **SKU 排序件数优先**：`件数 desc → 商品金额 desc → sku_id asc`，件数是跨 1/2/3 型唯一可比指标（换货金额恒 0，只按金额排会把换货全沉底）；`amountTotal` 是当天全量商品金额，**不受 `keyword` / `limit` 影响**。
+- `from` / `to` 由 Spring 必填改为 `required = false` 收 `String` 交服务层自解析：缺参从 **HTTP 500「系统繁忙」** 改为 `code 1000 ·「日期格式不正确」`，与 M60 / M63 / M68 既有约定一致。
+
 ## [0.83.0] - 2027-01-01
 
 ### Added

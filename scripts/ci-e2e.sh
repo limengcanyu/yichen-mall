@@ -18,7 +18,7 @@
 #      member-rfm / discount-review / cash-journal / cash-transfer / account-close /
 #      bank-statement / purchase-invoice / order-invoice / pay-requires-invoice / order-invoice-red /
 #      purchase-invoice-red / gr-ir-trace / prepayment / after-sale-timeout /
-#      tenant-expire 六十套回归
+#      tenant-expire 六十一套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -318,6 +318,13 @@ run "供应商预付" scripts/prepayment_e2e.py
 # 匿名 401 会员 403；收尾删本套 5 单与售后单并把库存/关闭计数/流水总数断回基线。
 # 放在最后第二套：它会执行真实关闭，不能让同库里其它套件残留的 4 单被顺手关掉
 run "售后超时关闭" scripts/after_sale_timeout_e2e.py
+# 售后退款归因（M87，纯读零建表）：只计 0/1/4/5/6/7/8（拒绝/撤销/超时关闭不计）、按申请时间归集、
+# 换货金额恒 0 但计件、两套金额（实退 vs 商品）不互折、SQL 层把失效原因码归一为未分类、
+# 原因按件数降序且未分类恒最后、占比合计 100、三恒等式、SKU 排行件数主排序（换货 0 元也排得上）、
+# 最常见原因并列取小、主供应商快照、amountTotal 不受 keyword/limit 影响、时间锚点与窗口、
+# 导出 9 列带 BOM 且同 SKU 同原因聚一行、参数边界与匿名 401 会员 403、
+# 清场删本套三单·订单·夹具商品并断言概览六项回基线
+run "售后归因" scripts/refund_analysis_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 

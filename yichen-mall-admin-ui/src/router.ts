@@ -71,6 +71,11 @@ const router = createRouter({
           meta: { title: '售后原因' },
         },
         {
+          path: 'refund-analysis',
+          component: () => import('./views/RefundAnalysis.vue'),
+          meta: { title: '售后归因' },
+        },
+        {
           path: 'banners',
           component: () => import('./views/Banners.vue'),
           meta: { title: '首页运营位' },
