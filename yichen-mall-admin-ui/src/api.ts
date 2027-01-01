@@ -4049,3 +4049,113 @@ export function exportJobRunsCsv(params: JobRunQuery): Promise<CsvFileResult> {
   if (params.triggerType) query.triggerType = String(params.triggerType)
   return downloadCsvExport('/api/admin/job-runs/export', query)
 }
+
+// ---------------------------------------------------------------------------
+// M89 管理端操作审计
+// ---------------------------------------------------------------------------
+
+/** 一行操作留痕。`moduleName` 由后端 `OperModules` 现查，前端不维护第二份映射。 */
+export interface OperLogRow {
+  id: number
+  module: string
+  moduleName: string
+  action: string
+  actionName: string
+  operatorId: number | null
+  operatorName: string
+  role: string
+  targetType: string | null
+  targetId: number | null
+  targetNo: string | null
+  summary: string
+  detail: string | null
+  requestUri: string | null
+  httpMethod: string | null
+  /** 1 成功 / 0 失败 */
+  status: number
+  errorMsg: string | null
+  costMs: number
+  createdAt: string
+}
+
+/** 模块分布（只列有数据的模块，次数降序）。 */
+export interface OperLogModuleStat {
+  module: string
+  moduleName: string
+  count: number
+  failed: number
+}
+
+/** 操作人排行（前 5）。 */
+export interface OperLogOperatorStat {
+  operatorName: string
+  count: number
+  failed: number
+}
+
+export interface OperLogSummary {
+  days: number
+  total: number
+  failed: number
+  operators: number
+  todayTotal: number
+  byModule: OperLogModuleStat[]
+  topOperators: OperLogOperatorStat[]
+  generatedAt: string
+}
+
+/** 动作清单的一行（区间内出现过的动作 + 次数）。 */
+export interface OperLogAction {
+  module: string
+  moduleName: string
+  action: string
+  actionName: string
+  targetType: string | null
+  count: number
+}
+
+export interface OperLogQuery {
+  module?: string
+  action?: string
+  operator?: string
+  targetType?: string
+  targetNo?: string
+  keyword?: string
+  status?: number | null
+  days: number
+  pageNo: number
+  pageSize: number
+}
+
+export interface OperLogPage {
+  total: number
+  records: OperLogRow[]
+}
+
+/** 概览：五数 + 模块分布 + 操作人排行；days 只认 1/7/30/90，非法回落 7。 */
+export function adminOperLogSummary(days: number): Promise<OperLogSummary> {
+  return api.get('/admin/oper-logs/summary', { params: { days } }) as any
+}
+
+/** 审计分页：按操作时间倒序；未知筛选值视为不筛选（不报错）。 */
+export function adminOperLogs(params: OperLogQuery): Promise<OperLogPage> {
+  return api.get('/admin/oper-logs', { params }) as any
+}
+
+/** 动作清单：筛选下拉的数据源，也是「我们在审哪些动作」的出口。 */
+export function adminOperLogActions(days: number): Promise<OperLogAction[]> {
+  return api.get('/admin/oper-logs/actions', { params: { days } }) as any
+}
+
+/** 审计 CSV（12 列，UTF-8 BOM）；超 20000 行由后端拒绝。走裸 axios 二进制通道。 */
+export function exportOperLogsCsv(params: OperLogQuery): Promise<CsvFileResult> {
+  const query: Record<string, string> = { days: String(params.days) }
+  if (params.module) query.module = params.module
+  if (params.action) query.action = params.action
+  if (params.operator) query.operator = params.operator
+  if (params.targetType) query.targetType = params.targetType
+  if (params.targetNo) query.targetNo = params.targetNo
+  if (params.keyword) query.keyword = params.keyword
+  if (params.status === 0 || params.status === 1) query.status = String(params.status)
+  return downloadCsvExport('/api/admin/oper-logs/export', query)
+}

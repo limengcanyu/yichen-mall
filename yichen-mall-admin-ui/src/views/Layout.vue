@@ -205,6 +205,7 @@ const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[
   { path: '/bank-statements', title: '银行对账', icon: Money },
   { path: '/purchase-invoices', title: '采购发票', icon: Tickets },
   { path: '/job-runs', title: '定时任务', icon: Clock },
+  { path: '/oper-logs', title: '操作留痕', icon: Tickets },
   { path: '/exports', title: '数据导出', icon: Download },
   { path: '/order-invoices', title: '订单开票', icon: Document },
   { path: '/recon', title: '支付对账', icon: Wallet },

@@ -171,6 +171,11 @@ const router = createRouter({
           meta: { title: '定时任务' },
         },
         {
+          path: 'oper-logs',
+          component: () => import('./views/OperLogs.vue'),
+          meta: { title: '操作留痕' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },
