@@ -330,7 +330,13 @@ if seeded:
           int(seventh.get("points") or 0) == BASE_POINTS + CYCLE_BONUS, seventh)
     p7 = panel(M3)
     check("满一轮后倒计时重置为整轮", int(p7.get("nextBonusDays") or 0) == CYCLE_DAYS, p7.get("nextBonusDays"))
-    check("满一轮后月签天数统计正确", int(p7.get("monthSignedCount") or 0) == CYCLE_DAYS, p7.get("monthSignedCount"))
+    # 造的第 1 天是「今天往前 CYCLE_DAYS-1 天」，跨月时本月只含其中几天（2027-01-01 CI 曾因此红）
+    this_month = sum(1 for i in range(CYCLE_DAYS)
+                     if (TODAY - timedelta(days=i)).year == TODAY.year
+                     and (TODAY - timedelta(days=i)).month == TODAY.month)
+    check("满一轮后月签天数统计正确（只算落在本月的天数）",
+          int(p7.get("monthSignedCount") or 0) == this_month,
+          (p7.get("monthSignedCount"), this_month))
 
 M4, ID4 = MEMBERS["连八"]["token"], MEMBERS["连八"]["id"]
 seeded = seed_history(ID4, TODAY, [(i, CYCLE_DAYS + 1 - i) for i in range(1, CYCLE_DAYS + 1)])

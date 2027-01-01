@@ -502,7 +502,8 @@ check("结束晚于明天被拒", code_of((st, r)) == 1000 and "明天" in str(r
 st, r = create_settlement(iso(s_yesterday), iso(s_tomorrow), "x" * 201)
 check("备注超长被拒", code_of((st, r)) == 1000 and "200" in str(r.get("msg")), r)
 
-st, r = create_settlement(iso(prev_month_start), iso(first_of_month), "M51 上个自然月")
+# 上月「整月」的末日是本月初一的前一天；若写到 first_of_month，月初当天会与本期单重叠（2027-01-01 CI 曾因此红）
+st, r = create_settlement(iso(prev_month_start), iso(first_of_month - timedelta(days=1)), "M51 上个自然月")
 prev = data_of((st, r))
 check("上个自然月整月可生成", code_of((st, r)) == 0 and prev.get("partial") is False, r)
 if prev.get("id"):

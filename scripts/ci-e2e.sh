@@ -16,7 +16,8 @@
 #      replenish-inspect / purchase-return / supplier-reconcile / purchase-amount /
 #      stocktake / stocktake-trend / stocktake-reason / stocktake-gap / inventory-turnover /
 #      member-rfm / discount-review / cash-journal / cash-transfer / account-close /
-#      bank-statement / purchase-invoice / order-invoice / pay-requires-invoice 五十五套回归
+#      bank-statement / purchase-invoice / order-invoice / pay-requires-invoice / order-invoice-red /
+#      purchase-invoice-red / gr-ir-trace / prepayment / tenant-expire 五十九套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
