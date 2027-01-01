@@ -3,6 +3,23 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.85.0] - 2027-01-01
+
+### Added
+
+- **定时任务运行台账（M88）**：四个 `@Scheduled` 任务（订单超时关单 / 自动确认收货 / 售后超时关闭 / 店铺到期停用）此前只在「有影响时」打一行 info 日志，其余全靠翻容器日志——运维答不出「跑没跑 / 失败没 / 影响几单」，e2e 也验证不了，更没法手动补跑一次（M86 的售后超时已有「预览 + 执行」两端点，其余三个能力不对等）。本版补一层**旁路台账**：`V64` 建 `sys_job_state`（每任务一行，累计运行 / 失败 / 连续失败 + 最近一次完整快照）与 `sys_job_run`（**只记「有事的那几次」**：手动触发 / 失败 / 影响数 > 0），任务本体一行不改、不引调度框架（Quartz / XXL-Job / ShedLock）。
+- **两表不合并，口径各管一段**：`sys_job_state` 的 `total_runs / failed_runs` 是成功率的唯一来源（含空跑成功）；`sys_job_run` 一天最多几十行而不是 4320 行（三个轮询任务每分钟各一轮，全量落库一年 158 万行、99% 是空跑）。**流水行数不能拿来算成功率**，这条写进了表注释与设计文档第一节。
+- **编排只有一份** `framework/job`：`JobCodes`（四编码 + 中文名 + `ALL` 固定顺序，台账 / 端点 / 错误文案 / 前端下拉全部从这里取）、`JobScope`（TENANT 逐店铺 / GLOBAL 全局）、`JobDefinition`（`code/scope/runOnce/detailOf`，任务实现它，`@Scheduled` 方法体只剩一行 `jobRunner.runScheduled(this)`）、`JobRunner`（`runScheduled/runManual`，按 code 的 `ReentrantLock` 只做**同实例内**重入保护，逐租户 `TenantContext.call`、全局一次；失败只落台账不外抛，operator 取 `LoginContext` 用户名否则 `system`）、`JobRunRecorder`（永远写 state，三条件写流水；`error` 截 500 字符、`detail` 截 200）。
+- **四个端点** `GET /api/admin/job-runs/summary`、`GET /api/admin/job-runs`、`POST /api/admin/job-runs/{taskCode}/run`、`GET /api/admin/job-runs/export`：概览固定四张卡（未跑过给空卡 `hasRun=false`，`successRate` 零次运行给 `null` 不除零）；列表按 `startedAt desc, id desc` 分页、`taskCode` 未知报「未知的任务编码」、`status`/`triggerType` 越界视为不筛选、`days` 只认 1/7/30 其余回落 7；手动触发逐店铺任务**只跑当前店铺**，全局任务 `TENANT_EXPIRE` **仅平台超管**（子店 403「仅平台超管可手动执行该任务」）；导出 10 列 CSV（`startedAt,taskCode,taskName,triggerType,status,durationMs,tenantCount,affectedCount,operator,message`，UTF-8 + BOM，失败行 `message` 前缀「失败: 」，超 20000 行拒绝）。
+- **管理端新页** `#/job-runs`「定时任务」（`Clock` 图标，放在「导出中心」前）：页头说明 + 「导出流水 CSV」+「刷新」；汇总条（区间 / 有事流水 / 其中失败 / 累计影响单数 / 成功率口径小字）；四张任务卡（范围 tag、状态 tag 未运行 / 未完成 / 失败 / 成功、最近执行 + 耗时 + 店铺数 + 影响数、累计运行与连续失败、成功率进度条、摘要或失败原因、**「立即执行」** + 全局任务提示「全局任务仅平台超管可手动执行」，二次确认文案写明「只跑当前店铺，不会动别的店」）；流水卡（1/7/30 区间、任务 / 结果 / 触发三段筛选、六列表格「开始时间 + 操作人 / 任务 / 触发·结果·摘要 / 耗时 / 店铺 / 影响」、分页、空态文案「本期没有手动执行、失败或有影响的记录」）；`utils/jobRuns.ts` 七个纯函数 + 15 例单测。
+
+### Changed
+
+- **四个任务类改成实现 `JobDefinition`**（`OrderTimeoutTask` / `AutoConfirmTask` / `ReturnTimeoutTask` / `TenantExpireTask`）：业务逻辑原样搬进 `runOnce()`，各自覆写 `detailOf(int)` 给「影响 N 单」的中文摘要；`TenantExpireTask` 仍是全表条件 UPDATE + `TenantDirectory.invalidate()`，不再自己遍历租户。
+- **`last_status` 不落「运行中」**：崩溃 / 被 kill 的表现为 `last_started_at` 比 `last_finished_at` 新或后者为空，页面黄标「未完成」——不加第 5 种状态、不引心跳表。耗时用 `System.nanoTime()` 差值（不受时钟回拨影响），成功后 `last_error` 清空、`consecutive_failures` 归零。
+- **修掉一个真实缺陷（第 62 套 e2e 抓到）**：流水分页 `page()` 只把筛选条件塞进 wrapper、**漏了 `order by started_at desc, id desc`**（排序原来只写在导出里），列表看起来是「有事流水」但顺序是插入序、翻页不稳定。抽出 `orderedWrapperOf` 让列表与导出共用同一排序，并补 `pageOrdersByStartedAtDesc` 单测守住（单测环境要 `TableInfoHelper.initTableInfo` 才解析得出 Lambda 列名）。
+- **平台超管判定收口到一处**：`JobRunner` 手动触发闸门原本自己比较 `TenantContext.getTenantId() != TenantContext.DEFAULT_TENANT_ID`，与 `TenantService.requirePlatformAdmin` 撞车，全量 `verify` 被 `TenantIsolationRulesTest.rule2NoHardCodedPlatformTenant` 拦下（契约 R1：业务代码不得硬编码平台自营租户）。判定统一放 `TenantContext.requirePlatformAdmin(message)`，`TenantService` 同名方法只转发——白名单文件不增加，framework 也不反向依赖 server。
+
 ## [0.84.0] - 2027-01-01
 
 ### Added

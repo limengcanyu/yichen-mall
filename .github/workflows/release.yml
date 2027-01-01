@@ -13,6 +13,18 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-85-0:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.85.0 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.85.0
+          name: v0.85.0 · 定时任务运行台账（跑没跑、失败没、影响几单、能不能手动补一次）
+          body_path: docs/RELEASE_NOTES_v0.85.0.md
+
   release-v0-84-0:
     runs-on: ubuntu-latest
     steps:

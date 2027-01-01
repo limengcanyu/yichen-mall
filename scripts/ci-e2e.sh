@@ -18,7 +18,7 @@
 #      member-rfm / discount-review / cash-journal / cash-transfer / account-close /
 #      bank-statement / purchase-invoice / order-invoice / pay-requires-invoice / order-invoice-red /
 #      purchase-invoice-red / gr-ir-trace / prepayment / after-sale-timeout /
-#      tenant-expire 六十一套回归
+#      tenant-expire / job-run 六十二套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -325,7 +325,13 @@ run "售后超时关闭" scripts/after_sale_timeout_e2e.py
 # 导出 9 列带 BOM 且同 SKU 同原因聚一行、参数边界与匿名 401 会员 403、
 # 清场删本套三单·订单·夹具商品并断言概览六项回基线
 run "售后归因" scripts/refund_analysis_e2e.py
-# 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
+# 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此排在最后第二套
 run "店铺生命周期" scripts/tenant_expire_e2e.py
+# 定时任务台账（M88）：四卡固定顺序与成功率口径（不是流水行数）、手动触发留痕（空跑也写）、
+# 有影响关单/确认收货（前移 created_at / ship_time 造条件，谁触发都算通过）、
+# 子店跑全局任务 403 且不写流水、未知编码与越界参数、导出 10 列带 BOM、
+# 清场删本套订单与流水并把库存/流水条数断回基线。
+# 它会真的手动执行四个任务（关单、确认收货、关售后、店铺到期），所以放在最后一套
+run "定时任务台账" scripts/job_run_e2e.py
 
 printf '\n[e2e] 全部回归通过 ✅\n'
