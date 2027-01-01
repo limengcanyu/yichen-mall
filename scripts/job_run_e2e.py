@@ -54,7 +54,7 @@ ADMIN_PASSWORD = os.environ.get("YICHEN_ADMIN_PASSWORD")
 if not ADMIN_PASSWORD:
     sys.exit("请设置环境变量 YICHEN_ADMIN_PASSWORD（初始管理员密码）")
 MYSQL_CONTAINER = os.environ.get("YICHEN_MYSQL_CONTAINER", "yichen-mall-mysql-1")
-SHOP_CODE = os.environ.get("YICHEN_SHOP_CODE", "yunqi")
+SHOP_CODE = os.environ.get("YICHEN_SHOP_CODE", "job88")
 
 RESULTS = []
 # TAG 必须定长：末 6 位要能拼进 11 位手机号（见 AGENTS「TAG 也必须定长」）
@@ -241,6 +241,29 @@ def login(username, password, tenant_code=None):
     return token
 
 
+def ensure_shop(code):
+    """本套自备子店：CI 的干净库里没有 `yunqi`（那是开发库遗留的演示店），
+    不能指望别的套件留下一个启用子店。这里幂等地建/复用 `job88`——已有就把它启用，
+    没有就新建（建店顺带建店长账号 admin / 管理员密码），清场时保留不删（编码唯一且不可改）。"""
+    st, r = call("GET", "/api/admin/tenants", None, ADMIN)
+    rows = data_of((st, r)) or []
+    if isinstance(rows, dict):
+        rows = rows.get("records") or []
+    hit = next((row for row in rows if (row.get("code") or "").lower() == code), None)
+    if hit:
+        if num(hit.get("status")) != 1:
+            st, r = call("PUT", f"/api/admin/tenants/{hit.get('id')}/status", {"status": 1}, ADMIN)
+            if code_of((st, r)) != 0:
+                sys.exit(f"启用台账回归子店失败：{st} {r}")
+        return hit
+    st, r = call("POST", "/api/admin/tenants",
+                 {"code": code, "name": f"台账回归店{TAG[-4:]}", "contact": "e2e",
+                  "adminUsername": ADMIN_USER, "adminPassword": ADMIN_PASSWORD}, ADMIN)
+    if code_of((st, r)) != 0:
+        sys.exit(f"新建台账回归子店失败：{st} {r}")
+    return data_of((st, r)) or {}
+
+
 def new_member():
     global _PHONE_SEQ
     _PHONE_SEQ += 1
@@ -277,6 +300,7 @@ def place_order(qty=2):
 
 # ---------- 0. 前置 ----------
 ADMIN = login(ADMIN_USER, ADMIN_PASSWORD)
+ensure_shop(SHOP_CODE)
 SHOP = login(ADMIN_USER, ADMIN_PASSWORD, SHOP_CODE)
 MEMBER = new_member()
 SKU_ID, STOCK_BASE, LOCK_BASE = pick_sku()

@@ -73,6 +73,8 @@ GET  /api/admin/job-runs/export?[taskCode=][status=][triggerType=][days=]
 
 **平台超管判定被写了两份**：`JobRunner` 手动触发闸门直接比较 `TenantContext.getTenantId() != TenantContext.DEFAULT_TENANT_ID`，与 `TenantService.requirePlatformAdmin` 撞车，全量 verify 时被 `TenantIsolationRulesTest.rule2NoHardCodedPlatformTenant` 拦下（契约 R1：业务代码不得硬编码平台自营租户）。判定收口到 `TenantContext.requirePlatformAdmin(message)` 一处，`TenantService` 的同名方法改为转发——白名单文件没有增加，framework 也不必反向依赖 server。
 
+**第 62 套 e2e 依赖了一个不存在的演示子店**：`job_run_e2e.py` 用 `YICHEN_SHOP_CODE=yunqi` 登录验证「子店跑全局任务 403」，而 `yunqi` 只是开发库里遗留的演示店——CI 的干净库上没有它，全量回归跑到第 62 套直接 `登录失败（admin / yunqi）：400 店铺不存在或已停用`，本轮 CI 的 `E2E regression` 因此红，本地单跑却一直是绿的（库里留着那个店）。改成**脚本自备子店**：`GET /api/admin/tenants` 里找 `job88`，没有就 `POST` 建（顺带建店长账号），已停用就置回启用，清场保留不删（店铺编码唯一且创建后不可改）。修后在「`down -v` 干净卷 + 只灌演示商品」的环境里重跑，**90/90 全绿**。
+
 ## 验收
 
 - 后端 **2188** 单测（新增 33 例：`JobRunRecorderTest` 7 / `JobRunnerTest` 10 / `JobRunServiceTest` 11 / `AdminJobRunControllerTest` 4 / `TenantExpireTaskTest` 1），行覆盖与分支覆盖仍过 JaCoCo 门槛

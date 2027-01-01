@@ -18,6 +18,7 @@
 - **四个任务类改成实现 `JobDefinition`**（`OrderTimeoutTask` / `AutoConfirmTask` / `ReturnTimeoutTask` / `TenantExpireTask`）：业务逻辑原样搬进 `runOnce()`，各自覆写 `detailOf(int)` 给「影响 N 单」的中文摘要；`TenantExpireTask` 仍是全表条件 UPDATE + `TenantDirectory.invalidate()`，不再自己遍历租户。
 - **`last_status` 不落「运行中」**：崩溃 / 被 kill 的表现为 `last_started_at` 比 `last_finished_at` 新或后者为空，页面黄标「未完成」——不加第 5 种状态、不引心跳表。耗时用 `System.nanoTime()` 差值（不受时钟回拨影响），成功后 `last_error` 清空、`consecutive_failures` 归零。
 - **修掉一个真实缺陷（第 62 套 e2e 抓到）**：流水分页 `page()` 只把筛选条件塞进 wrapper、**漏了 `order by started_at desc, id desc`**（排序原来只写在导出里），列表看起来是「有事流水」但顺序是插入序、翻页不稳定。抽出 `orderedWrapperOf` 让列表与导出共用同一排序，并补 `pageOrdersByStartedAtDesc` 单测守住（单测环境要 `TableInfoHelper.initTableInfo` 才解析得出 Lambda 列名）。
+- **第 62 套 e2e 不再依赖演示子店**：`job_run_e2e.py` 原来用 `YICHEN_SHOP_CODE=yunqi` 登录验证「子店跑全局任务 403」，而 `yunqi` 只是开发库里遗留的演示店——CI 的干净库上没有它，全量回归第 62 套直接 `登录失败（admin / yunqi）：400 店铺不存在或已停用`，本轮 CI 的 `E2E regression` 因此红（本地能过只是因为库里留着这个店）。改成**脚本自备子店**：`GET /api/admin/tenants` 里找 `job88`，没有就 `POST` 建（顺带建店长账号），已停用就置回启用，清场保留不删（编码唯一且不可改）。
 - **平台超管判定收口到一处**：`JobRunner` 手动触发闸门原本自己比较 `TenantContext.getTenantId() != TenantContext.DEFAULT_TENANT_ID`，与 `TenantService.requirePlatformAdmin` 撞车，全量 `verify` 被 `TenantIsolationRulesTest.rule2NoHardCodedPlatformTenant` 拦下（契约 R1：业务代码不得硬编码平台自营租户）。判定统一放 `TenantContext.requirePlatformAdmin(message)`，`TenantService` 同名方法只转发——白名单文件不增加，framework 也不反向依赖 server。
 
 ## [0.84.0] - 2027-01-01
