@@ -1,6 +1,9 @@
 package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.audit.AuditAction;
+import com.yichen.mall.framework.audit.AuditContext;
+import com.yichen.mall.framework.audit.OperModules;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.PageQuery;
@@ -343,6 +346,8 @@ public class CouponService {
     }
 
     @Transactional
+    @AuditAction(module = OperModules.MARKETING, action = "coupon.status", name = "优惠券启停",
+            targetType = "coupon")
     public void updateStatus(Long id, Integer status) {
         if (status == null || (status != Coupon.STATUS_ENABLED && status != Coupon.STATUS_DISABLED)) {
             throw new BizException("状态不合法");
@@ -353,6 +358,11 @@ public class CouponService {
         }
         coupon.setStatus(status);
         couponMapper.updateById(coupon);
+        AuditContext.summary("把优惠券「" + coupon.getName() + "」"
+                + (status == Coupon.STATUS_ENABLED ? "启用" : "停用"));
+        AuditContext.target(id, coupon.getName());
+        AuditContext.detail("couponId", id);
+        AuditContext.detail("statusAfter", status == Coupon.STATUS_ENABLED ? "启用" : "停用");
     }
 
     // ---------- 内部 ----------

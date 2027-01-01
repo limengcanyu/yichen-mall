@@ -1,6 +1,9 @@
 package com.yichen.mall.replenish.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.audit.AuditAction;
+import com.yichen.mall.framework.audit.AuditContext;
+import com.yichen.mall.framework.audit.OperModules;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.ResultCode;
@@ -130,6 +133,8 @@ public class AccountCloseService {
 
     /** 建结账批次：校验 → 重叠预检 → 插批次 → 逐账户落快照（同一事务）。 */
     @Transactional(rollbackFor = Exception.class)
+    @AuditAction(module = OperModules.FINANCE, action = "account.close", name = "期末结账",
+            targetType = "account")
     public AccountCloseViews.Detail create(AccountCloseRequests.Save request, String operator) {
         LocalDate from = request.from();
         LocalDate to = request.to();
@@ -198,6 +203,12 @@ public class AccountCloseService {
             item.setTenantId(TenantContext.getTenantId());
             itemMapper.insert(item);
         }
+        AuditContext.summary("结账 " + from + " 至 " + to + "，锁定 " + accounts.size() + " 个账户");
+        AuditContext.target(close.getId(), close.getCloseNo());
+        AuditContext.detail("periodFrom", from);
+        AuditContext.detail("periodTo", to);
+        AuditContext.detail("accountCount", accounts.size());
+        AuditContext.detail("scope", explicit ? "指定账户" : "全部启用账户");
         return detail(close.getId());
     }
 

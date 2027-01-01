@@ -1,6 +1,9 @@
 package com.yichen.mall.product.service;
 
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.audit.AuditAction;
+import com.yichen.mall.framework.audit.AuditContext;
+import com.yichen.mall.framework.audit.OperModules;
 import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.dto.StockImportReport;
@@ -112,7 +115,13 @@ public class SkuStockImportService {
         return analyze(content).report;
     }
 
-    /** 执行：逐行调 {@link SkuStockService#adjust}，任一行失败整批回滚。 */
+    /**
+     * 执行：逐行调 {@link SkuStockService#adjust}，任一行失败整批回滚。
+     *
+     * <p>M89 打点：整批只落一条 {@code stock.import}（循环外层 {@code beginAggregate()}，
+     * 内层 {@code stock.adjust} 被抑制），否则一次 3 行导入会产出 4 条审计、还看不出是一批。
+     */
+    @AuditAction(module = OperModules.STOCK, action = "stock.import", name = "批量调库存", targetType = "sku")
     @Transactional(rollbackFor = Exception.class)
     public StockImportResult execute(byte[] content) {
         Plan plan = analyze(content);
@@ -124,15 +133,24 @@ public class SkuStockImportService {
         }
         StockImportResult result = new StockImportResult();
         int net = 0;
-        for (Line line : plan.lines) {
-            SkuStockRequest request = new SkuStockRequest();
-            request.setMode(line.row.getMode());
-            request.setValue(line.row.getValue());
-            skuStockService.adjust(line.skuId, request);
-            net += line.row.getStockAfter() - line.row.getStockBefore();
-            result.setAdjusted(result.getAdjusted() + 1);
+        AuditContext.beginAggregate();
+        try {
+            for (Line line : plan.lines) {
+                SkuStockRequest request = new SkuStockRequest();
+                request.setMode(line.row.getMode());
+                request.setValue(line.row.getValue());
+                skuStockService.adjust(line.skuId, request);
+                net += line.row.getStockAfter() - line.row.getStockBefore();
+                result.setAdjusted(result.getAdjusted() + 1);
+            }
+        } finally {
+            AuditContext.endAggregate();
         }
         result.setNetChange(net);
+        AuditContext.summary("批量调库存 " + result.getAdjusted() + " 行，净变化 "
+                + (net > 0 ? "+" + net : String.valueOf(net)) + " 件");
+        AuditContext.detail("adjusted", result.getAdjusted());
+        AuditContext.detail("netChange", net);
         return result;
     }
 

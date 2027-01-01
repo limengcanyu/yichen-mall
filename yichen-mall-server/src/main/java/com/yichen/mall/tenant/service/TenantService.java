@@ -1,6 +1,9 @@
 package com.yichen.mall.tenant.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yichen.mall.framework.audit.AuditAction;
+import com.yichen.mall.framework.audit.AuditContext;
+import com.yichen.mall.framework.audit.OperModules;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
@@ -177,6 +180,8 @@ public class TenantService {
      *
      * @param status 1 启用 / 0 停用
      */
+    @AuditAction(module = OperModules.SHOP, action = "tenant.status", name = "店铺启停",
+            targetType = "tenant")
     public TenantView updateStatus(Long id, Integer status) {
         requirePlatformAdmin();
         if (status == null || (status != STATUS_ENABLED && status != STATUS_DISABLED)) {
@@ -194,6 +199,12 @@ public class TenantService {
         update.setStatus(status);
         tenantMapper.updateById(update);
         tenantDirectory.invalidate();
+        AuditContext.summary("把店铺「" + tenant.getCode() + "」"
+                + (status == STATUS_ENABLED ? "启用" : "停用"));
+        AuditContext.target(id, tenant.getCode());
+        AuditContext.detail("name", tenant.getName());
+        AuditContext.detail("statusBefore", tenant.getStatus() == null ? null : tenant.getStatus());
+        AuditContext.detail("statusAfter", status);
         return toView(require(id));
     }
 

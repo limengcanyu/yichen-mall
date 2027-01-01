@@ -1,6 +1,9 @@
 package com.yichen.mall.replenish.service;
 
 import com.yichen.mall.common.api.PageQuery;
+import com.yichen.mall.framework.audit.AuditAction;
+import com.yichen.mall.framework.audit.AuditContext;
+import com.yichen.mall.framework.audit.OperModules;
 import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.tenant.TenantContext;
@@ -114,6 +117,8 @@ public class CashTransferService {
 
     /** 新建转账：校验 → 生成单号 → 插入（两侧账户名落快照）。 */
     @Transactional(rollbackFor = Exception.class)
+    @AuditAction(module = OperModules.FINANCE, action = "cash.transfer", name = "账户转账",
+            targetType = "account")
     public CashTransferViews.Row create(CashTransferRequests.Save request) {
         BigDecimal amount = normalizeAmount(request.amount());
         PaymentAccount from = requireAccount(request.fromAccountId(), "转出账户");
@@ -140,6 +145,12 @@ public class CashTransferService {
         transfer.setRemark(remark);
         transfer.setTenantId(TenantContext.getTenantId());
         transferMapper.insert(transfer);
+        AuditContext.summary("转账 " + amount.toPlainString() + " 元：" + from.getName() + " → " + to.getName());
+        AuditContext.target(transfer.getId(), transfer.getTransferNo());
+        AuditContext.detail("transferDate", transferDate);
+        AuditContext.detail("amount", amount.toPlainString());
+        AuditContext.detail("fromAccount", from.getName());
+        AuditContext.detail("toAccount", to.getName());
         return toRow(requireRow(transfer.getId()));
     }
 

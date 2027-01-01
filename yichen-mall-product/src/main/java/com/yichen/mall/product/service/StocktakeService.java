@@ -6,6 +6,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.audit.AuditAction;
+import com.yichen.mall.framework.audit.AuditContext;
+import com.yichen.mall.framework.audit.OperModules;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.framework.web.CsvDownload;
 import com.yichen.mall.product.dto.StocktakeCounts;
@@ -308,9 +311,13 @@ public class StocktakeService {
 
     /** 确认调整：{@code 2 → 3}，逐 SKU 按差异量调库存 + 写盘点调整流水（整单一个事务）。 */
     @Transactional(rollbackFor = Exception.class)
+    @AuditAction(module = OperModules.STOCK, action = "stocktake.confirm", name = "盘点入账",
+            targetType = "stocktake")
     public StocktakeViews.Detail confirm(Long id, String operator) {
         Stocktake entity = require(id);
         if (Integer.valueOf(Stocktake.STATUS_FINISHED).equals(entity.getStatus())) {
+            AuditContext.summary("盘点单「" + entity.getStocktakeNo() + "」已是完成状态，本次未调整库存");
+            AuditContext.target(id, entity.getStocktakeNo());
             return detail(id);
         }
         // 先抢状态再动库存：抢不到就什么都不写（并发下另一个请求已经在调）
@@ -322,6 +329,8 @@ public class StocktakeService {
         if (rows == 0) {
             Stocktake latest = require(id);
             if (Integer.valueOf(Stocktake.STATUS_FINISHED).equals(latest.getStatus())) {
+                AuditContext.summary("盘点单「" + latest.getStocktakeNo() + "」已被并发确认，本次未调整库存");
+                AuditContext.target(id, latest.getStocktakeNo());
                 return detail(id);
             }
             throw new BizException("只有待审核的单据可以确认，当前状态："
@@ -330,6 +339,8 @@ public class StocktakeService {
 
         List<StocktakeItem> items = itemsOf(id);
         requireEnoughStock(items);
+        int diffRows = 0;
+        int net = 0;
         for (StocktakeItem item : items) {
             int diff = diffOf(item);
             if (diff == 0) {
@@ -338,7 +349,15 @@ public class StocktakeService {
             String remark = item.getReason() == null || item.getReason().isBlank()
                     ? "盘点差异" : item.getReason();
             skuStockService.countAdjust(item.getSkuId(), diff, entity.getStocktakeNo(), operator, remark);
+            diffRows++;
+            net += diff;
         }
+        AuditContext.summary("盘点单「" + entity.getStocktakeNo() + "」入账，" + diffRows
+                + " 行有差异，净变化 " + (net > 0 ? "+" + net : String.valueOf(net)) + " 件");
+        AuditContext.target(id, entity.getStocktakeNo());
+        AuditContext.detail("itemCount", items.size());
+        AuditContext.detail("diffRows", diffRows);
+        AuditContext.detail("netChange", net);
         return detail(id);
     }
 

@@ -2,6 +2,9 @@ package com.yichen.mall.product.service;
 
 import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.audit.AuditAction;
+import com.yichen.mall.framework.audit.AuditContext;
+import com.yichen.mall.framework.audit.OperModules;
 import com.yichen.mall.product.dto.SkuStockRequest;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.enums.StockLogType;
@@ -28,6 +31,14 @@ public class SkuStockService {
         this.stockLogService = stockLogService;
     }
 
+    /**
+     * 单条调库存。
+     *
+     * <p>M89 打点：动库存必须留痕（含改前值）。批量调库存走 {@code StockImportService}，
+     * 它在循环外层 {@code AuditContext.beginAggregate()}，本方法逐行调用时不会各记一行——
+     * 批量只落一条 {@code stock.import}。盘点入账走 {@link #countAdjust}，不在这里重复留痕。
+     */
+    @AuditAction(module = OperModules.STOCK, action = "stock.adjust", name = "调库存", targetType = "sku")
     public Map<String, Object> adjust(Long skuId, SkuStockRequest request) {
         Sku sku = skuMapper.selectById(skuId);
         if (sku == null) {
@@ -53,6 +64,13 @@ public class SkuStockService {
         int delta = stockAfterValue - stockBefore;
         stockLogService.record(skuId, StockLogType.ADJUST, delta, 0, null, "admin",
                 (setMode ? "盘点覆盖为 " : "增减 ") + value);
+        AuditContext.summary("把「" + sku.getSkuNo() + "」库存从 " + stockBefore + " 调成 " + stockAfterValue
+                + (setMode ? "（覆盖）" : "（DELTA " + (value >= 0 ? "+" + value : String.valueOf(value)) + "）"));
+        AuditContext.target(skuId, sku.getSkuNo());
+        AuditContext.detail("mode", setMode ? "SET" : "DELTA");
+        AuditContext.detail("value", value);
+        AuditContext.detail("stockBefore", stockBefore);
+        AuditContext.detail("stockAfter", stockAfterValue);
         Map<String, Object> result = new HashMap<>();
         result.put("id", skuId);
         result.put("stock", latest == null ? null : latest.getStock());

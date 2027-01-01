@@ -2,6 +2,9 @@ package com.yichen.mall.framework.job;
 
 import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.audit.AuditAction;
+import com.yichen.mall.framework.audit.AuditContext;
+import com.yichen.mall.framework.audit.OperModules;
 import com.yichen.mall.framework.security.LoginContext;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.framework.tenant.TenantDirectory;
@@ -59,11 +62,23 @@ public class JobRunner {
      *
      * @throws BizException 任务正在执行中（1000）或全局任务被非平台超管触发（403）
      */
+    @AuditAction(module = OperModules.JOB, action = "job.run-manual", name = "手动执行任务",
+            targetType = "job")
     public JobResult runManual(JobDefinition job) {
         if (job.scope() == JobScope.GLOBAL) {
             TenantContext.requirePlatformAdmin("仅平台超管可手动执行该任务");
         }
-        return run(job, JobResult.TRIGGER_MANUAL);
+        JobResult result = run(job, JobResult.TRIGGER_MANUAL);
+        // M89 审计：与 M88 台账是两套——台账答「任务跑得怎么样」，审计答「谁按的按钮」
+        AuditContext.summary("手动执行「" + result.taskName() + "」，" + (result.failed()
+                ? "失败：" + (result.error() == null ? "未知原因" : result.error())
+                : "影响 " + result.affectedCount() + " 单"));
+        AuditContext.target(null, job.code());
+        AuditContext.detail("taskName", result.taskName());
+        AuditContext.detail("tenantCount", result.tenantCount());
+        AuditContext.detail("affectedCount", result.affectedCount());
+        AuditContext.detail("detail", result.detail());
+        return result;
     }
 
     private JobResult run(JobDefinition job, int triggerType) {

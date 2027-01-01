@@ -2,6 +2,9 @@ package com.yichen.mall.product.service;
 
 import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.audit.AuditAction;
+import com.yichen.mall.framework.audit.AuditContext;
+import com.yichen.mall.framework.audit.OperModules;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.mapper.SkuMapper;
 import org.slf4j.Logger;
@@ -49,8 +52,12 @@ public class SkuCostService {
     /**
      * 设置 / 清空成本价。
      *
+     * <p>M89 打点：成本价进应付与毛利，属于「动钱」的写操作，必须留痕（含改前值）。
+     * 商品编辑里的 {@code skus[].costPrice} 不走这里，故不在本批审计范围。
+     *
      * @param costPrice {@code null} 或 {@code 0} 清空、{@code > 0} 设置
      */
+    @AuditAction(module = OperModules.GOODS, action = "sku.cost-price", name = "改成本价", targetType = "sku")
     public CostChange change(Long skuId, BigDecimal costPrice) {
         Sku sku = skuMapper.selectById(skuId);
         if (sku == null) {
@@ -64,7 +71,18 @@ public class SkuCostService {
             throw new BizException(ResultCode.PARAM_ERROR.getCode(), "设置成本价失败，请重试");
         }
         log.info("SKU {}（{}）成本价 {} → {}", skuId, sku.getSkuNo(), sku.getCostPrice(), target);
+        AuditContext.summary("把「" + sku.getSkuNo() + "」成本价从 " + money(sku.getCostPrice())
+                + " 改成 " + money(target));
+        AuditContext.target(skuId, sku.getSkuNo());
+        AuditContext.detail("skuName", sku.getName());
+        AuditContext.detail("costBefore", money(sku.getCostPrice()));
+        AuditContext.detail("costAfter", money(target));
         return new CostChange(skuId, sku.getSkuNo(), sku.getName(), target);
+    }
+
+    /** 金额展示：空表示未维护（不写成 0.00，避免看着像「免费」）。 */
+    private static String money(BigDecimal value) {
+        return value == null ? "未维护" : value.setScale(COST_SCALE, RoundingMode.HALF_UP).toPlainString();
     }
 
     /**

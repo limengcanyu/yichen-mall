@@ -6,6 +6,9 @@ import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.audit.AuditAction;
+import com.yichen.mall.framework.audit.AuditContext;
+import com.yichen.mall.framework.audit.OperModules;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SkuMapper;
@@ -505,6 +508,8 @@ public class RefundService {
      * 退货退款：只把「0 → 4 待买家退货」，不调渠道、不回补库存——货还没回来。
      */
     @Transactional
+    @AuditAction(module = OperModules.REFUND, action = "refund.approve", name = "同意售后",
+            targetType = "refund")
     public void approve(Long refundId, String operator) {
         Refund refund = requireInProgress(refundId);
         if (RefundStatus.of(refund.getStatus()) != RefundStatus.PENDING) {
@@ -516,6 +521,7 @@ public class RefundService {
             if (refundMapper.transitToWaitReturn(refundId, operator, now) == 0) {
                 throw new BizException("售后单状态已变更，请刷新后重试");
             }
+            auditAgree(refund, type == TYPE_EXCHANGE ? "换货" : "退货退款，待买家退货");
             return;
         }
         if (refundMapper.transitStatus(refundId, RefundStatus.PENDING.getCode(),
@@ -523,6 +529,18 @@ public class RefundService {
             throw new BizException("售后单状态已变更，请刷新后重试");
         }
         settle(refund, operator);
+        auditAgree(refund, "仅退款，已原路退回");
+    }
+
+    /** M89 审计：同意售后的摘要（件数与金额都带上，说明是退款还是进待退货）。 */
+    private void auditAgree(Refund refund, String note) {
+        int qty = refundQty(refund.getId());
+        AuditContext.summary("同意售后「" + refund.getRefundNo() + "」，" + qty + " 件，"
+                + money(refund.getAmount()) + " 元（" + note + "）");
+        AuditContext.target(refund.getId(), refund.getRefundNo());
+        AuditContext.detail("refundType", refundTypeOf(refund));
+        AuditContext.detail("quantity", qty);
+        AuditContext.detail("amount", money(refund.getAmount()));
     }
 
     /**
@@ -532,6 +550,8 @@ public class RefundService {
      * <p>换货：待商家收货 → 待商家补发，只回补退回商品库存，不退钱。
      */
     @Transactional
+    @AuditAction(module = OperModules.REFUND, action = "refund.receive", name = "退货收货",
+            targetType = "refund")
     public void receive(Long refundId, String operator) {
         Refund refund = requireRefund(refundId);
         if (RefundStatus.of(refund.getStatus()) != RefundStatus.WAIT_RECEIVE) {
@@ -553,6 +573,12 @@ public class RefundService {
             throw new BizException("售后单状态已变更，请刷新后重试");
         }
         settle(refund, operator);
+        int qty = refundQty(refundId);
+        AuditContext.summary("售后「" + refund.getRefundNo() + "」确认收货，回补 " + qty + " 件，退款 "
+                + money(refund.getAmount()) + " 元");
+        AuditContext.target(refundId, refund.getRefundNo());
+        AuditContext.detail("quantity", qty);
+        AuditContext.detail("amount", money(refund.getAmount()));
     }
 
     /**
@@ -658,6 +684,8 @@ public class RefundService {
 
     /** 拒绝：待审核是「审核拒绝」，待商家收货是「验货不符」，都要写理由。 */
     @Transactional
+    @AuditAction(module = OperModules.REFUND, action = "refund.reject", name = "拒绝售后",
+            targetType = "refund")
     public void reject(Long refundId, RefundRejectRequest request, String operator) {
         Refund refund = requireInProgress(refundId);
         int from = refund.getStatus();
@@ -671,6 +699,13 @@ public class RefundService {
         }
         releaseQuota(refund);
         rollbackOrderIfRefunding(refund);
+        AuditContext.summary("拒绝售后「" + refund.getRefundNo() + "」，原因："
+                + (request.getRejectReason() == null || request.getRejectReason().isBlank()
+                ? "未填写" : request.getRejectReason()));
+        AuditContext.target(refund.getId(), refund.getRefundNo());
+        AuditContext.detail("refundType", refundTypeOf(refund));
+        AuditContext.detail("quantity", refundQty(refund.getId()));
+        AuditContext.detail("amount", money(refund.getAmount()));
     }
 
     /**
@@ -879,6 +914,20 @@ public class RefundService {
             throw new BizException("订单不存在");
         }
         return order;
+    }
+
+    /** 售后单总件数（明细数量求和，审计摘要用）。 */
+    private int refundQty(Long refundId) {
+        int total = 0;
+        for (RefundItem line : refundItemMapper.selectByRefundId(refundId)) {
+            total += line.getQuantity() == null ? 0 : line.getQuantity();
+        }
+        return total;
+    }
+
+    /** 金额展示：空按 0.00 写（售后金额不为空，这里只做防御）。 */
+    private static String money(BigDecimal value) {
+        return (value == null ? BigDecimal.ZERO : value).setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private List<OrderItem> itemsOf(Long orderId) {
