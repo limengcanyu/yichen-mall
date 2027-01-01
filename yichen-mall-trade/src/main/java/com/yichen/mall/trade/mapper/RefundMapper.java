@@ -97,10 +97,28 @@ public interface RefundMapper extends BaseMapper<Refund> {
                           @Param("channel") String channel,
                           @Param("channelRefundNo") String channelRefundNo);
 
-    /** 该订单是否已有进行中的售后单（待审核 / 待买家退货 / 待商家收货 / 待商家补发）。 */
+    /**
+     * 该订单是否已有进行中的售后单（待审核 / 待买家退货 / 待商家收货 / 待商家补发 / 待买家补款）。
+     *
+     * <p>白名单必须与 {@link com.yichen.mall.trade.enums.RefundStatus#inProgress()} 完全一致：
+     * M86 之前这里漏了 8 待买家补款，导致「换货单停在等补款」时 Java 认为还在流程中、
+     * SQL 却不拦，同一订单还能再发起一张新售后（两处口径漂移的静默失效）。
+     */
     @Select("SELECT * FROM oms_refund WHERE order_id = #{orderId} AND deleted = 0 "
-            + "AND status IN (0, 4, 5, 6) ORDER BY id DESC LIMIT 1")
+            + "AND status IN (0, 4, 5, 6, 8) ORDER BY id DESC LIMIT 1")
     Refund selectInProgressByOrderId(@Param("orderId") Long orderId);
+
+    /**
+     * 待买家退货且锚点已过境的售后单（M86 超时关闭候选）。
+     *
+     * <p>锚点 = {@code audit_time}（商家同意进 4 的时刻），历史脏数据兜 {@code updated_at}；
+     * SQL 只做粗筛（锚点早于 {@code cutoff}），精确的「到期日当天仍可操作」口径
+     * 由 {@code ReturnTimeoutWindow.expired} 在服务层复核，两处不会漂移。
+     */
+    @Select("SELECT * FROM oms_refund WHERE deleted = 0 AND status = 4 "
+            + "AND COALESCE(audit_time, updated_at) < #{cutoff} "
+            + "ORDER BY COALESCE(audit_time, updated_at), id")
+    List<Refund> selectExpiredWaitReturn(@Param("cutoff") LocalDateTime cutoff);
 
     /** 订单的全部售后记录（倒序），买家售后页签用。 */
     @Select("SELECT * FROM oms_refund WHERE order_id = #{orderId} AND deleted = 0 ORDER BY id DESC")
@@ -196,4 +214,18 @@ public interface RefundMapper extends BaseMapper<Refund> {
     int transitCancel(@Param("id") Long id,
                       @Param("fromStatus") int fromStatus,
                       @Param("operator") String operator);
+
+    /**
+     * 超时关闭（M86）：4 待买家退货 → 9 已超时关闭，记关闭原因、关闭时间与操作人。
+     *
+     * <p>带「当前仍是 fromStatus」条件：并发下定时任务与管理端手动清理只有一个能关成功，
+     * 0 行即被别人抢先，调用方按 SKIPPED 处理、不报错。
+     */
+    @Update("UPDATE oms_refund SET status = 9, close_reason = #{reason}, close_time = #{closeTime}, "
+            + "operator = #{operator} WHERE id = #{id} AND status = #{fromStatus} AND deleted = 0")
+    int transitClose(@Param("id") Long id,
+                     @Param("fromStatus") int fromStatus,
+                     @Param("reason") String reason,
+                     @Param("closeTime") LocalDateTime closeTime,
+                     @Param("operator") String operator);
 }

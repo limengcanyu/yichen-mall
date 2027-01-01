@@ -26,7 +26,7 @@ import {
 } from './refundStatus'
 
 describe('refundStatusText / Dot', () => {
-  it('九种售后状态有文案与色点', () => {
+  it('十种售后状态有文案与色点', () => {
     expect(refundStatusText(0)).toBe('待审核')
     expect(refundStatusText(1)).toBe('已退款')
     expect(refundStatusText(2)).toBe('已拒绝')
@@ -36,14 +36,15 @@ describe('refundStatusText / Dot', () => {
     expect(refundStatusText(6)).toBe('待商家补发')
     expect(refundStatusText(7)).toBe('换货完成')
     expect(refundStatusText(8)).toBe('待买家补款')
-    for (const code of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
+    expect(refundStatusText(9)).toBe('已超时关闭')
+    for (const code of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
       expect(refundStatusDot(code)).toBe(REFUND_STATUS_DOT[code])
       expect(REFUND_STATUS_TEXT[code]).toBeTruthy()
     }
   })
 
   it('未知状态回落默认值', () => {
-    expect(refundStatusText(9)).toBe('未知')
+    expect(refundStatusText(99)).toBe('未知')
     expect(refundStatusText(null)).toBe('未知')
     expect(refundStatusDot(undefined)).toBe('gray')
   })

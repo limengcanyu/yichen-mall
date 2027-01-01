@@ -26,6 +26,7 @@ import com.yichen.mall.trade.mapper.OrderMapper;
 import com.yichen.mall.trade.mapper.RefundItemMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
 import com.yichen.mall.trade.support.AfterSaleWindow;
+import com.yichen.mall.trade.support.ReturnTimeoutWindow;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -100,6 +101,7 @@ public class RefundService {
     private final CouponService couponService;
     private final RefundReasonService refundReasonService;
     private final PointService pointService;
+    private final ReturnTimeoutWindow returnTimeoutWindow;
 
     public RefundService(RefundMapper refundMapper, RefundItemMapper refundItemMapper,
                          OrderMapper orderMapper, OrderItemMapper orderItemMapper,
@@ -109,7 +111,8 @@ public class RefundService {
                          RefundDiffPayService refundDiffPayService,
                          CouponService couponService,
                          RefundReasonService refundReasonService,
-                         PointService pointService) {
+                         PointService pointService,
+                         ReturnTimeoutWindow returnTimeoutWindow) {
         this.refundMapper = refundMapper;
         this.refundItemMapper = refundItemMapper;
         this.orderMapper = orderMapper;
@@ -122,6 +125,7 @@ public class RefundService {
         this.couponService = couponService;
         this.refundReasonService = refundReasonService;
         this.pointService = pointService;
+        this.returnTimeoutWindow = returnTimeoutWindow;
     }
 
     /**
@@ -256,6 +260,32 @@ public class RefundService {
         }
         releaseQuota(refund);
         rollbackOrderIfRefunding(refund);
+    }
+
+    /**
+     * 超时关闭待买家退货（M86）：4 待买家退货 → 9 已超时关闭。
+     *
+     * <p>只放行「当前确实是 4」的单；副作用只有两条——释放额度（`refunded_amount` 回落）与
+     * 整单售后把订单从「退款中」退回申请前状态。**不动库存、不写 `pms_stock_log`、不退券、不返积分**：
+     * 这一阶段货可能还在买家手里（只是没填单号），任何库存或资金动作都是伪造事实。
+     *
+     * <p>由 {@code AfterSaleCloseService} 逐单调用（跨 bean 调用，事务逐单生效），
+     * 定时任务与管理端手动清理共用这一份实现。
+     */
+    @Transactional
+    public Map<String, Object> closeTimeout(Long refundId, String reason) {
+        Refund refund = requireRefund(refundId);
+        if (RefundStatus.of(refund.getStatus()) != RefundStatus.WAIT_RETURN) {
+            throw new BizException("当前售后单不在待退货状态");
+        }
+        int updated = refundMapper.transitClose(refundId, RefundStatus.WAIT_RETURN.getCode(), reason,
+                LocalDateTime.now(), ReturnTimeoutWindow.SYSTEM_OPERATOR);
+        if (updated == 0) {
+            throw new BizException("售后单状态已变更，请刷新后重试");
+        }
+        releaseQuota(refund);
+        rollbackOrderIfRefunding(refund);
+        return toMap(requireRefund(refundId), false);
     }
 
     /** 买家填写退货物流：待买家退货 → 待商家收货。 */
@@ -961,6 +991,8 @@ public class RefundService {
         map.put("statusLabel", RefundStatus.of(refund.getStatus()).getLabel());
         map.put("orderStatusBefore", refund.getOrderStatusBefore());
         map.put("rejectReason", refund.getRejectReason());
+        map.put("closeReason", refund.getCloseReason());
+        map.put("closeTime", refund.getCloseTime());
         map.put("channel", refund.getChannel());
         map.put("channelRefundNo", refund.getChannelRefundNo());
         map.put("returnCompany", refund.getReturnCompany());
@@ -996,7 +1028,8 @@ public class RefundService {
         return map;
     }
 
-    private String typeLabel(int type) {
+    /** 售后类型文案（唯一实现：买家/管理端/超时清理编排层都从这里取）。 */
+    public String typeLabel(int type) {
         if (type == TYPE_RETURN_REFUND) {
             return "退货退款";
         }

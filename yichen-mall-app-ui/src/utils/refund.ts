@@ -21,6 +21,12 @@ export const REFUND_STATUS_META: Record<number, RefundStatusMeta> = {
     color: '#f59e0b',
     tip: '商家已收到退回商品，补完差价后立即补发所选规格',
   },
+  // M86：待买家退货超过时限未寄回，由后台任务或商家手动关闭，名额与额度已释放。
+  9: {
+    label: '已超时关闭',
+    color: '#9aa0b4',
+    tip: '本次售后已结束，售后名额与额度都已释放，同一件商品可以重新申请',
+  },
 }
 
 export const UNKNOWN_REFUND_STATUS: RefundStatusMeta = { label: '未知', color: '#9aa0b4', tip: '' }
@@ -162,6 +168,7 @@ export function refundTimeline(refund: any): RefundTimeline {
     if (status === 8) return { steps, active: 4 }
     if (status === 5) return { steps, active: 3 }
     if (status === 4) return { steps, active: 2 }
+    if (status === 9) return { steps, active: 1 }
     if (status === 2) return { steps, active: 1 }
     return { steps, active: 0 }
   }
@@ -180,6 +187,7 @@ export function refundTimeline(refund: any): RefundTimeline {
   if (status === 1) return { steps, active: steps.length }
   if (status === 4) return { steps, active: 2 }
   if (status === 5) return { steps, active: 3 }
+  if (status === 9) return { steps, active: 1 }
   if (status === 2) return { steps, active: 1 }
   return { steps, active: 0 }
 }

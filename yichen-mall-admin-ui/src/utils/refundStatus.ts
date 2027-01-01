@@ -1,4 +1,7 @@
-/** 售后单状态文案与色点（6 待商家补发 / 7 换货完成 / 8 待买家补款，仅换货单会出现）。 */
+/**
+ * 售后单状态文案与色点（6 待商家补发 / 7 换货完成 / 8 待买家补款，仅换货单会出现；
+ * 9 已超时关闭是 M86 新终态：待买家退货超过 N 天未寄回，由任务或手动清理关闭）。
+ */
 export const REFUND_STATUS_TEXT: Record<number, string> = {
   0: '待审核',
   1: '已退款',
@@ -9,6 +12,7 @@ export const REFUND_STATUS_TEXT: Record<number, string> = {
   6: '待商家补发',
   7: '换货完成',
   8: '待买家补款',
+  9: '已超时关闭',
 }
 
 export const REFUND_STATUS_DOT: Record<number, string> = {
@@ -21,6 +25,7 @@ export const REFUND_STATUS_DOT: Record<number, string> = {
   6: 'amber',
   7: 'green',
   8: 'amber',
+  9: 'gray',
 }
 
 export function refundStatusText(status: number | null | undefined): string {

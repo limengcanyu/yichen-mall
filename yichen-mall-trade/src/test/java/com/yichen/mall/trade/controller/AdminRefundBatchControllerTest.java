@@ -5,6 +5,7 @@ import com.yichen.mall.trade.dto.BatchRefundItem;
 import com.yichen.mall.trade.dto.BatchRefundRejectRequest;
 import com.yichen.mall.trade.dto.BatchRefundRequest;
 import com.yichen.mall.trade.dto.BatchRefundResult;
+import com.yichen.mall.trade.service.AfterSaleCloseService;
 import com.yichen.mall.trade.service.BatchRefundService;
 import com.yichen.mall.trade.service.RefundDiffPayService;
 import com.yichen.mall.trade.service.RefundService;
@@ -40,7 +41,8 @@ class AdminRefundBatchControllerTest {
         batchRefundService = mock(BatchRefundService.class);
         mvc = MockMvcBuilders.standaloneSetup(new AdminRefundController(
                         mock(RefundService.class), mock(RefundDiffPayService.class),
-                        mock(ReturnTraceService.class), batchRefundService))
+                        mock(ReturnTraceService.class), batchRefundService,
+                        mock(AfterSaleCloseService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }

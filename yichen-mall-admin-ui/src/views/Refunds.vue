@@ -8,7 +8,10 @@
           换货：同样寄回，收货后填补发物流；更贵的规格买家先补差价，再补发
         </p>
       </div>
-      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      <div class="head-buttons">
+        <el-button :icon="Timer" @click="timeoutVisible = true">超时清理</el-button>
+        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      </div>
     </div>
 
     <!-- 售后原因运营（M28） -->
@@ -117,6 +120,7 @@
             <el-radio-button :value="1">已退款</el-radio-button>
             <el-radio-button :value="2">已拒绝</el-radio-button>
             <el-radio-button :value="3">已撤销</el-radio-button>
+            <el-radio-button :value="9">超时关闭</el-radio-button>
           </el-radio-group>
         </div>
         <div class="head-right">
@@ -407,6 +411,13 @@
           <el-descriptions-item v-if="detail.rejectReason" label="拒绝理由">
             {{ detail.rejectReason }}
           </el-descriptions-item>
+          <el-descriptions-item v-if="detail.closeTime" label="关闭时间">
+            {{ dt(detail.closeTime) }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detail.closeReason" label="关闭原因" :span="2">
+            <span class="close-reason">{{ detail.closeReason }}</span>
+            <span class="muted close-note">额度已释放，未退款、未动库存</span>
+          </el-descriptions-item>
           <template v-if="isReturnRefund(detail.type)">
             <el-descriptions-item label="退货物流" :span="2">
               {{ detail.returnCompany || '—' }}
@@ -667,6 +678,8 @@
         </p>
       </template>
     </el-dialog>
+
+    <RefundTimeoutDrawer v-model="timeoutVisible" @closed="onTimeoutClosed" />
   </div>
 </template>
 
@@ -685,8 +698,10 @@ import {
   Box,
   Van,
   Close,
+  Timer,
 } from '@element-plus/icons-vue'
 import { api, adminReturnTraces, adminSyncReturnTraces } from '../api'
+import RefundTimeoutDrawer from '../components/RefundTimeoutDrawer.vue'
 import { formatAmount } from '../utils/money'
 import {
   allSucceeded,
@@ -777,6 +792,7 @@ const tableRef = ref<any>(null)
 const selected = ref<any[]>([])
 const batchSubmitting = ref(false)
 const batchResultVisible = ref(false)
+const timeoutVisible = ref(false)
 const batchResult = ref<BatchResultPayload | null>(null)
 /** 当前页签唯一允许的批量动作；「全部」与其他页签不提供批量。 */
 const batchAction = computed<BatchAction | null>(() => batchActionOf(tabStatus.value))
@@ -834,6 +850,13 @@ async function countOf(status?: number) {
   return Number(res.total || 0)
 }
 
+/** 超时清理执行完：刷新列表与 KPI（关闭的单会从「待买家退货」挪到「已超时关闭」）。 */
+function onTimeoutClosed(count: number) {
+  if (count > 0) {
+    void load()
+  }
+}
+
 function setFilter(status?: number) {
   tabStatus.value = status ?? -1
   query.status = status
@@ -880,6 +903,7 @@ async function load() {
       countOf(6),
       countOf(1),
       countOf(2),
+      countOf(9),
     ])
     overview.value = [
       { label: '全部售后', value: counts[0], color: '#4f46e5', icon: Files, status: undefined },
@@ -890,6 +914,7 @@ async function load() {
       { label: '待商家补发', value: counts[5], color: '#8b5cf6', icon: Van, status: 6 },
       { label: '已退款', value: counts[6], color: '#10b981', icon: Checked, status: 1 },
       { label: '已拒绝', value: counts[7], color: '#f43f5e', icon: CircleClose, status: 2 },
+      { label: '已超时关闭', value: counts[8], color: '#64748b', icon: Timer, status: 9 },
     ]
   } finally {
     loading.value = false
@@ -1398,6 +1423,17 @@ onMounted(load)
 
 .type-tag {
   transform: scale(0.92);
+}
+.head-buttons {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+.close-reason {
+  color: #b45309;
+}
+.close-note {
+  margin-left: 8px;
 }
 .strong {
   font-weight: 650;

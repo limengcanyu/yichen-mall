@@ -23,6 +23,7 @@ import com.yichen.mall.trade.mapper.OrderMapper;
 import com.yichen.mall.trade.mapper.RefundItemMapper;
 import com.yichen.mall.trade.mapper.RefundMapper;
 import com.yichen.mall.trade.support.AfterSaleWindow;
+import com.yichen.mall.trade.support.ReturnTimeoutWindow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -104,7 +105,8 @@ class RefundServiceTest {
         when(refundItemMapper.insert(any(RefundItem.class))).thenReturn(1);
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
                 skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(15),
-                refundDiffPayService, couponService, refundReasonService, pointService);
+                refundDiffPayService, couponService, refundReasonService, pointService,
+                new ReturnTimeoutWindow(7));
     }
 
     // ---------- 申请 ----------
@@ -373,7 +375,8 @@ class RefundServiceTest {
     void windowZeroDisablesAfterSaleLimit() {
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
                 skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(0),
-                refundDiffPayService, couponService, refundReasonService, pointService);
+                refundDiffPayService, couponService, refundReasonService, pointService,
+                new ReturnTimeoutWindow(7));
         Order order = order(OrderStatus.COMPLETED.getCode());
         order.setFinishTime(LocalDateTime.now().minusDays(365));
         when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
@@ -901,6 +904,66 @@ class RefundServiceTest {
         item.setQuantity(quantity);
         item.setAmount(new BigDecimal(price).multiply(BigDecimal.valueOf(quantity)));
         return item;
+    }
+
+    // ---------- 超时关闭（M86） ----------
+
+    @Test
+    void closeTimeoutReleasesQuotaAndRollsOrderBack() {
+        String reason = "超过 7 天未寄回商品，系统自动关闭";
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RETURN.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+        when(refundMapper.transitClose(eq(REFUND_ID), eq(RefundStatus.WAIT_RETURN.getCode()),
+                eq(reason), any(), eq(ReturnTimeoutWindow.SYSTEM_OPERATOR))).thenReturn(1);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.REFUNDING.getCode()));
+        when(orderMapper.transitStatus(ORDER_ID, OrderStatus.REFUNDING.getCode(),
+                OrderStatus.SHIPPED.getCode(), null, null)).thenReturn(1);
+
+        Map<String, Object> view = service.closeTimeout(REFUND_ID, reason);
+
+        assertEquals(RefundStatus.WAIT_RETURN.getCode(), view.get("status"));
+        verify(orderMapper).releaseRefundAmount(ORDER_ID, new BigDecimal("99.00"));
+        verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.REFUNDING.getCode(),
+                OrderStatus.SHIPPED.getCode(), null, null);
+        // 关闭不伪造库存事实：不调库存调整、不写库存流水
+        verify(skuMapper, never()).adjustStock(anyLong(), anyInt());
+        verify(stockLogService, never()).record(anyLong(), any(), anyInt(), anyInt(),
+                any(), any(), any());
+    }
+
+    @Test
+    void closeTimeoutKeepsOrderWhenNotRefunding() {
+        String reason = "超过 7 天未寄回商品，系统自动关闭";
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RETURN.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+        when(refundMapper.transitClose(anyLong(), anyInt(), anyString(), any(), anyString())).thenReturn(1);
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(order(OrderStatus.SHIPPED.getCode()));
+
+        service.closeTimeout(REFUND_ID, reason);
+
+        verify(orderMapper).releaseRefundAmount(ORDER_ID, new BigDecimal("99.00"));
+        verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    void closeTimeoutRejectsNonWaitReturn() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RECEIVE.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+
+        assertThrows(BizException.class,
+                () -> service.closeTimeout(REFUND_ID, "超过 7 天未寄回商品，系统自动关闭"));
+        verify(refundMapper, never()).transitClose(anyLong(), anyInt(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void closeTimeoutFailsWhenStatusAlreadyMoved() {
+        when(refundMapper.selectById(REFUND_ID))
+                .thenReturn(refund(RefundStatus.WAIT_RETURN.getCode(), OrderStatus.SHIPPED.getCode(), 2));
+        when(refundMapper.transitClose(anyLong(), anyInt(), anyString(), any(), anyString())).thenReturn(0);
+
+        assertThrows(BizException.class,
+                () -> service.closeTimeout(REFUND_ID, "超过 7 天未寄回商品，系统自动关闭"));
+        verify(orderMapper, never()).releaseRefundAmount(anyLong(), any());
     }
 
     private Refund refund(int status, int statusBefore, int type) {

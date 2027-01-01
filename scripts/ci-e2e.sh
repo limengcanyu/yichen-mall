@@ -17,7 +17,8 @@
 #      stocktake / stocktake-trend / stocktake-reason / stocktake-gap / inventory-turnover /
 #      member-rfm / discount-review / cash-journal / cash-transfer / account-close /
 #      bank-statement / purchase-invoice / order-invoice / pay-requires-invoice / order-invoice-red /
-#      purchase-invoice-red / gr-ir-trace / prepayment / tenant-expire 五十九套回归
+#      purchase-invoice-red / gr-ir-trace / prepayment / after-sale-timeout /
+#      tenant-expire 六十套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -129,7 +130,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 59 套端到端回归 …\n'
+printf '\n[e2e] 开始 60 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -310,6 +311,13 @@ run "GR/IR 差额溯源" scripts/gr_ir_trace_e2e.py
 # 列表/筛选/KPI 六数、options 只出可退>0、导出 14 列带 BOM、已结账期的预付与退回被拒、
 # 结账快照 prepaid_amount + prepaid_refund_amount、清场删本套预付·退回·付款·到货·补货·账户·供应商
 run "供应商预付" scripts/prepayment_e2e.py
+# 售后超时自动关闭（M86）：预览默认 dryRun 只读（closed 恒 0、状态与额度原地不动）、
+# 锚点 6 天未满 / 7 天到期日当天都不关、5 待商家收货与 8 待买家补款不扫、
+# 执行转 9 且 close_reason/close_time/operator=system:timeout 落库、额度释放、
+# 整单售后订单退回申请前状态、不写库存流水、同一明细可再申请、二次执行幂等、
+# 匿名 401 会员 403；收尾删本套 5 单与售后单并把库存/关闭计数/流水总数断回基线。
+# 放在最后第二套：它会执行真实关闭，不能让同库里其它套件残留的 4 单被顺手关掉
+run "售后超时关闭" scripts/after_sale_timeout_e2e.py
 # 店铺生命周期会重建 app 容器验证真实巡检任务（带短轮询再恢复默认），因此必须放最后
 run "店铺生命周期" scripts/tenant_expire_e2e.py
 

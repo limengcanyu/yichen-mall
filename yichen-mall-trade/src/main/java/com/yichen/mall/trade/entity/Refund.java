@@ -42,7 +42,7 @@ public class Refund {
     /** 补充说明 */
     private String description;
 
-    /** 0待审核 1已退款 2已拒绝 3已撤销 4待买家退货 5待商家收货 6待商家补发 7换货完成 */
+    /** 0待审核 1已退款 2已拒绝 3已撤销 4待买家退货 5待商家收货 6待商家补发 7换货完成 8待买家补款 9已超时关闭 */
     private Integer status;
 
     /** 申请时订单状态，拒绝/撤销回退用 */
@@ -50,6 +50,12 @@ public class Refund {
 
     /** 拒绝理由 */
     private String rejectReason;
+
+    /** 关闭原因（M86 超时自动关闭时写，其它状态为空） */
+    private String closeReason;
+
+    /** 关闭时间（M86） */
+    private LocalDateTime closeTime;
 
     private String channel;
 
@@ -219,6 +225,22 @@ public class Refund {
 
     public void setRejectReason(String rejectReason) {
         this.rejectReason = rejectReason;
+    }
+
+    public String getCloseReason() {
+        return closeReason;
+    }
+
+    public void setCloseReason(String closeReason) {
+        this.closeReason = closeReason;
+    }
+
+    public LocalDateTime getCloseTime() {
+        return closeTime;
+    }
+
+    public void setCloseTime(LocalDateTime closeTime) {
+        this.closeTime = closeTime;
     }
 
     public String getChannel() {

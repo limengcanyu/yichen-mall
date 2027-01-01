@@ -775,6 +775,12 @@ onMounted(async () => {
           补款到账后商家立即补发所选规格；补款只补差价，不动订单金额
         </div>
       </div>
+      <div v-if="r.closeReason" class="refund-closed">
+        <div class="closed-reason">{{ r.closeReason }}</div>
+        <div class="closed-note">
+          售后名额与额度已释放，可对本单同一件商品重新申请；如你已寄出商品，请联系商家处理。
+        </div>
+      </div>
       <div class="refund-tip">{{ refundStatusMeta(r.status).tip }}</div>
       <div
         v-if="canCancelRefund(r.status) || canReturnShip(r.status) || needsDiffPay(r)"
@@ -1384,6 +1390,23 @@ onMounted(async () => {
   border-radius: 6px;
   padding: 2px 6px;
   font-style: normal;
+}
+.refund-closed {
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f4f5f7;
+}
+.closed-reason {
+  font-size: 13px;
+  font-weight: 600;
+  color: #6b7280;
+}
+.closed-note {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #9aa0b4;
 }
 .refund-timeline {
   display: flex;

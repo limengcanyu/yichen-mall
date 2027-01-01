@@ -238,6 +238,44 @@ export function adminSyncReturnTraces(refundId: number | string): Promise<any> {
   return api.post(`/admin/refunds/${refundId}/return-traces/sync`) as any
 }
 
+/** 待买家退货超时关闭的一行（M86）：dryRun 预览不带 result，执行后带 SUCCESS/SKIPPED/FAILED。 */
+export interface RefundTimeoutItem {
+  id: number
+  refundNo: string
+  orderNo: string
+  type: number
+  typeLabel: string
+  status: number
+  statusLabel: string
+  quantityTotal: number
+  amount: number
+  /** 进入「待买家退货」的时刻（审核时间，兜底更新时间） */
+  anchor: string
+  /** 到期日（当天仍可操作） */
+  deadline: string
+  /** 滞期天数：>=1 表示可以关闭 */
+  overdueDays: number
+  reason: string
+  result?: 'SUCCESS' | 'SKIPPED' | 'FAILED'
+}
+
+/** 超时关闭结果：dryRun=true 时 closed 恒 0、items 不带 result。 */
+export interface RefundTimeoutResult {
+  dryRun: boolean
+  timeoutDays: number
+  scanned: number
+  closeable: number
+  closed: number
+  items: RefundTimeoutItem[]
+}
+
+/** 超时关闭待买家退货：默认 dryRun=true 只预览，dryRun=false 才真正关闭（M86）。 */
+export function adminRefundAutoClose(dryRun: boolean): Promise<RefundTimeoutResult> {
+  return api.post('/admin/refunds/auto-close', null, {
+    params: { dryRun },
+  }) as any
+}
+
 /** 店铺查询条件：keyword 同时匹配编码与名称，status 1 启用 / 0 停用，expiring 只看临期。 */
 export interface TenantQuery {
   keyword?: string

@@ -65,6 +65,10 @@ yichen:
       window-days: ${AFTER_SALE_WINDOW_DAYS:15}
       # 换货补收差价的支付时限（小时）：只用于展示截止时间，不自动关单；<=0 不展示
       diff-pay-timeout-hours: ${DIFF_PAY_TIMEOUT_HOURS:72}
+      # 待买家退货超时（天）：商家同意后 N 天仍未寄回，任务转「已超时关闭」；到期日当天仍可操作，<=0 关闭
+      return-timeout-days: ${RETURN_TIMEOUT_DAYS:7}
+      # 超时关闭任务的轮询间隔（毫秒）
+      check-interval-ms: ${AFTER_SALE_CHECK_INTERVAL_MS:60000}
     dashboard:
       # 工作台低库存阈值：可售（stock - locked_stock）<= 该值计入；<0 关闭低库存模块
       low-stock-threshold: ${DASHBOARD_LOW_STOCK_THRESHOLD:10}

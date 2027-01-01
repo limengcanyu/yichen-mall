@@ -37,13 +37,17 @@ import {
 } from './refund'
 
 describe('refundStatusMeta', () => {
-  it('六种退款状态文案与后端一致', () => {
+  it('退款式状态文案与后端一致（含 M86 已超时关闭）', () => {
     expect(refundStatusMeta(0).label).toBe('待审核')
     expect(refundStatusMeta(1).label).toBe('已退款')
     expect(refundStatusMeta(2).label).toBe('已拒绝')
     expect(refundStatusMeta(3).label).toBe('已撤销')
     expect(refundStatusMeta(4).label).toBe('待买家退货')
     expect(refundStatusMeta(5).label).toBe('待商家收货')
+    expect(refundStatusMeta(6).label).toBe('待商家补发')
+    expect(refundStatusMeta(7).label).toBe('换货完成')
+    expect(refundStatusMeta(8).label).toBe('待买家补款')
+    expect(refundStatusMeta(9).label).toBe('已超时关闭')
   })
 
   it('每个状态都带配色与提示', () => {
@@ -54,7 +58,7 @@ describe('refundStatusMeta', () => {
   })
 
   it('未知状态回落默认值', () => {
-    expect(refundStatusMeta(9)).toEqual(UNKNOWN_REFUND_STATUS)
+    expect(refundStatusMeta(99)).toEqual(UNKNOWN_REFUND_STATUS)
     expect(refundStatusMeta(null)).toEqual(UNKNOWN_REFUND_STATUS)
   })
 })
@@ -67,6 +71,7 @@ describe('canCancelRefund', () => {
     expect(canCancelRefund(1)).toBe(false)
     expect(canCancelRefund(2)).toBe(false)
     expect(canCancelRefund(3)).toBe(false)
+    expect(canCancelRefund(9)).toBe(false)
     expect(canCancelRefund(undefined)).toBe(false)
   })
 })
@@ -160,6 +165,8 @@ describe('refundTimeline', () => {
     expect(timeline.active).toBe(2)
     expect(refundTimeline({ type: 2, status: 5 }).active).toBe(3)
     expect(refundTimeline({ type: 2, status: 1 }).active).toBe(5)
+    // 超时关闭：审核已通过、寄回这一步没走完，时间线停在「商家审核」之后
+    expect(refundTimeline({ type: 2, status: 9 }).active).toBe(1)
   })
 
   it('换货七步，含买家补款，末端是换货完成', () => {
@@ -180,6 +187,7 @@ describe('refundTimeline', () => {
     expect(refundTimeline({ type: 3, status: 6 }).active).toBe(5)
     expect(refundTimeline({ type: 3, status: 7 }).active).toBe(7)
     expect(refundTimeline({ type: 3, status: 2 }).active).toBe(1)
+    expect(refundTimeline({ type: 3, status: 9 }).active).toBe(1)
     expect(
       refundTimeline({ type: 3, status: 6, diffPayTime: '2026-12-20T11:00:00' }).steps[4].time,
     ).toBe('2026-12-20T11:00:00')

@@ -3,6 +3,31 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.83.0] - 2027-01-01
+
+### Added
+
+- **售后超时自动关闭（M86）**：「4 待买家退货」此前没有任何时限——买家一直不寄回，商家只能「拒绝」，但拒绝的语义是「不同意这次售后」，而事实是「同意了、货却没回来」，两种情况的留痕混在一起；更硬的后果是**名额与额度被永久占住**：`RefundService.create` 的两条硬拦（同订单只允许一张进行中售后单、`refunded_amount` 额度占用）只有拒绝或撤销才释放，整单售后还会把订单永久停在「退款中(5)」，商家连重新发货都做不了。本版补超时关闭：`V62` 给 `oms_refund` 加 `close_reason VARCHAR(100)` 与 `close_time DATETIME`（两列可空、不加索引——扫描条件 `status = 4` 走既有 `idx_refund_status_id`），`RefundStatus` 加 **9 已超时关闭**。
+- **超时口径只有一处**：`support/ReturnTimeoutWindow`（`yichen.mall.after-sale.return-timeout-days:7`）——锚点是 `audit_time`（兜底 `updated_at`，商家同意那一刻起算）、`deadline = 锚点日期 + N 天`、**到期日当天仍可操作**（只有 `overdueDays >= 1` 才关）、`scanCutoff = 今天 − N 天 的 00:00`、`<= 0` 关闭整个功能；关闭原因文案由它统一生成「超过 {N} 天未寄回商品，系统自动关闭」。
+- **执行链与端点**：`POST /api/admin/refunds/auto-close?dryRun=` **默认 dryRun=true 只读**，返回 `{dryRun, timeoutDays, scanned, closeable, closed, items[]}`，`items[]` 带 `id/refundNo/orderNo/type/typeLabel/status/statusLabel/quantityTotal/amount/anchor/deadline/overdueDays/reason`，非 dryRun 再加 `result`（`SUCCESS` / `SKIPPED` 预检时状态已不是 4 / `FAILED` 进事务后失败）；`RefundService.closeTimeout` 逐单独立事务：必须 `status = 4` → `transitClose`（条件 UPDATE 到 9，0 行即被人抢走）→ `releaseQuota` + `rollbackOrderIfRefunding`，**不退款、不退券、不返积分、不动库存**；`AfterSaleCloseService.autoClose` 只做编排，`ReturnTimeoutTask` 每 60s 逐启用租户跑同一条路径。
+- **管理端**：售后页 KPI 加第 9 卡「已超时关闭」、页签加「超时关闭」，页头「超时清理」打开 680px 抽屉（顶部三格「阈值 / 扫到待退货 / 可关闭」，表格四列「售后单 + 类型·件数 / 订单号 + 进 4 于 / 到期 / 滞期」，执行后追加「结果」列 SUCCESS 绿 / SKIPPED 灰 / FAILED 红，页脚「关闭 N 单」并说明「不退款、不动库存」），详情抽屉在拒绝理由后加关闭时间与橙色关闭原因 + 「额度已释放，未退款、未动库存」。
+- **H5**：`REFUND_STATUS_META` 加 9「已超时关闭」（灰点、tip「售后名额与额度都已释放，同一件商品可以重新申请」），`refundTimeline` 对 9 一律停在「商家审核」之后，售后卡新增关闭原因块（含「如你已寄出商品，请联系商家处理」），不显示「撤销」但仍可再次申请。
+
+### Changed
+
+- `RefundService` 构造器 12 → 13 参（末尾注入 `ReturnTimeoutWindow`），`typeLabel(int)` 由 private 改 public 供关闭清单复用，`toMap` 下发 `closeReason` / `closeTime`。
+- `application.yml` 新增 `yichen.mall.after-sale.return-timeout-days`（`RETURN_TIMEOUT_DAYS`，7）与 `check-interval-ms`（`AFTER_SALE_CHECK_INTERVAL_MS`，60000）。
+
+### Fixed
+
+- **`RefundMapper.selectInProgressByOrderId` 白名单漏了 8**：SQL 写 `status IN (0, 4, 5, 6)`，而 Java `inProgress()` 含 `WAIT_DIFF_PAY(8)`——换货单停在「待买家补款」时，同一订单还能再提一张售后，正是硬拦本该挡住的口子。已改 `IN (0, 4, 5, 6, 8)` 并补契约单测（`RefundMapperContractTest`）。
+
+### Tests
+
+- 后端 **2133 例**（全量 `mvn -o clean verify` 实测，含 server 端 725；trade 531 → **550**）：新增 `ReturnTimeoutWindowTest` 8 例（锚点兜底、到期日当天不超期、`<= 0` 全关、文案）、`AfterSaleCloseServiceTest` 6 例（dryRun 不写库、逐单 SUCCESS / SKIPPED / FAILED、`scanned` 与 `closeable` 计数）、`RefundMapperContractTest` 1 例，`RefundServiceTest` 加 4 例（非 4 报「当前售后单不在待退货状态」、抢不到报「售后单状态已变更，请刷新后重试」、关闭后额度回 0 与订单回退、已关闭不可重复关）。
+- 新增第 60 套 `scripts/after_sale_timeout_e2e.py` **52 项**全绿：自建 5 张已发货订单（主单 + 6 天 / 7 天 / 已寄回 / 换货置 8 四张对照单），断言「默认 dryRun 只读、阈值 7 天、滞期 1 天、原因逐字、到期日 = 锚点 + 7 天、6 天与到期日当天都不关、5 与 8 不扫、执行转 9 且 close/operator 落库、额度回 0、整单订单退 2、库存流水条数不变、买家侧读到原因、同一明细可再申请、二次执行 closeable=0/closed=0、匿名 401 会员 403」，收尾删本套 5 单与全部售后单并把库存、`status=9` 计数、库存流水总数断回基线；`scripts/ci-e2e.sh` 注册第 60 套（套数文案 59 → 60）。
+- 管理端 880 → **888 例**（58 文件，`refundStatus.spec.ts` 覆盖 10 种状态含 9）、H5 **306 例**（25 文件，补 6/7/8/9 文案、9 的时间线 active=1、`canCancelRefund(9) = false`）。
+
 ## [0.82.0] - 2027-01-01
 
 ### Added
