@@ -541,7 +541,8 @@ check("平台列表 keyword=平台券名命中 1 条",
 
 # ---------- 11. 列表查询 ----------
 mine_rows = records_of({"days": 1, "pageSize": 100}, ADMIN)
-check("列表返回条数 = total", len(mine_rows) == mine, f"{len(mine_rows)} / {mine}")
+# 全量回归时库里已有前面套件留下的留痕（total 可能远大于一页），故只断言「返回条数 = min(pageSize, total)」
+check("列表返回条数 = min(pageSize, total)", len(mine_rows) == min(100, mine), f"{len(mine_rows)} / {mine}")
 check("列表默认按时间倒序（首行 id 最大）",
       mine_rows and num(mine_rows[0]["id"]) == max(num(x["id"]) for x in mine_rows),
       mine_rows[0]["id"] if mine_rows else "")
@@ -565,9 +566,20 @@ check("keyword 命中摘要（调库存）≥2 条",
 check("keyword 命中对象编码（SKU 号）≥2 条",
       total_of({"days": 1, "keyword": SKU1["sku_no"]}, ADMIN) >= 2,
       total_of({"days": 1, "keyword": SKU1["sku_no"]}, ADMIN))
-check("targetNo 精确筛选只有 sku.adjust 两条",
-      total_of({"days": 1, "targetNo": SKU1["sku_no"]}, ADMIN) == 2,
-      total_of({"days": 1, "targetNo": SKU1["sku_no"]}, ADMIN))
+# 同一 SKU 在其它套件里也被调过库存，故「精确筛选」只断言全命中该编码 + 本套「成功那条」在结果里，
+# 不断言总条数（干净库单跑时才是 2 条，全量回归会更多）
+tn_rows = records_of({"days": 1, "targetNo": SKU1["sku_no"], "pageSize": 100}, ADMIN)
+own_ok_ids = {num(r[0]) for r in new_logs() if r[3] == "stock.adjust" and num(r[11]) == 1}
+own_fail_targets = [r[8] for r in new_logs() if r[3] == "stock.adjust" and num(r[11]) == 0]
+check("targetNo 精确筛选全命中该 SKU",
+      bool(tn_rows) and all(x.get("targetNo") == SKU1["sku_no"] for x in tn_rows),
+      [x.get("targetNo") for x in tn_rows][:5])
+check("targetNo 精确筛选覆盖本套成功那条 sku.adjust",
+      bool(own_ok_ids) and own_ok_ids <= {num(x["id"]) for x in tn_rows},
+      f"{len(own_ok_ids)} / {len(tn_rows)}")
+# 失败行 target_no 为空：异常在业务写上下文之前抛出（与「失败行摘要退化为注解名」同源）
+check("失败行 targetNo 为空（异常早于业务写对象）",
+      bool(own_fail_targets) and all(t == "" for t in own_fail_targets), own_fail_targets)
 check("operator=admin 命中全部本套行",
       total_of({"days": 1, "operator": ADMIN_USER}, ADMIN) == mine,
       f"{total_of({'days': 1, 'operator': ADMIN_USER}, ADMIN)} / {mine}")
