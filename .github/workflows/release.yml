@@ -19,11 +19,18 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Ensure v0.85.0 Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.85.0
-          name: v0.85.0 · 定时任务运行台账（跑没跑、失败没、影响几单、能不能手动补一次）
-          body_path: docs/RELEASE_NOTES_v0.85.0.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TITLE: v0.85.0 · 定时任务运行台账（跑没跑、失败没、影响几单、能不能手动补一次）
+        run: |
+          set -euo pipefail
+          if gh release view v0.85.0 >/dev/null 2>&1; then
+            echo "release v0.85.0 已存在，按当前正文更新（幂等）"
+            gh release edit v0.85.0 --title "$TITLE" --notes-file docs/RELEASE_NOTES_v0.85.0.md
+          else
+            echo "release v0.85.0 不存在，创建"
+            gh release create v0.85.0 --title "$TITLE" --notes-file docs/RELEASE_NOTES_v0.85.0.md --latest
+          fi
 
   release-v0-84-0:
     runs-on: ubuntu-latest
