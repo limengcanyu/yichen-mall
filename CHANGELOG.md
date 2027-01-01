@@ -3,6 +3,31 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.87.0] - 2027-01-01
+
+### Added
+
+- **写接口幂等键（M90）**：此前「防重复提交」全靠业务内条件更新（`markSuccess`、`lockToOrder`、收藏、盘点提交、支付 nonce），**协议层没有幂等键**——`POST /api/orders` 连点两下就是两张待支付单、两份锁库存，超时重试同理；响应丢失时客户端更分不清「没成功」还是「成功了没收到」。本版加一层**客户端幂等键**：请求头 `Idempotency-Key`（16–64 位 `[A-Za-z0-9_-]`），作用域 = 租户 + 用户 + 归一化路径 + 键。
+- **四种结果 + 三个响应头**：首次请求正常执行并落库（`Idempotent-Replayed: false`）；同键同体且首次已成功 → **原样回放**首次响应体（`Idempotent-Replayed: true`）；同键同体且仍在处理中 → **409**（`Idempotent-In-Flight: true`）；同键不同体 → **409**（键复用，请换新键）；头格式非法 → **400**。响应体超 32KB 只存 `truncated` 标记，回放时给「响应过大，未缓存」。
+- **`V66` 建 `sys_idempotency`**：`key_hash` 只存 `SHA-256(tenant|userId|path|键)` 做 24 位定长唯一键（`uk_idem_key_hash(tenant_id, key_hash)`），同时留 `idem_key` 原文用于排障；`request_hash` 抓「同键不同体」；`path` 把数字段归一成 `*`（键的作用域是接口，资源 id 差异交给 `request_hash`）；TTL 24h，过期行在同键重新占用时**物理删**后重插，不做定时清理任务。
+- **三段式实现，职责不重叠**：`IdempotencyFilter` 只管包装请求/响应并**收尾**（字节级回放只有缓存 wrapper 能给）；`IdempotencyInterceptor` 查/占位/回放（租户与登录态要到拦截器阶段才写好）；`IdempotencyService` 是表操作唯一实现。白名单（`POST /api/orders`、`/api/orders/*/refunds`、`/api/payments`、`/api/coupons/*/claim`）走 `IdempotencyKeys.appliesTo`，Filter 与拦截器共用同一份纯函数，配置在 `yichen.mall.idempotency.*` 可改。
+- **H5 配合**：`src/utils/idempotency.ts` 按 scope（`order:checkout` / `pay:{id}` / `refund:{id}` / `coupon:claim:{id}`）复用同一个键、10 分钟过期自动换新；`api.ts` 的 `postIdempotent` 统一带键，并分四类结局处理——**成功与业务失败作废键**（下次点击是新意图）、**409 与网络错误保留键**（重试仍命中同一次操作）。下单 / 支付 / 申请售后 / 领券四个入口全部改用它，页面不再自己拼 header。
+
+### Fixed
+
+- **全局逻辑删把「物理删」改成了 `UPDATE deleted = 1`，幂等键首跑就卡死**：`application.yml` 配了 `logic-delete-field: deleted`，`delete(wrapper)` 被改写成逻辑删——行留在表里、`status` 仍是 0，而 `selectOne` 又自动补 `deleted = 0`，于是「插入撞唯一键」与「回查为空」同时成立，占位失败被 fail-open 放行，同一行永久卡在 `status=0`（表现：业务失败后同键改体还能下第二单、「过期行重新占用」后 id 不变）。改成 `IdempotencyMapper` 上两个 `@Delete` 注解方法（`deleteExpired` / `deleteInFlight`）做物理删，并加 `releaseNeverUsesLogicalDeleteWrapper` 单测守门（`verify(mapper, never()).delete(any())`）。
+
+### Changed
+
+- `ResultCode` 新增 `CONFLICT(409, "请求冲突")`，位置在 `NOT_FOUND` 与 `TOO_MANY_REQUESTS` 之间。
+- 后端单测 2210 → **2250**（幂等新增 40 例：Keys 12 / Service 12 / Interceptor 9 / Filter 7；`WebMvcConfigTest` 5 → 6 补拦截器注册），H5 306 → **314**（新增 `idempotency.spec.ts` 8 例），管理端 930 不变。
+- 第 64 套 e2e `scripts/idempotency_e2e.py` **65 项**，并入全量回归后 `ci-e2e.sh` 共 **64 套**。
+
+### 说明
+
+- **无键请求完全走原链路**（向后兼容），老客户端一行不改；幂等表故障时**放行**（只 warn），绝不因为辅助表阻塞交易。
+- 回放**不重放副作用**：不再锁库存、不再绑券、不再发积分、不再写审计（`@AuditAction` 在 Service 层，回放根本没进 Service）——第 64 套用「库存 / 券 / 积分 / 流水行数不变」反证。
+
 ## [0.86.1] - 2027-01-01
 
 ### Fixed
