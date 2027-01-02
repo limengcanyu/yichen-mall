@@ -3,6 +3,40 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.90.0] - 2027-01-02
+
+### Added
+
+- **站内通知中心（M93）**：买家最在意的五件事——支付成功、已发货、退货待寄回、退款到账、换货已补发——此前只改一个状态字段就结束了，买家不主动刷新订单详情根本不知道发生了什么；退货同意后「7 天内寄回」这种带期限的约定也只能靠买家自己记。本版把这五个节点落成**一条消息一行**，买家在 H5「消息」页按「全部 / 交易 / 售后 / 会员」筛着看、点开即已读、角标实时归零；管理端多一张**只读台账**，回答「这条消息发没发出去、发给谁、对方读了没」。**`V68` 建 `sys_notice`**（`member_id / category / type / title / content / biz_type / biz_id / biz_no / read_at / created_at / tenant_id / deleted`，索引 `idx_notice_member(tenant_id, member_id, read_at, created_at)` / `idx_notice_biz(tenant_id, biz_type, biz_no)`，**不建带 `deleted` 的唯一键**）。
+- **五个触发点 / 三个分类**：`ORDER_PAID`（`PaymentService.confirm`，积分结算之后）、`ORDER_SHIPPED`（`OrderService.ship` 的 `1→2` 分支，写包裹之后）、`REFUND_WAIT_RETURN`（`RefundService.approve` 的退货 / 换货转待寄回之后，带「N 天内寄回」）、`REFUND_DONE`（`approve` 仅退款结算 / `receive` 退货收货结算）、`EXCHANGE_RESHIPPED`（`reship` 差价结算之后）；分类 1 交易 / 2 售后 / 3 会员，业务对象只有 `order` / `refund`。
+- **四个买家端点**：`GET /api/member/notices`（`category`、`unreadOnly`、`page`、`size` ≤ 100）、`GET /api/member/notices/unread-count`（`{total, trade, aftersale, member}`）、`POST /api/member/notices/{id}/read`（不存在或非本人 → 「消息不存在」）、`POST /api/member/notices/read-all`（返回实际更新条数，幂等）。
+- **两个管理端端点**：`GET /api/admin/notices`（`memberId` / `memberKeyword`（手机号或昵称模糊搜）/ `type` / `bizNo` / `read` / `days`（默认 7，只认 1/7/30/90）/ `pageNo` / `pageSize`）、`GET /api/admin/notices/summary`（`{days, total, unread, readRate, members}`，`readRate` 一位小数字符串）。
+- **管理端「消息通知」页**（系统组菜单、权限点 `system:view`）：六格统计条 + 台账表（时间 / 分类 / 事件 / 收件会员 / 标题 / 业务单号 / 状态 / 读于）+ 正文抽屉；`utils/notices.ts` 的 `bizTypeText` 把 `order`→订单、`refund`→售后单。
+- **H5「消息通知」页**（`/notices`）：四类 pill +「只看未读」+ 卡片（分类色签、未读红点与左侧蓝条、事件名、单号、相对时间）+「全部已读」；「我的」页入口带未读角标。
+
+### Changed
+
+- `PermissionRules.MODULES` 增 `notices → system`（**不新增权限点**）；`application.yml` 增 `yichen.mall.notice.enabled`（环境变量 `NOTICE_ENABLED`，默认 `true`）。
+- 后端单测 2327 → **2355**（framework 新增 `NoticeTemplatesTest` 8 / `NoticeServiceTest` 10，member 新增 `AdminNoticeQueryServiceTest` 8；既有 `OrderServiceTest` / `RefundServiceTest` 与 payment 三个确认流程测试同步补通知断言），覆盖率行 **86.98%**（19984/22975）/ 分支 **74.87%**（7500/10017）；管理端 952 → **965**（新增 `utils/notices.spec.ts` 13 例、64 文件）；H5 314 → **321**（新增 `utils/notice.spec.ts` 7 例、27 文件）。
+- 第 67 套 e2e `scripts/notice_e2e.py` **107 项**，并入后 `ci-e2e.sh` 共 **67 套**；schema 到 **`V68`**。
+
+### Fixed
+
+- **退货退款 e2e 忘掉前提**：退货退款要求订单已发货，脚本原先直接申请 → 改为申请前先整单 `ship`，并把「订单 2 整单发货（退货退款前提）」钉成独立断言。
+- **未读数字段名是 `aftersale` 不是 `afterSale`**：`NoticeViews.UnreadCounts(total, trade, aftersale, member)` 按 record 组件名序列化，脚本按 `afterSale` 取永远为空。
+- **退款金额不在 apply 返回体**：正文里的金额只能回库取，且列名是 `oms_refund.amount`（不是 `refund_amount`）。
+- **清场不能对库存做加减法**：退货退款收货会自己回补 1 件、仅退款不回补，逐用例 ±1 必然算错 → 改为跑前快照、清场 `UPDATE pms_sku SET stock = <快照>`（本套独占该 SKU）。
+- **管理端两处展示缺陷**：收件会员副标题写 `member {id}` → 改「会员 #{id}」；抽屉「业务对象」直吐 `refund` / `order` 原始值 → 走 `bizTypeText`。8 列在 1280×960（内容区约 990px）溢出 → 三轮压宽到合计 978。
+- **H5「我的」入口角标被拉成 97px 红条**：`.menu-item span { flex: 1 }` 命中角标，改用更高优先级的 `.menu-item .unread-count { flex: 0 0 auto }` + `min-width: 18px`；顺手把页脚硬编码的 `v0.81.0` 改成读 `package.json` 的 `APP_VERSION`，不再与发布版本脱节。
+
+### 说明
+
+- **消息是旁路**：必须在业务状态流转成功之后发（条件更新 0 行直接 `return`），`REQUIRES_NEW` 独立事务 + 内部 try/catch 只 `warn`；**不用 `@Async`**（`TenantContext` / `LoginContext` 是 `ThreadLocal`，异步线程拿不到租户会写错 `tenant_id`）。
+- **幂等靠状态流转，不建去重表**：支付回调重放走 `markSuccess` 的 0 行分支；拆包裹只有首发（`1→2` 那次 `shipOrder`）发「已发货」，追加包裹不重发。
+- **收件人只有注册会员**：`member_id` 即 `ums_member.id`，游客 `userId` 为稳定负数，`memberIdOf` 判 `<= 0` 直接丢弃、不查会员表；**管理端不发通知**，只做只读台账。
+- **文案集中一处**：`NoticeTemplates` 是标题与正文的唯一实现，标题 ≤ 64 / 正文 ≤ 255 按 Unicode 码点截断补 `…`；台账的 `memberKeyword` 搜不到任何会员时**返回空页而非全量**。
+- **不做**：推送通道（App / 微信 / 短信 / 邮件）、模板管理、订阅开关、管理员收件箱、消息撤回、群发、去重表、失败重试队列、WebSocket 实时推送、多语言。
+
 ## [0.89.0] - 2027-01-02
 
 ### Added
