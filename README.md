@@ -6,13 +6,13 @@
 
 [![CI](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml/badge.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-在线文档-blueviolet.svg)](https://limengcanyu.github.io/yichen-mall/)
-[![Tests](https://img.shields.io/badge/tests-2355%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/badge/coverage-87.0%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
-[![E2E](https://img.shields.io/badge/e2e-67%20suites-informational.svg)](scripts/ci-e2e.sh)
+[![Tests](https://img.shields.io/badge/tests-2377%20passing-brightgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/coverage-86.8%25-yellowgreen.svg)](https://github.com/limengcanyu/yichen-mall/actions)
+[![E2E](https://img.shields.io/badge/e2e-68%20suites-informational.svg)](scripts/ci-e2e.sh)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://openjdk.org/projects/jdk/17/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Release](https://img.shields.io/badge/release-v0.88.1-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.88.1)
+[![Release](https://img.shields.io/badge/release-v0.91.0-green.svg)](https://github.com/limengcanyu/yichen-mall/releases/tag/v0.91.0)
 
 单店 B2C 起家 · 一套部署开多家店 · 模块化单体 · Apache-2.0
 

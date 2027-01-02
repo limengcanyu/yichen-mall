@@ -10,6 +10,29 @@
 - **e2e 失败信息落进能看到的地方**：`ci-e2e.sh` 每套脚本输出 tee 到临时文件，失败时 `finish` 先打「最后一套 + `[FAIL]` 行 + 输出尾部 25 行」并按 GitHub Actions annotation（`::error::`）打出来，然后再 dump 容器日志——容器日志只说明后端怎么了，说明不了哪条断言红了（v0.90.0 的那次 CI 红就因为只有容器日志而无法定位）。
 - **评价运营套（第 15 套）不再用 `KeyError` 冒充崩溃**：`buy_and_complete` 原来直接 `data_of(...)["orderId"] / ["payNo"]`，下单被拒（干净库上库存被前序套买薄）时抛 `KeyError`，看起来像脚本崩了；改成先取后判，退出时把服务端原话（HTTP 状态 + `msg`）打出来。`pick_skus` 的库存门槛 `4/1` → `8/4/1`，多一档退让。
 
+## [0.91.0] - 2027-01-02
+
+### Added
+
+- **商品咨询（M94）**：商品详情页此前只有一个静态页面——买家想问「165 的尺码偏大吗」**没有地方问**，商家想澄清「这款没赠品」**也没有地方答**；全仓 `grep 咨询|客服` 只有文案命中（H5 `utils/refund.ts` 3 处、`AfterSaleWindow` 的「请联系客服」），等于**对外承诺了一个不存在的入口**，而 `NoticeTypes.CATEGORY_MEMBER=3` 的注释「本期未使用，给后续留位」正是它的落点。本版补上一问一答。**`V69` 建 `pms_consult`**（`consult_no = C` + 6 位、`spu_id/spu_name/sku_id/sku_name` 与 `member_id/member_name` **双快照**（商品改名、会员改昵称不回刷历史问答）、`content` 5~500、`status` 0 待回复 / 1 已回复 / 2 已关闭、`reply_content` ≤1000 + `reply_by/reply_time` + `closed_time`、`idx_consult_spu/member/status` 三索引，**不建带 `deleted` 的唯一键**——「回复完再问」是正常需求，「同会员同商品同时只允许一条待回复」由 Service 现查）。
+- **状态机只有两条边**：`0→1`（回复）、`0/1→2`（关闭），两者都是 `eq(status,…)` 条件 UPDATE（0 行回查现值决定「幂等返回」还是「报错」，禁 `updateById` 整行覆盖），**回复不可修改**（内容 / 回复人 / 时间一次写入），管理端只给「回复」与「关闭」两个动作。
+- **8 个端点**：`POST /api/consults`（`{spuId,skuId?,content}` → `{id,consultNo,status,statusName}`）、`GET /api/consults/mine`、`GET /api/mall/spus/{spuId}/consults`（公开，默认 5 / 上限 20，**只出 `status=1` 且不下发 `memberId/spuId/skuId`**）、`GET /api/admin/consults`（`status/spuId/keyword/days`，keyword 匹配问题 / 回复 / 商品名，`DAY_OPTIONS={1,7,30,90}` 非法回落）、`GET /api/admin/consults/summary`（`replyRate` 分母是**全部咨询**、`avgReplyHours` 无已回复时为 `null`）、`POST /api/admin/consults/{id}/reply`、`POST /api/admin/consults/{id}/close`。
+- **通知联动第 6 个事件码 `CONSULT_REPLIED`**：分类归「会员」（`categoryOf`），`biz_type=consult`、`biz_no` 派生 `C%06d`，回复摘要按 60 码点截断；只在**首次回复**流转成功之后经 `REQUIRES_NEW` 旁路发一条，失败只 `warn` 不回滚回复，重复回复幂等不重发。
+- **管理端「商品咨询」页**（商品组菜单）：五格统计条（咨询总量 / 待回复 / 回复率 / 平均回复耗时 / 已关闭）+ 四档区间 + 状态与关键词筛选 + 8 列台账 + 720px 回复抽屉，列宽 122/150/132/160/86/84/112/126 = 972 收进 1280×960。
+- **H5**：商品详情页新增「问大家」块（提问昵称、时间、问题、商家回复与回复人）与提问弹层（5~500 字），`/consults`「我的咨询」四页签（全部 / 待回复 / 已回复 / 已关闭），「我的」页在「我的积分」之前新增入口。
+
+### Changed
+
+- `PermissionRules.MODULES` 增 `consults → comment`（**不新增权限点**，复用 `comment:view` / `comment:moderate`）；`NoticeTypes.ALL` 由 5 码变 **6 码**。
+- 后端单测 2355 → **2377**（`ConsultServiceTest` 20 例、`NoticeTemplatesTest` 与 `PermissionRulesTest` 各 +2），覆盖率行 **86.77%** / 分支 **74.55%**；管理端 965 → **973**（新增 `utils/consults.spec.ts` 8 例、65 文件）；H5 321 → **331**（新增 `utils/consult.spec.ts` 10 例、28 文件）。
+- 第 68 套 e2e `scripts/consult_e2e.py` **89 项**，并入后 `ci-e2e.sh` 共 **68 套**；schema 到 **`V69`**。
+
+### Fixed
+
+- 管理端 8 列总宽 1140 > 内容区 992，`fixed="right"` 把「回复时间」遮住 → 三轮压宽到合计 972，8 列全可见。
+- H5「我的咨询」里已关闭且未回复的行原显示「商家还没回复，回了会在消息里通知你」（语义相反，会让买家等一条永远不来的消息）→ `utils/consult.ts` 新增 `noReplyHint(status)`，`closed → 商家已关闭这条咨询，不会再回复`，并补 1 例单测。
+- H5「问大家」回复块被时间挤成三行 → 重排为「昵称 + 时间」一行、「问：…」整行、回复块内「商家回复」小标题 + 内容整行（CSS 由 flex 改块级）。
+
 ## [0.90.0] - 2027-01-02
 
 ### Added

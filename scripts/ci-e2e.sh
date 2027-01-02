@@ -158,7 +158,7 @@ run() {
   return "$rc"
 }
 
-printf '\n[e2e] 开始 67 套端到端回归 …\n'
+printf '\n[e2e] 开始 68 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -393,5 +393,11 @@ run "一致性巡检" scripts/consistency_e2e.py
 # 追加包裹不重发、游客不发、跨会员不可见、标记已读幂等、管理端台账四类过滤与摘要口径；
 # 它自己造 6 单 + 2 张售后并全部清场（订单/售后/支付单/流水/通知/库存快照），排在巡检之后收尾
 run "站内通知中心" scripts/notice_e2e.py
+
+# 商品咨询（M94）：匿名/游客被拒 + 四类提问校验文案、同会员同商品只留一条待回复、
+# 我的咨询隔离与主图、公开「问大家」未回复不出/回复后出且不含 memberId、台账四类筛选与
+# 区间汇总的 replyRate/avgReplyHours 空值口径、回复幂等不重发通知、关闭后不能再回。
+# 自建 3 商品 4 SKU + 2 会员，收尾删咨询/咨询通知/商品并断言两个总数回基线
+run "商品咨询" scripts/consult_e2e.py
 
 printf '\n[e2e] 全部回归通过 ✅\n'
