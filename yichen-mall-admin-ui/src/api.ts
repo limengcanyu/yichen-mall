@@ -4370,3 +4370,70 @@ export function adminNoticeSummary(days: number): Promise<AdminNoticeSummary> {
 export function adminNotices(params: AdminNoticeQuery): Promise<AdminNoticePage> {
   return api.get('/admin/notices', { params }) as any
 }
+
+// ---------------------------------------------------------------- 商品咨询（M94）
+
+export interface AdminConsultRow {
+  id: number
+  consultNo: string
+  spuId: number
+  spuName: string
+  skuId?: number | null
+  memberId: number
+  memberName: string
+  /** 手机号后 4 位：同名昵称时用来区分人，空表示会员没有手机号 */
+  memberPhoneTail?: string | null
+  question: string
+  status: number
+  statusName: string
+  replyContent?: string | null
+  repliedAt?: string | null
+  repliedBy?: string | null
+  createdAt: string
+}
+
+export interface AdminConsultSummary {
+  days: number
+  total: number
+  pending: number
+  replied: number
+  closed: number
+  /** 已回复 / 总数 × 100，一位小数字符串 */
+  replyRate: string
+  /** 已回复行的平均回复时长（小时，一位小数）；没有已回复的为 null */
+  avgReplyHours?: string | null
+}
+
+export interface AdminConsultQuery {
+  status?: number | null
+  spuId?: number | null
+  keyword?: string
+  days: number
+  pageNo: number
+  pageSize: number
+}
+
+export interface AdminConsultPage {
+  total: number
+  records: AdminConsultRow[]
+}
+
+/** 咨询区间汇总；days 只认 1/7/30/90，非法由后端回落到默认（列表 7、汇总 30）。 */
+export function adminConsultSummary(days: number): Promise<AdminConsultSummary> {
+  return api.get('/admin/consults/summary', { params: { days } }) as any
+}
+
+/** 咨询台账分页：按提问时间倒序。 */
+export function adminConsults(params: AdminConsultQuery): Promise<AdminConsultPage> {
+  return api.get('/admin/consults', { params }) as any
+}
+
+/** 回复咨询：只对 status=0 生效，已回复的幂等返回当前单且不重发通知。 */
+export function adminConsultReply(id: number, content: string): Promise<AdminConsultRow> {
+  return api.post(`/admin/consults/${id}/reply`, { content }) as any
+}
+
+/** 关闭咨询：待回复与已回复都能关，已关闭再关幂等返回。 */
+export function adminConsultClose(id: number): Promise<AdminConsultRow> {
+  return api.post(`/admin/consults/${id}/close`) as any
+}

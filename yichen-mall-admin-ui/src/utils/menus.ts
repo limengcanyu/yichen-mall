@@ -47,6 +47,7 @@ import {
   UserFilled,
   Van,
   Wallet,
+  ChatLineSquare,
 } from '@element-plus/icons-vue'
 import type { PermEntry } from './rbac'
 
@@ -99,6 +100,7 @@ export const MENUS: MenuEntry[] = [
   { path: '/exports', title: '数据导出', icon: Download },
   { path: '/order-invoices', title: '订单开票', icon: Document, perm: 'order:view' },
   { path: '/comments', title: '评价管理', icon: ChatDotRound, perm: 'comment:view' },
+  { path: '/consults', title: '商品咨询', icon: ChatLineSquare, perm: 'comment:view' },
   { path: '/members', title: '会员', icon: User, perm: 'member:view' },
   { path: '/member-levels', title: '会员等级', icon: Medal, perm: 'member:view' },
   { path: '/member-rfm', title: '会员分群', icon: UserFilled, perm: 'member:view' },

@@ -31,16 +31,18 @@ describe('通知台账展示口径（M93）', () => {
     expect(categoryTagType(undefined)).toBe('primary')
   })
 
-  it('五个事件码与后端 NoticeTypes 对齐', () => {
+  it('六个事件码与后端 NoticeTypes 对齐', () => {
     expect(TYPE_OPTIONS.map(item => item.type)).toEqual([
       'ORDER_PAID',
       'ORDER_SHIPPED',
       'REFUND_WAIT_RETURN',
       'REFUND_DONE',
       'EXCHANGE_RESHIPPED',
+      'CONSULT_REPLIED',
     ])
     expect(TYPE_OPTIONS.filter(item => item.category === 1)).toHaveLength(2)
     expect(TYPE_OPTIONS.filter(item => item.category === 2)).toHaveLength(3)
+    expect(TYPE_OPTIONS.filter(item => item.category === 3)).toHaveLength(1)
   })
 
   it('事件名未知码原样显示，空值显示破折号', () => {

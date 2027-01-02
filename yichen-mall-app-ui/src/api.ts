@@ -666,3 +666,63 @@ export function readNotice(id: number): Promise<unknown> {
 export function readAllNotices(): Promise<number> {
   return api.post('/member/notices/read-all') as any
 }
+
+// ---------------------------------------------------------------- 商品咨询（M94）
+
+/** 公开「问大家」一行：只出商家已回复的，不含会员与商品标识。 */
+export interface PublicConsult {
+  memberName: string
+  question: string
+  replyContent: string
+  repliedAt: string
+}
+
+/** 我的咨询一行：带回复内容与状态，用来告诉买家「还没人回 / 已经回了」。 */
+export interface MineConsult {
+  id: number
+  consultNo: string
+  spuId: number
+  spuName: string
+  mainImage?: string | null
+  skuId?: number | null
+  question: string
+  status: number
+  statusName: string
+  replyContent?: string | null
+  repliedAt?: string | null
+  createdAt: string
+}
+
+/** 商品详情页的已回复咨询（免登录），按回复时间倒序。 */
+export function spuConsults(
+  spuId: number | string,
+  pageNo = 1,
+  pageSize = 5,
+): Promise<{ total: number; records: PublicConsult[] }> {
+  return api.get(`/mall/spus/${spuId}/consults`, { params: { pageNo, pageSize } }) as any
+}
+
+/** 我的咨询（需会员登录）：status 为空即全部。 */
+export function myConsults(params: {
+  status?: number | null
+  pageNo?: number
+  pageSize?: number
+}): Promise<{ total: number; records: MineConsult[] }> {
+  const query: Record<string, unknown> = {
+    pageNo: params.pageNo ?? 1,
+    pageSize: params.pageSize ?? 10,
+  }
+  if (params.status !== null && params.status !== undefined) query.status = params.status
+  return api.get('/consults/mine', { params: query }) as any
+}
+
+/** 提交咨询：同一商品同时只能有一条待回复，重复提问后端会给出明确文案。 */
+export function askConsult(payload: {
+  spuId: number
+  skuId?: number | null
+  content: string
+}): Promise<{ id: number; consultNo: string; status: number; statusName: string }> {
+  const body: Record<string, unknown> = { spuId: payload.spuId, content: payload.content }
+  if (payload.skuId) body.skuId = payload.skuId
+  return api.post('/consults', body) as any
+}

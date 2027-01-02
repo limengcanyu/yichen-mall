@@ -214,6 +214,11 @@ const router = createRouter({
           meta: { title: '评价管理' },
         },
         {
+          path: 'consults',
+          component: () => import('./views/Consults.vue'),
+          meta: { title: '商品咨询' },
+        },
+        {
           path: 'members',
           component: () => import('./views/Members.vue'),
           meta: { title: '会员' },

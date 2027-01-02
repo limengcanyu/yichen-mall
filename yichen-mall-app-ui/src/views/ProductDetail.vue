@@ -5,13 +5,16 @@ import { showConfirmDialog, showImagePreview, showToast } from 'vant'
 import {
   addFavorite,
   api,
+  askConsult,
   favoriteStatus,
   isMember,
   recordFootprint,
   removeFavorite,
   spuCommentSummary,
   spuComments,
+  spuConsults,
   type CommentSummary,
+  type PublicConsult,
   type SpuComment,
 } from '../api'
 import { addToCart } from '../stores/cart'
@@ -32,6 +35,14 @@ import {
   galleryOf,
 } from '../utils/goodsGallery'
 import { formatPrice } from '../utils/money'
+import {
+  askButtonHint,
+  askIssue,
+  consultCountText,
+  consultTime,
+  publicEmptyHint,
+  replyPreview,
+} from '../utils/consult'
 
 const route = useRoute()
 const router = useRouter()
@@ -60,6 +71,12 @@ const commentFilter = ref<CommentFilter>('all')
 const pageNo = ref(1)
 const hasMore = ref(false)
 const loadingComments = ref(false)
+/** 详情页「问大家」：只显示商家已回复的前 3 条，total 用于计数 */
+const consults = ref<PublicConsult[]>([])
+const consultTotal = ref(0)
+const showAsk = ref(false)
+const askText = ref('')
+const askBusy = ref(false)
 
 /** 顶部轮播：相册优先，无相册回退主图单张（M49） */
 const gallery = computed(() => galleryOf(goods.value?.mainImage, goods.value?.images))
@@ -98,6 +115,7 @@ async function load() {
       skuId.value = goods.value.skus[0].id
     }
     loadComments(true)
+    loadConsults()
     loadFavorite()
     reportFootprint()
   } catch {
@@ -127,6 +145,58 @@ async function loadComments(reset = false) {
 async function loadMore() {
   pageNo.value += 1
   await loadComments()
+}
+
+/** 「问大家」：公开接口，失败不影响主流程（详情页仍可下单） */
+async function loadConsults() {
+  try {
+    const data = await spuConsults(spuId, 1, 3)
+    consults.value = data.records || []
+    consultTotal.value = data.total || 0
+  } catch {
+    consults.value = []
+    consultTotal.value = 0
+  }
+}
+
+/** 未登录 / 游客先去登录：咨询只对会员开放（回复要发站内消息，游客没有收件人） */
+function openAsk() {
+  if (!isMember()) {
+    showConfirmDialog({
+      title: '登录会员后可咨询',
+      message: '商家回复会发一条站内消息给你，游客身份收不到，先登录？',
+      confirmButtonText: '去登录',
+    })
+      .then(() => router.push('/login'))
+      .catch(() => {})
+    return
+  }
+  showAsk.value = true
+}
+
+async function submitAsk() {
+  const issue = askIssue(askText.value)
+  if (issue) {
+    showToast(issue)
+    return
+  }
+  if (askBusy.value) return
+  askBusy.value = true
+  try {
+    const result = await askConsult({
+      spuId: Number(spuId),
+      skuId: skuId.value,
+      content: askText.value.trim(),
+    })
+    showAsk.value = false
+    askText.value = ''
+    showToast(`已提交（${result.consultNo}），商家回复后会通知你`)
+    await loadConsults()
+  } catch {
+    /* 失败提示由拦截器统一给出（如「该商品还有待回复的咨询」） */
+  } finally {
+    askBusy.value = false
+  }
 }
 
 /** 切换筛选胶囊：重复点当前项不重复请求，其余回到第一页重拉。 */
@@ -305,6 +375,29 @@ onUnmounted(() => {
       <div v-else class="desc-empty">暂无详情图</div>
     </div>
 
+    <div class="section-title consult-title">
+      <span>{{ consultCountText(consultTotal) }}</span>
+      <span class="consult-ask" @click="openAsk">{{ askButtonHint(isMember()) }}</span>
+    </div>
+    <div class="consults">
+      <div v-for="(c, i) in consults" :key="i" class="consult">
+        <div class="consult-meta">
+          <span>{{ c.memberName }}</span>
+          <span>{{ consultTime(c.repliedAt) }}</span>
+        </div>
+        <div class="consult-q">问：{{ c.question }}</div>
+        <div class="consult-a">
+          <span class="consult-who">商家回复</span>
+          <div class="consult-reply">{{ replyPreview(c.replyContent, 80) }}</div>
+        </div>
+      </div>
+      <div v-if="!consults.length" class="consults-empty">{{ publicEmptyHint(consultTotal) }}</div>
+      <div v-if="consultTotal > consults.length" class="consults-more" @click="router.push('/consults')">
+        查看全部 {{ consultTotal }} 条问答
+        <van-icon name="arrow" size="12" />
+      </div>
+    </div>
+
     <div class="section-title comments-title">
       <span>买家评价（{{ summary.total || goods.commentCount || 0 }}）</span>
     </div>
@@ -375,6 +468,30 @@ onUnmounted(() => {
       <van-button type="warning" round class="btn-cart" @click="doAddCart">加入购物车</van-button>
       <van-button type="primary" round class="btn-buy" @click="buyNow">立即购买</van-button>
     </div>
+
+    <van-popup v-model:show="showAsk" position="bottom" round>
+      <div class="ask-popup">
+        <div class="ask-popup-head">
+          <strong>向商家提问</strong>
+          <van-icon name="cross" size="18" @click="showAsk = false" />
+        </div>
+        <div class="ask-tip muted">
+          问的是尺寸、型号、使用场景这类「这商品适不适合我」的问题；
+          商家回复会在消息里通知你。同一商品同时只能有一条待回复。
+        </div>
+        <van-field
+          v-model="askText"
+          type="textarea"
+          rows="4"
+          maxlength="500"
+          show-word-limit
+          placeholder="例如：175cm / 65kg 穿 L 码会不会短？"
+        />
+        <van-button type="primary" round block :loading="askBusy" @click="submitAsk">
+          提交问题
+        </van-button>
+      </div>
+    </van-popup>
 
     <van-popup v-model:show="showSku" position="bottom" round>
       <div class="sku-popup">
@@ -668,6 +785,113 @@ onUnmounted(() => {
   font-size: 11px;
   margin-top: 3px;
 }
+.consult-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.consult-ask {
+  font-size: 12px;
+  color: #4f46e5;
+  cursor: pointer;
+}
+
+.consults {
+  margin: 0 14px;
+  background: #fff;
+  border-radius: 12px;
+  padding: 4px 0;
+}
+
+.consult {
+  padding: 10px 12px;
+  border-bottom: 1px solid #f0f1f6;
+}
+
+.consult:last-of-type {
+  border-bottom: none;
+}
+
+.consult-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #9ca3af;
+  margin-bottom: 3px;
+}
+
+.consult-q {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #1f2430;
+  word-break: break-word;
+}
+
+.consult-a {
+  margin-top: 6px;
+  padding: 8px 10px;
+  background: #f7f8fc;
+  border-radius: 8px;
+}
+
+.consult-who {
+  display: block;
+  font-size: 12px;
+  color: #4f46e5;
+  margin-bottom: 2px;
+}
+
+.consult-reply {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #4a4f60;
+  word-break: break-word;
+}
+
+.consults-empty {
+  padding: 14px 12px;
+  font-size: 12px;
+  color: #9ca3af;
+  text-align: center;
+}
+
+.consults-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 0;
+  font-size: 12px;
+  color: #4f46e5;
+  cursor: pointer;
+}
+
+.ask-popup {
+  padding: 16px 16px 22px;
+}
+
+.ask-popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+
+.ask-tip {
+  font-size: 12px;
+  line-height: 1.6;
+  margin-bottom: 10px;
+}
+
+.ask-popup .van-field {
+  background: #f7f8fc;
+  border-radius: 8px;
+  margin-bottom: 14px;
+}
+
 .comments-title {
   display: flex;
   align-items: center;

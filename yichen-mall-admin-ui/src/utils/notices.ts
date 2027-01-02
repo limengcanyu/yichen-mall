@@ -31,6 +31,7 @@ export const TYPE_OPTIONS: { type: string; label: string; category: number }[] =
   { type: 'REFUND_WAIT_RETURN', label: '退货申请已通过', category: 2 },
   { type: 'REFUND_DONE', label: '退款已到账', category: 2 },
   { type: 'EXCHANGE_RESHIPPED', label: '换货已补发', category: 2 },
+  { type: 'CONSULT_REPLIED', label: '商品咨询已回复', category: 3 },
 ]
 
 /** 事件名：未知码原样显示，不显示「未知」（后台看到生码才好排查）。 */
@@ -73,6 +74,7 @@ export function bizText(row: { bizNo?: string | null }): string {
 export function bizTypeText(bizType?: string | null): string {
   if (bizType === 'order') return '订单'
   if (bizType === 'refund') return '售后单'
+  if (bizType === 'consult') return '咨询'
   return bizType?.trim() || '—'
 }
 

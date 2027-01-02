@@ -217,6 +217,11 @@ function refreshIdentity() {
         <span v-if="noticeUnread" class="menu-extra unread-count">{{ noticeUnread }}</span>
         <van-icon name="arrow" color="#c4c8d4" />
       </div>
+      <div v-if="logged" class="menu-item" @click="router.push('/consults')">
+        <van-icon name="comment-o" size="18" color="#10b981" />
+        <span>我的咨询</span>
+        <van-icon name="arrow" color="#c4c8d4" />
+      </div>
       <div v-if="logged" class="menu-item" @click="router.push('/points')">
         <van-icon name="gold-coin-o" size="18" color="#f59e0b" />
         <span>我的积分</span>
