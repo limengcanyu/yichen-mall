@@ -4,6 +4,7 @@ import com.yichen.mall.comment.dto.CommentRewardRuleRequest;
 import com.yichen.mall.comment.service.CommentRewardRuleService;
 import com.yichen.mall.common.api.ResultCode;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.rbac.PermCodes;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.product.dto.CategoryCreateRequest;
 import com.yichen.mall.product.dto.StocktakeRequests;
@@ -56,6 +57,7 @@ public class TenantBootstrapService {
     static final String KEY_PROMOTION = "promotion";
     static final String KEY_STOCKTAKE_REASONS = "stocktakeReasons";
     static final String KEY_PAYMENT_ACCOUNTS = "paymentAccounts";
+    static final String KEY_ROLES = "roles";
 
     private static final String SQL_EXISTS = "SELECT COUNT(*) FROM %s WHERE tenant_id = ? AND deleted = 0";
     private static final String TABLE_CATEGORY = "pms_category";
@@ -67,6 +69,7 @@ public class TenantBootstrapService {
     private static final String TABLE_PROMOTION = "mkt_promotion";
     private static final String TABLE_STOCKTAKE_REASON = "pms_stocktake_reason";
     private static final String TABLE_PAYMENT_ACCOUNT = "pms_payment_account";
+    private static final String TABLE_ROLE = "sys_role";
 
     private static final int ENABLED = 1;
     private static final int DEFAULT_SORT_NO = 10;
@@ -140,6 +143,7 @@ public class TenantBootstrapService {
         seed(KEY_STOCKTAKE_REASONS, TABLE_STOCKTAKE_REASON, created, skipped,
                 this::seedStocktakeReasons);
         seed(KEY_PAYMENT_ACCOUNTS, TABLE_PAYMENT_ACCOUNT, created, skipped, this::seedPaymentAccounts);
+        seed(KEY_ROLES, TABLE_ROLE, created, skipped, this::seedRoles);
         return new TenantBootstrapResult(tenantId, created, skipped);
     }
 
@@ -290,6 +294,51 @@ public class TenantBootstrapService {
         tier.setThresholdAmount(new BigDecimal(threshold));
         tier.setDiscountAmount(new BigDecimal(discount));
         return tier;
+    }
+
+
+    /**
+     * 内置角色（M91）：运营 / 仓储 / 财务 / 只读审计。超管不落角色，靠 {@code sys_user.super_admin}。
+     *
+     * <p>播种后不覆盖：角色被人工改过，重跑初始化不还原（否则会把用户的调整改回去）。权限点用
+     * {@code PermCodes} 的 code 常量，避免表里出现代码里没有的孤儿点。
+     */
+    private int seedRoles() {
+        Long tenantId = TenantContext.getTenantId();
+        int created = 0;
+        created += insertRole(tenantId, "ops", "运营", "商品、营销、会员与评价的日常维护", 10,
+                List.of(PermCodes.DASHBOARD_VIEW, PermCodes.CATALOG_VIEW, PermCodes.CATALOG_EDIT,
+                        PermCodes.MKT_VIEW, PermCodes.MKT_EDIT, PermCodes.MEMBER_VIEW,
+                        PermCodes.MEMBER_EDIT, PermCodes.COMMENT_VIEW, PermCodes.COMMENT_MODERATE,
+                        PermCodes.ORDER_VIEW, PermCodes.REFUND_VIEW, PermCodes.STOCK_VIEW));
+        created += insertRole(tenantId, "warehouse", "仓储", "库存、盘点与订单发货", 20,
+                List.of(PermCodes.DASHBOARD_VIEW, PermCodes.CATALOG_VIEW, PermCodes.STOCK_VIEW,
+                        PermCodes.STOCK_ADJUST, PermCodes.STOCKTAKE_VIEW,
+                        PermCodes.STOCKTAKE_MANAGE, PermCodes.ORDER_VIEW, PermCodes.ORDER_SHIP,
+                        PermCodes.PURCHASE_VIEW, PermCodes.PURCHASE_EDIT));
+        created += insertRole(tenantId, "finance", "财务", "应付、发票、资金与对账", 30,
+                List.of(PermCodes.DASHBOARD_VIEW, PermCodes.ORDER_VIEW, PermCodes.REFUND_VIEW,
+                        PermCodes.REFUND_AUDIT, PermCodes.PURCHASE_VIEW, PermCodes.FINANCE_VIEW,
+                        PermCodes.FINANCE_EDIT, PermCodes.SYSTEM_VIEW));
+        created += insertRole(tenantId, "auditor", "只读审计", "只看不改：订单、售后、采购、财务、库存与留痕", 40,
+                List.of(PermCodes.DASHBOARD_VIEW, PermCodes.ORDER_VIEW, PermCodes.REFUND_VIEW,
+                        PermCodes.PURCHASE_VIEW, PermCodes.FINANCE_VIEW, PermCodes.STOCK_VIEW,
+                        PermCodes.MEMBER_VIEW, PermCodes.SYSTEM_VIEW));
+        return created;
+    }
+
+    private int insertRole(Long tenantId, String code, String name, String remark, int sortNo,
+                           List<PermCodes> perms) {
+        jdbcTemplate.update("INSERT INTO sys_role (tenant_id, code, name, remark, built_in, sort_no, "
+                + "status) VALUES (?, ?, ?, ?, 1, ?, 1)", tenantId, code, name, remark, sortNo);
+        Long roleId = jdbcTemplate.queryForObject(
+                "SELECT id FROM sys_role WHERE tenant_id = ? AND code = ? AND deleted = 0",
+                Long.class, tenantId, code);
+        for (PermCodes perm : perms) {
+            jdbcTemplate.update("INSERT INTO sys_role_permission (tenant_id, role_id, perm_code) "
+                    + "VALUES (?, ?, ?)", tenantId, roleId, perm.code());
+        }
+        return 1;
     }
 
     /** 一类主数据的播种动作，返回新建条数。 */

@@ -101,6 +101,11 @@ yichen:
       ttl-hours: ${IDEMPOTENCY_TTL_HOURS:24}
       # 响应体缓存上限（字节）；超过只存 truncated 标记
       max-body-bytes: 32768
+    rbac:
+      # 管理端权限点校验（M91）：关闭后回到 M90 行为（/api/admin/** 仅认 role=ADMIN）
+      enabled: ${RBAC_ENABLED:true}
+      # 用户 → 权限点 本地缓存秒数；RBAC 写路径会立即失效，<=0 关闭缓存
+      cache-seconds: ${RBAC_CACHE_SECONDS:60}
 
 logging:
   level:

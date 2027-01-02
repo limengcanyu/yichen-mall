@@ -7,6 +7,9 @@ import com.yichen.mall.framework.security.AuthInterceptor;
 import com.yichen.mall.framework.security.JwtProperties;
 import com.yichen.mall.framework.security.JwtUtil;
 import com.yichen.mall.framework.security.OptionalAuthInterceptor;
+import com.yichen.mall.framework.rbac.PermissionInterceptor;
+import com.yichen.mall.framework.rbac.RbacProperties;
+import com.yichen.mall.framework.rbac.service.RbacService;
 import com.yichen.mall.framework.tenant.TenantDirectory;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -37,18 +40,21 @@ class WebMvcConfigTest {
         JwtProperties properties = new JwtProperties();
         properties.setSecret("yichen-test-secret-0123456789abcdefghijklmn");
         new WebMvcConfig(new JwtUtil(properties), mock(TenantDirectory.class), new IdempotencyProperties(),
-                mock(IdempotencyService.class), new com.fasterxml.jackson.databind.ObjectMapper())
+                mock(IdempotencyService.class), new com.fasterxml.jackson.databind.ObjectMapper(),
+                new RbacProperties(), mock(RbacService.class))
                 .addInterceptors(registry);
         registrations = registrationsOf(registry);
     }
 
     @Test
-    void registersAuthThenOptionalAuthThenIdempotency() {
-        assertEquals(3, registrations.size());
+    void registersAuthThenOptionalAuthThenIdempotencyThenPermission() {
+        assertEquals(4, registrations.size());
         assertInstanceOf(AuthInterceptor.class, interceptorOf(registrations.get(0)));
         assertInstanceOf(OptionalAuthInterceptor.class, interceptorOf(registrations.get(1)));
-        // M90：幂等拦截器必须在最后（后注册后执行，才能拿到 TenantContext / LoginContext）
+        // M90：幂等拦截器要在鉴权之后（后注册后执行，才能拿到 TenantContext / LoginContext）
         assertInstanceOf(IdempotencyInterceptor.class, interceptorOf(registrations.get(2)));
+        // M91：权限点最后一道，排在鉴权之后（要先知道是谁，才谈得上有没有权限）
+        assertInstanceOf(PermissionInterceptor.class, interceptorOf(registrations.get(3)));
     }
 
     @Test

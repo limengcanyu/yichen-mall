@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yichen.mall.framework.idempotency.IdempotencyInterceptor;
 import com.yichen.mall.framework.idempotency.IdempotencyProperties;
 import com.yichen.mall.framework.idempotency.IdempotencyService;
+import com.yichen.mall.framework.rbac.PermissionInterceptor;
+import com.yichen.mall.framework.rbac.RbacProperties;
+import com.yichen.mall.framework.rbac.service.RbacService;
 import com.yichen.mall.framework.security.AuthInterceptor;
 import com.yichen.mall.framework.security.JwtUtil;
 import com.yichen.mall.framework.security.OptionalAuthInterceptor;
@@ -23,7 +26,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * {@code TenantContext} 与 {@code LoginContext} 已由 {@code AuthInterceptor} 写入。
  */
 @Configuration
-@EnableConfigurationProperties(IdempotencyProperties.class)
+@EnableConfigurationProperties({IdempotencyProperties.class, RbacProperties.class})
 public class WebMvcConfig implements WebMvcConfigurer {
 
     /** 公开接口：游客可访问，未登录也返回数据。 */
@@ -68,15 +71,19 @@ public class WebMvcConfig implements WebMvcConfigurer {
     private final IdempotencyProperties idempotencyProperties;
     private final IdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
+    private final RbacProperties rbacProperties;
+    private final RbacService rbacService;
 
     public WebMvcConfig(JwtUtil jwtUtil, TenantDirectory tenantDirectory,
             IdempotencyProperties idempotencyProperties, IdempotencyService idempotencyService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper, RbacProperties rbacProperties, RbacService rbacService) {
         this.jwtUtil = jwtUtil;
         this.tenantDirectory = tenantDirectory;
         this.idempotencyProperties = idempotencyProperties;
         this.idempotencyService = idempotencyService;
         this.objectMapper = objectMapper;
+        this.rbacProperties = rbacProperties;
+        this.rbacService = rbacService;
     }
 
     @Override
@@ -89,6 +96,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
         // M90：写接口幂等键，必须在 AuthInterceptor 之后（依赖 TenantContext / LoginContext）
         registry.addInterceptor(
                         new IdempotencyInterceptor(idempotencyProperties, idempotencyService, objectMapper))
+                .addPathPatterns("/api/**");
+        // M91：权限点校验，最后注册（依赖 AuthInterceptor 写好的 LoginContext）
+        registry.addInterceptor(
+                        new PermissionInterceptor(rbacProperties, rbacService, objectMapper))
                 .addPathPatterns("/api/**");
     }
 }
