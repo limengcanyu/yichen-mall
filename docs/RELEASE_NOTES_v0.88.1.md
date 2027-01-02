@@ -35,6 +35,8 @@ v0.88.0 的 CI run `53236698603`（head `e5220f7`）：三个 Frontend job 绿�
 - 干净库上第 65 套 `scripts/rbac_e2e.py` **92/92**、第 1 套 `scripts/mall_e2e.py` **89/89**（后者正是 CI 挂点）。
 - 全量 `mvn -B clean verify` **BUILD SUCCESS**，后端 **2302** 例全绿，覆盖率门槛不变（行 ≥70% / 分支 ≥55%）。
 - 定向 `-Dtest='MallAccessTest'`：**7/7**。
+- 全量回归 `bash scripts/ci-e2e.sh`（自管启停 + 清卷，即干净库）：**65 套全绿、4853 项 0 失败**，跑完复位演示数据；随后重建出的 `admin` 是 `id=1 / super_admin=1`。
+- CI：`build` 已由红转绿（run `53239116565`）；同一 run 的 `E2E regression` 红在**拉镜像**（`docker.io/library/mysql:8.4` 返回 `502 Bad Gateway`），与代码无关，重跑即可。
 
 ## 升级注意
 
