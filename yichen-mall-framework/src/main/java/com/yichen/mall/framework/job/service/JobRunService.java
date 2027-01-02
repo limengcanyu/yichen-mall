@@ -62,7 +62,7 @@ public class JobRunService {
         this.jobs = jobs;
     }
 
-    /** 四张卡 + 近 N 天流水统计。 */
+    /** 每个任务一张卡（{@link JobCodes#ALL}，现五个）+ 近 N 天流水统计。 */
     public JobRunViews.SummaryView summary(int days) {
         int span = daysOf(days);
         Map<String, JobState> states = new LinkedHashMap<>();

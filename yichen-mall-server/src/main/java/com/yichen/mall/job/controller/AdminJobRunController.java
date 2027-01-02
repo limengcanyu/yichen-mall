@@ -50,7 +50,7 @@ public class AdminJobRunController {
                     + "taskCode 未知报「未知的任务编码」；status 只认 2 成功 / 3 失败，"
                     + "triggerType 只认 1 定时 / 2 手动，其它值视为不筛选。")
     public R<PageResult<JobRunViews.RunView>> page(
-            @Parameter(description = "任务编码：ORDER_TIMEOUT / AUTO_CONFIRM / REFUND_TIMEOUT / TENANT_EXPIRE",
+            @Parameter(description = "任务编码：ORDER_TIMEOUT / AUTO_CONFIRM / REFUND_TIMEOUT / TENANT_EXPIRE / CONSISTENCY_CHECK",
                     example = "ORDER_TIMEOUT")
             @RequestParam(required = false) String taskCode,
             @Parameter(description = "结果：2 成功 / 3 失败", example = "3")
@@ -73,7 +73,7 @@ public class AdminJobRunController {
                     + "仅平台超管可触发，子店返回 403。任务正在执行中返回「任务正在执行中，请稍后重试」。"
                     + "执行失败也按 HTTP 200 返回，结果里 status=3 并带 error，由页面展示失败原因。")
     public R<JobResult> run(
-            @Parameter(description = "任务编码：ORDER_TIMEOUT / AUTO_CONFIRM / REFUND_TIMEOUT / TENANT_EXPIRE",
+            @Parameter(description = "任务编码：ORDER_TIMEOUT / AUTO_CONFIRM / REFUND_TIMEOUT / TENANT_EXPIRE / CONSISTENCY_CHECK",
                     required = true, example = "REFUND_TIMEOUT")
             @PathVariable String taskCode) {
         return R.ok(jobRunService.run(taskCode));

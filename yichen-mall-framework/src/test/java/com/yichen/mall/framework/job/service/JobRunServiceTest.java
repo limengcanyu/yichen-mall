@@ -63,7 +63,7 @@ class JobRunServiceTest {
     }
 
     @Test
-    void summaryKeepsFourCardsInFixedOrderWithEmptyCards() {
+    void summaryKeepsCardsInFixedOrderWithEmptyCards() {
         JobState state = new JobState();
         state.setTaskCode(JobCodes.ORDER_TIMEOUT);
         state.setTaskName("订单超时关单");
@@ -79,9 +79,9 @@ class JobRunServiceTest {
 
         JobRunViews.SummaryView view = service.summary(5);
 
-        assertEquals(List.of(JobCodes.ORDER_TIMEOUT, JobCodes.AUTO_CONFIRM, JobCodes.REFUND_TIMEOUT,
-                        JobCodes.TENANT_EXPIRE),
+        assertEquals(JobCodes.ALL,
                 view.cards().stream().map(JobRunViews.CardView::taskCode).toList());
+        assertEquals(5, view.cards().size());
         assertEquals("订单超时关单", view.cards().get(0).taskName());
         assertTrue(view.cards().get(0).hasRun());
         assertEquals(10L, view.cards().get(0).totalRuns());
@@ -91,6 +91,9 @@ class JobRunServiceTest {
         assertFalse(view.cards().get(1).hasRun());
         assertNull(view.cards().get(1).successRate());
         assertEquals(JobScope.GLOBAL.getCode(), view.cards().get(3).scope());
+        // 第五张是 M92 的一致性巡检，未跑过时同样给空卡
+        assertEquals(JobCodes.CONSISTENCY_CHECK, view.cards().get(4).taskCode());
+        assertFalse(view.cards().get(4).hasRun());
         assertEquals(7, view.stats().days());
         assertEquals(3L, view.stats().runs());
         assertEquals(1L, view.stats().failures());

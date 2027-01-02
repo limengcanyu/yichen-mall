@@ -2,9 +2,10 @@
 """M88 定时任务运行台账回归（第 62 套，接口层 + 独立 SQL 核对）。
 
 覆盖：
-  概览四卡   —— 固定顺序（ORDER_TIMEOUT / AUTO_CONFIRM / REFUND_TIMEOUT / TENANT_EXPIRE）、
+  概览五卡   —— 固定顺序（ORDER_TIMEOUT / AUTO_CONFIRM / REFUND_TIMEOUT / TENANT_EXPIRE / CONSISTENCY_CHECK）、
                 中文名、scope（逐店铺 1 / 全局 2）、hasRun、成功率与累计计数自洽、
-                days 只认 1/7/30（5 与 0 都回落 7）
+                days 只认 1/7/30（5 与 0 都回落 7）；前四张由本套自己跑过，第五张（M92 巡检）只断言结构
+                ——巡检首次执行由应用启动时的调度决定，干净库上不能假设它已经跑过
   手动触发   —— 逐租户任务只跑当前店铺（tenantCount=1）、返回 triggerType=2 / status=2、
                 无论有没有影响都写一条流水、operator=登录用户名、连跑两次都成功（不卡重入）
   有影响关单 —— 造 30 分钟未支付订单 + 前移 created_at，手动跑一次后订单转已取消（4）、
@@ -65,14 +66,17 @@ MEMBER = ""
 _PHONE_SEQ = 0
 Created = {"orders": [], "order_nos": []}
 
-CODES = ["ORDER_TIMEOUT", "AUTO_CONFIRM", "REFUND_TIMEOUT", "TENANT_EXPIRE"]
+CODES = ["ORDER_TIMEOUT", "AUTO_CONFIRM", "REFUND_TIMEOUT", "TENANT_EXPIRE", "CONSISTENCY_CHECK"]
 NAMES = {
     "ORDER_TIMEOUT": "订单超时关单",
     "AUTO_CONFIRM": "自动确认收货",
     "REFUND_TIMEOUT": "售后超时关闭",
     "TENANT_EXPIRE": "店铺到期停用",
+    "CONSISTENCY_CHECK": "一致性巡检",
 }
-SCOPE = {"ORDER_TIMEOUT": 1, "AUTO_CONFIRM": 1, "REFUND_TIMEOUT": 1, "TENANT_EXPIRE": 2}
+SCOPE = {"ORDER_TIMEOUT": 1, "AUTO_CONFIRM": 1, "REFUND_TIMEOUT": 1, "TENANT_EXPIRE": 2,
+         "CONSISTENCY_CHECK": 1}
+# 第五张卡（M92 巡检）是否已跑过取决于应用启动时的调度，干净库上不能假设
 
 
 # ---------- HTTP ----------
@@ -316,20 +320,23 @@ check("平台管理员登录成功", bool(ADMIN))
 check("子店管理员登录成功", bool(SHOP))
 check("子店租户 id 为正数（非平台自营）", SHOP_TENANT > 0, SHOP_TENANT)
 
-# ---------- 1. 概览四卡 ----------
+# ---------- 1. 概览五卡 ----------
 st, r = summary(7)
 body = data_of((st, r)) or {}
 check("概览接口可用", code_of((st, r)) == 0, f"{st} {msg_of((st, r))}")
 cards = body.get("cards") or []
-check("四张卡固定顺序", [c.get("taskCode") for c in cards] == CODES, [c.get("taskCode") for c in cards])
-check("四张卡中文名与 JobCodes 一致",
+check("五张卡固定顺序", [c.get("taskCode") for c in cards] == CODES, [c.get("taskCode") for c in cards])
+check("五张卡中文名与 JobCodes 一致",
       [c.get("taskName") for c in cards] == [NAMES[c0] for c0 in CODES],
       [c.get("taskName") for c in cards])
-check("四张卡 scope：逐店铺 1 / 全局 2",
+check("五张卡 scope：逐店铺 1 / 全局 2",
       [c.get("scope") for c in cards] == [SCOPE[c0] for c0 in CODES],
       [c.get("scope") for c in cards])
-check("四张卡 hasRun 均为 true（本环境跑过）", all(c.get("hasRun") for c in cards),
-      [c.get("hasRun") for c in cards])
+check("前四张卡 hasRun 均为 true（本套跑过）", all(c.get("hasRun") for c in cards[:4]),
+      [c.get("hasRun") for c in cards[:4]])
+check("第五张卡是巡检且结构完整（不假设已跑过）",
+      len(cards) == 5 and cards[4].get("taskCode") == "CONSISTENCY_CHECK"
+      and "hasRun" in cards[4], cards[4] if len(cards) == 5 else cards)
 check("每张卡 lastStatus ∈ {2,3}", all(c.get("lastStatus") in (2, 3) for c in cards),
       [c.get("lastStatus") for c in cards])
 check("每张卡最近执行时间非空", all(c.get("lastStartedAt") for c in cards),
@@ -573,8 +580,8 @@ check("清场：库存流水总数回基线",
       f"{db_scalar('SELECT COUNT(*) FROM pms_stock_log')} / {BASE_STOCK_COUNT}")
 
 st, r = summary(7)
-check("清场后概览仍可用（四卡不因删流水而丢）",
-      code_of((st, r)) == 0 and len((data_of((st, r)) or {}).get("cards") or []) == 4, msg_of((st, r)))
+check("清场后概览仍可用（五卡不因删流水而丢）",
+      code_of((st, r)) == 0 and len((data_of((st, r)) or {}).get("cards") or []) == 5, msg_of((st, r)))
 
 passed = sum(1 for ok in RESULTS if ok)
 total = len(RESULTS)
