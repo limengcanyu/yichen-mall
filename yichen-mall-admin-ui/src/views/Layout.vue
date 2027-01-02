@@ -111,55 +111,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   ArrowDown,
   Bell,
-  ChatDotRound,
-  DataAnalysis,
-  DataLine,
-  Timer,
-  Discount,
   Expand,
   Fold,
-  FolderOpened,
-  Goods,
-  OfficeBuilding,
   House,
-  List,
   Lock,
-  PictureFilled,
-  RefreshLeft,
-  Shop,
-  Switch,
   SwitchButton,
-  Ticket,
-  Coin,
-  Medal,
-  Tickets,
-  User,
   UserFilled,
-  Van,
-  AlarmClock,
-  Money,
-  TrendCharts,
-  Download,
-  Wallet,
-  Box,
-  TakeawayBox,
-  Files,
-  CircleCheck,
-  Calendar,
-  CreditCard,
-  Finished,
-  Document,
-  Message,
-  PieChart,
-  Clock,
 } from '@element-plus/icons-vue'
-import { api, currentTenant, currentUsername, isPlatformAdmin, logout } from '../api'
+import { api, currentTenant, currentUsername, fetchMyPermissions, isPlatformAdmin, logout } from '../api'
+import { MENUS } from '../utils/menus'
+import { can, filterMenus, loadPermState, savePermState } from '../utils/rbac'
 
 const appVersion = __APP_VERSION__
 
@@ -173,54 +140,32 @@ const shopName = tenant?.name || '易宸商城'
 /** 子店铺额外挂一个编码 chip，方便确认自己登的是哪家店 */
 const shopCode = tenant && tenant.id !== 0 ? tenant.code : ''
 
-const menus: { path: string; title: string; icon: any; platformOnly?: boolean }[] = [
-  { path: '/dashboard', title: '工作台', icon: DataAnalysis },
-  { path: '/categories', title: '分类管理', icon: FolderOpened },
-  { path: '/products', title: '商品管理', icon: Goods },
-  { path: '/suppliers', title: '供应商', icon: OfficeBuilding },
-  { path: '/orders', title: '订单管理', icon: List },
-  { path: '/refunds', title: '售后与退款', icon: RefreshLeft },
-  { path: '/refund-reasons', title: '售后原因', icon: Tickets },
-  { path: '/refund-analysis', title: '售后归因', icon: PieChart },
-  { path: '/coupons', title: '优惠券', icon: Ticket },
-  { path: '/point-exchanges', title: '积分兑券', icon: Coin },
-  { path: '/promotions', title: '满减活动', icon: Discount },
-  { path: '/flash-sales', title: '限时折扣', icon: AlarmClock },
-  { path: '/discount-review', title: '让利复盘', icon: Money },
-  { path: '/freight', title: '运费规则', icon: Van },
-  { path: '/banners', title: '首页运营位', icon: PictureFilled },
-  { path: '/stock-logs', title: '库存流水', icon: Tickets },
-  { path: '/stocktakes', title: '库存盘点', icon: Files },
-  { path: '/replenish', title: '补货建议', icon: Box },
-  { path: '/purchase-returns', title: '采购退货', icon: TakeawayBox },
-  { path: '/supplier-reconcile', title: '供应商对账', icon: DataLine },
-  { path: '/supplier-eval', title: '交付绩效', icon: Timer },
-  { path: '/supplier-quality', title: '质量分级', icon: CircleCheck },
-  { path: '/payables', title: '应付账期', icon: Calendar },
-  { path: '/prepayments', title: '预付账款', icon: Message },
-  { path: '/payment-accounts', title: '资金账户', icon: CreditCard },
-  { path: '/expenses', title: '费用支出', icon: Coin },
-  { path: '/cash-transfers', title: '账户转账', icon: Switch },
-  { path: '/account-closes', title: '期末结账', icon: Finished },
-  { path: '/bank-statements', title: '银行对账', icon: Money },
-  { path: '/purchase-invoices', title: '采购发票', icon: Tickets },
-  { path: '/job-runs', title: '定时任务', icon: Clock },
-  { path: '/oper-logs', title: '操作留痕', icon: Tickets },
-  { path: '/exports', title: '数据导出', icon: Download },
-  { path: '/order-invoices', title: '订单开票', icon: Document },
-  { path: '/recon', title: '支付对账', icon: Wallet },
-  { path: '/comments', title: '评价管理', icon: ChatDotRound },
-  { path: '/members', title: '会员', icon: User },
-  { path: '/member-levels', title: '会员等级', icon: Medal },
-  { path: '/member-rfm', title: '会员分群', icon: UserFilled },
-  { path: '/tenants', title: '店铺管理', icon: Shop, platformOnly: true },
-  { path: '/shops', title: '店铺运营', icon: TrendCharts, platformOnly: true },
-]
+/** 菜单与权限点同源于 utils/menus.ts；这里只按「平台专属 + 权限点」过滤掉看不见的入口 */
+const permState = ref(loadPermState())
+const visibleMenus = computed(() =>
+  filterMenus(MENUS, permState.value, isPlatformAdmin())
+    .filter(m => !m.hidden)
+    .map(m => ({ path: m.path, title: m.title, icon: m.icon })),
+)
 
-/** 店铺管理只有平台超管能看到；后端另有 403 兜底，这里只是不给入口 */
-const visibleMenus = computed(() => menus.filter(m => !m.platformOnly || isPlatformAdmin()))
+/** 权限在别处被改过（撤权 / 加角色）时，进后台先静默校正一次；失败按原缓存继续用 */
+onMounted(async () => {
+  try {
+    const mine = await fetchMyPermissions()
+    permState.value = { superAdmin: mine.superAdmin, perms: mine.perms, roles: mine.roles }
+    savePermState(permState.value)
+    const current = MENUS.find(m => m.path === route.path)
+    if (current?.perm && !can(permState.value, current.perm)) {
+      // 当前页已无权：换到还能进的那一页，否则留在原地会满屏 403
+      const next = filterMenus(MENUS, permState.value, isPlatformAdmin())
+      router.replace(next.find(m => m.path === '/dashboard')?.path || next[0]?.path || '/no-permission')
+    }
+  } catch {
+    // 拉不到权限不阻断后台使用：接口层的 403 会给出明确提示
+  }
+})
 
-const currentTitle = computed(() => menus.find(m => m.path === route.path)?.title || '工作台')
+const currentTitle = computed(() => MENUS.find(m => m.path === route.path)?.title || '工作台')
 
 const passwordVisible = ref(false)
 const passwordSaving = ref(false)

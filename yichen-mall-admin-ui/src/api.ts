@@ -3,6 +3,7 @@ import { ElMessage } from 'element-plus'
 import { fileNameFromDisposition } from './utils/csvExport'
 import { isJsonBlob, readBlobError } from './utils/exportCenter'
 import { jwtExp } from './utils/jwt'
+import { PERM_KEY } from './utils/rbac'
 import type { BootstrapResult, TenantItem } from './utils/tenant'
 
 export const TOKEN_KEY = 'yichen_token'
@@ -1656,6 +1657,125 @@ export function logout() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
   localStorage.removeItem(TENANT_KEY)
+  // 权限缓存跟着令牌一起清：换个人登录不能沿用上一个人的菜单
+  localStorage.removeItem(PERM_KEY)
+}
+
+// ===== M91 权限点与角色（管理端 RBAC） =====
+
+/** 一个权限点：code 是后端 `PermCodes` 的 code，name 是给人看的中文名。 */
+export interface PermissionItem {
+  code: string
+  name: string
+}
+
+/** 权限点分组：前端勾选面板的一级节点，分组顺序由后端给定。 */
+export interface PermissionGroup {
+  group: string
+  perms: PermissionItem[]
+}
+
+/** 角色引用（管理员行、我的权限里用）。 */
+export interface RoleRefView {
+  id: number
+  code: string
+  name: string
+}
+
+/** 角色列表行；userCount / permCount 后端现算。 */
+export interface RoleRowView {
+  id: number
+  code: string
+  name: string
+  remark: string
+  builtIn: boolean
+  sortNo: number
+  status: number
+  userCount: number
+  permCount: number
+}
+
+/** 绑定某角色的管理员（角色详情用）。 */
+export interface AdminRefView {
+  id: number
+  username: string
+  nickname: string
+}
+
+/** 角色详情：基本信息 + 权限点 + 已绑管理员。 */
+export interface RoleDetailView {
+  role: RoleRowView
+  perms: string[]
+  users: AdminRefView[]
+}
+
+/** 管理员列表行；超管的 roles 恒为空。 */
+export interface AdminUserRowView {
+  id: number
+  username: string
+  nickname: string
+  superAdmin: boolean
+  status: number
+  roles: RoleRefView[]
+}
+
+/** 我的权限：菜单过滤与按钮显隐的唯一依据。 */
+export interface MyPermissionsView {
+  superAdmin: boolean
+  perms: string[]
+  roles: RoleRefView[]
+}
+
+export function fetchMyPermissions(): Promise<MyPermissionsView> {
+  return api.get('/admin/me/permissions')
+}
+
+/** 全部权限点（按模块分组），配置角色时展示。 */
+export function fetchPermissionGroups(): Promise<PermissionGroup[]> {
+  return api.get('/admin/permissions')
+}
+
+export function listRbacRoles(): Promise<RoleRowView[]> {
+  return api.get('/admin/roles')
+}
+
+export function getRbacRole(id: number): Promise<RoleDetailView> {
+  return api.get(`/admin/roles/${id}`)
+}
+
+export function createRbacRole(body: {
+  code: string
+  name: string
+  remark?: string
+  sortNo?: number
+  status?: number
+}): Promise<RoleDetailView> {
+  return api.post('/admin/roles', body)
+}
+
+export function updateRbacRole(
+  id: number,
+  body: { code?: string; name: string; remark?: string; sortNo?: number; status?: number },
+): Promise<RoleDetailView> {
+  return api.put(`/admin/roles/${id}`, body)
+}
+
+export function deleteRbacRole(id: number): Promise<void> {
+  return api.delete(`/admin/roles/${id}`)
+}
+
+/** 整组覆盖角色的权限点（空数组表示清空）。 */
+export function saveRbacRolePerms(id: number, perms: string[]): Promise<RoleDetailView> {
+  return api.put(`/admin/roles/${id}/permissions`, { perms })
+}
+
+export function listAdminUsers(): Promise<AdminUserRowView[]> {
+  return api.get('/admin/users')
+}
+
+/** 整组覆盖某管理员的角色（空数组表示收回全部角色）。 */
+export function saveAdminUserRoles(id: number, roleIds: number[]): Promise<AdminUserRowView> {
+  return api.put(`/admin/users/${id}/roles`, { roleIds })
 }
 
 // ===== M66 库存周转与呆滞分析（纯读） =====

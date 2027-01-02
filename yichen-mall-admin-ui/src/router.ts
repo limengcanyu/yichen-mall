@@ -1,5 +1,8 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { isLoggedIn, isPlatformAdmin } from './api'
+import { MENUS, menuOfPath } from './utils/menus'
+import { canPage, firstPermittedPath, loadPermState } from './utils/rbac'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -227,8 +230,21 @@ const router = createRouter({
           // platformOnly：跨店数字只给平台超管，子店铺直达被挡回工作台（后端另有 403 兜底）
           meta: { title: '店铺运营', platformOnly: true },
         },
+        // M91：角色与管理员，权限点见 utils/menus.ts 的 rbac:manage
+        {
+          path: 'roles',
+          component: () => import('./views/Roles.vue'),
+          meta: { title: '角色权限' },
+        },
+        {
+          path: 'users',
+          component: () => import('./views/Users.vue'),
+          meta: { title: '管理员' },
+        },
       ],
     },
+    // 没有任何页面权限时的落点（不参与权限判断，但要有登录态）
+    { path: '/no-permission', component: () => import('./views/NoPermission.vue') },
     // 兜底：未匹配的路径回工作台，避免白屏
     { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
   ],
@@ -241,10 +257,31 @@ router.beforeEach(to => {
   if (to.path === '/login' && isLoggedIn()) {
     return '/'
   }
-  if (to.meta.platformOnly && !isPlatformAdmin()) {
-    return '/dashboard'
+  if (to.path === '/no-permission') {
+    return true
+  }
+  const entry = menuOfPath(to.path)
+  const state = loadPermState()
+  const platformAdmin = isPlatformAdmin()
+  // 平台专属页面先判店（与后端 tenant 段一致），再看权限点
+  if (entry?.platformOnly && !platformAdmin) {
+    ElMessage.warning('该页面仅平台自营管理员可访问')
+    return fallbackPath(state, platformAdmin)
+  }
+  if (!canPage(state, entry?.perm)) {
+    ElMessage.warning(
+      entry?.perm
+        ? `无权访问「${entry.title}」（${entry.perm}），请联系店铺管理员分配权限`
+        : '无权访问该页面',
+    )
+    return fallbackPath(state, platformAdmin)
   }
   return true
 })
+
+/** 被挡下之后去哪儿：第一个有权限的页面；一个都没有就去无权限页，避免来回弹。 */
+function fallbackPath(state: ReturnType<typeof loadPermState>, platformAdmin: boolean): string {
+  return firstPermittedPath(MENUS, state, platformAdmin) || '/no-permission'
+}
 
 export default router

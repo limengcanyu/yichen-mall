@@ -108,7 +108,8 @@
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { User, Lock, Shop, ArrowRight, InfoFilled } from '@element-plus/icons-vue'
-import { api, saveLogin } from '../api'
+import { api, fetchMyPermissions, saveLogin } from '../api'
+import { clearPermState, savePermState } from '../utils/rbac'
 import { loginTenantCode } from '../utils/tenant'
 
 const router = useRouter()
@@ -125,6 +126,12 @@ async function doLogin() {
     if (tenantCode) payload.tenantCode = tenantCode
     const data: any = await api.post('/auth/login', payload)
     saveLogin(data.accessToken, data.username || form.username, data.tenant)
+    // 登录后第一件事是取权限：路由守卫只看缓存，缓存空会被判成零权限
+    try {
+      savePermState(await fetchMyPermissions())
+    } catch {
+      clearPermState()
+    }
     router.push('/')
   } finally {
     loading.value = false
