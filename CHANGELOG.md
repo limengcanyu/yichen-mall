@@ -3,6 +3,35 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.89.0] - 2027-01-02
+
+### Added
+
+- **数据一致性巡检（M92）**：交易链路有一批跨表不变量（售后额度、库存锁定、积分余额与流水、券发放计数、到货三数、预付冲抵、包裹件数），平时全靠业务代码顺手维护——漏了半边就**静默失效**：接口照常 200、页面看不出异常，几周后对账才发现。本版把 15 项不变量写成 15 条只读 SQL，一页跑完，每项给出违规条数、前 5 条样本与「出了事去哪页修」。
+- **15 项 / 7 域 / 3 级别**：订单与售后 6（额度超上限、已退金额与售后合计不一致、多张进行中售后、已发货缺发货时间、超时订单未关闭、包裹超发件数）、库存 3（库存为负、锁定量超总库存、盘点漏写调整流水）、积分与券 2（余额与流水不一致、冻结与待支付单不一致）、营销 1（券发放计数）、采购 1（到货三数不平）、财务 1（预付超额冲抵）、系统 1（幂等占位卡死）。
+- **`ConsistencyChecks` 是唯一来源**：record `Check(code,title,domain,severity,description,hint,countSql,sampleSql)` + 15 项常量，页面 / 定时任务 / 端点 / 文档同序；`ConsistencyMapper`（`@SelectProvider`）+ `ConsistencySqlProvider` 按编码取常量。SQL 全为 `SELECT`、不写 `tenant_id`、显式 `deleted = 0`、count 无 `LIMIT`、sample 带 `LIMIT 5`。
+- **两个端点**：`GET /api/admin/consistency/items`（清单，先渲染骨架）、`POST /api/admin/consistency/run`（body 可省；`codes` 只跑指定项，去重保序，未知编码整单拒绝「未知检查项：X」）。逐项 try/catch：某项 SQL 失败只把该项标 `error`，其余项照常出结果。
+- **定时任务 `CONSISTENCY_CHECK`**（第 5 个 `JobCodes`，中文名「一致性巡检」，`scope = TENANT`）：默认每 6 小时逐启用店铺跑一轮，结果进 M88 台账（「定时任务」页自动多出第五张卡，页面完全是后端 cards 驱动）；影响数 = **违规项数**，摘要「发现 N 项异常（明细见「一致性巡检」页）」/「15 项全部通过」。
+- **管理端「一致性巡检」页**（系统组菜单，权限点 `system:view`，执行走 `system:manage`）：六格统计条 + 按域分组卡片（级别 tag、结果 tag、口径两行截断、违规卡自动排域内首位并展开样本表、「共 N 条，这里只列前 5 条」、展开口径 / 处理指引）+ 红色告警条。
+
+### Changed
+
+- `JobCodes.ALL` / `NAMES` 扩到 5；`PermissionRules.MODULES` 增 `consistency → system`（**不新增权限点**）；`application.yml` 增 `yichen.mall.consistency.*`（`enabled` 默认 true、`interval-ms` 6 小时、`timeout-factor` 2、`stuck-minutes` 60，均带环境变量占位）。
+- 后端单测 2302 → **2327**（M92 新增 25 例：`ConsistencyChecksTest` 9 / `ConsistencyServiceTest` 10 / `ConsistencyCheckTaskTest` 6），覆盖率行 **86.95%** / 分支 **74.79%**；管理端 941 → **952**（新增 `utils/consistency.spec.ts` 11 例）；H5 314 不变。
+- 第 66 套 e2e `scripts/consistency_e2e.py` **91 项**，并入后 `ci-e2e.sh` 共 **66 套**；**schema 不变（仍到 `V67`），零迁移**。
+
+### Fixed
+
+- **`JobRunServiceTest` 仍断言「四张卡」**：M92 把 `JobCodes.ALL` 扩到 5 后，`summaryKeepsFourCardsInFixedOrderWithEmptyCards` 期望 `[ORDER_TIMEOUT, AUTO_CONFIRM, REFUND_TIMEOUT, TENANT_EXPIRE]` 而实际多出 `CONSISTENCY_CHECK`——首跑全量 verify 就红。改为直接断言 `JobCodes.ALL`（不再手抄列表）并补「第五张卡是巡检且未跑过时空卡」，用例名去掉「Four」。
+- **管理端 / 框架里三处「四张卡」旧文案**同步改口（`api.ts` 概览注释、`JobRunService.summary` 注释、`JobRuns.vue` 页头说明），`AdminJobRunController` 的任务编码枚举补上 `CONSISTENCY_CHECK`。
+
+### 说明
+
+- **巡检只读**：不改任何业务表、不落结果表、没有修复接口——发现问题必须由人按 `hint` 去对应页面处理。
+- **判据阈值可配**：`ORDER_TIMEOUT_LEAK` 是「`order.timeout-minutes × timeout-factor`」、`IDEMPOTENCY_STUCK` 是「`stuck-minutes`」，两者把**当前判定线**拼进描述尾巴，页面不自己解释。
+- **不假设独占数据库**：第 66 套 e2e 的所有条数断言都「与本套基线做差」，不写「全库某检查必须为 0」。
+- **不做**：自动修复、巡检结果落表、趋势图与按项定时策略、跨店汇总、检查项运行时开关。
+
 ## [0.88.1] - 2027-01-02
 
 ### Fixed
