@@ -3,6 +3,30 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.88.0] - 2027-01-02
+
+### Added
+
+- **管理端细粒度权限（角色—权限点，M91）**：管理端此前只有一把钥匙——`sys_user` 上**没有角色概念**，登录签发 JWT 时 role 硬编码 ADMIN，`AuthInterceptor` 只有三段前缀（`/api/admin/**` 要 ADMIN、`/api/member/**` 要 MEMBER、其余按登录态），于是「登录成 ADMIN」就等于「249 个端点全通」：库管能改成本价、能审自己提交的盘点、能给自己发券；反过来想让财务只看应付，只能再开一个全权账号。本版加一层**功能级权限**：超管是账号上的标记（`sys_user.super_admin = 1`）跳过全部权限点校验、不落角色，非超管按所绑**启用**角色的**并集**逐请求校验，越权 **403**。
+- **26 个权限点 / 11 个分组**：工作台 1、商品 2、库存 4、订单 3、售后 2、会员 2、营销 2、评价 2、采购 2、财务 2、系统 4；编码是「模块:动作」两段式（`order:view` / `stock:adjust` …），`PermCodes` 是编码与中文名的唯一来源。
+- **规则集中在 `PermissionRules.of(method, path)` 一个纯函数**，**不给 249 个方法逐个加注解**（两条事实必然漂移）：读方法走 `*:view`、写方法走 `*:edit`；三段特例 `orders/{id}/ship` 与 `orders/ship/import*` → `order:ship`、`skus/{id}/stock` 与 `skus/stock/import*` → `stock:adjust`、`stock-logs` 非 GET → `stock:adjust`；三个白名单段（`files`、`me`、`permissions`）无需权限点；**未登记的资源段运行时兜底 `rbac:manage`**（宁可多要权、不可漏放行），并由 `PermissionCoverageTest` 扫全部 Controller 断言「每个端点都落到已知权限点、没有静默兜底」。
+- **`V67` 建三张表 + 一列**：`sys_role`（`code/name/remark/built_in/sort_no/status`，逻辑删——所以删掉的编码可以重建）、`sys_role_permission`（角色 × 权限点编码）、`sys_user_role`（`uk_user_role(tenant_id,user_id,role_id)`）；关系表只物理删。`sys_user` 加 `super_admin`，**存量全部置 1**（升级不锁门）、新建默认 0。
+- **10 个管理端端点**：`GET /me/permissions`、`GET /permissions`（26 点目录，供页面渲染勾选树）、`GET|POST /roles`、`GET|PUT|DELETE /roles/{id}`、`PUT /roles/{id}/permissions`（整组覆盖、去重保序、未知编码整单拒绝）、`GET /users`、`PUT /users/{id}/roles`（整组覆盖，传 `[]` 即收回全部角色）。
+- **管理端两个新页面**：`#/roles`（表格 5 列 + 720px 权限抽屉：26 点 11 组两列勾选、组级 `indeterminate`）与 `#/users`（超管标记、角色 tag、分配抽屉）；`utils/menus.ts` 成为**菜单与权限的单一来源**（`MENUS` 46 项带 `perm`），`router.ts` 不再逐条写 `meta.perm`，守卫用 `menuOfPath` 查不到就放行、查到但无权限跳 `firstPermittedPath()` 并 toast「无权访问「订单管理」（order:view），请联系店铺管理员分配权限」。
+
+### Changed
+
+- **`TenantBootstrapService` 播种 9 类 → 10 类**：新店自动带 4 个内置角色（`ops` 运营 12 点 / `warehouse` 仓储 10 点 / `finance` 财务 8 点 / `auditor` 只读审计 8 点），补齐不覆盖；`scripts/tenant_e2e.py` 的「N 类主数据」精确集合断言同步改 10。
+- 后端单测 2250 → **2302**（M91 新增 52 例：`PermCodesTest` 7 / `PermissionRulesTest` 10 / `PermissionInterceptorTest` 7 / `RbacServiceTest` 11 / `RbacRoleServiceTest` 15 / `PermissionCoverageTest` 2；`WebMvcConfigTest` 断言拦截器 3 → 4），管理端 930 → **941**（`utils/rbac.spec.ts` 11 例）。
+- 第 65 套 e2e `scripts/rbac_e2e.py` **92 项**，并入全量回归后 `ci-e2e.sh` 共 **65 套**；schema 到 **V67**。
+
+### 说明
+
+- **升级即全量超管**：`V67` 把存量 `sys_user` 全部置 `super_admin = 1`，保证升级后没人被锁在门外；**上线后需要有人显式收窄**（对要限权的账号 `UPDATE sys_user SET super_admin = 0` 再分配角色）。本期**不提供**「取消超管标记」的接口，就是要让这一步不可自动化。
+- **fail-open**：RBAC 表异常时拦截器放行并 warn——权限系统是辅助设施，不当交易链路的单点。
+- **停用角色立即失效**：`rolesOf` 只返回 `status = 1` 的角色，停用一个角色不需要解绑，权限当场收回、也不出现在 `me/permissions` 的 `roles` 里。
+- **不做**：行级数据权限（同租户内数据一律可见）、动态菜单配置、`@RequirePermission` 注解双轨、权限点 CRUD（26 点是代码常量）、角色模板跨店下发、管理员增删（本期只做角色分配）、按钮级 `v-perm` 指令。
+
 ## [0.87.0] - 2027-01-01
 
 ### Added
