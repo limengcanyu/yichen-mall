@@ -36,7 +36,7 @@ v0.88.0 的 CI run `53236698603`（head `e5220f7`）：三个 Frontend job 绿�
 - 全量 `mvn -B clean verify` **BUILD SUCCESS**，后端 **2302** 例全绿，覆盖率门槛不变（行 ≥70% / 分支 ≥55%）。
 - 定向 `-Dtest='MallAccessTest'`：**7/7**。
 - 全量回归 `bash scripts/ci-e2e.sh`（自管启停 + 清卷，即干净库）：**65 套全绿、4853 项 0 失败**，跑完复位演示数据；随后重建出的 `admin` 是 `id=1 / super_admin=1`。
-- CI：`build` 已由红转绿（run `53239116565`）；同一 run 的 `E2E regression` 红在**拉镜像**（`docker.io/library/mysql:8.4` 返回 `502 Bad Gateway`），与代码无关，重跑即可。
+- CI：`build` 先由红转绿（run `53239116565`），该 run 的 `E2E regression` 红在**拉镜像**（`docker.io/library/mysql:8.4` 返回 `502 Bad Gateway`，基础设施问题）；重推后再一次 run `53242357391`（head `3e0fe9b`）**五个 job 全绿**——`build` / `E2E regression` / `Frontend (admin-ui / app-ui / docs-site)`，配套 `Release`（`53242357394`）已建出 v0.88.1 的 Release 页。
 
 ## 升级注意
 
