@@ -77,6 +77,7 @@ public final class PermissionRules {
         MODULES.put("payments", "finance");
         MODULES.put("oper-logs", "system");
         MODULES.put("job-runs", "system");
+        MODULES.put("consistency", "system");
         MODULES.put("roles", "rbac");
         MODULES.put("users", "rbac");
         MODULES.put("tenants", "tenant");

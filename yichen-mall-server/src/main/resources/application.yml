@@ -101,6 +101,15 @@ yichen:
       ttl-hours: ${IDEMPOTENCY_TTL_HOURS:24}
       # 响应体缓存上限（字节）；超过只存 truncated 标记
       max-body-bytes: 32768
+    consistency:
+      # 数据一致性巡检（M92）：只读体检 15 项跨表不变量；关闭后定时任务空跑，端点仍可手动跑
+      enabled: ${CONSISTENCY_ENABLED:true}
+      # 定时间隔（毫秒），默认 6 小时
+      interval-ms: ${CONSISTENCY_INTERVAL_MS:21600000}
+      # 「超时订单未关闭」的判定倍数：created_at < now - 倍数 × order.timeout-minutes
+      timeout-factor: ${CONSISTENCY_TIMEOUT_FACTOR:2}
+      # 「幂等占位卡死」的阈值（分钟）
+      stuck-minutes: ${CONSISTENCY_STUCK_MINUTES:60}
     rbac:
       # 管理端权限点校验（M91）：关闭后回到 M90 行为（/api/admin/** 仅认 role=ADMIN）
       enabled: ${RBAC_ENABLED:true}

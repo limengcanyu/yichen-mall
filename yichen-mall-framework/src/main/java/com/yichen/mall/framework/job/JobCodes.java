@@ -18,11 +18,15 @@ public final class JobCodes {
     public static final String REFUND_TIMEOUT = "REFUND_TIMEOUT";
     /** 店铺到期停用（status 1 → 0）。 */
     public static final String TENANT_EXPIRE = "TENANT_EXPIRE";
+    /** 数据一致性巡检（M92，只读体检：15 项跨表不变量）。 */
+    public static final String CONSISTENCY_CHECK = "CONSISTENCY_CHECK";
 
     /** 台账页展示顺序（固定，未跑过的任务也占一张卡）。 */
-    public static final List<String> ALL = List.of(ORDER_TIMEOUT, AUTO_CONFIRM, REFUND_TIMEOUT, TENANT_EXPIRE);
+    public static final List<String> ALL =
+            List.of(ORDER_TIMEOUT, AUTO_CONFIRM, REFUND_TIMEOUT, TENANT_EXPIRE, CONSISTENCY_CHECK);
 
-    private static final List<String> NAMES = List.of("订单超时关单", "自动确认收货", "售后超时关闭", "店铺到期停用");
+    private static final List<String> NAMES =
+            List.of("订单超时关单", "自动确认收货", "售后超时关闭", "店铺到期停用", "一致性巡检");
 
     private JobCodes() {
     }

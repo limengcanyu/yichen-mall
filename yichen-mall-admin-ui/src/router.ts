@@ -179,6 +179,11 @@ const router = createRouter({
           meta: { title: '操作留痕' },
         },
         {
+          path: 'consistency',
+          component: () => import('./views/Consistency.vue'),
+          meta: { title: '一致性巡检' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

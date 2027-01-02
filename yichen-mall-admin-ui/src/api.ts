@@ -4141,7 +4141,7 @@ export interface JobRunPage {
   records: JobRunRow[]
 }
 
-/** 概览：四张卡固定顺序，未跑过的任务也给空卡。 */
+/** 概览：五张卡固定顺序（含 M92 一致性巡检），未跑过的任务也给空卡。 */
 export function adminJobRunsSummary(days: number): Promise<JobRunSummary> {
   return api.get('/admin/job-runs/summary', { params: { days } }) as any
 }
@@ -4278,4 +4278,43 @@ export function exportOperLogsCsv(params: OperLogQuery): Promise<CsvFileResult> 
   if (params.keyword) query.keyword = params.keyword
   if (params.status === 0 || params.status === 1) query.status = String(params.status)
   return downloadCsvExport('/api/admin/oper-logs/export', query)
+}
+
+/** 一致性巡检的一项清单（M92）：口径、级别、去哪修都来自后端，页面不自己拼。 */
+export interface ConsistencyItem {
+  code: string
+  title: string
+  domain: string
+  domainLabel: string
+  severity: number
+  severityLabel: string
+  description: string
+  hint: string
+}
+
+/** 单项结果：`count` 为 null 表示这一项 SQL 执行失败（看 error）。 */
+export interface ConsistencyCheck extends ConsistencyItem {
+  count: number | null
+  samples: Record<string, unknown>[]
+  error: string | null
+}
+
+export interface ConsistencyReport {
+  ranAt: string
+  elapsedMs: number
+  total: number
+  passed: number
+  violated: number
+  failed: number
+  items: ConsistencyCheck[]
+}
+
+/** 巡检清单（15 项，零 DDL 的代码常量）：页面首次进入时拉一次即可。 */
+export function adminConsistencyItems(): Promise<ConsistencyItem[]> {
+  return api.get('/admin/consistency/items') as any
+}
+
+/** 跑一遍巡检；`codes` 省略即全跑。只读、不修数据，重复跑结果一致。 */
+export function adminConsistencyRun(codes?: string[]): Promise<ConsistencyReport> {
+  return api.post('/admin/consistency/run', codes && codes.length ? { codes } : {}) as any
 }
