@@ -36,11 +36,31 @@ export YICHEN_ADMIN_PASSWORD="${YICHEN_ADMIN_PASSWORD:-yichen123}"
 export YICHEN_API="${YICHEN_API:-http://localhost:8081}"
 export YICHEN_MYSQL_CONTAINER="${YICHEN_MYSQL_CONTAINER:-yichen-mall-mysql-1}"
 
+# 当前这一套脚本的输出同时 tee 到这里：失败时 finish 能回溯最后一套的断言，
+# 不用再去翻容器日志（容器日志只说明「后端怎么了」，说明不了「哪条断言红了」）。
+E2E_LOG="$(mktemp -t yichen-e2e.XXXXXX)"
+LAST_SUITE=""
+
 finish() {
   local rc=$?
   trap - EXIT
   if [ "$rc" -ne 0 ]; then
-    printf '\n[e2e] 回归失败（exit %s），输出容器日志 …\n' "$rc"
+    # 先给「是哪套、哪条断言」：脚本自己的输出比容器日志有用得多
+    printf '\n[e2e] 回归失败（exit %s），最后一套：%s\n' "$rc" "${LAST_SUITE:-（未进入任何套）}"
+    if [ -s "$E2E_LOG" ]; then
+      local fails
+      fails="$(grep -E '^\[FAIL\]' "$E2E_LOG" || true)"
+      if [ -n "$fails" ]; then
+        printf '\n[e2e] 失败断言：\n%s\n' "$fails"
+        # 在 GitHub Actions 里打成 annotation，失败摘要直接指向断言
+        while IFS= read -r line; do
+          printf '::error::%s\n' "${line//%/%25}"
+        done <<< "$fails"
+      fi
+      printf '\n[e2e] 最后一套脚本输出尾部（25 行）：\n'
+      tail -25 "$E2E_LOG" || true
+    fi
+    printf '\n[e2e] 输出容器日志 …\n'
     docker compose logs --tail=200 2>/dev/null || true
   fi
   # 复位演示数据，避免测试商品/订单污染下一次运行（容器仍在时执行）
@@ -50,6 +70,7 @@ finish() {
   fi
   printf '\n[e2e] 清理容器与数据卷 …\n'
   docker compose down -v --remove-orphans 2>/dev/null || true
+  rm -f "$E2E_LOG"
   exit "$rc"
 }
 trap finish EXIT
@@ -125,9 +146,16 @@ wait_product_codes() {
 wait_product_codes
 
 run() {
-  printf '\n[e2e] ==== %s ====\n' "$1"
+  local name="$1"
   shift
-  python3 "$@"
+  printf '\n[e2e] ==== %s ====\n' "$name"
+  LAST_SUITE="$name"
+  # 逐套 tee 落盘：失败时 finish 从这里取断言，脚本输出仍然实时打到 CI 日志
+  set +e
+  python3 "$@" 2>&1 | tee "$E2E_LOG"
+  local rc=${PIPESTATUS[0]}
+  set -e
+  return "$rc"
 }
 
 printf '\n[e2e] 开始 67 套端到端回归 …\n'

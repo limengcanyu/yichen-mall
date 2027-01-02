@@ -106,7 +106,9 @@ def upload_image(token):
 def pick_skus(count):
     """挑有货的 SKU（多套回归会买空前面的商品，不写死 ID）。"""
     _, r = call("GET", "/api/mall/spus?pageNo=1&pageSize=30")
-    for floor in (4, 1):
+    # 门槛从高到低退让：前序套会买空一部分商品，干净库上库存本来就薄，
+    # 只留「下了单就必然成功」的余量，宁可报「库存不足」也不要下单静默失败
+    for floor in (8, 4, 1):
         picked = []
         for spu in data_of((_, r)).get("records", []):
             _, d = call("GET", f"/api/mall/spus/{spu['id']}")
@@ -128,10 +130,16 @@ def new_guest():
 def buy_and_complete(token, sku_id):
     """加购 → 下单 → 支付 → 发货 → 确认收货，返回 (orderId, firstItemId)。"""
     call("POST", "/api/cart/items", {"skuId": sku_id, "quantity": 1}, token)
-    _, r = call("POST", "/api/orders", {"skuIds": [sku_id]}, token)
-    order_id = data_of((_, r))["orderId"]
-    _, r = call("POST", "/api/payments", {"orderId": order_id, "channel": "mock"}, token)
-    call("POST", f"/api/payments/{data_of((_, r))['payNo']}/confirm", None, token)
+    st, r = call("POST", "/api/orders", {"skuIds": [sku_id]}, token)
+    order_id = data_of((st, r)).get("orderId")
+    if not order_id:
+        # 别让 KeyError 冒充「脚本崩了」：把服务端原话打出来（库存不足 / 限购 / 未登录都在这里）
+        sys.exit(f"下单失败，无法继续评价闭环（skuId={sku_id}）：HTTP {st} {json.dumps(r, ensure_ascii=False)[:200]}")
+    st, r = call("POST", "/api/payments", {"orderId": order_id, "channel": "mock"}, token)
+    pay_no = data_of((st, r)).get("payNo")
+    if not pay_no:
+        sys.exit(f"创建支付单失败（orderId={order_id}）：HTTP {st} {json.dumps(r, ensure_ascii=False)[:200]}")
+    call("POST", f"/api/payments/{pay_no}/confirm", None, token)
     call(
         "PUT",
         f"/api/admin/orders/{order_id}/ship",
