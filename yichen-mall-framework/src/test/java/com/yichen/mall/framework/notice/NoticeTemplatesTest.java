@@ -106,4 +106,31 @@ class NoticeTemplatesTest {
         assertFalse(NoticeTypes.known("NOPE"));
         assertEquals(NoticeTypes.CATEGORY_TRADE, NoticeTypes.categoryOf("NOPE"));
     }
+
+    @Test
+    void consultRepliedGoesToMemberCategoryAndClipsReplyDigest() {
+        NoticeMessage message = NoticeTemplates.consultReplied(12L, 123L, "纯棉短袖", "字".repeat(80));
+
+        assertEquals(NoticeTypes.CONSULT_REPLIED, message.type());
+        assertEquals(NoticeTypes.CATEGORY_MEMBER, message.category());
+        assertEquals("商品咨询已回复", message.title());
+        assertEquals("consult", message.bizType());
+        assertEquals(123L, message.bizId());
+        assertEquals("C000123", message.bizNo());
+        assertTrue(message.content().contains("纯棉短袖"), message.content());
+        // 回复摘要按 60 码点收，正文整体仍受 255 兜底，不能把一条长回复整段塞进消息
+        assertTrue(message.content().contains("…"), message.content());
+        assertTrue(message.content().codePointCount(0, message.content().length()) <= NoticeTemplates.CONTENT_MAX);
+        assertEquals("商品咨询已回复", NoticeTypes.nameOf(NoticeTypes.CONSULT_REPLIED));
+        assertEquals(NoticeTypes.CATEGORY_MEMBER, NoticeTypes.categoryOf(NoticeTypes.CONSULT_REPLIED));
+    }
+
+    @Test
+    void consultRepliedFallsBackForGuestAndBlankSpuName() {
+        assertNull(NoticeTemplates.consultReplied(-1L, 7L, " ", "回复").memberId());
+
+        NoticeMessage message = NoticeTemplates.consultReplied(12L, 7L, null, "建议 M 码");
+        assertTrue(message.content().contains("「-」"), message.content());
+        assertEquals("C000007", message.bizNo());
+    }
 }

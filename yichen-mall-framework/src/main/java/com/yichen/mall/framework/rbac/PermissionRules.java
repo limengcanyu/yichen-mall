@@ -57,6 +57,7 @@ public final class PermissionRules {
         MODULES.put("comment-reward-rule", "mkt");
         MODULES.put("discount", "mkt");
         MODULES.put("comments", "comment");
+        MODULES.put("consults", "comment");
         MODULES.put("suppliers", "purchase");
         MODULES.put("replenish", "purchase");
         MODULES.put("purchase-returns", "purchase");

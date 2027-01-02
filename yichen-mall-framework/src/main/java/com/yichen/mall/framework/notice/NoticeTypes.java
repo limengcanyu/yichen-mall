@@ -16,7 +16,7 @@ public final class NoticeTypes {
     /** 分类：售后（退货、退款、换货）。 */
     public static final int CATEGORY_AFTERSALE = 2;
 
-    /** 分类：会员（等级、积分等，本期未使用，给后续留位）。 */
+    /** 分类：会员（商品咨询回复等，本版由 M94 的 CONSULT_REPLIED 使用）。 */
     public static final int CATEGORY_MEMBER = 3;
 
     public static final String ORDER_PAID = "ORDER_PAID";
@@ -29,9 +29,13 @@ public final class NoticeTypes {
 
     public static final String EXCHANGE_RESHIPPED = "EXCHANGE_RESHIPPED";
 
+    /** 商品咨询已回复（M94，分类为会员）。 */
+    public static final String CONSULT_REPLIED = "CONSULT_REPLIED";
+
     /** 全部事件码，固定顺序（页面下拉与文档同序）。 */
     public static final List<String> ALL =
-            List.of(ORDER_PAID, ORDER_SHIPPED, REFUND_WAIT_RETURN, REFUND_DONE, EXCHANGE_RESHIPPED);
+            List.of(ORDER_PAID, ORDER_SHIPPED, REFUND_WAIT_RETURN, REFUND_DONE, EXCHANGE_RESHIPPED,
+                    CONSULT_REPLIED);
 
     private NoticeTypes() {
     }
@@ -47,6 +51,9 @@ public final class NoticeTypes {
                 || EXCHANGE_RESHIPPED.equals(type)) {
             return CATEGORY_AFTERSALE;
         }
+        if (CONSULT_REPLIED.equals(type)) {
+            return CATEGORY_MEMBER;
+        }
         return CATEGORY_TRADE;
     }
 
@@ -61,6 +68,7 @@ public final class NoticeTypes {
             case REFUND_WAIT_RETURN -> "退货申请已通过";
             case REFUND_DONE -> "退款已到账";
             case EXCHANGE_RESHIPPED -> "换货已补发";
+            case CONSULT_REPLIED -> "商品咨询已回复";
             default -> "未知";
         };
     }

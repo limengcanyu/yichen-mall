@@ -54,6 +54,8 @@ class PermissionRulesTest {
         assertWrite("/api/admin/payables/12/settle", "finance:edit");
         assertRead("/api/admin/comments", "comment:view");
         assertWrite("/api/admin/comments/12/hide", "comment:moderate");
+        assertRead("/api/admin/consults", "comment:view");
+        assertWrite("/api/admin/consults/12/reply", "comment:moderate");
     }
 
     @Test

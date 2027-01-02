@@ -63,6 +63,22 @@ public final class NoticeTemplates {
         return message(userId, NoticeTypes.EXCHANGE_RESHIPPED, title, content, "refund", refundId, refundNo);
     }
 
+    /** 买家：商品咨询已回复（M94，分类为会员）。回复摘要按 60 码点收，正文整体仍受 255 兜底。 */
+    public static NoticeMessage consultReplied(Long userId, Long consultId, String spuName, String replyContent) {
+        String title = "商品咨询已回复";
+        String content = "您咨询的商品「" + text(spuName) + "」已有回复：" + text(clip(replyContent, 60));
+        return message(userId, NoticeTypes.CONSULT_REPLIED, title, content, "consult", consultId,
+                bizNoOf(consultId));
+    }
+
+    /** 咨询编号由主键派生（{@code C000123}），不另存单号列——少一列就少一处会不同步的事实。 */
+    static String bizNoOf(Long consultId) {
+        if (consultId == null || consultId <= 0) {
+            return "-";
+        }
+        return String.format("C%06d", consultId);
+    }
+
     private static NoticeMessage message(Long userId, String type, String title, String content,
                                          String bizType, Long bizId, String bizNo) {
         return new NoticeMessage(NoticeMessage.memberIdOf(userId), NoticeTypes.categoryOf(type), type,
