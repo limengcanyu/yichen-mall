@@ -184,6 +184,11 @@ const router = createRouter({
           meta: { title: '一致性巡检' },
         },
         {
+          path: 'notices',
+          component: () => import('./views/Notices.vue'),
+          meta: { title: '消息通知' },
+        },
+        {
           path: 'exports',
           component: () => import('./views/Exports.vue'),
           meta: { title: '数据导出' },

@@ -1,5 +1,6 @@
 package com.yichen.mall.payment;
 
+import com.yichen.mall.framework.notice.service.NoticeService;
 import com.yichen.mall.payment.entity.PayRecord;
 import com.yichen.mall.payment.enums.PayRecordStatus;
 import com.yichen.mall.payment.mapper.PayRecordMapper;
@@ -48,6 +49,7 @@ class PaymentAccountBindTest {
     private PayRecordMapper payRecordMapper;
     private OrderMapper orderMapper;
     private OrderItemMapper orderItemMapper;
+    private NoticeService noticeService = mock(NoticeService.class);
 
     @BeforeEach
     void setUp() {
@@ -124,7 +126,8 @@ class PaymentAccountBindTest {
                 mock(com.yichen.mall.product.service.StockLogService.class),
                 mock(com.yichen.mall.trade.service.PointService.class),
                 new NotifyReplayGuard(null), List.of(new com.yichen.mall.payment.channel.MockPaymentChannel(
-                        mock(com.yichen.mall.payment.config.MockPaymentProperties.class))), provider);
+                        mock(com.yichen.mall.payment.config.MockPaymentProperties.class))), provider,
+                noticeService);
     }
 
     private static PayRecord record() {

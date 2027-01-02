@@ -4318,3 +4318,55 @@ export function adminConsistencyItems(): Promise<ConsistencyItem[]> {
 export function adminConsistencyRun(codes?: string[]): Promise<ConsistencyReport> {
   return api.post('/admin/consistency/run', codes && codes.length ? { codes } : {}) as any
 }
+
+/** 站内通知台账一行（M93）：收件会员的手机号 / 昵称由 member 模块装配。 */
+export interface AdminNoticeRow {
+  id: number
+  memberId: number | null
+  memberName: string | null
+  memberPhone: string | null
+  category: number
+  type: string
+  typeName: string
+  title: string
+  content: string
+  bizType: string | null
+  bizNo: string | null
+  read: boolean
+  readAt: string | null
+  createdAt: string
+}
+
+export interface AdminNoticeSummary {
+  days: number
+  total: number
+  unread: number
+  readRate: string
+  members: number
+}
+
+export interface AdminNoticeQuery {
+  memberId?: number | null
+  memberKeyword?: string
+  type?: string
+  bizNo?: string
+  read?: number | null
+  days: number
+  pageNo: number
+  pageSize: number
+}
+
+export interface AdminNoticePage {
+  total: number
+  records: AdminNoticeRow[]
+}
+
+/** 概览：窗口内总数 / 未读 / 已读率（一位小数）/ 收件人数；days 只认 1/7/30/90。 */
+export function adminNoticeSummary(days: number): Promise<AdminNoticeSummary> {
+  return api.get('/admin/notices/summary', { params: { days } }) as any
+}
+
+/** 台账分页：按时间倒序；关键字搜不到会员时后端返回空页（不退化成全量）。 */
+export function adminNotices(params: AdminNoticeQuery): Promise<AdminNoticePage> {
+  return api.get('/admin/notices', { params }) as any
+}

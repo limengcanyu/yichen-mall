@@ -110,6 +110,9 @@ yichen:
       timeout-factor: ${CONSISTENCY_TIMEOUT_FACTOR:2}
       # 「幂等占位卡死」的阈值（分钟）
       stuck-minutes: ${CONSISTENCY_STUCK_MINUTES:60}
+    notice:
+      # 站内通知（M93）：关闭后不再产生新消息（发信直接返回），买家侧读取端点照常可用
+      enabled: ${NOTICE_ENABLED:true}
     rbac:
       # 管理端权限点校验（M91）：关闭后回到 M90 行为（/api/admin/** 仅认 role=ADMIN）
       enabled: ${RBAC_ENABLED:true}

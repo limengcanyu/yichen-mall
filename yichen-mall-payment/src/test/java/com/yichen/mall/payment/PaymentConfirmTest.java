@@ -1,6 +1,9 @@
 package com.yichen.mall.payment;
 
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.notice.NoticeMessage;
+import com.yichen.mall.framework.notice.NoticeTypes;
+import com.yichen.mall.framework.notice.service.NoticeService;
 import com.yichen.mall.payment.channel.MockPaymentChannel;
 import com.yichen.mall.payment.channel.PaymentChannel;
 import com.yichen.mall.payment.channel.PaymentNotify;
@@ -18,6 +21,7 @@ import com.yichen.mall.trade.mapper.OrderItemMapper;
 import com.yichen.mall.trade.mapper.OrderMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -57,6 +61,7 @@ class PaymentConfirmTest {
     private com.yichen.mall.product.mapper.SpuMapper spuMapper;
     private com.yichen.mall.product.service.StockLogService stockLogService;
     private com.yichen.mall.trade.service.PointService pointService;
+    private NoticeService noticeService = mock(NoticeService.class);
     private PaymentService service;
 
     @BeforeEach
@@ -75,7 +80,8 @@ class PaymentConfirmTest {
         // 条件更新默认成功；个别用例覆盖为 0 行，验证幂等兜底分支
         when(payRecordMapper.markSuccess(anyLong(), any(), anyString())).thenReturn(1);
         service = new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper,
-                spuMapper, stockLogService, pointService, new NotifyReplayGuard(null), channels, null);
+                spuMapper, stockLogService, pointService, new NotifyReplayGuard(null), channels, null,
+                noticeService);
     }
 
     /** 仅用于验证「回调渠道与支付单渠道不一致」分支，不实现真实支付。 */
@@ -156,6 +162,11 @@ class PaymentConfirmTest {
                 eq(OrderStatus.PAID.getCode()), any(), isNull());
         verify(orderMapper, never()).updateById(any(Order.class));
         verify(payRecordMapper).markSuccess(eq(1L), any(), anyString());
+        // M93：付款成功给买家发一条站内通知（旁路，模板自己丢游客）
+        ArgumentCaptor<NoticeMessage> notice = ArgumentCaptor.forClass(NoticeMessage.class);
+        verify(noticeService, times(1)).publish(notice.capture());
+        assertEquals(NoticeTypes.ORDER_PAID, notice.getValue().type());
+        assertEquals("O202612121200000001", notice.getValue().bizNo());
     }
 
     @Test
@@ -297,7 +308,7 @@ class PaymentConfirmTest {
 
     private PaymentService serviceWith(PaymentChannel channel, NotifyReplayGuard guard) {
         return new PaymentService(payRecordMapper, orderMapper, orderItemMapper, skuMapper,
-                spuMapper, stockLogService, pointService, guard, List.of(channel), null);
+                spuMapper, stockLogService, pointService, guard, List.of(channel), null, noticeService);
     }
 
     @Test
@@ -340,6 +351,8 @@ class PaymentConfirmTest {
         assertEquals("success", result);
         verify(orderMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any());
         verify(payRecordMapper, never()).markSuccess(anyLong(), any(), anyString());
+        // 回调重放走幂等分支，不该再发第二条「支付成功」
+        verify(noticeService, never()).publish(any());
     }
 
     @Test

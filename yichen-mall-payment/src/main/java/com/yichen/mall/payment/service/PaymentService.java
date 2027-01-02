@@ -3,6 +3,8 @@ package com.yichen.mall.payment.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.notice.NoticeTemplates;
+import com.yichen.mall.framework.notice.service.NoticeService;
 import com.yichen.mall.payment.channel.PaymentChannel;
 import com.yichen.mall.payment.channel.PaymentNotify;
 import com.yichen.mall.payment.entity.PayRecord;
@@ -66,11 +68,14 @@ public class PaymentService {
     /** 回款归户解析器（M73）：server 侧实现；切片测试或未装配时为 null，只跳过归户 */
     private final ObjectProvider<PayAccountResolver> accountResolverProvider;
 
+    private final NoticeService noticeService;
+
     public PaymentService(PayRecordMapper payRecordMapper, OrderMapper orderMapper,
                           OrderItemMapper orderItemMapper, SkuMapper skuMapper, SpuMapper spuMapper,
                           StockLogService stockLogService, PointService pointService,
                           NotifyReplayGuard replayGuard, List<PaymentChannel> channelList,
-                          ObjectProvider<PayAccountResolver> accountResolverProvider) {
+                          ObjectProvider<PayAccountResolver> accountResolverProvider,
+                          NoticeService noticeService) {
         this.payRecordMapper = payRecordMapper;
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
@@ -82,6 +87,7 @@ public class PaymentService {
         this.channels = channelList.stream()
                 .collect(Collectors.toMap(PaymentChannel::getType, Function.identity()));
         this.accountResolverProvider = accountResolverProvider;
+        this.noticeService = noticeService;
     }
 
     /**
@@ -231,6 +237,9 @@ public class PaymentService {
         deductLockedStock(order);
         // 积分结算（M32）：冻结转扣减 + 按「实付 − 运费」× 等级倍率发放；内部只 warn，不影响支付结果
         pointService.settle(order);
+        // 站内通知（M93）：付款成功后给买家发一条；游客（user_id 为负）在模板里自动丢弃，失败只 warn
+        noticeService.publish(NoticeTemplates.paid(order.getUserId(), order.getId(),
+                order.getOrderNo(), order.getPayAmount()));
         return resultOf(record);
     }
 

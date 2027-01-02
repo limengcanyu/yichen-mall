@@ -607,3 +607,62 @@ export function applyOrderInvoice(
 export function cancelOrderInvoice(id: number): Promise<OrderInvoice> {
   return api.post(`/order-invoices/${id}/cancel`) as any
 }
+
+/** 站内通知一条（M93）：只给注册会员发，游客不会收到。 */
+export interface NoticeItem {
+  id: number
+  category: number
+  type: string
+  typeName: string
+  title: string
+  content: string
+  bizType: string | null
+  bizId: number | null
+  bizNo: string | null
+  read: boolean
+  readAt: string | null
+  createdAt: string
+}
+
+export interface NoticeUnreadCounts {
+  total: number
+  trade: number
+  aftersale: number
+  member: number
+}
+
+export interface NoticePage {
+  total: number
+  records: NoticeItem[]
+}
+
+/** 我的消息：`category` 省略即全部；`unreadOnly` 只看未读。 */
+export function myNotices(params: {
+  category?: number | null
+  unreadOnly?: boolean
+  page?: number
+  size?: number
+}): Promise<NoticePage> {
+  const query: Record<string, unknown> = {
+    page: params.page ?? 1,
+    size: params.size ?? 20,
+  }
+  if (params.category) query.category = params.category
+  if (params.unreadOnly) query.unreadOnly = true
+  return api.get('/member/notices', { params: query }) as any
+}
+
+/** 未读数：四个数一次查完，消息页与「我的」页角标共用。 */
+export function noticeUnreadCounts(): Promise<NoticeUnreadCounts> {
+  return api.get('/member/notices/unread-count') as any
+}
+
+/** 标记一条已读（重复调用幂等，已读的再点也返回成功）。 */
+export function readNotice(id: number): Promise<unknown> {
+  return api.post(`/member/notices/${id}/read`) as any
+}
+
+/** 全部已读：返回本次实际标记的条数。 */
+export function readAllNotices(): Promise<number> {
+  return api.post('/member/notices/read-all') as any
+}

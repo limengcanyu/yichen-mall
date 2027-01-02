@@ -94,6 +94,7 @@ export const MENUS: MenuEntry[] = [
   { path: '/job-runs', title: '定时任务', icon: Clock, perm: 'system:view' },
   { path: '/oper-logs', title: '操作留痕', icon: Tickets, perm: 'system:view' },
   { path: '/consistency', title: '一致性巡检', icon: CircleCheck, perm: 'system:view' },
+  { path: '/notices', title: '消息通知', icon: Message, perm: 'system:view' },
   // 数据导出：报表目标随选择变化（订单 / 库存 / 财务各一套），不做页面级权限点，接口各按自己的点校验
   { path: '/exports', title: '数据导出', icon: Download },
   { path: '/order-invoices', title: '订单开票', icon: Document, perm: 'order:view' },

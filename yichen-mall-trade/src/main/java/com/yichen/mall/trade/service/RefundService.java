@@ -9,6 +9,8 @@ import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.framework.audit.AuditAction;
 import com.yichen.mall.framework.audit.AuditContext;
 import com.yichen.mall.framework.audit.OperModules;
+import com.yichen.mall.framework.notice.NoticeTemplates;
+import com.yichen.mall.framework.notice.service.NoticeService;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SkuMapper;
@@ -106,6 +108,8 @@ public class RefundService {
     private final PointService pointService;
     private final ReturnTimeoutWindow returnTimeoutWindow;
 
+    private final NoticeService noticeService;
+
     public RefundService(RefundMapper refundMapper, RefundItemMapper refundItemMapper,
                          OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                          SkuMapper skuMapper, StockLogService stockLogService,
@@ -115,7 +119,8 @@ public class RefundService {
                          CouponService couponService,
                          RefundReasonService refundReasonService,
                          PointService pointService,
-                         ReturnTimeoutWindow returnTimeoutWindow) {
+                         ReturnTimeoutWindow returnTimeoutWindow,
+                         NoticeService noticeService) {
         this.refundMapper = refundMapper;
         this.refundItemMapper = refundItemMapper;
         this.orderMapper = orderMapper;
@@ -129,6 +134,7 @@ public class RefundService {
         this.refundReasonService = refundReasonService;
         this.pointService = pointService;
         this.returnTimeoutWindow = returnTimeoutWindow;
+        this.noticeService = noticeService;
     }
 
     /**
@@ -521,6 +527,8 @@ public class RefundService {
             if (refundMapper.transitToWaitReturn(refundId, operator, now) == 0) {
                 throw new BizException("售后单状态已变更，请刷新后重试");
             }
+            noticeService.publish(NoticeTemplates.waitReturn(refund.getUserId(), refund.getId(),
+                    refund.getRefundNo(), returnTimeoutWindow.getDays()));
             auditAgree(refund, type == TYPE_EXCHANGE ? "换货" : "退货退款，待买家退货");
             return;
         }
@@ -529,6 +537,8 @@ public class RefundService {
             throw new BizException("售后单状态已变更，请刷新后重试");
         }
         settle(refund, operator);
+        noticeService.publish(NoticeTemplates.refundDone(refund.getUserId(), refund.getId(),
+                refund.getRefundNo(), refund.getOrderNo(), refund.getAmount()));
         auditAgree(refund, "仅退款，已原路退回");
     }
 
@@ -573,6 +583,8 @@ public class RefundService {
             throw new BizException("售后单状态已变更，请刷新后重试");
         }
         settle(refund, operator);
+        noticeService.publish(NoticeTemplates.refundDone(refund.getUserId(), refund.getId(),
+                refund.getRefundNo(), refund.getOrderNo(), refund.getAmount()));
         int qty = refundQty(refundId);
         AuditContext.summary("售后「" + refund.getRefundNo() + "」确认收货，回补 " + qty + " 件，退款 "
                 + money(refund.getAmount()) + " 元");
@@ -618,6 +630,8 @@ public class RefundService {
             throw new BizException("售后单状态已变更，请刷新后重试");
         }
         settleDiff(refund, operator);
+        noticeService.publish(NoticeTemplates.exchangeReshipped(refund.getUserId(), refund.getId(),
+                refund.getRefundNo(), company, trackingNo));
     }
 
     /**

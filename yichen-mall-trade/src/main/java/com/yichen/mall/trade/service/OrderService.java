@@ -6,6 +6,8 @@ import com.yichen.mall.framework.tenant.TenantContext;
 import com.yichen.mall.common.api.PageQuery;
 import com.yichen.mall.common.api.PageResult;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.notice.NoticeTemplates;
+import com.yichen.mall.framework.notice.service.NoticeService;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
@@ -98,6 +100,8 @@ public class OrderService {
     /** 待支付订单超时分钟数：与 OrderTimeoutTask 同一个配置项，读接口据此算倒计时 */
     private final int timeoutMinutes;
 
+    private final NoticeService noticeService;
+
     public OrderService(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                         OrderPackageMapper orderPackageMapper,
                         OrderPackageItemMapper orderPackageItemMapper,
@@ -107,7 +111,8 @@ public class OrderService {
                         FreightRuleService freightRuleService, PromotionService promotionService,
                         FlashSaleService flashSaleService, PointService pointService,
                         @Value("${yichen.mall.order.auto-confirm-days:10}") int autoConfirmDays,
-                        @Value("${yichen.mall.order.timeout-minutes:30}") int timeoutMinutes) {
+                        @Value("${yichen.mall.order.timeout-minutes:30}") int timeoutMinutes,
+                        NoticeService noticeService) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.orderPackageMapper = orderPackageMapper;
@@ -125,6 +130,7 @@ public class OrderService {
         this.pointService = pointService;
         this.autoConfirmDays = autoConfirmDays;
         this.timeoutMinutes = timeoutMinutes;
+        this.noticeService = noticeService;
     }
 
     /**
@@ -452,6 +458,10 @@ public class OrderService {
                 throw new BizException("订单状态已变更，请刷新后重试");
             }
             savePackage(order, 1, company, shipNo, plan, items, now);
+            // 站内通知（M93）：只有首发发「已发货」，追加包裹不再重复打扰买家
+            noticeService.publish(NoticeTemplates.shipped(order.getUserId(), order.getId(),
+                    order.getOrderNo(), company, shipNo,
+                    plan.values().stream().mapToInt(Integer::intValue).sum()));
             return;
         }
         if (current != OrderStatus.SHIPPED) {

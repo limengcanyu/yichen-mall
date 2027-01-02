@@ -6,6 +6,9 @@ import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.enums.StockLogType;
 import com.yichen.mall.product.mapper.SkuMapper;
+import com.yichen.mall.framework.notice.NoticeMessage;
+import com.yichen.mall.framework.notice.NoticeTypes;
+import com.yichen.mall.framework.notice.service.NoticeService;
 import com.yichen.mall.product.service.StockLogService;
 import com.yichen.mall.trade.dto.AfterSaleApplyRequest;
 import com.yichen.mall.trade.dto.RefundApplyRequest;
@@ -77,6 +80,7 @@ class RefundServiceTest {
     private CouponService couponService;
     private RefundReasonService refundReasonService;
     private PointService pointService;
+    private NoticeService noticeService;
     private RefundService service;
 
     @BeforeEach
@@ -94,6 +98,7 @@ class RefundServiceTest {
         couponService = mock(CouponService.class);
         refundReasonService = mock(RefundReasonService.class);
         pointService = mock(PointService.class);
+        noticeService = mock(NoticeService.class);
         when(refundReasonService.resolveForApply(anyInt(), any(), any()))
                 .thenAnswer(inv -> new String[]{null, inv.getArgument(2)});
         when(gatewayProvider.getIfAvailable()).thenReturn(gateway);
@@ -106,7 +111,7 @@ class RefundServiceTest {
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
                 skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(15),
                 refundDiffPayService, couponService, refundReasonService, pointService,
-                new ReturnTimeoutWindow(7));
+                new ReturnTimeoutWindow(7), noticeService);
     }
 
     // ---------- 申请 ----------
@@ -376,7 +381,7 @@ class RefundServiceTest {
         service = new RefundService(refundMapper, refundItemMapper, orderMapper, orderItemMapper,
                 skuMapper, stockLogService, gatewayProvider, new AfterSaleWindow(0),
                 refundDiffPayService, couponService, refundReasonService, pointService,
-                new ReturnTimeoutWindow(7));
+                new ReturnTimeoutWindow(7), noticeService);
         Order order = order(OrderStatus.COMPLETED.getCode());
         order.setFinishTime(LocalDateTime.now().minusDays(365));
         when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(order);
@@ -572,6 +577,10 @@ class RefundServiceTest {
                 eq(ORDER_NO), eq("admin"), eq("退款回补库存"));
         verify(orderMapper).transitStatus(ORDER_ID, OrderStatus.PAID.getCode(),
                 OrderStatus.REFUNDED.getCode(), null, null);
+        ArgumentCaptor<NoticeMessage> notice = ArgumentCaptor.forClass(NoticeMessage.class);
+        verify(noticeService, times(1)).publish(notice.capture());
+        assertEquals(NoticeTypes.REFUND_DONE, notice.getValue().type());
+        assertEquals(REFUND_ID, notice.getValue().bizId());
     }
 
     @Test
@@ -586,6 +595,11 @@ class RefundServiceTest {
         verify(skuMapper, never()).adjustStock(anyLong(), anyInt());
         verify(refundMapper, never()).transitStatus(anyLong(), anyInt(), anyInt(), any(), any(),
                 any(), any(), any(), any());
+        ArgumentCaptor<NoticeMessage> notice = ArgumentCaptor.forClass(NoticeMessage.class);
+        verify(noticeService, times(1)).publish(notice.capture());
+        assertEquals(NoticeTypes.REFUND_WAIT_RETURN, notice.getValue().type());
+        assertTrue(notice.getValue().content().contains("7 天内寄回"),
+                notice.getValue().content());
     }
 
     @Test
@@ -597,6 +611,7 @@ class RefundServiceTest {
 
         assertThrows(BizException.class, () -> service.approve(REFUND_ID, "admin"));
         verify(gateway, never()).refund(anyLong(), anyString(), any());
+        verify(noticeService, never()).publish(any());
         verify(skuMapper, never()).adjustStock(anyLong(), anyInt());
     }
 
@@ -1144,6 +1159,10 @@ class RefundServiceTest {
         verify(refundMapper).transitToExchanged(eq(REFUND_ID), eq("顺丰速运"), eq("SF123"),
                 any(LocalDateTime.class));
         verify(gateway, never()).refund(anyLong(), anyString(), any(BigDecimal.class));
+        ArgumentCaptor<NoticeMessage> notice = ArgumentCaptor.forClass(NoticeMessage.class);
+        verify(noticeService, times(1)).publish(notice.capture());
+        assertEquals(NoticeTypes.EXCHANGE_RESHIPPED, notice.getValue().type());
+        assertTrue(notice.getValue().content().contains("SF123"), notice.getValue().content());
     }
 
     @Test

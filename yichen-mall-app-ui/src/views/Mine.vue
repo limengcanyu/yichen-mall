@@ -2,10 +2,14 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
-import { api, isMember, logoutMember, memberInfo, resetIdentity } from '../api'
+import { api, isMember, logoutMember, memberInfo, noticeUnreadCounts, resetIdentity } from '../api'
 import { cartCount } from '../stores/cart'
 import { openPicker, shopLabelText } from '../stores/shop'
 import type { PointsView } from '../utils/points'
+import pkg from '../../package.json'
+
+/** 页脚版本直接取 package.json，避免硬编码版本号与发布版本脱节（此前停在 v0.81.0）。 */
+const APP_VERSION = pkg.version
 
 const router = useRouter()
 const member = ref(memberInfo())
@@ -71,6 +75,22 @@ async function loadPoints() {
   }
 }
 
+/** 未读消息数（M93）：菜单右侧角标，拉不到就不显示。 */
+const noticeUnread = ref(0)
+
+async function loadNoticeUnread() {
+  if (!logged.value) {
+    noticeUnread.value = 0
+    return
+  }
+  try {
+    const counts = await noticeUnreadCounts()
+    noticeUnread.value = counts?.total ?? 0
+  } catch {
+    noticeUnread.value = 0
+  }
+}
+
 /** 每日签到（M34）：菜单右侧显示「今日已签」或「+N 积分」，拉不到就留空。 */
 const signText = ref('')
 
@@ -111,6 +131,7 @@ onMounted(() => {
   loadStats()
   loadPoints()
   loadSign()
+  loadNoticeUnread()
   // 切店会清掉会员态；令牌过期降级等身份变化也走同一事件
   window.addEventListener('yc:identity-changed', refreshIdentity)
 })
@@ -126,6 +147,7 @@ function refreshIdentity() {
   loadStats()
   loadPoints()
   loadSign()
+  loadNoticeUnread()
 }
 </script>
 
@@ -189,6 +211,12 @@ function refreshIdentity() {
         <span v-if="t.path === '/sign-in' && signText" class="menu-extra">{{ signText }}</span>
         <van-icon name="arrow" color="#c4c8d4" />
       </div>
+      <div v-if="logged" class="menu-item" @click="router.push('/notices')">
+        <van-icon name="chat-o" size="18" color="#0ea5e9" />
+        <span>消息通知</span>
+        <span v-if="noticeUnread" class="menu-extra unread-count">{{ noticeUnread }}</span>
+        <van-icon name="arrow" color="#c4c8d4" />
+      </div>
       <div v-if="logged" class="menu-item" @click="router.push('/points')">
         <van-icon name="gold-coin-o" size="18" color="#f59e0b" />
         <span>我的积分</span>
@@ -210,7 +238,7 @@ function refreshIdentity() {
     <div class="about">
       <div class="about-title">易宸商城 · YiChen Mall</div>
       <div class="about-sub">易用的电商底座 —— 简易之易，众星之宸</div>
-      <div class="about-ver muted">v0.81.0 · 购物车 {{ cartCount }} 件</div>
+      <div class="about-ver muted">v{{ APP_VERSION }} · 购物车 {{ cartCount }} 件</div>
     </div>
   </div>
 </template>
@@ -297,6 +325,19 @@ function refreshIdentity() {
   margin-right: 4px;
   font-size: 12px;
   color: #f59e0b;
+}
+
+/* 未读消息角标（M93）：与积分「+N」区分开，用红底白字 */
+.menu-item .unread-count {
+  flex: 0 0 auto;
+  min-width: 18px;
+  text-align: center;
+  background: #ff5a5f;
+  color: #fff;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .login-cta {

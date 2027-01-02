@@ -1,5 +1,6 @@
 package com.yichen.mall.payment;
 
+import com.yichen.mall.framework.notice.service.NoticeService;
 import com.yichen.mall.common.exception.BizException;
 import com.yichen.mall.payment.channel.PaymentChannel;
 import com.yichen.mall.payment.entity.PayRecord;
@@ -41,6 +42,7 @@ class PaymentFlowTest {
 
     private PayRecordMapper payRecordMapper;
     private OrderMapper orderMapper;
+    private NoticeService noticeService = mock(NoticeService.class);
     private PaymentService service;
 
     @BeforeEach
@@ -52,7 +54,7 @@ class PaymentFlowTest {
                 mock(com.yichen.mall.product.mapper.SpuMapper.class),
                 mock(com.yichen.mall.product.service.StockLogService.class),
                 mock(com.yichen.mall.trade.service.PointService.class),
-                new NotifyReplayGuard(null), List.of(new MockChannel()), null);
+                new NotifyReplayGuard(null), List.of(new MockChannel()), null, noticeService);
     }
 
     @Test

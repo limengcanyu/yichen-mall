@@ -2,6 +2,9 @@ package com.yichen.mall.trade.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yichen.mall.common.exception.BizException;
+import com.yichen.mall.framework.notice.NoticeMessage;
+import com.yichen.mall.framework.notice.NoticeTypes;
+import com.yichen.mall.framework.notice.service.NoticeService;
 import com.yichen.mall.product.entity.Sku;
 import com.yichen.mall.product.entity.Spu;
 import com.yichen.mall.product.mapper.SkuMapper;
@@ -80,6 +83,7 @@ class OrderServiceTest {
     private PromotionService promotionService;
     private com.yichen.mall.product.service.FlashSaleService flashSaleService;
     private PointService pointService;
+    private NoticeService noticeService;
     private OrderService service;
 
     @BeforeEach
@@ -98,6 +102,7 @@ class OrderServiceTest {
         promotionService = mock(PromotionService.class);
         flashSaleService = mock(com.yichen.mall.product.service.FlashSaleService.class);
         pointService = mock(PointService.class);
+        noticeService = mock(NoticeService.class);
         // 默认没有限时折扣命中：M31 之前的用例都按「SKU 原价即成交价」验证金额
         when(flashSaleService.pricesOf(any())).thenReturn(java.util.Map.of());
         // 默认免运费：M29 之前的用例都按「没有运费」验证金额，各自需要运费的用例单独打桩
@@ -108,7 +113,7 @@ class OrderServiceTest {
                 orderPackageItemMapper, skuMapper, spuMapper, cartService,
                 mock(com.yichen.mall.product.service.StockLogService.class), refundMapper,
                 afterSaleWindow, couponService, freightRuleService, promotionService, flashSaleService,
-                pointService, 10, 30);
+                pointService, 10, 30, noticeService);
     }
 
     private OrderCreateRequest request(Long... skuIds) {
@@ -1555,6 +1560,53 @@ class OrderServiceTest {
         assertThrows(BizException.class, () -> service.ship(ORDER_ID, shipRequest()));
 
         verify(orderPackageMapper, never()).insert(any(OrderPackage.class));
+        verify(noticeService, never()).publish(any());
+    }
+
+    @Test
+    void shipNotifiesBuyerOnceOnFirstPackageOnly() {
+        when(orderMapper.selectById(ORDER_ID))
+                .thenReturn(order(ORDER_ID, OrderStatus.PAID.getCode(), USER_ID));
+        when(orderMapper.shipOrder(anyLong(), anyInt(), anyInt(), any(), anyString(), anyString()))
+                .thenReturn(1);
+        when(orderItemMapper.selectList(any()))
+                .thenReturn(List.of(orderItem(900L, 11L, 2), orderItem(901L, 12L, 1)));
+        when(orderPackageMapper.insert(any(OrderPackage.class))).thenAnswer(inv -> {
+            ((OrderPackage) inv.getArgument(0)).setId(500L);
+            return 1;
+        });
+
+        service.ship(ORDER_ID, shipRequest());
+
+        ArgumentCaptor<NoticeMessage> captor =
+                ArgumentCaptor.forClass(NoticeMessage.class);
+        verify(noticeService, times(1)).publish(captor.capture());
+        NoticeMessage message = captor.getValue();
+        assertEquals(NoticeTypes.ORDER_SHIPPED, message.type());
+        assertEquals(USER_ID, message.memberId());
+        assertEquals("Y100", message.bizNo());
+        assertTrue(message.content().contains("共 3 件"), message.content());
+    }
+
+    @Test
+    void appendedPackageDoesNotNotifyAgain() {
+        Order shipped = order(ORDER_ID, OrderStatus.SHIPPED.getCode(), USER_ID);
+        shipped.setShipTime(LocalDateTime.now().minusDays(1));
+        when(orderMapper.selectById(ORDER_ID)).thenReturn(shipped);
+        when(orderMapper.selectByIdForUpdate(ORDER_ID)).thenReturn(shipped);
+        when(orderItemMapper.selectList(any())).thenReturn(List.of(orderItem(900L, 11L, 2)));
+        when(orderPackageItemMapper.selectList(any())).thenReturn(List.of(packageItem(900L, 1)));
+        when(orderPackageMapper.selectCount(any())).thenReturn(1L);
+        when(orderPackageMapper.insert(any(OrderPackage.class))).thenAnswer(inv -> {
+            ((OrderPackage) inv.getArgument(0)).setId(501L);
+            return 1;
+        });
+        ShipRequest request = shipRequest();
+        request.setItems(List.of(shipItem(900L, 1)));
+
+        service.ship(ORDER_ID, request);
+
+        verify(noticeService, never()).publish(any());
     }
 
     @Test

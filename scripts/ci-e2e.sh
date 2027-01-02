@@ -18,7 +18,7 @@
 #      member-rfm / discount-review / cash-journal / cash-transfer / account-close /
 #      bank-statement / purchase-invoice / order-invoice / pay-requires-invoice / order-invoice-red /
 #      purchase-invoice-red / gr-ir-trace / prepayment / after-sale-timeout /
-#      tenant-expire / job-run / oper-log 六十三套回归
+#      tenant-expire / job-run / oper-log / rbac / idempotency / consistency / notice 六十七套回归
 #      （任一失败即整体失败）
 #   5. 失败时 dump 全部容器日志；无论成败都复位演示数据并 down -v 清理
 #
@@ -130,7 +130,7 @@ run() {
   python3 "$@"
 }
 
-printf '\n[e2e] 开始 60 套端到端回归 …\n'
+printf '\n[e2e] 开始 67 套端到端回归 …\n'
 run "商城链路"   scripts/mall_e2e.py
 run "会员链路"   scripts/member_e2e.py
 run "评价链路"   scripts/comment_e2e.py
@@ -360,5 +360,10 @@ run "写接口幂等键" scripts/idempotency_e2e.py
 # 手动执行写台账（affectedCount=违规项数、概览第五张卡「一致性巡检」）、清场后 15 项回基线且摘要「15 项全部通过」。
 # 它只读业务表（造数行全部自己插、清场自己删），不与其它套件抢写，放在最后
 run "一致性巡检" scripts/consistency_e2e.py
+
+# 站内通知中心（M93）：会员下单支付 / 首发发货 / 退货退款同意与收货 / 仅退款 五个触发点各落一条，
+# 追加包裹不重发、游客不发、跨会员不可见、标记已读幂等、管理端台账四类过滤与摘要口径；
+# 它自己造 6 单 + 2 张售后并全部清场（订单/售后/支付单/流水/通知/库存快照），排在巡检之后收尾
+run "站内通知中心" scripts/notice_e2e.py
 
 printf '\n[e2e] 全部回归通过 ✅\n'
