@@ -3,6 +3,18 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.88.1] - 2027-01-02
+
+### Fixed
+
+- **干净库上「第一个管理员」拿到零权限，v0.88.0 的 CI 就这么红的**：`V67` 的 `UPDATE sys_user SET super_admin = 1` 只覆盖**迁移执行那一刻已有的行**；全新库/全新环境里 `sys_user` 是空的，而账号是应用启动后由 `AdminInitializer`（平台初始管理员）与 `TenantService.createAdmin`（新店 owner）在 Flyway 之后才建的，于是它们拿到列默认值 `0` —— 「第一个管理员零权限、连角色权限页都进不去」。CI run `53236698603` 的 `E2E regression` 第一条就挂在这上面（`403 无权执行「维护商品与分类」（catalog:edit）`，随后 `mall_e2e.py` 因拿不到商品而 `NoneType` 报错），`build` job 的 `MallAccessTest` 同源。两条建号路径已**显式 `setSuperAdmin(1)`**（`SysUser.superAdmin` 新字段），并各补断言守门；本地按干净库路径复验（清空 `sys_user` → 重建 app → 新账号 `super_admin=1`），第 65 套 e2e **92/92**、第 1 套 `mall_e2e.py` **89/89** 全绿。
+- **单测不再假设「初始管理员 id 恒为 1」**：`MallAccessTest.adminTokenCanAccessAdminApi` 原先用 `jwtUtil.create(1L, "admin", "ADMIN")` 造令牌——M91 之后这条令牌还要过权限点校验，判定依据是**库里那条账号是不是超管**，而初始管理员的 id 取决于建号时机（干净库是 1，重建过 `sys_user` 的库会更大）。改为查库取 `username = 'admin'` 的实际 id，并断言 `super_admin = 1`，把「引导者必须是超管」也钉成单测。
+
+### 说明
+
+- **升级路径不受影响**：存量库的账号由 `V67` 统一置超管，与本补丁无关；本补丁只影响「干净库/新店首建账号」这条路径。
+- 功能行为、26 个权限点、端点与前端页面**零改动**；后端单测仍是 **2302**（只加断言，不加用例）。
+
 ## [0.88.0] - 2027-01-02
 
 ### Added
@@ -22,7 +34,8 @@
 
 ### 说明
 
-- **升级即全量超管**：`V67` 把存量 `sys_user` 全部置 `super_admin = 1`，保证升级后没人被锁在门外；**上线后需要有人显式收窄**（对要限权的账号 `UPDATE sys_user SET super_admin = 0` 再分配角色）。本期**不提供**「取消超管标记」的接口，就是要让这一步不可自动化。
+- **干净库引导者曾拿不到超管标记**：见 [0.88.1] —— 本版代码只靠 `V67` 覆盖存量行，干净库首建的管理员会是零权限；补丁版让两条建号路径显式置 1。
+- **升级即全量超管**：存量账号在 `V67` 里统一置 `super_admin = 1`，保证升级后没人被锁在门外；**上线后需要有人显式收窄**（对要限权的账号 `UPDATE sys_user SET super_admin = 0` 再分配角色）。本期**不提供**「取消超管标记」的接口，就是要让这一步不可自动化。
 - **fail-open**：RBAC 表异常时拦截器放行并 warn——权限系统是辅助设施，不当交易链路的单点。
 - **停用角色立即失效**：`rolesOf` 只返回 `status = 1` 的角色，停用一个角色不需要解绑，权限当场收回、也不出现在 `me/permissions` 的 `roles` 里。
 - **不做**：行级数据权限（同租户内数据一律可见）、动态菜单配置、`@RequirePermission` 注解双轨、权限点 CRUD（26 点是代码常量）、角色模板跨店下发、管理员增删（本期只做角色分配）、按钮级 `v-perm` 指令。

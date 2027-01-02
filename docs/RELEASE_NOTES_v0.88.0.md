@@ -65,6 +65,7 @@
 
 ## 升级注意
 
-- **`V67` 会把存量 `sys_user` 全部置 `super_admin = 1`**，保证升级后没人被锁在门外；**上线后请手工 SQL 收窄**（对需要限权的账号 `UPDATE sys_user SET super_admin = 0 WHERE username = '...'` 再分配角色），否则等于没开闸。本期不提供「取消超管」的接口，就是要让这一步必须有人显式做。
+- **全新库要看清「谁建了第一个管理员」（本版未覆盖，已由 [v0.88.1](../CHANGELOG.md) 修复）**：`V67` 的 `UPDATE sys_user SET super_admin = 1` 只覆盖迁移执行那一刻**已存在**的行；全新库里 `sys_user` 是空的，而 `AdminInitializer`（平台首个 admin）与 `TenantService.createAdmin`（新店 owner）都在 Flyway 之后才建号，会拿到列默认值 `0` → 零权限管理员。**请直接用 v0.88.1**，或在 v0.88.0 上手工执行 `UPDATE sys_user SET super_admin = 1 WHERE username = 'admin'`。
+- **升级即全量超管**：`V67` 把存量 `sys_user` 全部置 `super_admin = 1`，保证升级后没人被锁在门外；**上线后请手工 SQL 收窄**（对需要限权的账号 `UPDATE sys_user SET super_admin = 0 WHERE username = '...'` 再分配角色），否则等于没开闸。本期不提供「取消超管」的接口，就是要让这一步必须有人显式做。
 - 新库 / 新店由 `TenantBootstrapService` 播种 4 个内置角色（默认空权限点，需自行勾选），超管账号无需角色。
 - 关掉整套校验：`yichen.mall.rbac.enabled = false`（立即回到「ADMIN 全通」的老行为，用于灰度回退）。

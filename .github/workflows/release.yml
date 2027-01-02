@@ -13,6 +13,25 @@ permissions:
   contents: write
 
 jobs:
+  release-v0-88-1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ensure v0.88.1 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TITLE: v0.88.1 · 干净库上「第一个管理员」拿不到超管标记
+        run: |
+          set -euo pipefail
+          if gh release view v0.88.1 >/dev/null 2>&1; then
+            echo "release v0.88.1 已存在，按当前正文更新（幂等）"
+            gh release edit v0.88.1 --title "$TITLE" --notes-file docs/RELEASE_NOTES_v0.88.1.md
+          else
+            echo "release v0.88.1 不存在，创建"
+            gh release create v0.88.1 --title "$TITLE" --notes-file docs/RELEASE_NOTES_v0.88.1.md --latest
+          fi
+
   release-v0-88-0:
     runs-on: ubuntu-latest
     steps:
