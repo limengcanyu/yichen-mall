@@ -3,6 +3,13 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Changed
+
+- **e2e 失败信息落进能看到的地方**：`ci-e2e.sh` 每套脚本输出 tee 到临时文件，失败时 `finish` 先打「最后一套 + `[FAIL]` 行 + 输出尾部 25 行」并按 GitHub Actions annotation（`::error::`）打出来，然后再 dump 容器日志——容器日志只说明后端怎么了，说明不了哪条断言红了（v0.90.0 的那次 CI 红就因为只有容器日志而无法定位）。
+- **评价运营套（第 15 套）不再用 `KeyError` 冒充崩溃**：`buy_and_complete` 原来直接 `data_of(...)["orderId"] / ["payNo"]`，下单被拒（干净库上库存被前序套买薄）时抛 `KeyError`，看起来像脚本崩了；改成先取后判，退出时把服务端原话（HTTP 状态 + `msg`）打出来。`pick_skus` 的库存门槛 `4/1` → `8/4/1`，多一档退让。
+
 ## [0.90.0] - 2027-01-02
 
 ### Added
