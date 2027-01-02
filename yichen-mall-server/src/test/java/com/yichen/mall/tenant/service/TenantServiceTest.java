@@ -228,6 +228,8 @@ class TenantServiceTest {
         assertEquals("admin", admin.getUsername());
         assertEquals(6L, admin.getTenantId());
         assertEquals(1, admin.getStatus());
+        // 新店没有任何角色与权限点，owner 必须是超管，否则没人能给自己授权（不可恢复的死锁）
+        assertEquals(1, admin.getSuperAdmin());
         assertFalse("yichen123".equals(admin.getPassword()));
     }
 

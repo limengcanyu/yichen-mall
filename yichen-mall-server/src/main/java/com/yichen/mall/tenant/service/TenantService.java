@@ -250,6 +250,10 @@ public class TenantService {
      *
      * <p>{@code sys_user} 的唯一键是 {@code (username, tenant_id)}，所以各店可以都叫 {@code admin}；
      * 密码走 BCrypt，与平台自营账号同一套校验。
+     *
+     * <p><b>必须置 {@code super_admin = 1}</b>（M91）：新店没有任何角色与权限点，owner 若不是超管
+     * 就进不了角色权限页，也没有人能给自己授权——那是不可恢复的死锁。收窄权限由 owner 建角色、
+     * 给其他管理员分配，而不是让第一任管理员从零权限起步。
      */
     private void createAdmin(Long tenantId, TenantCreateRequest request) {
         SysUser user = new SysUser();
@@ -259,6 +263,7 @@ public class TenantService {
                 ? DEFAULT_ADMIN_PASSWORD : request.getAdminPassword()));
         user.setNickname("店铺管理员");
         user.setStatus(STATUS_ENABLED);
+        user.setSuperAdmin(1);
         user.setTenantId(tenantId);
         TenantContext.call(tenantId, () -> userMapper.insert(user));
     }

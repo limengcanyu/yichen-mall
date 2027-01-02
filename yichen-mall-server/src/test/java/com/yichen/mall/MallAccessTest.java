@@ -2,7 +2,10 @@ package com.yichen.mall;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yichen.mall.framework.security.JwtUtil;
+import com.yichen.mall.system.entity.SysUser;
+import com.yichen.mall.system.mapper.SysUserMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -15,6 +18,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -36,6 +40,9 @@ class MallAccessTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private SysUserMapper sysUserMapper;
 
     @Test
     void categoryTreeIsPublic() throws Exception {
@@ -112,7 +119,13 @@ class MallAccessTest {
 
     @Test
     void adminTokenCanAccessAdminApi() throws Exception {
-        String adminToken = jwtUtil.create(1L, "admin", "ADMIN");
+        // 不硬编码 userId：初始管理员的 id 取决于建号时机（干净库是 1，本地重建过的库可能更大），
+        // 且 M91 之后管理端还要过权限点校验——初始管理员必须是超管，否则管理端全线 403
+        SysUser admin = sysUserMapper.selectOne(
+                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, "admin"));
+        assertNotNull(admin, "启动时应由 AdminInitializer 建好初始管理员");
+        assertEquals(1, admin.getSuperAdmin(), "初始管理员必须是超管，否则管理端接口全部 403");
+        String adminToken = jwtUtil.create(admin.getId(), "admin", "ADMIN");
         mockMvc.perform(get("/api/admin/categories/tree")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())

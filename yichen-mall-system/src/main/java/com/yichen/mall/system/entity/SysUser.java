@@ -25,6 +25,16 @@ public class SysUser {
     /** 状态：1 启用 0 禁用 */
     private Integer status;
 
+    /**
+     * 超管标记：1 跳过全部权限点校验（M91）。初始管理员与新店 owner 为 1，其余默认 0。
+     *
+     * <p>{@code V67} 把存量管理员全部置 1，保证升级不锁门；本字段的默认值在数据库侧是 0，
+     * 因此凡是「建号即要用」的路径（{@link com.yichen.mall.system.init.AdminInitializer}、
+     * {@code TenantService#createAdmin}）都必须显式置 1——干净库上迁移先跑、账号后建，
+     * 只靠迁移里的 UPDATE 覆盖不到（v0.88.0 CI 首次发布就栽在这）。
+     */
+    private Integer superAdmin;
+
     private Long tenantId;
 
     private LocalDateTime createdAt;
@@ -76,6 +86,14 @@ public class SysUser {
 
     public Long getTenantId() {
         return tenantId;
+    }
+
+    public Integer getSuperAdmin() {
+        return superAdmin;
+    }
+
+    public void setSuperAdmin(Integer superAdmin) {
+        this.superAdmin = superAdmin;
     }
 
     public void setTenantId(Long tenantId) {
